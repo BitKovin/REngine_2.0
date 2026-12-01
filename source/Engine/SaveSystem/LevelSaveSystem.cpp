@@ -78,6 +78,9 @@ void LevelSaveSystem::LoadLevelFromData(LevelSaveData data)
 
     Time::GameTimeNoPause = Time::GameTime = data.GameTime;
 
+    //ids of entities that were spawned during the saved session must not be handed out again
+    Level::Current->RestoreIdCounters(data.nextId);
+
     for (auto id : data.deletedIDs)
     {
         Entity* target = Level::Current->FindEntityWithId(id);
@@ -108,10 +111,25 @@ void LevelSaveSystem::LoadLevelFromData(LevelSaveData data)
     {
         Entity* targetEntity = Level::Current->FindEntityWithId(entitySaveData.id);
 
+        if (targetEntity != nullptr && targetEntity->ClassName != entitySaveData.className)
+        {
+            //something else took this id while the level was loading: never deserialize onto an entity of another class
+            Logger::Log("save entity id " + entitySaveData.id + " belongs to " + targetEntity->ClassName + ", expected " + entitySaveData.className + ". skipped");
+            continue;
+        }
+
         if (targetEntity == nullptr)
         {
             targetEntity = LevelObjectFactory::instance().create(entitySaveData.className);
+
+            if (targetEntity == nullptr)
+            {
+                Logger::Log("failed to recreate saved entity of type: " + entitySaveData.className);
+                continue;
+            }
+
             targetEntity->Name = entitySaveData.name;
+            targetEntity->Id = entitySaveData.id; //keeps its identity across save/load; AddEntity keeps a preassigned id
             Level::Current->AddEntity(targetEntity);
             createdEntities.push_back(targetEntity);
         }

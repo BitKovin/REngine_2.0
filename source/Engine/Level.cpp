@@ -345,6 +345,25 @@ Level* Level::OpenLevel(string filePath)
 	return newLevel;
 }
 
+void Level::RestoreIdCounters(const std::unordered_map<std::string, int>& saved)
+{
+
+	std::lock_guard<std::recursive_mutex> lock(pendingEntityArrayLock);
+
+	//Used as a floor, never lowered: entities spawned while the level was loading may already have advanced a counter, and
+	//an id of an entity that no longer exists must not be handed out again (a stale reference would point at a new one).
+	for (const auto& [className, next] : saved)
+	{
+		int& counter = nextId[className];
+
+		if (counter < next)
+		{
+			counter = next;
+		}
+	}
+
+}
+
 void Level::AddLoadedEntityType(const std::string& className)
 {
 
@@ -374,22 +393,29 @@ void Level::AddEntity(LevelObject* obj, bool imOwner)
 	{
 		string classname = entity->ClassName;
 
-		auto nId = nextId.find(classname);
+		std::unique_lock<std::shared_mutex> lock(entityNameMapMutex);
 
-		if (nId == nextId.end())
+		//An Id that was assigned before AddEntity (the save loader restores the saved one) is kept, so an entity
+		//keeps its identity across save/load. Everything else gets the next free "$class_N".
+		string entId = entity->Id;
+
+		if (entId.empty() == false && entityIdMap.find(entId) != entityIdMap.end())
 		{
-			nextId[classname] = 0;
+			Logger::Log("entity id collision, assigning a new id: " + entId);
+			assert(false && "entity id collision, assigning a new id");
+			entId.clear();
 		}
 
-		int id = nextId[classname];
+		if (entId.empty())
+		{
+			int& counter = nextId[classname]; //creates 0 when missing
 
-		nextId[classname]++;
+			entId = "$" + classname + "_" + to_string(counter);
 
-		string entId = "$" + classname + "_" + to_string(id);
+			counter++;
+		}
 
 		entity->Id = entId;
-
-		std::unique_lock<std::shared_mutex> lock(entityNameMapMutex);
 
 		entityIdMap[entId] = entity;
 		entityNameMap[entity->Name] = entity;

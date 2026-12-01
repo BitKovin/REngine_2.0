@@ -190,6 +190,9 @@ public:
 		}
 	}
 	
+	//Raises the per-class id counters to at least the given values (save loading).
+	void RestoreIdCounters(const std::unordered_map<std::string, int>& saved);
+
 	void AddEntity(LevelObject* obj, bool imOwner = true);
 
 	void RemoveEntitySilent(LevelObject* obj);
