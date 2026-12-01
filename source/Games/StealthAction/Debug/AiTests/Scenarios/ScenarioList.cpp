@@ -7,16 +7,28 @@
 namespace AiTest
 {
 	void RegisterSenseScenarios();
-	void RegisterChaseScenarios();
 	void RegisterStealthScenarios();
 	void RegisterSocialScenarios();
+	void RegisterBodyScenarios();
+	void RegisterCombatScenarios();
+	void RegisterCivilianScenarios();
+	void RegisterFactionScenarios();
+	void RegisterPowerScenarios();
+	void RegisterInfightingScenarios();
+	void RegisterTaskScenarios();
 
 	void RegisterAllScenarios()
 	{
 		RegisterSenseScenarios();
-		RegisterChaseScenarios();
 		RegisterStealthScenarios();
 		RegisterSocialScenarios();
+		RegisterBodyScenarios();
+		RegisterCombatScenarios();
+		RegisterCivilianScenarios();
+		RegisterFactionScenarios();
+		RegisterPowerScenarios();
+		RegisterInfightingScenarios();
+		RegisterTaskScenarios();
 	}
 }
 

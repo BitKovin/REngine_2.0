@@ -10,10 +10,31 @@
 #include "../../Player.hpp"
 
 #include "../../../Enemy/IEnemy.h"
+#include "../../../Npc/Npc.h"
 #include "../../../Npc/NpcBase.h"
-#include "../../../Npc/Combat/CombatBehaviorBase.h"
-#include "../../../Npc/Combat/CombatTuning.h"
+#include "../../../Npc/Director/NpcDirector.h"
 REGISTER_ENTITY(Bullet, "bullet")
+
+namespace
+{
+	// Whether a shot of this owner's side may hurt this entity: a shot of the player hurts anything but the player, a shot of an NPC hurts
+	// the player and the NPCs of the factions hostile to its own, never its friends or bystanders (NPC_AI_DESIGN.md 15.1). A friend that
+	// the shooter has made out to be a hostile (a possessed body, a face that is false: 16.4) is shot at too.
+	bool MayHurt(const std::string& ownerTag, Entity& entity, const std::string& ownerId)
+	{
+		if (ownerTag == "player") return entity.HasTag(ownerTag) == false;
+
+		if (const NpcBase* npc = dynamic_cast<const NpcBase*>(&entity))
+		{
+			if (NpcDirector::RelationOf(ownerTag, npc->GetFractionTag()) == NpcRelation::Hostile) return true;
+
+			const Npc* shooter = Level::Current != nullptr ? dynamic_cast<const Npc*>(Level::Current->FindEntityWithId(ownerId)) : nullptr;
+			return shooter != nullptr && shooter->TreatsAsHostile(entity.Id);
+		}
+
+		return entity.HasTag(ownerTag) == false;
+	}
+}
 
 Bullet::Bullet()
 {
@@ -100,7 +121,7 @@ void Bullet::SuppressNearbyNpcs()
 	{
 		NpcBase* npc = dynamic_cast<NpcBase*>(observer->ownerPtr);
 
-		if (!npc || npc == owner || npc->GetFractionTag() == OwnerTag) continue;
+		if (!npc || npc == owner || MayHurt(OwnerTag, *npc, OwnerId) == false) continue;
 		if (asyncHit.hasHit && asyncHit.entity == npc) continue; // a hit is the damage code's business
 
 		if (std::find(suppressedNpcIds.begin(), suppressedNpcIds.end(), npc->Id) != suppressedNpcIds.end()) continue;
@@ -131,7 +152,7 @@ void Bullet::LateUpdate()
 				return;
 			}
 
-			if (asyncHit.entity->HasTag(OwnerTag) == false)
+			if (MayHurt(OwnerTag, *asyncHit.entity, OwnerId))
 			{
 
 				TargetHit(asyncHit);

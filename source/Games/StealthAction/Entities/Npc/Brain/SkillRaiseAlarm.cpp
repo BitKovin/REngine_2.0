@@ -10,7 +10,7 @@ float RaiseAlarmSkill::Want(const NpcContext& context) const
 	NpcOrder order;
 	std::string subject;
 
-	if (NpcDirector::FindOrder(context.npc.Id, SituationKind::Search, order, subject) == false) return 0.0f;
+	if (NpcDirector::FindOrder(context.npc.Id, SituationKind::Combat, order, subject) == false) return 0.0f;
 
 	// The bell is the job, even in sight of the intruder: the others take care of that.
 	return order.role == NpcRole::AlarmRunner && order.hasDestination ? 60.0f : 0.0f;
@@ -20,7 +20,7 @@ void RaiseAlarmSkill::Update(NpcContext& context)
 {
 	NpcOrder order;
 	std::string subject;
-	if (NpcDirector::FindOrder(context.npc.Id, SituationKind::Search, order, subject) == false) return;
+	if (NpcDirector::FindOrder(context.npc.Id, SituationKind::Combat, order, subject) == false) return;
 
 	const NpcAlarmTuning& alarm = NpcSituationTuning::Get().alarm;
 	const NpcPursuitTuning& pursuit = context.profile.pursuit;
@@ -33,7 +33,7 @@ void RaiseAlarmSkill::Update(NpcContext& context)
 
 	const float distance = glm::length(MathHelper::XZ(npc.Position - order.destination));
 
-	if (ringing == false && distance > alarm.arriveRadius)
+	if (ring.ringing == false && distance > alarm.arriveRadius)
 	{
 		intent.move = true;
 		intent.destination = order.destination;
@@ -43,44 +43,65 @@ void RaiseAlarmSkill::Update(NpcContext& context)
 		return;
 	}
 
+	ring.Tick(context, order.look, subject);
+}
+
+void BellRinging::Tick(NpcContext& context, const vec3& bell, const std::string& subject)
+{
+	const NpcAlarmTuning& alarm = NpcSituationTuning::Get().alarm;
+
 	if (ringing == false)
 	{
 		ringing = true;
-		ringStartedAt = context.now;
-		context.mind.Bark("alarm_raise");
+		startedAt = context.now;
 	}
 
-	intent.facing = BodyFacing::Point;
-	intent.facingPoint = order.look;
+	// Asked for again while the first moments of the ring last: a bark another voice or the situation kept down is dropped, and
+	// this one is worth saying (less than the speaker's own spacing, so it is said once).
+	if (context.now - startedAt < 1.2f)
+		context.mind.Bark("alarm_raise");
 
-	if (rung || context.now - ringStartedAt < alarm.ringTime) return;
+	context.intent.facing = BodyFacing::Point;
+	context.intent.facingPoint = bell;
 
-	// Ringing: the director rings the bell and tells the area what the runner knows of the intruder (roughly).
+	if (rung || context.now - startedAt < alarm.ringTime) return;
+
+	// Ringing: the director rings the bell and tells the area what the ringer knows of the intruder (roughly).
 	rung = true;
 
 	if (const NpcRecord* known = context.mind.memory.Find(subject, NpcRecordKind::Person))
-		context.mind.RequestAlarm(order.look, *known);
+		context.mind.RequestAlarm(bell, *known);
 }
 
-json RaiseAlarmSkill::Serialize(double now) const
+json BellRinging::Serialize(double now) const
 {
 	json data;
 	data["ringing"] = ringing;
 	data["rung"] = rung;
-	data["ringAge"] = now - ringStartedAt;
+	data["ringAge"] = now - startedAt;
 	return data;
+}
+
+void BellRinging::Deserialize(const json& data, double now)
+{
+	ringing = data.value("ringing", false);
+	rung = data.value("rung", false);
+	startedAt = now - data.value("ringAge", 0.0);
+}
+
+json RaiseAlarmSkill::Serialize(double now) const
+{
+	return ring.Serialize(now);
 }
 
 void RaiseAlarmSkill::Deserialize(const json& data, double now)
 {
-	ringing = data.value("ringing", false);
-	rung = data.value("rung", false);
-	ringStartedAt = now - data.value("ringAge", 0.0);
+	ring.Deserialize(data, now);
 }
 
 std::string RaiseAlarmSkill::Describe(double now) const
 {
 	char text[96];
-	snprintf(text, sizeof(text), "%s", rung ? "rang the bell" : (ringing ? "ringing the bell" : "running to the bell"));
+	snprintf(text, sizeof(text), "%s", ring.rung ? "rang the bell" : (ring.ringing ? "ringing the bell" : "running to the bell"));
 	return text;
 }

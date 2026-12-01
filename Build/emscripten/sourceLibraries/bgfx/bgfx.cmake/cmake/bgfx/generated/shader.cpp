@@ -1,1 +1,1 @@
-#include "F:/Git/SdlWasmEngine/sourceLibraries/bgfx/bgfx.cmake/bgfx/src/shader.cpp"
+#include "F:/Git/SdlWasmEngine/Build/emscripten/_deps/bgfx-src/src/shader.cpp"

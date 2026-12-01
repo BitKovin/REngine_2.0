@@ -1,0 +1,8 @@
+{
+  "current": "normal",
+  "levels": {
+    "easy":   { "aggression": 0.8, "lethality": 0.7, "extraShooters": -1, "extraAttackers": 0 },
+    "normal": { "aggression": 1.0, "lethality": 1.0, "extraShooters": 0, "extraAttackers": 0 },
+    "hard":   { "aggression": 1.2, "lethality": 1.2, "extraShooters": 1, "extraAttackers": 1 }
+  }
+}

@@ -7,6 +7,7 @@
 #include <MathHelper.hpp>
 
 #include "NpcData.h"
+#include "NpcMelee.h"
 
 #include <AiPerception/Observer.h>
 
@@ -25,7 +26,8 @@ enum class NpcWeaponState
 	Holstered,
 	Held,    // pistol_hold: out, pointed down
 	Ready,   // pistol_idle: up at the chest
-	Aimed    // pistol_aim
+	Aimed,   // pistol_aim
+	Sword    // the blade drawn (sword_idle, sword_walk)
 };
 
 // Where the body points.
@@ -54,6 +56,19 @@ struct BodyIntent
 	NpcWeaponState weapon = NpcWeaponState::Holstered;
 
 	bool crouch = false;                 // down on one knee (crouch_idle): looking after a body
+
+	// Blows (17.8): the attack to start (a key of the profile's melee attacks) at the target with this id, standing guarded, and
+	// how fast the body may turn (negative: the profile's rates; 0: not at all). The melee module shapes these while a blow is on.
+	std::string attack;
+	std::string attackTarget;
+	bool guard = false;
+	float turnRate = -1.0f;
+
+	// A clip played over everything (stun, slide), and the speed every clip plays at.
+	std::string action;
+	float animationSpeed = 1.0f;
+
+	bool scared = false;                 // hands up (surrender)
 };
 
 class NpcBody
@@ -62,7 +77,11 @@ public:
 
 	explicit NpcBody(NpcBase& owner) : npc(owner) {}
 
-	void Setup(const NpcProfile* newProfile) { profile = newProfile; }
+	void Setup(const NpcProfile* newProfile)
+	{
+		profile = newProfile;
+		melee.Setup(newProfile);
+	}
 
 	// Call once the mesh stands in the world.
 	void Start();
@@ -92,6 +111,10 @@ public:
 	bool Glancing(double now) const { return now < glanceUntil; }
 
 	NpcWeaponState Weapon() const { return weapon; }
+	bool Scared() const { return scared; }
+
+	NpcMelee& Melee() { return melee; }
+	const NpcMelee& Melee() const { return melee; }
 
 private:
 
@@ -119,6 +142,10 @@ private:
 	bool gazeBeyondHead = false;
 
 	NpcWeaponState weapon = NpcWeaponState::Holstered;
+
+	NpcMelee melee;
+	bool scared = false;
+	std::string action;             // the clip this body is playing over everything, from the intent
 
 	float PaceFor(const BodyIntent& intent) const;
 	void ApplyMovement(const BodyIntent& intent);

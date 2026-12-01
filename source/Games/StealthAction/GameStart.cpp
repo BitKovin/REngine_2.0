@@ -470,8 +470,6 @@ private:
 
 };
 
-#include "Entities/Npc/NpcBase.h"
-
 GameStart::GameStart()
 {
 
@@ -481,8 +479,6 @@ GameStart::GameStart()
 	PauseGameManager::SetGamePausedGameplay(false);
 
     SetupMenus();
-
-    NpcBase::globalPhraceDelay = Delay();
 
 
 	UpdateWhenPaused = true;

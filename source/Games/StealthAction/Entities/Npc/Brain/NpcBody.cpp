@@ -83,12 +83,29 @@ float NpcBody::PaceFor(const BodyIntent& intent) const
 	}
 }
 
-void NpcBody::Apply(const BodyIntent& intent, float dt, double now)
+void NpcBody::Apply(const BodyIntent& requested, float dt, double now)
 {
+	BodyIntent intent = requested;
+	melee.Update(npc, intent, now);
+
+	// The clip of the intent (a flinch, a slide) plays over everything until the intent stops asking for it.
+	if (intent.action != action)
+	{
+		if (intent.action.empty())
+			npc.StopActionAnimation();
+		else
+			npc.PlayActionAnimation(intent.action, false, 0.1f, 0.2f);
+
+		action = intent.action;
+	}
+
+	npc.animator->Speed = intent.animationSpeed;
+	scared = intent.scared;
+
 	weapon = profile->armed ? intent.weapon : NpcWeaponState::Holstered;
 
-	// The controller changes its shape on the main thread (NpcBase::ApplyCombatStance), from this order.
-	npc.combatMoveOrder.stance = intent.crouch ? NpcStance::Crouched : NpcStance::Standing;
+	// The controller changes its shape on the main thread (NpcBase::ApplyStance), from this order.
+	npc.crouchRequested = intent.crouch;
 
 	ApplyGaze(intent, dt, now);
 	ApplyFacing(intent, dt);
@@ -126,7 +143,8 @@ void NpcBody::ApplyMovement(const BodyIntent& intent)
 	}
 	else
 	{
-		reachedNow = npc.pathFollow.reachedTarget && npc.pathFollow.CalculatedPath;
+		// The path follower must have been given this very destination: it may still hold the arrival at the last one.
+		reachedNow = npc.pathFollow.reachedTarget && npc.pathFollow.CalculatedPath && glm::distance(npc.pathFollow.desiredTarget, destination) < 0.05f;
 	}
 
 	moving = true;
@@ -161,7 +179,7 @@ void NpcBody::ApplyFacing(const BodyIntent& intent, float dt)
 		return;
 	}
 
-	const float rate = moving ? profile->body.turnRateWalk : profile->body.turnRateStand;
+	const float rate = intent.turnRate >= 0.0f ? intent.turnRate : (moving ? profile->body.turnRateWalk : profile->body.turnRateStand);
 	const float yaw = YawOf(facingDirection);
 	const float wantedYaw = YawOf(wanted);
 

@@ -2310,6 +2310,9 @@ void Player::UpdateWeapon()
 		observationTarget->tags.insert("violentCrime");
 	}
 
+	if (carryingBody)
+		observationTarget->tags.insert("carrying_body");
+
 	auto firearm = dynamic_cast<WeaponFirearm*>(currentWeapon);
 
 	if (firearm != nullptr)

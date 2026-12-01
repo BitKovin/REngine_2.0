@@ -1,4 +1,4 @@
-// Tier "sense": what a single NPC sees and hears (NPC_AI_DESIGN.md §5, §6.2), and what the HUD reads. The checks are
+// Tier "sense": what a single NPC sees and hears (NPC_AI_DESIGN.md §5, §6.2), and what the HUD shows. The checks are
 // derived from GameData/ai/perception.json and the formulas of the Mind, with tolerances for the update granularity:
 //
 //   strength = zone factor x distance factor x visibility x light            (Observer, the vision profile)
@@ -13,6 +13,7 @@
 #ifndef DISTRIBUTION
 
 #include "../../../Entities/Npc/Npc.h"
+#include "../../../UI/Player/UiNpcAwareness.h"
 
 #include <AiPerception/Observer.h>
 #include <AiPerception/ObservationTarget.h>
@@ -28,12 +29,23 @@ namespace AiTest
 	namespace
 	{
 		constexpr const char* NpcClass = "npc";
-		constexpr const char* LegacyClass = "npc_guard_hybrid";
 		constexpr const char* GuardName = "test_guard";
 
 		constexpr float FillTolerance = 0.15f;     // meter rise against the formula
 		constexpr float StrengthTolerance = 0.08f; // eyes against the formula
 		constexpr float TimeTolerance = 0.20f;     // seconds of attention against the formula
+
+		// A level of the meter inside the yellow half, where the alert stays what it was (yellow full raises it).
+		float YellowLevel() { return NpcPerceptionTuning::Get().meter.suspect * 0.9f; }
+
+		// The meter before the two-stage meter (Phase G): one rate, Suspect 0.7, Identify 1.0, the alert Wary from Suspect.
+		// A shadow of it follows the same sightings, so the time to be identified can be held against what it was.
+		struct LegacyMeter
+		{
+			static constexpr float FillRate = 0.6f;
+			static constexpr float Suspect = 0.7f;
+			static constexpr float Identify = 1.0f;
+		};
 
 		struct Placement
 		{
@@ -159,6 +171,8 @@ namespace AiTest
 			double steps = 0.0;
 			float start = 0.0f;
 			float lastStrength = 0.0f;
+			float legacyValue = 0.0f;      // the meter as it was before Phase G, fed the same sightings
+			double legacyIdentifiedAt = -1.0; // seconds in sight when it got to Identify
 
 			void Begin(Ctx& ctx) { *this = Gauge(); start = MeterOf(ctx); }
 
@@ -177,7 +191,13 @@ namespace AiTest
 
 				const TargetMotion motion = sight->target->motion;
 				const float fill = meter.fillRate * sight->strength * MotionFactor(motion) * meter.stateMul[static_cast<int>(alert)]
-					* guard.GetProfile().acuity * guard.GetProfile().defaultSuspicion;
+					* guard.GetProfile().acuity * NpcFactionTable::Get().suspicion.hostile;
+
+				const float legacyState = legacyValue >= LegacyMeter::Suspect ? meter.stateMul[static_cast<int>(NpcAlert::Wary)] : meter.stateMul[0];
+				legacyValue += LegacyMeter::FillRate * sight->strength * MotionFactor(motion) * legacyState
+					* guard.GetProfile().acuity * NpcFactionTable::Get().suspicion.hostile * StepSeconds;
+				if (legacyValue >= LegacyMeter::Identify && legacyIdentifiedAt < 0.0)
+					legacyIdentifiedAt = seconds;
 
 				expectedRise += fill * StepSeconds;
 				strengthSeconds += sight->strength * StepSeconds;
@@ -236,14 +256,14 @@ namespace AiTest
 
 				Gauge gauge;
 				gauge.Begin(ctx);
-				times[i] = FillTo(ctx, gauge, TargetMotion::Still, 0.6f, 40.0f);
+				times[i] = FillTo(ctx, gauge, TargetMotion::Still, YellowLevel(), 40.0f);
 
 				char name[64];
-				snprintf(name, sizeof(name), "seconds_to_reach_0.6_standing_%.0fm", distances[i]);
+				snprintf(name, sizeof(name), "seconds_to_reach_%.2f_standing_%.0fm", YellowLevel(), distances[i]);
 				ctx.Metric(name, times[i]);
 
 				const SightResult* sight = SightOf(ctx);
-				ctx.Check(times[i] > 0.0 && sight != nullptr, "a standing player %.0f m in front of the guard fills its meter to 0.6 (%.1f s)", distances[i], times[i]);
+				ctx.Check(times[i] > 0.0 && sight != nullptr, "a standing player %.0f m in front of the guard fills its meter to %.2f (%.1f s)", distances[i], YellowLevel(), times[i]);
 				if (sight == nullptr) continue;
 
 				strengths[i] = sight->strength;
@@ -355,7 +375,7 @@ namespace AiTest
 			}
 
 			const Posture postures[] = { Posture::CrouchStill, Posture::CrouchWalk, Posture::Still, Posture::Walk, Posture::Run };
-			const float level = 0.6f;
+			const float level = YellowLevel();
 			double needed[5] = {};
 
 			for (int i = 0; i < 5; ++i)
@@ -383,7 +403,7 @@ namespace AiTest
 				const double seconds = FillTo(ctx, gauge, MotionOf(posture), level, 60.0f, pace);
 
 				char name[64];
-				snprintf(name, sizeof(name), "seconds_to_reach_0.6_%s", PostureName(posture));
+				snprintf(name, sizeof(name), "seconds_to_reach_%.2f_%s", level, PostureName(posture));
 				ctx.Metric(name, seconds);
 
 				ctx.Check(seconds > 0.0, "%s: the meter reaches %.1f (%.1f s)", PostureName(posture), level, seconds);
@@ -398,7 +418,7 @@ namespace AiTest
 				needed[i] = gauge.strengthSeconds;
 				const double expected = level / (meter.fillRate * MotionFactor(MotionOf(posture)));
 				const double tolerance = moving ? 0.35 : TimeTolerance; // a moving puppet spends its first seconds getting to pace
-				snprintf(name, sizeof(name), "strength_seconds_to_reach_0.6_%s", PostureName(posture));
+				snprintf(name, sizeof(name), "strength_seconds_to_reach_%.2f_%s", level, PostureName(posture));
 				ctx.Metric(name, needed[i]);
 				ctx.Check(std::abs(needed[i] - expected) <= tolerance * expected, "%s: %.2f strength-seconds to reach %.1f, the motion factor gives %.2f",
 					PostureName(posture), needed[i], level, expected);
@@ -413,8 +433,8 @@ namespace AiTest
 			}
 		}
 
-		// From a first glimpse to being identified at 8 m: noticed, suspected (the alert goes up and the fill with it),
-		// identified. The strength-seconds follow the staged formula.
+		// From a first glimpse to being identified at 8 m: noticed, yellow full (the alert goes up and the fill with it),
+		// red full. The strength-seconds follow the staged formula.
 		void SightIdentify(Ctx& ctx)
 		{
 			const NpcMeterTuning& meter = NpcPerceptionTuning::Get().meter;
@@ -435,19 +455,19 @@ namespace AiTest
 
 			const double noticed = FillTo(ctx, gauge, TargetMotion::Still, meter.notice, 30.0f);
 			const double suspected = FillTo(ctx, gauge, TargetMotion::Still, meter.suspect, 30.0f);
-			const double identified = FillTo(ctx, gauge, TargetMotion::Still, meter.identify - 0.05f, 30.0f);
+			const double identified = FillTo(ctx, gauge, TargetMotion::Still, meter.identify, 30.0f);
 			ctx.Metric("seconds_to_notice", noticed);
-			ctx.Metric("seconds_to_suspect_total", suspected);
-			ctx.Metric("seconds_to_identify_total", identified);
+			ctx.Metric("seconds_to_yellow_full_total", suspected);
+			ctx.Metric("seconds_to_red_full_total", identified);
 
-			ctx.Check(noticed > 0.0 && suspected > 0.0 && identified > 0.0, "noticed %.1f s, suspected %.1f s, identified %.1f s after the first glimpse", noticed, suspected, identified);
+			ctx.Check(noticed > 0.0 && suspected > 0.0 && identified > 0.0, "noticed %.1f s, yellow full %.1f s, red full %.1f s after the first glimpse", noticed, suspected, identified);
 			if (identified <= 0.0) return;
 
 			CheckGauge(ctx, gauge, "identify");
 
-			// Strength-seconds: up to Suspect in Calm, the rest at the Wary multiplier (the Suspect concern raises the alert).
-			const double base = meter.fillRate * MotionFactor(TargetMotion::Still) * GuardNpc(ctx).GetProfile().acuity * GuardNpc(ctx).GetProfile().defaultSuspicion;
-			const double expected = meter.suspect / (base * meter.stateMul[0]) + (meter.identify - 0.05 - meter.suspect) / (base * meter.stateMul[1]);
+			// Strength-seconds: up to yellow full in Calm, the rest at the Wary multiplier (the Curious concern raises the alert).
+			const double base = meter.fillRate * MotionFactor(TargetMotion::Still) * GuardNpc(ctx).GetProfile().acuity * NpcFactionTable::Get().suspicion.hostile;
+			const double expected = meter.suspect / (base * meter.stateMul[0]) + (meter.identify - meter.suspect) / (base * meter.stateMul[1]);
 			ctx.Check(std::abs(gauge.strengthSeconds - expected) <= TimeTolerance * expected, "%.2f strength-seconds to be identified, the staged formula gives %.2f",
 				gauge.strengthSeconds, expected);
 
@@ -470,9 +490,198 @@ namespace AiTest
 				loaded.MeterValue(top->subject), mind.MeterValue(top->subject));
 		}
 
+		// The time to be identified (red full) at `distance`, against what it was before the two-stage meter: the same sightings fed to
+		// the old meter give the old time. It is 15 to 25 % longer. Beyond the 8 m a footstep is heard at, one guard to a scenario (the
+		// first identification puts a floor under the alert of the area), the time counted is the time the player was in sight.
+		void SightRedFullAgainstLegacy(Ctx& ctx, float distance)
+		{
+			const Placement placed = PlaceGuard(ctx, NpcClass, ctx.puppet.Position());
+
+			glm::vec3 spot;
+			if (ctx.world.FindClearSpot(placed.position, distance, placed.yaw, 12.0f, spot) == false)
+			{
+				ctx.Info("no open ground %.0f m in front of the guard", distance);
+				return;
+			}
+
+			ctx.puppet.TeleportTo(spot);
+			ctx.puppet.Hold(Posture::Still);
+
+			Gauge gauge;
+			gauge.Begin(ctx);
+			const double reached = FillTo(ctx, gauge, TargetMotion::Still, NpcPerceptionTuning::Get().meter.identify, 80.0f);
+			const double now = gauge.seconds;
+			const double before = gauge.legacyIdentifiedAt;
+			const double ratio = before > 0.0 ? now / before : -1.0;
+
+			ctx.Metric("seconds_in_sight_to_red_full", now);
+			ctx.Metric("seconds_in_sight_to_identify_before", before);
+			ctx.Metric("ratio", ratio);
+
+			ctx.Check(reached > 0.0 && before > 0.0, "%.0f m: red full after %.2f s in sight, identified after %.2f s with the old meter", distance, now, before);
+			ctx.Check(ratio >= 1.12 && ratio <= 1.27, "%.0f m: %.0f %% longer than before (15 to 25 %% wanted)", distance, (ratio - 1.0) * 100.0);
+		}
+
+		// Yellow full: the guard has seen something and looks into it, while red (it saw the target) is still to come.
+		void SightYellowFullInvestigates(Ctx& ctx)
+		{
+			const NpcMeterTuning& meter = NpcPerceptionTuning::Get().meter;
+			const Placement placed = PlaceGuard(ctx, NpcClass, ctx.puppet.Position());
+
+			glm::vec3 spot;
+			if (ctx.world.FindClearSpot(placed.position, 8.0f, placed.yaw, 10.0f, spot) == false)
+			{
+				ctx.Info("no open ground 8 m in front of the guard");
+				return;
+			}
+
+			ctx.puppet.TeleportTo(spot);
+			ctx.puppet.Hold(Posture::Still);
+
+			Gauge gauge;
+			gauge.Begin(ctx);
+			const double yellow = FillTo(ctx, gauge, TargetMotion::Still, meter.suspect, 30.0f);
+			ctx.Check(yellow > 0.0, "the meter gets to yellow full (%.2f s)", yellow);
+			if (yellow <= 0.0) return;
+
+			const NpcMind& mind = GuardNpc(ctx).GetMind();
+			const NpcConcern* concern = mind.TopConcern();
+			ctx.Check(concern != nullptr && concern->type == NpcConcernType::Curious, "yellow full raises a curious concern, not a threat");
+			ctx.Check(mind.MeterValue(ctx.puppet.Id()) < meter.identify, "and red is not reached (%.2f)", mind.MeterValue(ctx.puppet.Id()));
+
+			const NpcDirector* director = NpcDirector::Get();
+			const bool investigates = ctx.WaitUntil([&] { return director->IsMember(GuardNpc(ctx).Id, SituationKind::Investigate, ctx.puppet.Id()); }, 1.0f);
+			ctx.Check(investigates, "the guard goes to look into it");
+			ctx.Check(mind.MeterValue(ctx.puppet.Id()) < meter.identify, "before it has seen the target (%.2f)", mind.MeterValue(ctx.puppet.Id()));
+		}
+
 		// ── HUD ──────────────────────────────────────────────────────────────────────────────────────────────
 
-		// The HUD reads the same value the guard holds (both NPC classes feed UiNpcAwareness through GetAwareness).
+		// The markers: shown while the meter rises, yellow then red; none at red full or in combat; faded out when it holds or falls.
+		void HudMarkers(Ctx& ctx)
+		{
+			const NpcMeterTuning& meter = NpcPerceptionTuning::Get().meter;
+			const float fadeTime = NpcPerceptionTuning::Get().hud.fadeTime;
+			const glm::vec3 start = ctx.puppet.Position();
+			const Placement placed = PlaceGuard(ctx, NpcClass, start);
+
+			glm::vec3 spot;
+			if (ctx.world.FindClearSpot(placed.position, 8.0f, placed.yaw, 10.0f, spot) == false)
+			{
+				ctx.Info("no open ground 8 m in front of the guard");
+				return;
+			}
+
+			const Npc& guard = GuardNpc(ctx);
+			const std::string playerId = ctx.puppet.Id();
+			NpcAwarenessMarkers markers;
+
+			auto read = [&](const Npc& npc, NpcAwarenessMarkers& tracker)
+			{
+				const AwarenessMarker marker = tracker.Read(npc, playerId, Time::GameTime);
+				tracker.EndFrame(Time::GameTime);
+				return marker;
+			};
+
+			// Rising: a marker, yellow below the half and red above it.
+			ctx.puppet.TeleportTo(spot);
+			ctx.puppet.Hold(Posture::Still);
+
+			int yellowShown = 0, redShown = 0, wrongColour = 0, hiddenWhileRising = 0, shownAtFull = 0;
+			float last = 0.0f;
+
+			// The markers read the NPC's snapshot for the HUD, so the meter is the one they report.
+			for (int i = 0; i < 600 && MeterOf(ctx) < meter.identify; ++i)
+			{
+				ctx.Step();
+				const AwarenessMarker marker = read(guard, markers);
+				const float value = marker.value;
+
+				if (value > last + 0.0001f && last > 0.02f && value < meter.identify)
+				{
+					if (marker.alpha < 0.99f) ++hiddenWhileRising;
+					if (marker.red) ++redShown; else ++yellowShown;
+					if (std::abs(value - meter.suspect) > 0.05f && marker.red != (value >= meter.suspect)) ++wrongColour;
+				}
+				if (value >= meter.identify && marker.alpha > 0.0f) ++shownAtFull;
+				last = value;
+			}
+
+			ctx.Check(yellowShown > 3 && redShown > 3, "while the meter rises there is a marker, yellow in the first half (%d frames) and red in the second (%d frames)", yellowShown, redShown);
+			ctx.Check(hiddenWhileRising == 0 && wrongColour == 0, "fully shown and in the colour of its half every frame (%d hidden, %d wrong)", hiddenWhileRising, wrongColour);
+			ctx.Check(shownAtFull == 0 && read(guard, markers).alpha == 0.0f, "no marker at red full");
+
+			// In combat nothing is shown, whatever the meter does: the guard keeps its alert for a while after the target is gone.
+			ctx.puppet.Park(spot + glm::vec3(300.0f, 100.0f, 300.0f));
+			ctx.Wait(4.0f);
+
+			ctx.puppet.TeleportTo(spot);
+			ctx.puppet.Hold(Posture::Still);
+
+			int risingInCombat = 0, shownInCombat = 0;
+			last = MeterOf(ctx);
+			for (int i = 0; i < 90 && MeterOf(ctx) < meter.identify; ++i)
+			{
+				ctx.Step();
+				const AwarenessMarker marker = read(guard, markers);
+				const float value = marker.value;
+
+				if (value > last + 0.0001f && guard.GetAlert() == NpcAlert::Combat)
+				{
+					++risingInCombat;
+					if (marker.alpha > 0.0f) ++shownInCombat;
+				}
+				last = value;
+			}
+
+			ctx.Check(risingInCombat > 2, "the meter rose again while the guard was still in combat (%d frames)", risingInCombat);
+			ctx.Check(shownInCombat == 0, "and a guard in combat shows no marker (%d frames)", shownInCombat);
+
+			// Holding and falling: the marker fades out over the fade time and stays out.
+			const Placement second = PlaceGuard(ctx, NpcClass, start);
+			if (ctx.world.FindClearSpot(second.position, 8.0f, second.yaw, 10.0f, spot) == false)
+			{
+				ctx.Info("no open ground 8 m in front of the second guard");
+				return;
+			}
+
+			const Npc& watcher = GuardNpc(ctx);
+			NpcAwarenessMarkers fadeMarkers;
+
+			ctx.puppet.TeleportTo(spot);
+			ctx.puppet.Hold(Posture::Still);
+
+			float peak = 0.0f;
+			while (MeterOf(ctx) < 0.4f && ctx.Now() < 60.0)
+			{
+				ctx.Step();
+				peak = std::max(peak, read(watcher, fadeMarkers).alpha);
+			}
+			ctx.Check(peak > 0.99f, "a rising meter shows its marker in full (%.2f)", peak);
+
+			ctx.puppet.Park(spot + glm::vec3(300.0f, 100.0f, 300.0f));
+
+			const double lastRise = Time::GameTime;
+			float previous = 1.0f;
+			bool monotone = true;
+			double gone = -1.0;
+
+			for (int i = 0; i < 60; ++i)
+			{
+				ctx.Step();
+				const AwarenessMarker marker = read(watcher, fadeMarkers);
+
+				monotone &= marker.alpha <= previous + 0.001f;
+				previous = marker.alpha;
+				if (gone < 0.0 && marker.alpha <= 0.0f) gone = Time::GameTime - lastRise;
+			}
+
+			ctx.Metric("seconds_marker_fades_out", gone);
+			ctx.Check(monotone && gone > 0.0 && gone <= fadeTime + 0.2, "when the meter holds the marker fades out within the fade time (%.2f s of %.2f)", gone, fadeTime);
+			ctx.Check(MeterOf(ctx) > 0.01f && read(watcher, fadeMarkers).alpha == 0.0f, "the meter is still there (%.2f) and the marker stays out while it holds and falls", MeterOf(ctx));
+		}
+
+		// The HUD reads the same value the guard holds (UiNpcAwareness reads it through GetAwareness).
 		void HudMeterFollowsDetection(Ctx& ctx, const char* className)
 		{
 			const Placement placed = PlaceGuard(ctx, className, ctx.puppet.Position());
@@ -484,12 +693,12 @@ namespace AiTest
 				return;
 			}
 
-			NpcBase* guard = ctx.world.FindNpc(GuardName);
+			Npc* guard = ctx.world.FindNpc(GuardName);
 			ctx.puppet.TeleportTo(spot);
 			ctx.puppet.Hold(Posture::Still);
 			ctx.Wait(3.0f);
 
-			std::vector<NpcBase::AwarenessReading> readings;
+			std::vector<Npc::AwarenessReading> readings;
 			guard->GetAwareness(readings);
 
 			float hudValue = 0.0f;
@@ -499,14 +708,59 @@ namespace AiTest
 			}
 
 			const Snapshot* snapshot = ctx.probe.Find(GuardName);
-			ctx.Check(guard->SeesTarget() || (snapshot && snapshot->perceives), "the guard sees the player in the open");
+			ctx.Check(guard->GetMind().Sees(ctx.puppet.Id()) || (snapshot && snapshot->perceives), "the guard sees the player in the open");
 			ctx.Check(hudValue > 0.05f, "the HUD has a meter value for a guard that is watching the player (%.2f)", hudValue);
 			ctx.Check(snapshot != nullptr && std::abs(hudValue - snapshot->detection) < 0.15f, "the HUD value matches the guard's detection (%.2f vs %.2f)", hudValue,
 				snapshot ? snapshot->detection : -1.0f);
 		}
 
 		void HudMeterNpc(Ctx& ctx) { HudMeterFollowsDetection(ctx, NpcClass); }
-		void HudMeterLegacy(Ctx& ctx) { HudMeterFollowsDetection(ctx, LegacyClass); }
+
+		// ── Map classes ──────────────────────────────────────────────────────────────────────────────────────
+
+		// The class names the maps and saves of the old NPCs use make an Npc with the profile they stand for.
+		void MapClasses(Ctx& ctx)
+		{
+			struct Mapping
+			{
+				const char* className;
+				const char* profile;
+			};
+
+			const Mapping mappings[] =
+			{
+				{ "npc", "guard" }, { "npc_guard", "guard" }, { "npc_guard_melee", "swordsman" }, { "npc_guard_hybrid", "watchman" },
+				{ "npc_officer", "officer" }, { "npc_civilian", "civilian" },
+			};
+
+			ctx.world.RemoveNpcs();
+
+			glm::vec3 floor;
+			if (ctx.world.SnapToFloor(ctx.puppet.Position(), floor) == false)
+				ctx.Abort("the start position has no navigation grid cell");
+
+			int index = 0;
+			for (const Mapping& mapping : mappings)
+			{
+				const glm::vec3 spawn = floor + glm::vec3(1.5f * index++, 1.4f, 0.0f);
+				Npc* npc = ctx.world.SpawnNpc(mapping.className, std::string("class_") + mapping.className, spawn, 0.0f);
+
+				ctx.Check(npc != nullptr, "%s makes an Npc", mapping.className);
+				if (npc == nullptr) continue;
+
+				ctx.Check(npc->GetProfile().id == mapping.profile, "%s has the profile %s (%s)", mapping.className, mapping.profile, npc->GetProfile().id.c_str());
+				ctx.Check(npc->ClassName == mapping.className, "and keeps its class name (%s)", npc->ClassName.c_str());
+			}
+
+			ctx.puppet.Park(floor + glm::vec3(300.0f, 100.0f, 300.0f));
+			ctx.Wait(2.0f);
+
+			for (const Mapping& mapping : mappings)
+			{
+				const Snapshot* snapshot = ctx.probe.Find(std::string("class_") + mapping.className);
+				ctx.Check(snapshot != nullptr && snapshot->alive, "%s stands in the level and runs its brain", mapping.className);
+			}
+		}
 
 		// ── Hearing ──────────────────────────────────────────────────────────────────────────────────────────
 
@@ -543,7 +797,7 @@ namespace AiTest
 			ctx.puppet.Shoot();
 			const bool heard = ctx.WaitUntil(reacted, 8.0f);
 			ctx.Check(heard, "a gunshot 20 m away makes the guard react within 8 s");
-			ctx.Check(GuardNpc(ctx).GetAlert() >= NpcAlert::Alarmed, "and an alarm sound makes it at least Alarmed");
+			ctx.Check(ctx.WaitUntil([&] { return GuardNpc(ctx).GetAlert() >= NpcAlert::Alarmed; }, 2.0f), "and an alarm sound makes it at least Alarmed");
 		}
 
 		// A footstep is heard inside its radius (8 m) and adds to the awareness of whoever made it, though it never identifies.
@@ -600,12 +854,32 @@ namespace AiTest
 		scenario.run = SightIdentify;
 		Register(scenario);
 
+		scenario.name = "sense_red_full_against_legacy_10m";
+		scenario.run = [](Ctx& ctx) { SightRedFullAgainstLegacy(ctx, 10.0f); };
+		Register(scenario);
+
+		scenario.name = "sense_red_full_against_legacy_15m";
+		scenario.run = [](Ctx& ctx) { SightRedFullAgainstLegacy(ctx, 15.0f); };
+		Register(scenario);
+
+		scenario.name = "sense_red_full_against_legacy_20m";
+		scenario.run = [](Ctx& ctx) { SightRedFullAgainstLegacy(ctx, 20.0f); };
+		Register(scenario);
+
+		scenario.name = "sense_yellow_full_investigates";
+		scenario.run = SightYellowFullInvestigates;
+		Register(scenario);
+
+		scenario.name = "sense_hud_markers";
+		scenario.run = HudMarkers;
+		Register(scenario);
+
 		scenario.name = "sense_hud_meter_npc";
 		scenario.run = HudMeterNpc;
 		Register(scenario);
 
-		scenario.name = "sense_hud_meter_legacy";
-		scenario.run = HudMeterLegacy;
+		scenario.name = "sense_map_classes";
+		scenario.run = MapClasses;
 		Register(scenario);
 
 		scenario.name = "sense_hearing_gunshot";

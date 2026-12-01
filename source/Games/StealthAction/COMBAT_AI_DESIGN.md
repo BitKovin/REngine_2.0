@@ -1,5 +1,9 @@
 # StealthAction — NPC Combat AI Design
 
+> **Superseded.** The NPC brain was rewritten (`NPC_AI_DESIGN.md`, Phase F, §25.8): the classes and files this document describes
+> (`NpcBase` combat, `NpcGuard*`, `Entities/Npc/Combat/*`) are deleted. It is kept as a record of the old design only; the contract is
+> `NPC_AI_DESIGN.md`.
+
 Combat behaviour for every fighting NPC derived from `NpcBase` (guards, bandits, melee guards, hybrids).
 The goal is enemies that feel smart to fight against: they use cover, pin and flank, punish openings,
 react to the player's weapon and stance, and talk to each other — while every smart move is readable

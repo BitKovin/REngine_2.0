@@ -322,6 +322,7 @@ void SoundManager::UpdateContext(ALCcontext* context)
 
     const float orient[6] = { fwd.x, fwd.y, fwd.z, up.x, up.y, up.z };
     alListenerfv(AL_ORIENTATION, orient);
+    alListenerf(AL_GAIN, Muted ? 0.0f : 1.0f);
 }
 
 void SoundManager::UpdateFmod()
@@ -338,6 +339,10 @@ void SoundManager::UpdateFmod()
     FMOD_RESULT r = studioSystem->setListenerAttributes(0, &attr);
     if (r != FMOD_OK)
         Logger::Error("[FMOD] setListenerAttributes: %s", FMOD_ErrorString(r));
+
+    FMOD::ChannelGroup* master = nullptr;
+    if (coreSystem && coreSystem->getMasterChannelGroup(&master) == FMOD_OK)
+        master->setMute(Muted);
 
     studioSystem->update();
 }

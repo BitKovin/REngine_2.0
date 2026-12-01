@@ -1,4 +1,5 @@
-// The search situation (NPC_AI_DESIGN.md §11.3 to §11.5, §12): a hostile that is not in sight any more.
+// The search situation (NPC_AI_DESIGN.md §11.3 to §11.5, §12): a hostile that is not in sight any more (one in sight is the
+// Combat situation).
 
 #include "NpcSituation.h"
 
@@ -23,32 +24,9 @@ namespace
 		return glm::length(MathHelper::XZ(a - b));
 	}
 
-	// Some member sees the subject right now.
-	bool AnySees(const NpcDirector& director, const NpcSituation& situation)
-	{
-		for (const SituationMember& member : situation.Members())
-		{
-			const Npc* npc = director.FindActing(member.npcId);
-			if (npc != nullptr && npc->GetMind().Sees(situation.Subject()))
-				return true;
-		}
-		return false;
-	}
-
 	int CountRole(const std::vector<SituationMember>& members, NpcRole role)
 	{
 		return static_cast<int>(std::count_if(members.begin(), members.end(), [&](const SituationMember& m) { return m.order.role == role; }));
-	}
-
-	// The alarm point that stands at a position.
-	const AlarmPoint* AlarmAt(const glm::vec3& position)
-	{
-		for (const AlarmPoint* point : AlarmPoint::All())
-		{
-			if (glm::distance(point->Position, position) < 1.0f)
-				return point;
-		}
-		return nullptr;
 	}
 
 	// How far the search map of a body is spread: wide for a fresh kill (the killer is near), narrower the older it is.
@@ -85,12 +63,8 @@ void SearchSituation::Open(NpcDirector& director, double now)
 		return;
 	}
 
-	if (AnySees(director, *this))
-	{
-		lastContact = now;
-		EnterContact(now);
-	}
-	else if (now - latest.lastSeen <= NpcSituationTuning::Get().chase.chaseWindow)
+	// It was lost a moment ago, or the fight against it was on until now (the place it was last seen is where it was lost).
+	if (now - latest.lastSeen <= NpcSituationTuning::Get().chase.chaseWindow || director.FindSituation(SituationKind::Combat, subject) != nullptr)
 	{
 		EnterChase(latest, now);
 	}
@@ -100,39 +74,30 @@ void SearchSituation::Open(NpcDirector& director, double now)
 	}
 }
 
-void SearchSituation::EnterContact(double now)
-{
-	phase = Phase::Contact;
-	phaseSince = now;
-	flood = ChaseFlood();
-	floodRuns = 0;
-	chaseArrived = false;
-	map = SearchMap();
-}
-
 void SearchSituation::EnterChase(const NpcRecord& news, double now)
 {
 	phase = Phase::Chase;
 	phaseSince = now;
+	nextClaims = now;
 	chaseArrived = false;
 	floodRuns = 0;
-	StartFlood(news);
+	StartFlood(news, now);
 }
 
 // The flood and the map both begin where the news says it was last known; they know no more than that.
-void SearchSituation::StartFlood(const NpcRecord& news)
+void SearchSituation::StartFlood(const NpcRecord& news, double now)
 {
 	flood.Start(news.position, news.velocity, NpcSituationTuning::Get().chase);
 	floodTime = news.time;
 	++floodRuns;
 
-	map.Seed(news.position, news.certainty, NpcSituationTuning::Get().search);
+	map.Seed(news.position, news.certainty, static_cast<float>(now - news.time), NpcSituationTuning::Get().search);
 }
 
 void SearchSituation::EnterSearch(NpcDirector& director, const NpcRecord& news, bool fromChase, double now)
 {
 	const NpcSearchTuning& search = NpcSituationTuning::Get().search;
-	const bool seeded = map.Seeded() || (bodySubject ? map.SeedRadius(news.position, BodyRadius(news, now), search) : map.Seed(news.position, news.certainty, search));
+	const bool seeded = map.Seeded() || (bodySubject ? map.SeedRadius(news.position, BodyRadius(news, now), search) : map.Seed(news.position, news.certainty, static_cast<float>(now - news.time), search));
 	if (seeded == false)
 	{
 		finished = true; // nowhere on the grid to look
@@ -153,9 +118,7 @@ void SearchSituation::EnterSearch(NpcDirector& director, const NpcRecord& news, 
 	{
 		member.claim = -1;
 		member.arrivedAt = -1.0;
-
-		if (member.order.role != NpcRole::AlarmRunner)
-			member.order = NpcOrder();
+		member.order = NpcOrder();
 	}
 
 	AssignSearchRoles(director, now);
@@ -172,24 +135,8 @@ void SearchSituation::Step(NpcDirector& director, double now, float dt)
 
 	const NpcRecord news = *freshest;
 
-	const bool contact = bodySubject == false && AnySees(director, *this);
-	if (contact)
-		lastContact = now;
-
-	UpdateAlarmRunner(director, now);
-
-	// Seeing it again ends whatever was planned; losing it for good starts the chase.
-	if (contact && phase != Phase::Contact)
-		EnterContact(now);
-	else if (contact == false && phase == Phase::Contact && now - lastContact > NpcPerceptionTuning::Get().alert.targetLostAfter)
-		EnterChase(news, now);
-
 	switch (phase)
 	{
-	case Phase::Contact:
-		StepContact(director, news);
-		break;
-
 	case Phase::Chase:
 		StepChase(director, news, now);
 		if (phase == Phase::Chase)
@@ -205,29 +152,15 @@ void SearchSituation::Step(NpcDirector& director, double now, float dt)
 	}
 }
 
-// Somebody sees it: whoever does not closes on the freshest news (the ones who see it fight, their skills see to that).
-void SearchSituation::StepContact(NpcDirector& director, const NpcRecord& news)
-{
-	for (SituationMember& member : members)
-	{
-		if (member.order.role == NpcRole::AlarmRunner) continue;
-
-		member.order = NpcOrder();
-		member.order.role = NpcRole::Chaser;
-		member.order.hasDestination = true;
-		member.order.destination = news.position;
-	}
-}
-
 void SearchSituation::StepChase(NpcDirector& director, const NpcRecord& news, double now)
 {
 	const NpcChaseTuning& chase = NpcSituationTuning::Get().chase;
 
 	// After a load the flood is made again; new news makes it again (a few times).
 	if (floodRuns == 0)
-		StartFlood(news);
+		StartFlood(news, now);
 	else if (news.time > floodTime + 0.5 && floodRuns <= chase.maxReruns && Flat(news.position, flood.Origin()) > chase.rerunDistance)
-		StartFlood(news);
+		StartFlood(news, now);
 
 	if (flood.Done() == false)
 		flood.Advance(chase.stepsPerFrame);
@@ -238,9 +171,16 @@ void SearchSituation::StepChase(NpcDirector& director, const NpcRecord& news, do
 		return;
 	}
 
+	// A few hold the chokes round the place it was lost; the rest run to where the flood points.
+	if (now >= nextClaims)
+	{
+		nextClaims = now + NpcSituationTuning::Get().search.claimInterval;
+		UpdateWatchers(director, now, NpcRole::Chaser);
+	}
+
 	for (SituationMember& member : members)
 	{
-		if (member.order.role == NpcRole::AlarmRunner) continue;
+		if (member.order.role == NpcRole::Watcher) continue;
 
 		member.order = NpcOrder();
 		member.order.role = NpcRole::Chaser;
@@ -286,72 +226,6 @@ void SearchSituation::OnProgress(NpcDirector& director, const std::string& npcId
 }
 
 // ── The map and the searchers ───────────────────────────────────────────────────────────────────────────────────
-
-// The runner for the bell (§17.11, an exclusive role): the member that has been told of the intruder and is nearest to an
-// alarm point nobody has rung, as long as somebody sees the intruder. It runs while the others fight or search. The job ends
-// when the bell has been rung (by it or by anybody), and with the runner: whoever cannot act holds no role.
-void SearchSituation::UpdateAlarmRunner(NpcDirector& director, double now)
-{
-	const NpcAlarmTuning& tuning = NpcSituationTuning::Get().alarm;
-
-	for (SituationMember& member : members)
-	{
-		if (member.order.role != NpcRole::AlarmRunner) continue;
-
-		const AlarmPoint* point = AlarmAt(member.alarmPosition);
-		if (point == nullptr || director.AlarmActive(*point, now))
-		{
-			member.order = NpcOrder();
-			return;
-		}
-
-		member.order.hasDestination = true;
-		member.order.destination = point->StandingPlace();
-		member.order.hasLook = true;
-		member.order.look = point->Position;
-		return;
-	}
-
-	if (bodySubject || AnySees(director, *this) == false) return;
-
-	SituationMember* pick = nullptr;
-	const AlarmPoint* pickPoint = nullptr;
-	float best = tuning.maxRunDistance;
-
-	for (SituationMember& member : members)
-	{
-		const Npc* npc = director.FindActing(member.npcId);
-		if (npc == nullptr || npc->GetProfile().alarmRunner == false) continue;
-
-		// It runs for what it knows: an intruder it has seen or been told of.
-		const NpcRecord* known = npc->GetMind().memory.Find(subject, NpcRecordKind::Person);
-		if (known == nullptr || known->detail != "hostile") continue;
-
-		for (const AlarmPoint* point : AlarmPoint::All())
-		{
-			if (director.AlarmActive(*point, now)) continue;
-
-			const float distance = Flat(npc->Position, point->Position);
-			if (distance < best)
-			{
-				best = distance;
-				pick = &member;
-				pickPoint = point;
-			}
-		}
-	}
-
-	if (pick == nullptr) return;
-
-	pick->order = NpcOrder();
-	pick->order.role = NpcRole::AlarmRunner;
-	pick->order.hasDestination = true;
-	pick->order.destination = pickPoint->StandingPlace();
-	pick->order.hasLook = true;
-	pick->order.look = pickPoint->Position;
-	pick->alarmPosition = pickPoint->Position;
-	pick->claim = -1;
-}
 
 // What the members' eyes reach clears the map: a cell inside a vision zone with a clear ray is seen (§11.4).
 void SearchSituation::ClearSeen(NpcDirector& director, double now)
@@ -403,7 +277,7 @@ void SearchSituation::AssignSearchRoles(NpcDirector& director, double now)
 	std::vector<SituationMember*> acting;
 	for (SituationMember& member : members)
 	{
-		if (member.order.role != NpcRole::AlarmRunner && director.FindActing(member.npcId) != nullptr)
+		if (director.FindActing(member.npcId) != nullptr)
 			acting.push_back(&member);
 	}
 
@@ -660,8 +534,17 @@ void SearchSituation::UpdateClaims(NpcDirector& director, double now)
 			member.order.destination = map.Floor(member.claim);
 	}
 
-	// Watchers: a watcher keeps its doorway while probability is left behind it, and gives the post up when there is none.
-	const int others = static_cast<int>(members.size()) - CountRole(members, NpcRole::Checker) - CountRole(members, NpcRole::AlarmRunner);
+	UpdateWatchers(director, now, NpcRole::Searcher);
+}
+
+// Watchers (§11.5): a watcher keeps its doorway while probability is left behind it and gives the post up when there is none.
+// Vacancies are filled from the members that have the role `from` (the searchers; in a chase the chasers), at most
+// `maxWatchers` and never so many that nobody is left to search or chase.
+void SearchSituation::UpdateWatchers(NpcDirector& director, double now, NpcRole from)
+{
+	const NpcSearchTuning& search = NpcSituationTuning::Get().search;
+
+	const int others = static_cast<int>(members.size()) - CountRole(members, NpcRole::Checker);
 	const int allowed = std::clamp(others - 1, 0, search.maxWatchers);
 
 	const std::unordered_map<int, float> masses = (allowed > 0 || CountRole(members, NpcRole::Watcher) > 0) ? ChokeMasses() : std::unordered_map<int, float>();
@@ -679,7 +562,7 @@ void SearchSituation::UpdateClaims(NpcDirector& director, double now)
 		}
 
 		member.order = NpcOrder();
-		member.order.role = NpcRole::Searcher;
+		member.order.role = from;
 		member.claim = -1;
 	}
 
@@ -687,7 +570,7 @@ void SearchSituation::UpdateClaims(NpcDirector& director, double now)
 	for (SituationMember& member : members)
 	{
 		if (watchers >= allowed) break;
-		if (member.order.role != NpcRole::Searcher) continue;
+		if (member.order.role != from) continue;
 
 		const Npc* npc = director.FindActing(member.npcId);
 		if (npc == nullptr) continue;
@@ -735,7 +618,6 @@ json SearchSituation::Serialize(double now) const
 	data["phase"] = static_cast<int>(phase);
 	data["bodySubject"] = bodySubject;
 	data["phaseAge"] = now - phaseSince;
-	data["contactAge"] = now - lastContact;
 	data["checked"] = checked;
 	data["checkPoint"] = checkPoint;
 	data["searchAge"] = now - searchSince;
@@ -754,7 +636,6 @@ void SearchSituation::Deserialize(const json& data, double now)
 	phase = static_cast<Phase>(data.value("phase", static_cast<int>(Phase::Search)));
 	bodySubject = data.value("bodySubject", false);
 	phaseSince = now - data.value("phaseAge", 0.0);
-	lastContact = now - data.value("contactAge", 1.0e9);
 	checked = data.value("checked", false);
 	checkPoint = data.value("checkPoint", glm::vec3(0.0f));
 	searchSince = now - data.value("searchAge", 0.0);
@@ -768,7 +649,7 @@ void SearchSituation::Deserialize(const json& data, double now)
 
 std::string SearchSituation::Describe(double now) const
 {
-	const char* name = phase == Phase::Contact ? "contact" : (phase == Phase::Chase ? "chase" : "search");
+	const char* name = phase == Phase::Chase ? "chase" : "search";
 
 	char text[160];
 	if (phase == Phase::Search)

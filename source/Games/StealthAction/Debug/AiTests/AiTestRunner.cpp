@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <set>
 
 #include "../../Entities/Npc/Npc.h"
 #include "../../Entities/Player/Player.hpp"
@@ -27,10 +28,11 @@ namespace AiTest
 {
 	namespace
 	{
-		// Thrown out of a scenario when it runs past its simulated time limit or asks to stop.
+		// Thrown out of a scenario when it runs past its simulated time limit or asks to stop (Abort has recorded its own failure).
 		struct StopScenario
 		{
 			std::string reason;
+			bool recorded = false;
 		};
 
 		std::string Format(const char* format, va_list args)
@@ -42,10 +44,7 @@ namespace AiTest
 
 		double g_timeLimit = 180.0;
 
-		// "No knowledge without perception" (NPC_AI_DESIGN.md 4.1 rule 2): this long after the last sighting or sound,
-		// the squad's estimate of the puppet may not move toward it by more than the tolerance in one step.
-		constexpr double KnowledgeGrace = 1.0;
-		constexpr float KnowledgeTolerance = 0.3f;
+		// "No knowledge without perception" (NPC_AI_DESIGN.md 4.1 rule 2): how many leaks a scenario reports.
 		constexpr int KnowledgeReports = 3;
 	}
 
@@ -72,11 +71,8 @@ namespace AiTest
 		lastPerceived = -1.0;
 		lastPerceivedGame = -1.0;
 		watchKnowledge = watch;
-		hadBelief = false;
-		leaks = 0;
 		npcLeaks = 0;
 		failures = 0;
-		aborted = false;
 		log.clear();
 		metrics.clear();
 		probe.Begin(name);
@@ -86,9 +82,6 @@ namespace AiTest
 	{
 		if (now >= g_timeLimit)
 			throw StopScenario{ "simulated time limit reached (" + std::to_string(static_cast<int>(g_timeLimit)) + " s)" };
-
-		if (aborted)
-			throw StopScenario{ "aborted" };
 
 		EngineMain* engine = EngineMain::MainInstance;
 
@@ -120,33 +113,42 @@ namespace AiTest
 
 		ReportPuppetProblem();
 		if (watchKnowledge)
-		{
-			CheckKnowledge();
 			CheckNpcKnowledge();
-		}
 	}
 
-	// The same invariant for the new brain, read from the memories themselves: nobody may hold a record about the puppet that
-	// is newer than the last time anybody perceived it (a little slack: the senses run every fourth frame).
+	// Read from the memories themselves: nobody may hold a record about the puppet that is newer than the last time anybody
+	// perceived it (a little slack: the senses run every fourth frame).
 	void Ctx::CheckNpcKnowledge()
 	{
 		constexpr double slack = 0.3;
 		const std::string playerId = puppet.Id();
 
-		for (NpcBase* base : world.Npcs())
+		std::set<std::string> npcIds;
+		for (const Npc* npc : world.Npcs())
+			npcIds.insert(npc->Id);
+
+		// Nobody holds a record about a person (the puppet, or another NPC) that is newer than the last time anything sensed that person.
+		for (const Npc* npc : world.Npcs())
 		{
-			const Npc* npc = dynamic_cast<const Npc*>(base);
-			if (npc == nullptr || npc->CanAct() == false) continue;
+			if (npc->CanAct() == false) continue;
 
-			const NpcRecord* record = npc->GetMind().memory.Find(playerId, NpcRecordKind::Person);
-			if (record == nullptr) continue;
-
-			if (record->time > lastPerceivedGame + slack)
+			for (const NpcRecord& record : npc->GetMind().memory.Records())
 			{
-				++npcLeaks;
-				if (npcLeaks <= KnowledgeReports)
-					Check(false, "knowledge without perception: %s holds a record about the puppet from %.1f s ago, but nothing perceived it since %.1f s ago",
-						npc->Name.c_str(), Time::GameTime - record->time, lastPerceivedGame < 0.0 ? -1.0 : Time::GameTime - lastPerceivedGame);
+				if (record.kind != NpcRecordKind::Person) continue;
+				if (record.source == NpcRecordSource::Felt) continue; // damage is felt, not seen: it names the attacker without a sighting
+
+				const bool isPuppet = record.subject == playerId;
+				if (isPuppet == false && npcIds.count(record.subject) == 0) continue;
+
+				const double perceivedAt = isPuppet ? lastPerceivedGame : probe.PerceivedAt(record.subject);
+
+				if (record.time > perceivedAt + slack)
+				{
+					++npcLeaks;
+					if (npcLeaks <= KnowledgeReports)
+						Check(false, "knowledge without perception: %s holds a record about %s from %.1f s ago, but nothing perceived it since %.1f s ago",
+							npc->Name.c_str(), isPuppet ? "the puppet" : record.subject.c_str(), Time::GameTime - record.time, perceivedAt < 0.0 ? -1.0 : Time::GameTime - perceivedAt);
+				}
 			}
 		}
 	}
@@ -156,33 +158,6 @@ namespace AiTest
 		const std::string problem = puppet.TakeProblem();
 		if (problem.empty() == false)
 			Check(false, "puppet: %s", problem.c_str());
-	}
-
-	void Ctx::CheckKnowledge()
-	{
-		const bool known = probe.HasBelief();
-		const glm::vec3 belief = probe.BeliefPoint();
-		const bool blind = lastPerceived < 0.0 || now - lastPerceived > KnowledgeGrace;
-
-		// A change of contact level re-derives the point by design (last sighting plus a short lead, 5.2), so it is not compared.
-		if (known && hadBelief && probe.BeliefContact() == lastContact && blind)
-		{
-			// Where the old point would be measured from the puppet's true position now: moving the puppet alone changes nothing.
-			const glm::vec3 truth = puppet.Position();
-			const float gained = glm::distance(lastBelief, truth) - glm::distance(belief, truth);
-
-			if (gained > KnowledgeTolerance)
-			{
-				++leaks;
-				if (leaks <= KnowledgeReports)
-					Check(false, "knowledge without perception: nothing perceived the puppet for %.1f s, yet where the squad believes it is moved %.1f m toward it",
-						lastPerceived < 0.0 ? now : now - lastPerceived, gained);
-			}
-		}
-
-		hadBelief = known;
-		lastBelief = belief;
-		lastContact = probe.BeliefContact();
 	}
 
 	bool Ctx::Travel(const glm::vec3& position, Posture posture, float timeout)
@@ -198,6 +173,20 @@ namespace AiTest
 		if (done == false)
 			Check(false, "the puppet did not reach %.1f %.1f %.1f within %.0f s", position.x, position.y, position.z, timeout);
 		return false;
+	}
+
+	// Two game frames with nothing scripted: what a scenario spawned and never stepped (an abort right after the setup) is added
+	// to the level and visible to the renderer before the next level replaces it.
+	void Ctx::Settle()
+	{
+		EngineMain* engine = EngineMain::MainInstance;
+
+		for (int i = 0; i < 2; ++i)
+		{
+			engine->RunGameStep();
+			engine->RunFinishFrame();
+			++engine->frame;
+		}
 	}
 
 	void Ctx::Wait(float seconds)
@@ -276,8 +265,7 @@ namespace AiTest
 
 		++failures;
 		log += "  ABORT " + text + "\n";
-		aborted = true;
-		throw StopScenario{ text };
+		throw StopScenario{ text, true };
 	}
 
 	// ── Runner ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -448,10 +436,8 @@ namespace AiTest
 			}
 			catch (const StopScenario& stop)
 			{
-				if (stop.reason != "aborted")
-				{
+				if (stop.recorded == false)
 					g_ctx.Check(false, "stopped: %s", stop.reason.c_str());
-				}
 			}
 			catch (const std::exception& exception)
 			{
@@ -459,6 +445,7 @@ namespace AiTest
 			}
 
 			g_ctx.puppet.Hold(Posture::Still);
+			g_ctx.Settle();
 
 			result.wallSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
 			result.simulated = g_ctx.Now();

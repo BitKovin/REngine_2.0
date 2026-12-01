@@ -14,12 +14,14 @@
     "farFactor": 0.2,
     "darkFactor": 0.6,
     "litLevel": 0.5,
+    "uniformMultiplier": 1.0,
+    "armedMultiplier": 1.0,
     "rangeScale": [1.0, 1.0, 1.2, 1.6]
   },
   "meter": {
-    "fillRate": 0.6,
-    "notice": 0.35,
-    "suspect": 0.7,
+    "fillRate": 0.48,
+    "notice": 0.3,
+    "suspect": 0.5,
     "identify": 1.0,
     "hold": 1.5,
     "decay": 0.2,
@@ -32,6 +34,9 @@
     "motionCrouchStill": 0.4,
     "stateMul": [1.0, 1.5, 2.0, 6.0]
   },
+  "hud": {
+    "fadeTime": 0.6
+  },
   "alert": {
     "combatToAlarmed": 8.0,
     "wearyToCalm": 60.0,
@@ -40,12 +45,10 @@
     "targetLostAfter": 0.5
   },
   "fear": {
-    "gunfireNear": 0.1,
     "heavyDamage": 0.2,
     "heavyDamageThreshold": 20.0,
     "safetyDecay": 0.05,
-    "bodySeen": 0.15,
-    "bodyDrained": 0.3
+    "safeAfter": 6.0
   },
   "bodies": {
     "noticeMultiplier": 1.0,
@@ -64,7 +67,31 @@
     "companyTime": 10.0,
     "silentTime": 5.0,
     "areaRadius": 12.0,
-    "cooldown": 60.0
+    "cooldown": 60.0,
+    "vipSilentTime": 10.0
+  },
+  "identity": {
+    "run": 0.2,
+    "crouch": 0.3,
+    "climb": 0.4,
+    "weapon": 0.5,
+    "unanswered": 0.3,
+    "cap": 0.8,
+    "acquaintance": 2.0,
+    "rumoured": 1.5,
+    "greetRadius": 5.0,
+    "greetTime": 2.5,
+    "greetPause": 30.0,
+    "copyMemory": 120.0
+  },
+  "powers": {
+    "fearIgnorant": 0.2,
+    "fearLore": 0.05,
+    "rumourAfter": 2,
+    "convulse": 0.5,
+    "disoriented": 4.0,
+    "scentLife": 20.0,
+    "scentStep": 0.5
   },
   "sounds": {
     "gunshot":         { "radius": 40.0, "concern": "alarm",   "suspicion": 1.0 },

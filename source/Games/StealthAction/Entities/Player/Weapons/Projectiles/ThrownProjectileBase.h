@@ -6,6 +6,9 @@
 #include <MathHelper.hpp>
 #include <glm/gtc/quaternion.hpp>
 
+#include <AiPerception/AiPerceptionSystem.h>
+#include <memory>
+
 // Base of the objects the player throws (dynamite, molotov).
 //
 // The object is a sphere on a ballistic arc. Every frame the move is swept against the world
@@ -48,6 +51,9 @@ public:
 	void Serialize(json& target) override;
 	void Deserialize(json& source) override;
 
+	// How far the blast of the burning object reaches: NPCs that see it with its fuse lit keep out of that (0: it is harmless).
+	virtual float HazardRadius() const { return 0.0f; }
+
 protected:
 
 	StaticMesh* mesh = nullptr;
@@ -74,6 +80,8 @@ protected:
 	bool IsResting() const { return resting; }
 
 private:
+
+	std::shared_ptr<ObservationTarget> hazardTarget; // what NPCs see of a lit fuse (tag "hazard"), while there is one
 
 	vec3 angularVelocity = vec3(0);   // rad/s, world axes
 	float age = 0.0f;

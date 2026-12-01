@@ -16,8 +16,17 @@ namespace
 	NpcSituationTuning situations;
 	bool situationsLoaded = false;
 
+	NpcTaskTuning tasks;
+	bool tasksLoaded = false;
+
 	NpcBarkTuning barkTuning;
 	bool barksLoaded = false;
+
+	NpcFactionTable factionTable;
+	bool factionsLoaded = false;
+
+	NpcDifficulty difficulty;
+	bool difficultyLoaded = false;
 
 	std::map<std::string, NpcProfile> profiles;
 
@@ -97,6 +106,22 @@ const NpcSituationTuning& NpcSituationTuning::Get()
 	return situations;
 }
 
+void NpcTaskTuning::Load()
+{
+	std::lock_guard<std::mutex> lock(dataMutex);
+
+	if (tasksLoaded) return;
+	tasksLoaded = true;
+
+	LoadJsonFile("GameData/ai/tasks.json", tasks);
+}
+
+const NpcTaskTuning& NpcTaskTuning::Get()
+{
+	Load();
+	return tasks;
+}
+
 const NpcSoundTuning& NpcPerceptionTuning::SoundFor(const std::string& name) const
 {
 	static const NpcSoundTuning fallback;
@@ -153,4 +178,67 @@ float NpcBarkTuning::PriorityOf(const std::string& bark) const
 {
 	const auto found = barks.find(bark);
 	return found == barks.end() ? Bark().priority : found->second.priority;
+}
+
+void NpcFactionTable::Load()
+{
+	std::lock_guard<std::mutex> lock(dataMutex);
+
+	if (factionsLoaded) return;
+	factionsLoaded = true;
+
+	LoadJsonFile("GameData/ai/factions.json", factionTable);
+}
+
+const NpcFactionTable& NpcFactionTable::Get()
+{
+	Load();
+	return factionTable;
+}
+
+const NpcFactionTraits& NpcFactionTable::TraitsOf(const std::string& faction)
+{
+	Load();
+
+	const auto found = factionTable.factions.find(faction);
+	return found == factionTable.factions.end() ? factionTable.fallback : found->second;
+}
+
+NpcRelation NpcFactionTable::RelationOf(const std::string& from, const std::string& to)
+{
+	if (from == to) return NpcRelation::Friend;
+
+	const auto& relations = TraitsOf(from).relations;
+	const auto found = relations.find(to);
+	if (found == relations.end()) return NpcRelation::Neutral;
+
+	return found->second == "friend" ? NpcRelation::Friend : (found->second == "hostile" ? NpcRelation::Hostile : NpcRelation::Neutral);
+}
+
+const NpcCrimeTuning* NpcFactionTable::CrimeOf(const std::string& crime)
+{
+	Load();
+
+	const auto found = factionTable.crimes.find(crime);
+	return found == factionTable.crimes.end() ? nullptr : &found->second;
+}
+
+void NpcDifficulty::Load()
+{
+	std::lock_guard<std::mutex> lock(dataMutex);
+
+	if (difficultyLoaded) return;
+	difficultyLoaded = true;
+
+	LoadJsonFile("GameData/ai/difficulty.json", difficulty);
+}
+
+const NpcDifficultyLevel& NpcDifficulty::Get()
+{
+	static const NpcDifficultyLevel fallback;
+
+	Load();
+
+	const auto found = difficulty.levels.find(difficulty.current);
+	return found == difficulty.levels.end() ? fallback : found->second;
 }

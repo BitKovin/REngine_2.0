@@ -1,4 +1,4 @@
-﻿#include "TaskPhasedAction.h"
+#include "TaskPhasedAction.h"
 #include "../NpcBase.h"
 
 void TaskPhasedAction::FromData(EntityData data)
@@ -7,12 +7,22 @@ void TaskPhasedAction::FromData(EntityData data)
     acceptanceRadius = data.GetPropertyFloat("acceptanceRadius", acceptanceRadius);
 
     AllowMultipleNpcs = false;
+    hidesWeapon = true;
 
+}
+
+void TaskPhasedAction::BeginTask(NpcBase* npc)
+{
+    MoveNpcTo(npc, Position, acceptanceRadius);
+    auto& s = npc->GetTaskStateRef();
+    s.TaskStage = "moving";
+    s.AllowWeapon = true;
+    s.HasToLookAtTarget = true;
+    s.TargetOrientation = Rotation;
 }
 
 void TaskPhasedAction::OnNpcTargetReached(NpcBase* npc)
 {
-    TaskPoint::OnNpcTargetReached(npc);
     auto& s = npc->GetTaskStateRef();
     s.AllowWeapon = false;
 
@@ -30,18 +40,6 @@ void TaskPhasedAction::OnNpcTargetReached(NpcBase* npc)
     {
         StartLoop(npc);
     }
-}
-
-void TaskPhasedAction::NpcEntered(NpcBase* npc)
-{
-    TaskPoint::NpcEntered(npc);
-    if (currentNpc != npc) return;
-    MoveNpcTo(npc, Position, acceptanceRadius);
-    auto& s = npc->GetTaskStateRef();
-    s.TaskStage = "moving";
-    s.AllowWeapon = true;
-    s.HasToLookAtTarget = true;
-    s.TargetOrientation = Rotation;
 }
 
 void TaskPhasedAction::NpcUpdate(NpcBase* npc)
@@ -64,51 +62,40 @@ void TaskPhasedAction::NpcUpdate(NpcBase* npc)
     {
         if (loopDur == 0.0f) return;
         s.Timer1 += Time::DeltaTimeF;
-        if (s.Timer1 >= loopDur) StartExit(npc);
+        if (s.Timer1 >= loopDur) StartExit(npc, false);
     }
-    else if (s.TaskStage == "exiting")
+    else if (s.TaskStage == "exiting" || s.TaskStage == "leaving")
     {
         s.Timer1 -= Time::DeltaTimeF;
         if (s.Timer1 <= 0.0f)
         {
+            const bool leaving = s.TaskStage == "leaving";
+
             StopTaskAnimation(npc);
             s.CanBeCanceled = true;
-            FinishTask(npc);
+
+            if (leaving)
+                NpcInterrupted(npc);
+            else
+                FinishTask(npc);
         }
     }
 }
 
-void TaskPhasedAction::NpcTryInterrupt(NpcBase* npc)
+// A seated NPC stands up first (the stand-up exit is the one of the end of the task); one that is still sitting down gets up when it is down. The
+// NPC is free when it is up.
+bool TaskPhasedAction::NpcTryInterrupt(NpcBase* npc)
 {
-    if (npc->GetTaskStateRef().TaskStage == "loop")
-        StartExit(npc);
-}
-
-void TaskPhasedAction::NpcInterrupted(NpcBase* npc)
-{
-    TaskPoint::NpcInterrupted(npc);
-   
     auto& s = npc->GetTaskStateRef();
-    
-    s.AllowWeapon = true;
-    s.HasToLockPosition = false;
-    
-    StopTaskAnimation(npc);
 
-    s.TaskStage = "";
-    
+    if (s.TaskStage == "loop")
+        StartExit(npc, true);
 
-}
+    if (s.CanBeCanceled == false)
+        return false;
 
-void TaskPhasedAction::NpcReturned(NpcBase* npc)
-{
-    TaskPoint::NpcReturned(npc);
-    MoveNpcTo(npc, Position, acceptanceRadius);
-    auto& s = npc->GetTaskStateRef();
-    s.TaskStage = "moving";
-    s.AllowWeapon = true;
-    s.TargetOrientation = Rotation;
-    s.HasToLookAtTarget = true;
+    NpcInterrupted(npc);
+    return true;
 }
 
 void TaskPhasedAction::UpdatePositionBlend(NpcBase* npc)
@@ -118,7 +105,7 @@ void TaskPhasedAction::UpdatePositionBlend(NpcBase* npc)
     
     TaskState& s = npc->GetTaskStateRef();
 
-    if (s.TaskStage == "exiting")
+    if (s.TaskStage == "exiting" || s.TaskStage == "leaving")
     {
         blend = npc->GetTaskStateRef().Timer1 / blendDur;
     }
@@ -129,6 +116,10 @@ void TaskPhasedAction::UpdatePositionBlend(NpcBase* npc)
     else if (s.TaskStage == "loop")
     {
         blend = 1;
+    }
+    else
+    {
+        return;
     }
 
     blend = glm::clamp(blend, 0.0f, 1.0f);
@@ -151,12 +142,12 @@ void TaskPhasedAction::StartLoop(NpcBase* npc)
     s.DoingJob = true;
 }
 
-void TaskPhasedAction::StartExit(NpcBase* npc)
+void TaskPhasedAction::StartExit(NpcBase* npc, bool leaving)
 {
     StopTaskAnimation(npc);
     PlayTaskAnimation(npc, exitAnim, false);
     auto& s = npc->GetTaskStateRef();
-    s.TaskStage = "exiting";
+    s.TaskStage = leaving ? "leaving" : "exiting";
     s.Timer1 = exitDur;
     s.CanBeCanceled = false;
     s.DoingJob = true;

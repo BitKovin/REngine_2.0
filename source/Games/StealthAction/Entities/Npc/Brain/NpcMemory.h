@@ -17,7 +17,9 @@ enum class NpcRecordKind
 	Event,    // a noise, a shot
 	Identity,
 	Hazard,
-	Object    // a door, an item: the state it was last seen in (§13.3)
+	Object,   // a door, an item: the state it was last seen in (§13.3)
+	Ally,     // somebody of its own faction that it knows the whereabouts of: a guard to report to, the VIP it covers (detail "guard", "vip")
+	Crime     // a crime it saw or was told of (15.4): subject "crime:<crime>:<culprit>", detail the crime, position where it happened
 };
 
 enum class NpcRecordSource
@@ -25,7 +27,8 @@ enum class NpcRecordSource
 	Saw,
 	Heard,
 	Told,
-	Felt      // damage
+	Felt,     // damage
+	Smelled   // a dog on a trail
 };
 
 struct NpcRecord
@@ -39,9 +42,10 @@ struct NpcRecord
 	NpcRecordSource source = NpcRecordSource::Saw;
 	float certainty = 1.0f;                      // 0..1: seen 1, heard by loudness, told 0.8 of the teller's
 	std::string detail;                          // concern type, apparent identity, body state and cause, object state ...
-	float lifetime = 0.0f;                       // an event record is forgotten after this long; 0 = the default of the alert tuning
+	float lifetime = 0.0f;                       // an event or hazard record is forgotten after this long; 0 = the default of the alert tuning
+	float radius = 0.0f;                         // a hazard: how far its blast reaches
 
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcRecord, subject, kind, position, velocity, time, lastSeen, source, certainty, detail, lifetime)
+	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcRecord, subject, kind, position, velocity, time, lastSeen, source, certainty, detail, lifetime, radius)
 };
 
 class NpcMemory
@@ -110,11 +114,11 @@ public:
 		return nullptr;
 	}
 
-	// Event records are forgotten after their own lifetime, or `eventLifetime` seconds; the others stay until the situation ends.
+	// Event, hazard and crime records are forgotten after their own lifetime, or `eventLifetime` seconds; the others stay until the situation ends.
 	void ExpireEvents(double now, float eventLifetime)
 	{
 		records.erase(std::remove_if(records.begin(), records.end(),
-			[&](const NpcRecord& r) { return r.kind == NpcRecordKind::Event && now - r.time > (r.lifetime > 0.0f ? r.lifetime : eventLifetime); }), records.end());
+			[&](const NpcRecord& r) { return (r.kind == NpcRecordKind::Event || r.kind == NpcRecordKind::Hazard || r.kind == NpcRecordKind::Crime) && now - r.time > (r.lifetime > 0.0f ? r.lifetime : eventLifetime); }), records.end());
 	}
 
 	void Clear() { records.clear(); }

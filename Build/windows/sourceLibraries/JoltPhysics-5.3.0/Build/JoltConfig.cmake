@@ -54,11 +54,11 @@ set_target_properties(Jolt::Jolt PROPERTIES
   INTERFACE_INCLUDE_DIRECTORIES "F:/Git/SdlWasmEngine/sourceLibraries/JoltPhysics-5.3.0/Build/../"
 )
 
-# Import target "Jolt::Jolt" for configuration "Release"
-set_property(TARGET Jolt::Jolt APPEND PROPERTY IMPORTED_CONFIGURATIONS RELEASE)
+# Import target "Jolt::Jolt" for configuration "RelWithDebInfo"
+set_property(TARGET Jolt::Jolt APPEND PROPERTY IMPORTED_CONFIGURATIONS RELWITHDEBINFO)
 set_target_properties(Jolt::Jolt PROPERTIES
-  IMPORTED_LINK_INTERFACE_LANGUAGES_RELEASE "CXX"
-  IMPORTED_LOCATION_RELEASE "F:/Git/SdlWasmEngine/Build/windows/sourceLibraries/JoltPhysics-5.3.0/Build/Jolt.lib"
+  IMPORTED_LINK_INTERFACE_LANGUAGES_RELWITHDEBINFO "CXX"
+  IMPORTED_LOCATION_RELWITHDEBINFO "F:/Git/SdlWasmEngine/Build/windows/sourceLibraries/JoltPhysics-5.3.0/Build/Jolt.lib"
   )
 
 # This file does not depend on other imported targets which have

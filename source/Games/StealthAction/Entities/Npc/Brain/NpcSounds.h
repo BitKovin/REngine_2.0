@@ -6,13 +6,11 @@
 #include <AiPerception/AiPerceptionSystem.h>
 
 #include "NpcData.h"
-#include "../Investigations/InvestigationBase.h"
 
 enum class NpcSoundType : int
 {
 	Unknown = 0,
 
-	// The value the old NPC code reads from a heard shot (InvestigationReason::WeaponFire).
 	Gunshot = 3,
 
 	Footstep = 101,
@@ -28,9 +26,6 @@ enum class NpcSoundType : int
 	FeedingCombat,
 	BreakingGlass
 };
-
-static_assert(static_cast<int>(NpcSoundType::Gunshot) == static_cast<int>(InvestigationReason::WeaponFire),
-	"Gunshot must keep the value old NPCs read as a weapon shot");
 
 namespace NpcSounds
 {

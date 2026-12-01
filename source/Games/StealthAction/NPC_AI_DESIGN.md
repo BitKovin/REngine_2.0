@@ -1,7 +1,7 @@
 # NPC AI — Design and Rewrite Plan (StealthAction only)
 
-Status: design, 2026-11-23. Replaces the NPC parts of `COMBAT_AI_DESIGN.md` (that document is superseded
-once milestone M3 lands). The code lives in StealthAction only: it is not copied to ShooterGame (user
+Status: design, 2026-11-23. Replaces the NPC parts of `COMBAT_AI_DESIGN.md` (that document is superseded:
+the cutover to the new brain is done, §25.8). The code lives in StealthAction only: it is not copied to ShooterGame (user
 decision, M1).
 
 The game: a first-person immersive sim, "Cyberpunk-Dishonored about vampires". The player is a vampire
@@ -83,6 +83,9 @@ squad plans; flanking must follow real routes through doorways.
 ---
 
 ## 2. Why rewrite: what is wrong today
+
+This section describes the old brain as it was before the rewrite. The code it names is deleted (§25.8), so the file and line
+references below no longer resolve.
 
 ### 2.1 The "problem wrong facing" save
 
@@ -206,7 +209,8 @@ Cause:
 
 | Class | Job |
 |---|---|
-| `NpcBase : Entity` | Owns the parts below; damage, death, ragdoll, save/load. Map class names stay (`npc_guard`, `npc_civilian`, `npc_guard_melee`, `npc_guard_hybrid`, `npc_bandit`) and pick a profile |
+| `NpcBase : Entity` | The body of every NPC (abstract): controller, mesh and animator, damage, death, ragdoll, task points, doors, save/load of those. No decisions: the brain plugs in through virtual hooks. |
+| `Npc : NpcBase` | The brain and the only NPC class. Map class names stay as aliases (`npc_guard`, `npc_civilian`, `npc_guard_melee`, `npc_guard_hybrid`, `npc_officer`) and pick a profile |
 | `NpcProfile` (data) | Role, archetype, faction, voice, traits, identity setup, tuning ids (§19) |
 | `NpcMind` | Memory, awareness meters, alert, fear, concerns, interpretation rules |
 | `NpcSkill` + skills | Behaviour (§8) |
@@ -312,10 +316,10 @@ and is not saved), and a concern holds no position: it points at its subject's P
 
 ### 6.2 Awareness meters
 
-One meter per (observer, subject), 0..1. Per sense update:
+One meter per (observer, subject), 0..1, in two equal halves (Phase G, §25.9). Per sense update:
 
 ```
-fill/s = 0.6 × strength × motion × stateMul × acuity × suspiciousness
+fill/s = 0.48 × strength × motion × stateMul × acuity × suspiciousness
 ```
 
 | Factor | Values (initial tuning) |
@@ -326,13 +330,29 @@ fill/s = 0.6 × strength × motion × stateMul × acuity × suspiciousness
 | acuity | profile (default 1.0; dogs, hunters, officers higher) |
 | suspiciousness | §6.3: 0 for someone who looks legitimate, up to 1 for a known hostile |
 
-Thresholds: **0.35 Notice** (glance, "Hm?"), **0.7 Suspect** (investigate or confront), **1.0
-Identify** (react to what it is). Decay: hold 1.5 s after the last stimulus, then −0.2/s (−0.1/s when
-Alarmed or in Combat). Sounds add directly: +loudness × 0.5 × suspiciousness of the sound type.
+Thresholds (`meter` in `perception.json`):
 
-Examples (calm guard, s = 1, focus zone unless stated): lit, walking at 5 m → 1.7 s to Identify;
-at 15 m → 2.7 s; crouch-walking in the dark at 10 m → 5.6 s; walking in the peripheral zone at 5 m →
-4.8 s; in combat at 15 m → 0.35 s.
+- **Yellow, 0 to 0.5: "I saw something".** **0.3 Notice** (glance, "Hm?"); **0.5 Suspect = yellow full**: the guard
+  investigates the spot (a Curious concern, §6.6: it walks to the place it saw the target and looks round
+  from there, §12) and the alert goes up to Wary.
+- **Red, 0.5 to 1.0: "I saw the target".** **1.0 Identify = red full**: react to what it is (Threat: combat or report,
+  by the profile, as before).
+
+It is one meter with stage thresholds, not two meters. Sound alone never gets past yellow full: red is for what the
+guard saw (unless it saw the subject within the hold time). Decay: hold 1.5 s after the last stimulus, then −0.2/s
+(−0.1/s when Alarmed or in Combat). Sounds add directly: +loudness × 0.5 × suspiciousness of the sound type.
+
+**Losing the target.** When a guard that had its meter at yellow full or above goes into the search for a subject (it is in
+the search situation for it), the meter for that subject drops to exactly yellow full (0.5) once the subject has been out of
+sight for `targetLostAfter` and stays there for as long as the guard holds the concern about it (`NpcMeter::searching`,
+saved). Seeing the subject again then needs only the red half, but still takes time, so the player can sneak. When the
+search is over (the concern is settled or has run out) the normal decay applies. Only the NPC's own meter and concerns
+decide this (§4.1): nothing is read from another NPC.
+
+Examples (calm guard, s = 1, focus zone unless stated, the alert rising to Wary at yellow full): lit, walking at 5 m →
+1.0 s to yellow full, 1.7 s to red full; at 15 m → 2.8 s to red full; crouch-walking in the dark at 10 m → 5.8 s;
+walking in the peripheral zone at 5 m → 5.0 s; in combat at 15 m → 0.44 s. Before Phase G the same sightings took
+about 15 to 25 % less (rates in §25.9).
 
 ### 6.3 Suspiciousness (identity and context)
 
@@ -370,7 +390,9 @@ witnessed → Wary for the rest of the level; an alarm raised → Alarmed for 3 
 One meter 0..1 for everyone; roles set the thresholds. Inputs (data): ally killed nearby +0.15
 (+0.3 if fed upon), a power witnessed +0.2 (ignorant) / +0.05 (lore-aware), gunfire near +0.1,
 heavy damage taken +0.2, officer killed +0.25 to the squad, outnumbered +0.1/s; officer nearby −0.1/s,
-safety −0.05/s.
+safety −0.05/s. As built (§25.7): the body inputs are `perception.json` `fear` (`gunfireNear`, `heavyDamage`, `bodySeen`,
+`bodyDrained`, `safetyDecay`, `safeAfter`: the decay starts that many seconds after the last hostile was sensed) and the
+profile's `morale` block (`outnumbered`, `officerCalm`, `officerKilled`); gunfire of an ally frightens nobody.
 
 | Role | Uneasy | Scared | Panic / break |
 |---|---|---|---|
@@ -454,9 +476,11 @@ guards: everything but Cower; dogs: Investigate, Search, Chase, Fight, Routine).
 **Attention is not a skill.** Glancing at something noticed is done by the Body's gaze (§9.2) under
 whatever skill runs, so a working guard can glance at a noise without dropping his job.
 
-**Routine** wraps the existing task points: `Pause()` when another skill takes over, `Resume()` when
-Routine wins again. The task point's lock-position and animation are released on pause. No
-`DoingTask` flags, no blackboard.
+**Routine** wraps the existing task points (`TaskPoint` entities of the map, §25.12): it walks the NPC to the point
+its task sends it to and the point does the rest. When another skill takes over, the task is let go: a takeover that
+is not urgent waits until the task has finished what it must (a seated NPC stands up), an urgent one cuts it at once
+(`GameData/ai/tasks.json`). When Routine wins again the NPC re-enters the task. No blackboard; the NPC's own
+`TaskState` is the state, the point is the shared map state (who has it).
 
 **Not skills, NPC states**: Possessed (the player drives the Body; Mind off), Mesmerized (stands,
 Mind off), Disoriented (after possession, 4 s stun), Unconscious, Dead. Each ends situation memberships.
@@ -565,7 +589,7 @@ heights), `SightTo(threat)`, `PathNotTowardThreat`, `NotBehindThreat`, `NotClaim
 `OnScreenFor(player)`, `Reachable`.
 
 Selectors used: Cover, Shoot, Flank, Watch, Circle (melee ring), Retreat, Safety (civilians), Throw,
-OpenPost (where to stand to investigate a point), Surround.
+OpenPost (where the backup of an investigation stands; the investigator goes to the point), Surround.
 
 Rays are time-sliced (≤ 160 a frame across all queries); results are kept 0.5 s.
 
@@ -606,13 +630,21 @@ target must pass to reach it. With several NPCs, chokes are shared out (one watc
 
 ## 12. Investigation and search: moment to moment
 
-- **A noise, calm guard.** Glance at once (gaze, 0.3 s reaction). If the meter crosses Suspect or
+- **A noise, calm guard.** Glance at once (gaze, 0.3 s reaction). If the meter crosses yellow full or
   the noise was a "curious" type: one Investigator is granted; the others stay on routine and glance.
-  The investigator barks ("What was that?"), walks (weapon held, `caution_idle` pauses) to an open
-  post 2–4 m from the point with a view of it, looks around 3 s (head sweep), barks ("Nothing.") and
-  resumes routine. Wary: two go, one covers.
-- **Spotted at the edge, then gone.** Meter at Suspect, then decays. The NPC walks to where it saw
-  something (Investigate), gun ready, asking "Who's there?". If it identifies you on the way → Combat.
+  The investigator barks ("What was that?"), walks (weapon held, `caution_idle` pauses) to the point
+  itself (within `arriveRadius`; it neither stops at a post nor skips the walk because it can see the
+  point from where it stands: what is round a corner is not seen from a few metres off), then looks
+  around 3 s (head sweep) toward where the target could have gone from there: the nav-grid cell
+  nearest the point, within `lookReach`, that the NPC could not see from where it noticed the target
+  (cells from a `SearchMap` seed, rays from the eyes it made the approach from; the head sweeps
+  `lookAroundYaw` round that direction, and falls back to the point when the map has no such cell). It
+  barks ("Nothing.") and resumes routine. Wary: two go, one covers: the backup holds an open post
+  2–4 m (plus `backupExtraDistance`) from the point, or where it stands when that has a view.
+- **Spotted at the edge, then gone.** Meter in yellow or the start of red, then decays. The NPC walks to where it saw
+  something (Investigate), gun ready, asking "Who's there?", to that very place, and looks round the corner you
+  stepped behind (`stealth_investigate_corner_peek`: it arrives within `arriveRadius`, sweeps the shadow behind the
+  corner, and finds a player still standing there). If it identifies you on the way → Combat.
 - **Lost in a fight (the save case).** The last LOS record is the target's position at the moment it
   was lost (no tracking after that). Shooters suppress near that spot 2–4 s (near misses), Holders
   watch the frontier and chokes, the chase flood runs; if the player moved more than 5 m since that
@@ -655,7 +687,7 @@ nearest guard it knows of. Unconscious body: no scream, Report. Drained body: as
 - Disappearing NPC (Blacklist): if NPC A had NPC B in earshot for 10 s and then hears and sees nothing
   of B for 5 s while staying in the area → Investigate B's last position ("Mike? You there?").
   Cooldown 60 s.
-- A partner missing at a chat task point → the waiting partner investigates.
+- A partner that leaves a chat task point (killed, taken, interrupted) → the chat stops and the other looks to where it stood, then waits for it or moves on (§25.12); whether it investigates is the missing-ally rule above, through its own Mind.
 - Changed objects: a door or light whose state differs from what an NPC last saw on its routine path
   creates a Curious event with a 30 s lifetime; the first NPC to see it claims it.
 
@@ -700,6 +732,8 @@ body to the safe room if possible, else guard it.
 ---
 
 ## 15. Factions, reputation, zones, crimes
+
+*As built in Phase I: §25.11 (the numbers below are in `GameData/ai/factions.json`).*
 
 ### 15.1 Faction table (`GameData/ai/factions.json`)
 
@@ -757,7 +791,7 @@ this NPC draw a weapon, run, enter a zone...).
 
 ### 16.3 Out-of-character signals (suspiciousness while seen)
 
-Running in a calm area 0.2; crouching 0.3; climbing or mantling 0.4; a weapon drawn without cause
+Running while not alarmed 0.2; crouching 0.3; climbing or mantling 0.4; a weapon drawn without cause
 0.5; somewhere their schedule doesn't put them (acquaintances only) 0.3; not answering a greeting
 (acquaintances greet; walking past without stopping) 0.3; carrying a body: crime. Several add up
 (capped at 0.8). At Identify an acquaintance asks first ("Bob? You alright?"); continuing → Compromised.
@@ -864,7 +898,7 @@ fire near misses (they pressure, they suppress, they make noise).
 
 ### 17.6 Back-covering and adapting (the answer to "instant from behind")
 
-An instant takedown works on any NPC that does not see the player (meter below Notice and the player
+An instant takedown works on any NPC that does not see the player (meter below notice and the player
 behind it). In Alarmed and Combat:
 
 - NPCs within 6 m pair up; each pair member glances behind its partner's back every 2–4 s (head and
@@ -959,11 +993,16 @@ Hunter gear works on them too.
 
 ### 18.1 HUD (per local player)
 
-- Over visible NPCs whose meter for this player is above 0: "?" fills white → yellow (Notice →
-  Suspect), "!" red at Identify. Extra icons: searching for you, witness running to report, runner to
-  an alarm, sees through your cover.
-- Screen edge: arrows for off-screen NPCs within 30 m with a meter for you, the same colours; a red
-  flash for an incoming melee attack or a thrown explosive from off-screen.
+- Over visible NPCs whose meter for this player is **rising**: a yellow "?" in the first half of the meter and a red "!"
+  in the second, with the meter as a thin bar under it. A meter that holds or falls fades its marker out over
+  `hud.fadeTime` (0.6 s, `perception.json`) so it does not flicker. A guard whose meter is full (red full, it has
+  detected the player) or that is in combat shows nothing: only the guards still making up their minds are shown, not
+  every guard that sees the player. Extra icons: searching for you, witness running to report, runner to an alarm,
+  sees through your cover.
+- Screen edge: arrows for off-screen NPCs within 30 m with a rising meter for you, under the same rules and in the
+  same colours; a red flash for an incoming melee attack or a thrown explosive from off-screen.
+- The markers are decided by `NpcAwarenessMarkers` (`UI/Player/UiNpcAwareness`), which keeps the last meter value and the
+  time of the last rise per NPC; the HUD and the tests (`sense_hud_markers`) use the same class.
 
 ### 18.2 Barks
 
@@ -974,8 +1013,8 @@ Officer, Hunter, Civilian male / female, Bandit).
 
 | Bark | When | Tier 1 example |
 |---|---|---|
-| notice | meter crosses Notice | "Hm? Something moved." |
-| suspect | crosses Suspect | "Who's there? Show yourself." |
+| notice | meter crosses notice | "Hm? Something moved." |
+| suspect | crosses yellow full | "Who's there? Show yourself." |
 | identify_intruder | Identify, hostile | "Intruder!" |
 | identify_vampire | lore-aware, power seen | "Bloodsucker! Here!" |
 | unnatural | ignorant, power seen | "God's teeth, what was that?!" |
@@ -1024,7 +1063,8 @@ Per-NPC map properties: `profile`, `faction`, `squad`, `acquaintances`, `possess
 ## 20. Save and load
 
 - `NpcBase`: profile id, health, poise, fear, alert, memory records (times in game time), meters,
-  current skill id + its state, body state (ragdoll / unconscious / stand-up), routine task state.
+  current skill id + its state, body state (ragdoll / unconscious / stand-up), routine task state (`TaskState` and the id of the
+  task point; the point saves nothing, the NPC takes it again on load, §25.12).
 - `NpcDirector`: situations (members, roles, the search map's cells above 1%; chase floods are re-run),
   area floors, rumours, alarms, reputation per player, faction runtime overrides.
 - Old saves don't load NPC state (decided).
@@ -1119,9 +1159,9 @@ The harness lives in `Debug/AiTests/` (`AiTest.h` is the overview). It replaces 
   NPC finds again says so in the log and the fight rightly goes on.
 - **Built scenarios:** `sense_*` (on the new `npc`: the sight zones and their strength, sight by distance, posture and
   motion, and the whole path to identification, each held against `perception.json` and the Mind's formula within
-  8 to 20%; footsteps and gunshots; the HUD value for both classes), `chase_*` (hide, leave the map and come back,
-  fly straight up, run away, noise from far away), `squad_*` (flankers must not stall and must breach). Planned ones
-  are in §25.
+  8 to 20%; footsteps and gunshots; the HUD value for both classes), `combat_*` (hide, leave the map and come back,
+  fly straight up, run away, two guards hunting, doorway squad; they replaced the old `chase_*` and `squad_*`). Planned
+  ones are in §25.
 - **Baseline before the Phase A fixes (old harness, three runs):** `chase_escape_to_hidden_spot` and
   `chase_fly_straight_up` failed every run and `chase_run_away` one run in three. The causes, as verified: (1) the old
   guards saw with one 150 m cone (`observer->maxDistance`), so a player hovering 100 m up was fought for good; (2)
@@ -1151,6 +1191,10 @@ The harness lives in `Debug/AiTests/` (`AiTest.h` is the overview). It replaces 
   run (hold dash), which makes footstep sounds. The harness must advance
   `EngineMain::frame` (observers update one in four frames) and must not set `SimulatingGameTicks` (`Player::Update`
   returns early).
+- **Phase I tiers:** `factions` (24 scenarios: zones, the confront flow, crimes and standing, brandish, staff and guests, reserves,
+  relations, who is an authority) and the civilians tier's additions (recognising a guard by sight, the witness icon and told crimes, a
+  cornered civilian, calming down, safe rooms per zone, a body where it fell); see 25.11. The zones the scenarios need are spawned
+  by the scenario (`World::SpawnZone`), like the alarm points and the safe rooms.
 - **Limits:** the engine's random generators are not seedable, so runs are not bit-identical: checks use windows and
   `-ai_runs` repeats a scenario. Scenarios find their places on the navigation grid (`World::FindClearSpot`,
   `FindHiddenSpot`) instead of hard-coded coordinates, and say so in the log when the map has no such place.
@@ -1168,6 +1212,9 @@ The harness lives in `Debug/AiTests/` (`AiTest.h` is the overview). It replaces 
    (`std::function<bool()>`, called once per main-loop frame before `GameUpdate`; returning true skips the engine's
    own update and finish for that frame, rendering still runs), with `RunGameStep()` and `RunFinishFrame()` to step
    the simulation. Only the automated tests (`-ai_test`, §23.1) use it; nothing runs without it.
+4. **`SoundManager::Muted`** (`windows_main.hpp`, `linux_main.hpp`): `-headless` sets it, and `SoundManager::UpdateContext`
+   sets the OpenAL listener gain to 0 and `UpdateFmod` mutes the FMOD master group, so automated runs are silent even after
+   the settings load puts the volume back (muting by `GlobalVolume = 0` did not last).
 
 ### 24.1 M0 as built (2026-11-23, not yet compiled or run: the user builds)
 
@@ -1190,6 +1237,14 @@ The harness lives in `Debug/AiTests/` (`AiTest.h` is the overview). It replaces 
    uses it, and the director uses it for shouts) and a public `Observer::ZoneAt(point)` (the vision zone a point is in,
    from the same `ClassifyZone` helper `UpdateVisibilityProfiled` uses; the search map clears cells with it).
 
+5. **Phase E (game code the NPCs share with the player, not engine):** `ThrownProjectileBase` has a virtual `HazardRadius()` (0 by
+   default; `DynamiteProjectile` returns its blast radius) and, while the fuse is lit, an `ObservationTarget` tagged `hazard`
+   that follows it, so any NPC can see a lit stick. `NpcBase::KnocksDown(bone, damage)` is a pure virtual that `Npc` implements with the
+   pain ladder. The test harness `Puppet` zeroes the controller velocity of a parked
+   player each frame (a parked player used to sink).
+
+6. **Phase I: none.** Zones, factions, crimes and reserves are game code; the hitbox fix of 25.11 is in `Npc::Start`, not in `SkeletalMesh`.
+
 Animation playback speed per action clip already exists (`Animation::Update(timeScale)`); commit
 markers are `.skmm` event data.
 
@@ -1198,7 +1253,7 @@ markers are `.skmm` event data.
 ## 25. Rewrite plan
 
 The new brain is built next to the old one under a new class (`Npc`) so the game stays playable; the
-map class names (`npc_guard`, `npc_civilian`, ...) switch to the new class at M3. Each milestone is
+map class names (`npc_guard`, `npc_civilian`, ...) switched to the new class at M3 (§25.8). Each milestone is
 complete for its scope (no placeholders). Nothing is copied to ShooterGame.
 
 | M | Scope | Done when |
@@ -1208,7 +1263,7 @@ complete for its scope (no placeholders). Nothing is copied to ShooterGame.
 | **M2** social | Messages, `NpcDirector`, situations + roles, NavGrid posts, chase flood, search map, Search / Chase / TendBody skills, bodies (dead / unconscious / drained), missing ally, changed objects, area floors, alarms + `AlarmPoint`, barks (tiers, arbitration) | Body found → shout → search → give up; killing the shouter first keeps others calm; alarms reach only their area |
 | **M3** combat + cutover | Combat situation, tokens, Shoot / Cover / Flank / Circle selectors, ranged and melee modules (§17.7–17.8), pain ladder, fairness rules, morale (flee, surrender), throwers, unreachable handling, back-covering and adapting, dodging, faction traits, difficulty; map classes switch to `Npc`; old NPC code leaves the build | The §22 combat cases (3, 8, 9, 10) play as written; no NPC faces a stale position; melee never homes after commit |
 | **M4** civilians | Fear rules, Flee / Cower / Report / Surrender, witnesses, staff vs guests, VIP Escort / Evacuate / Escort-search, `SafeRoom` | §22 case 5; a VIP is evacuated and searched for |
-| **M5** world | Faction table + reputation, `AreaZone` (confront, escort, hostile), crimes and attribution, hostile-faction infighting, reserves (`ReserveSquad`) | Trespass flow; bandits and watch fight each other; an alarm brings reserves |
+| **M5** world | Faction table + reputation, `AreaZone` (confront, escort, hostile), crimes and attribution, hostile-faction infighting, reserves (`ReserveSquad`: built as the `reserve` key on an npc that names an alarm point) | Trespass flow; bandits and watch fight each other; an alarm brings reserves (25.11; the infighting in 25.13) |
 | **M6** vampire | Identity and cover, acquaintances, out-of-character signals, compromise rules, possession / likeness / feeding / mesmerize / mist / vanish reactions, lore and rumours, hunters (aura, flare, holy water, ward), dogs (smell, scent trail), supernatural enemies | §22 cases 6, 7; rumours turn "unnatural" into "vampire" across an area |
 | **M7** finish | Performance pass for 60 NPCs (Tracy), co-op checks, delete the old code | Frame budget held with 60 NPCs on a test map; the old NPC code is gone from StealthAction |
 
@@ -1225,10 +1280,10 @@ arrows, owned by `PlayerHud`). Data: `GameData/ai/perception.json` (vision, mete
 table) and `GameData/ai/roles/<profile>.json` (`guard`, `civilian`). `entities.ent` has the `npc` point class.
 
 How it runs: `NpcBase` gained virtual hooks (`UpdateBrain`, `ComputeFacingLock`, `UpdateWeaponPosture`,
-`UpdateObserver`, `TryStartInvestigation`, `OnNearMiss`); old classes keep the legacy brain. `Npc` runs
-Mind -> skill choice (Routine 10, Investigate 40 (Curious, only as investigator or backup) / 48 (Threat); an Alarm is the Search skills of M2, running skill +0.1
+`UpdateObservationTarget`, `KnocksDown`, `OnNearMiss`; all pure virtual since Phase F). `Npc` runs
+Mind -> skill choice (Routine 10, Investigate 40 (Curious, only as investigator or backup); a hostile is the Fight skill of phase D and an Alarm the Search skills of M2; running skill +0.1
 within its commit time) -> one `BodyIntent` -> `NpcBody`. Hits from other threads are queued under a mutex.
-Routine drives task points through the existing `DoingTask` / `Task_TargetReached` path.
+Routine drives task points through the `DoingTask` / `Task_TargetReached` bridge of `NpcBase` (reworked in §25.12).
 
 Player side: `Player::UpdateAiPresence` fills the observation target (sample points, light, motion) and
 emits footstep (running only, every 1.8 m) and landing sounds. `WeaponFirearm::NotifyNpcs` now emits a
@@ -1238,8 +1293,7 @@ Save / load: key `npcBrain` (profile, mind with record ages, current skill id an
 not call Start again.
 
 Deferred on purpose: `caution_idle` clip (Wary and Investigate use `pistol_hold`), bodies and other NPCs as
-perception subjects (M2, next phase), area floors (M2, next phase), Fight (M3: a seen hostile is closed on to
-`holdDistance` and watched), factions and zones (M5), closed doors do not muffle sound.
+perception subjects (M2, next phase), area floors (M2, next phase), Fight (built in phase D, section 25.6), factions and zones (built in phase I, section 25.11), closed doors do not muffle sound.
 
 Unverified in game (check first): head / spine gaze axes and signs (copied from the pistol aim code), HUD
 screen y direction and `Camera::projection * Camera::view` order, arrow texture and "?" / "!" glyphs in the
@@ -1264,34 +1318,538 @@ M2 core, files in `Entities/Npc/Director/` (`NpcDirector`, `NpcSituation`, `Situ
   original time; a "hostile" record raises an Alarm concern. A guard shouts when it crosses Identify (cooldown 6 s).
 - **Situations** are identified by (kind, subject). Curious concerns map to Investigate (one investigator, one backup
   while somebody is Wary, the rest glance). Alarm concerns, and a Threat concern whose hostile is lost, map to Search:
-  Contact (somebody sees it), Chase (flood from the last record, chasers run to the heat centroid), Search (checker at
+  Chase (flood from the last record, chasers run to the heat centroid), Search (checker at
   the original spot, searchers claim map cells at least 5 m apart, up to two watchers at chokes). The search map starts at
   the freshest record, spreads at walk speed and is cleared by what members' eyes reach; it ends under 5 % or at 90 s.
 - **Roles live in `SituationMember.order`; a situation holds planning data only.** Where the subject is comes from the
   members' memories (`Freshest`). No situation, flood or map is ever fed the puppet's true position.
-- **Not done yet (next phase):** bodies, alarms, barks, the radio and report senders (nothing queues them yet; only the
-  tests do), Leader use, civilians flee or cower (M4: they lost the alarm walk because they have no search skill).
+- **Not done yet:** Leader use. (Civilians flee, cower and report since Phase H, §25.10.)
 
-### 25.1 Deleted at the end (M3 build exclusion, M7 deletion)
+### 25.5 Phase C as built (rest of M2)
 
-`Entities/Npc/Combat/*` (coordinator, tactics, cover finder / map / planner, approach map, belief, fire
-control), `Entities/Npc/Investigations/*`, `Ai/BehaviorTreeTasks/*` (NPC tasks), the NPC use of
-`GameData/behaviourTrees/general.bt`, `NpcGuardMelee` / `NpcGuardHybrid` / `NpcGuardBase` /
-`NpcCivilianBase` / `NpcBanditBase` classes (replaced by profiles), `Crime` / `TargetInfo` /
-`CombatMoveOrder` types. `COMBAT_AI_DESIGN.md` is marked superseded.
+Bodies, missing allies and changed objects, area wariness, alarms, barks, report and radio senders. Tests: `social_body_*`,
+`social_unconscious_*`, `social_missing_ally`, `social_door_changed`, `social_area_floors`, `social_alarm_*`,
+`social_barks_arbitrated`, `social_report_to_squadmate`, `social_officer_radio`, `social_save_load_with_body`
+(`Debug/AiTests/Scenarios/Bodies.cpp`). New data: `ai/barks.json`; new blocks in `perception.json` (bodies, objects, missing)
+and `situations.json` (floors, alarm, bodySearch, reportCooldown); `guard`/`officer` get the skills `raise_alarm` and
+`tend_body` and the keys `tend`, `alarmRunner`, `reports`.
+- **Bodies (`Npc::GetBodyInfo`, `NpcBodyInfo.h`):** alive / unconscious / dead plus cause. A body is an observation target with
+  the tags `body` and `body:<state>:<cause>`; light is sampled for it (4 Hz), a body in the dark is seen from
+  `darkSeenDistance` only, a hidden body (`SetBodyHidden`) has no visibility. An unconscious NPC reuses the stunned ragdoll,
+  takes part in nothing (`CanAct`) and wakes after `bodies.wakeTime` or when a guard shakes it. Falling makes a
+  `BodyFall` sound with causer `fall:<id>` (it does not collide with the person's own record).
+- **Finding a body** gives a Body record and a Body concern (alert Alarmed). A Body concern opens a Search situation that
+  skips Chase: the checker is `TendBodySkill` (walk, crouch, tend for the data's time, then
+  `RequestAreaEvent(BodyFound)` or `RequestWake`), the others search a map seeded round the body (radius by the body's age).
+  A found body is not reported again by the same NPC; telling only counts records newer than what the NPC knows.
+- **Missing ally / changed objects (§13.3):** `Mind::UpdateMissing`: same squad key, in earshot 10 s, silent 5 s, the place
+  in view with a clear ray, no Body record of it: Curious, record "missing", cooldown 60 s. `WatchedObject` (on `Door`
+  and `PickupBase`) puts a `state:<x>` tag on an observation target once the state has held `objects.settleTime`; a state
+  different from the remembered one makes an Event record `changed:<id>` (30 s) and a Curious concern. A picked-up item is
+  destroyed with its entity, so its "gone" state is seen only while the entity lives (open: the item is not kept as a ghost).
+- **Area wariness (§6.4):** `NpcDirector::RaiseAreaEvent` / `FloorAt`. Noise leaves nothing, a body leaves Wary (raised when
+  the tending is done, so killing the finder first keeps the area calm), a fight Wary (on identifying a hostile or damage), the
+  alarm Alarmed for 180 s then Wary. The Mind never goes below `FloorAt(position)`.
+- **Alarm (§17.11):** `AlarmPoint` entity (`alarm_point`, key `radius`). The Combat situation (25.6) picks the runner once
+  (exclusive, sticky role `AlarmRunner`, chosen by straight distance to a bell within `maxRunDistance`); `RaiseAlarmSkill` runs
+  there, rings for `ringTime`, then `RequestAlarm`. The director checks the bell and the runner's place, raises the alarm
+  floor and delivers the identification as a Told record whose position is a deterministic hash offset (5 to 10 m, snapped
+  to the grid, certainty 0.4) to everyone in the radius. A runner killed on the way rings nothing (tested with a lone guard; whether
+  another guard takes over is not covered).
+- **Barks (`ai/barks.json`, `NpcBarkTuning`):** minds queue barks, the director arbitrates once a frame: priority order, one
+  per speaker (1.5 s), per situation (2 s) and near voices (10 m, 2 s) unless the bark outranks the voice that is in the
+  way, at most 3 starts per second, tier by uses (2 and 6). A missing FMOD event plays nothing (the bank gets the lines later).
+- **Senders:** a shout (and, with `radio`, a radio message) on identifying a hostile; `Report` to a squadmate within 2.5 m
+  in sight (hostile and dead-body records, cooldown 20 s). Both stand still while a report is told since Phase H (§25.10).
+- **Engine and shared code:** none changed. `NpcBase::UpdateObservationTarget` became a hook that `Npc` fills in;
+  `NpcBase::Deserialize` no longer touches a controller that a dead NPC no longer has.
+- **Known limits:** the door's sight point is one-sided (in front of the leaf); a looked-away NPC is not counted as "silent".
+
+### 25.6 Phase D as built (ranged combat, first part of M3)
+
+Files: `Brain/SkillFight` (the Fight skill), `Brain/NpcGun` (magazine, reload window and bullet, shared with the old
+`RangedFireControl`, which now holds an `NpcGun` and nothing else of its own), `Brain/NpcFightStats` (flags the situation reads
+and counters the tests read), `Director/SituationCombat.cpp` (`CombatSituation`), `Spatial/ApproachMap` (moved from `Combat/`,
+now built from `ApproachTuning`), `Spatial/PostQuery` (cover from the threat's eye, low cover, allies). Data: the `fight` block of
+`roles/guard.json` and `officer.json`, the `combat` block of `situations.json`, `ai/factions.json` (aggression, organisation,
+training, tech; the guard faction tag is `citizen`), `ai/difficulty.json` (aggression, lethality, extraShooters; `current` picks
+one). Two-number values run from trait 0 to trait 1 (`NpcByTrait`). Tests: tier `combat` (`Scenarios/Combat.cpp`).
+- **Who fights:** a Threat or Alarm concern about a hostile Person record opens a Combat situation for every member that has the
+  fight skill and saw it within `combat.joinWindow` (or was told). Members join through their own senses or messages only. Search
+  has no Contact phase any more: Combat is the engaged phase, Search the lost phase.
+- **Roles (`SituationMember.order`):** Shooter (an AccurateShot token, `accurateShooters` + difficulty; given to a member that
+  sees the target, preferably one the player is looking at, taken back after `tokenStealAfter` s of blindness), Flanker (a lane
+  of the approach map outside the front lane, by the shortest real route; needs `flankMinMembers` and `flankOrganisation`),
+  Approacher (pushes to a nearer post; `approachMinMembers`, `approachAggression`), AlarmRunner (given only when an AlarmPoint is
+  within `maxRunDistance`; a fight with no bell in reach runs nowhere), Released (no job once the target is lost). Pairs
+  (`order.partner`, organisation) look behind each other while the target is out of view.
+- **Posts** are chosen by the situation (`PostQuery`: shoot / cover / flank selectors, cover from the threat's eye, time-sliced);
+  the skill executes `order.destination`. A post is replanned when it is exposed too long, flanked beyond `flankedAngle`, hit, blind
+  or its token is lost (`NpcProgress::Reposition`). Far posts are sprinted to with the gun at the chest.
+- **Fight skill:** react, aim-up tell (`aimUp` by training, `peekAimUp` from cover), bursts (length and pause by aggression, the
+  pause divided by `difficulty.aggression`), duck behind low cover between bursts, reload as a window (`gun.reloadTime`) with the
+  `reloading` bark, back off under `backOffDistance`, shove (the melee module's kick) under `shoveDistance`, suppression (near misses at the
+  last place seen while the fight keeps it), glances behind a partner.
+- **Fairness (17.5), all in the skill:** a hit roll exists only for a token holder; chance = training x target motion x visibility x
+  distance falloff x lethality; zero when the shooter is outside `offscreenAngle` of the player's view and on the first shot of a
+  sighting; the damage a player takes per second is capped (`damagePerSecond` x lethality shared by the tokens). Misses land 0.8 to
+  1.6 m off the aim point (they used to clip the player). NPC gunfire emits a `Gunshot` sound since phase E (§25.7).
+- **Target hides:** members hold the fight while the target was in view `releaseAfter` s ago or less (ducking and reloading count
+  only inside that window), then the ones with no job are Released and join the Search chase, whose holders are the Search
+  watchers (`search.maxWatchers`); a Search opened while the fight is on the subject starts with the chase whatever the age of the
+  record. After `liveTime` the fight is over for the situation. The target gone (flying up, leaving the map) is the same case: no
+  record is refreshed and everything above runs out; coming back is a new detection.
+- **Not in this phase:** melee module, pain ladder, morale and surrender, throwers, dodging, unreachable spots (all built in
+  phase E, §25.7), supernatural enemies (M6), the map class cutover and deleting the old code (the phase after E).
+- **Engine:** none changed.
+
+### 25.7 Phase E as built (rest of M3: melee, pain, morale, throwers, dodging, unreachable targets)
+
+Files: `Brain/NpcMelee` (blows), `Brain/NpcPain` (the ladder), `Brain/NpcDodge`, `Brain/SkillMelee`, `Brain/SkillFlee` (flee and
+surrender), `Brain/SkillAvoidHazard`; `Brain/SkillFight` gained the throw and the dodge; `Director/SituationCombat.cpp` gained
+`UpdateReach`, `AssignMelee`, `AssignRing`, `AssignThrower` and officer tracking. Data: the roles `guard`, `officer`, `civilian` now
+carry `melee`, `pain`, `morale`, `hazard`, `fight.dodge`, `fight.throwing`; new roles `watchman` (pistol, sword drawn under 4 m),
+`swordsman` (blades only) and `thrower` (a guard with sticks of dynamite); `situations.json` `combat` (`meleeAttackers`, `attackGap`,
+`officerDownTime`, `unreachableHeight`, `unreachableAfter`, `reachInterval`, `throwMaxTime`), `difficulty.json` (`extraAttackers`),
+`barks.json` (`grenade`, `morale_break`, `surrender`). Tests: the `combat` tier, `Scenarios/Combat.cpp`.
+- **Melee (17.8):** a swing is a timeline in wall time from the attack data (commit, hit, activeHalf, recovery), not from animation
+  events (the animator only runs for a mesh that was rendered). The blade is an analytic swept sphere on an arc in front of the NPC.
+  The clip plays at `windupScale` up to the commit and at full speed after; the body turns at `windupTurnRate` in the wind-up and not
+  at all after the commit. Tokens: `meleeAttackers` + difficulty `extraAttackers` blades hold the MeleeAttacker role; the director
+  gives `attackGo` to one of them when `attackGap` has passed since the last start and no blow is on its way. A holder the player no
+  longer faces, and that is not mid-blow, gives its token to a blade he does face (no swing starts off-screen). The others wait on a
+  ring 2.5 to 3.5 m out (one place each, kept until the target moves 1.5 m), guarding now and then, with a feint when trained.
+  Heavy against a blocking player, kick against one who has blocked for `turtleTime`. A block is a stance: `OnPointDamage` stops a
+  frontal blade while the guard is up; `blocksToBreak` blocked hits or one `heavyDamage` blow break it and the NPC falters; a parry
+  staggers. The gunman's shove is the `kick` attack of its `melee` block (the old `CombatTuning.shove` numbers live there now).
+- **Pain (17.8):** the `pain` block: `flinchDamage`, `falterDamage`, `staggerDamage`, `knockdownDamage` pick the step by the damage
+  of one hit; `poise` is worn down by every hit and staggers at zero, and is whole again after `regenDelay` s without a hit. A flinch
+  never cancels a committed blow; falter and worse cancel it. Knockdown is the ragdoll; it comes with a hit that lands on the body
+  (a bullet, a blade), not with a blast (explosion damage tops out at stagger).
+- **Morale (6.5, 17.10):** fear >= `breakAt` is Broken, <= `rallyAt` steady again, >= `shakenAt` Shaken (prefers cover, aims at
+  `shakenAccuracy`). A broken NPC is in no situation. FleeSkill runs it to an unrung bell (and rings it) or to a place out of the
+  hostile's sight and `fleeMinDistance` from it (PostQuery); SurrenderSkill (hands up, weapon holstered, `scared`) takes over when a
+  hostile within `aimedDistance` has a gun on it, or there is nowhere to run while a hostile is about. With nobody about and
+  nowhere to run it crouches where it is. Left alone for `spareAfter` s a surrendered NPC runs. Officer killed: +`officerKilled`
+  fear and the exclusive roles are dropped for `officerDownTime` s; an officer within `officerRadius` calms; `outnumbered` adds per
+  second when more hostiles than friends are in view. `fearless` exists as a flag only (hunters and the supernatural are M6).
+- **Hazards and throwers:** a lit stick is seen like any target (tag `hazard`), remembered as a `Hazard` record with its blast radius
+  and a lifetime of its fuse plus 1 s, and AvoidHazardSkill (want 92, above the fight) runs the NPC to a floor point outside
+  `radius + hazard.margin`, not past the stick, preferably behind cover. It works the same for a stick the player threw and one an
+  NPC threw (the NPC reads the projectile, not its owner). A thrower (`fight.throwing.enabled`, `stock` sticks) is sent by the combat
+  situation when the target has been hidden for `campAfter` s, or is out of reach but in view; nobody of the squad may be within
+  `blastRadius + allyMargin` of the believed place and the NPC must be between `minRange` and `maxRange` of it. It says `grenade`,
+  winds up `windup` s facing the place and lets go a ballistic lob (the low arc, else the high one, rejected when the world is in
+  the way) of the game's own `dynamiteProjectile`, with the NPC as owner and causer (the spawn is queued and done on the main
+  thread in `Npc::LateUpdate`). One thrower at a time, `cooldown` s apart.
+- **Dodging (17.9):** a gunman with training >= `minTraining` that the player has aimed at for `aimTime` s within `range` and
+  `aimCone` degrees crouches for `tell` s and slides `distance` m sideways at `speed`; `cooldown` s apart. Swordsmen do not dodge.
+- **Out of reach (17.7):** every `reachInterval` s the fight asks whether the nearest member has a path to the nav cell under the
+  belief (`unreachableHeight`); not reachable for `unreachableAfter` s sets `Unreachable()`: no flank, approach or melee orders
+  (running ones are dropped), shots go on while he is seen, a thrower may be sent, and the fight ends by the usual rules once he
+  leaves (live time, then the search).
+- **Gunfire:** an NPC shot emits a `Gunshot` sound with the shooter as causer (queued, emitted on the main thread; only the fight
+  skill emits, so old NPCs stay silent). A guard that hears the gunfire of a friend (a causer it knows as an ally, not itself) gets a
+  `fight:<id>` Person record at the place it heard and an Alarm concern, not a hostile record: it learns nothing of the target.
+  The gunfire of an ally causes no fear. A guard already in Combat ignores it. Phase F: the hearer goes to help (the support skill,
+  §25.8).
+- **Tests** (all in `combat`, with the shared fairness checks and the knowledge watch): `combat_pain_ladder` (each step by its damage,
+  a stagger lasts 1.80 s of the data's 1.80, poise staggers on the third falter-size hit and is back after a pause, every reaction
+  within 0.03 s), `combat_swordsmen_attack` (one swing at a time, 1.97 s between starts, none starting off-screen, 0.0 degrees of
+  turn after the commit, a flinch mid-blow does not cancel it, the blows land), `combat_watchman_draws` (sword out at 3.5 m, away
+  again beyond 6 m), `combat_morale_breaks` (no break at 0.77, flee within 0.03 s of the break, out of sight or 14 m away, no shots,
+  rally 6.3 s after he is gone), `combat_surrenders` (surrender 0.3 s after the break with his gun on it, no shots, runs 5.1 s after
+  he leaves), `combat_blast_from_player` and `combat_blast_from_thrower` (everybody 1.8 to 2.0 m outside the 4 m blast when it goes,
+  nobody hurt, the stick thrown 8.3 s after he hid), `combat_dodges` (none while he looks away, 8 in 30 s of aim at a 4 s cooldown,
+  5.9 m/s), `combat_out_of_reach` (flagged 2.8 s after he rose, 140 shots, no flank or approach, nobody nearer than 11 m to the
+  place under him, the fight ends 10 to 17 s after he leaves), `combat_ally_gunfire` (see §25.8), `combat_doorway_squad` (see §25.8).
+- **Limits and findings:** (1) and (2), the search map's choke rule and the guard that heard an ally's fight and stayed near its post,
+  are resolved in Phase F (§25.8). (3) The player's blocks and parries have no scenario (the puppet has no block verb); the
+  melee stats count them (`blockedByTarget`, `parried`). (4) `combat_fly_up` failed in 2 of about 60 runs (the guards, wary at their
+  posts, did not see the returning player for 20 s); in Phase F it passed in 75 further runs and the cause is still unknown (§25.8).
+- **Engine:** none changed; game code shared with the player: §24 item 5.
+
+### 25.1 Deleted in Phase F
+
+Done (the list of what went is in §25.8): `Entities/Npc/Combat/*` (coordinator, tactics, cover finder / map / planner, belief, fire
+control, `cover_point`), `Entities/Npc/Investigations/*`, `Ai/BehaviorTreeTasks/*`, `GameData/behaviourTrees/*`, the classes
+`NpcGuardBase` / `NpcGuardMelee` / `NpcGuardHybrid` / `NpcBanditTest` / `NpcCivilianBase`, the types `Crime` / `TargetInfo` /
+`CombatMoveOrder` / `NpcStance` / `NpcFacing` / `NpcWeaponPosture` / `NpcType`, and the legacy parts of `NpcBase`. `COMBAT_AI_DESIGN.md`
+is marked superseded.
 
 ### 25.2 Kept
 
-`CharacterController` use, `NpcAnimatorBase` family (fed by BodyIntent), ragdoll / stand-up, gore,
-weapon meshes, bullets, task points (`TaskPoint` and subclasses) and `NpcSimulationManager` schedules,
-doors. `Entities/Enemy/*` (older enemy classes) is out of scope.
+`CharacterController` use, `NpcAnimatorBase` family (fed by BodyIntent), ragdoll / stand-up, gore, weapon meshes, bullets, task
+points (`TaskPoint` and subclasses) and `NpcSimulationManager` schedules, doors: all in `NpcBase` (the body) or next to it.
+`Entities/Enemy/*` (older enemy classes) is out of scope.
+
+### 25.8 Phase F as built (cutover and deletion, 2026-11-27)
+
+- **Cutover.** `Npc` is the only NPC class. The map class names are aliases: the factory registers `Npc` under each of them
+  (`MapClassRegistrator`, `Npc.cpp`), the entity keeps the name it was made as (so ids such as `$npc_guard_0` and old saves resolve
+  to the same NPC), and the profile comes from the `profile` key, else from the class:
+
+  | Map class | Profile |
+  |---|---|
+  | `npc`, `npc_guard` | `guard` |
+  | `npc_guard_melee` | `swordsman` |
+  | `npc_guard_hybrid` | `watchman` |
+  | `npc_officer` | `officer` |
+  | `npc_civilian` | `civilian` |
+
+  `Npc` reads the keys the old maps used: `target` (start task point) and `squad`. An old save has no `npcBrain` block: the body
+  (position, health, dead, task) loads as before, the Mind starts empty and the NPC is calm (nobody remembers a fight from before
+  the update). `entities.ent`: the spawner default is `npc_guard`. Maps checked: of `GameData/maps`, `aitest.bsp` (8 `npc_guard_hybrid`),
+  `l1_town` (2 `npc_guard`), `lvl1_proto` (1) and `test` (1) use these classes; the other maps use the older `Entities/Enemy/*` classes
+  (`npc_human_axe`, `npc_zombie`, `npc_dog`), which are untouched. `aitest.bsp`, `lvl1_proto.bsp` and `test.bsp` were loaded headless:
+  the NPCs spawn (the guard model is loaded) and no error in the log mentions an NPC; the only errors are the missing `_em` emissive
+  textures and the weapon slots that were in the log before. `l1_town` has no compiled `.bsp`, so it was not loaded (the engine
+  crashes when asked for a map file that does not exist: not related). `sense_map_classes` makes one of each class and checks the
+  profile, the kept class name and a short run.
+- **Deleted.** 81 files and 10 965 lines against HEAD in the game code and data (`Entities/Npc/Combat/*` 39 files,
+  `Entities/Npc/Investigations/*` 19, `Ai/BehaviorTreeTasks/*` 11, `GameData/behaviourTrees/*`, `NpcGuardBase`, `NpcGuardMelee`,
+  `NpcGuardHybrid`, `NpcBanditTest`, `NpcCivilianBase`, the scenario file `Chase.cpp`). `NpcBase.cpp` went from 3 854 to about
+  1 170 lines and `NpcBase.h` is an abstract body: no behaviour tree, no investigations, no combat behaviour, no `Crime` /
+  `TargetInfo` / `CombatMoveOrder` / `NpcStance` / `NpcFacing` / `NpcWeaponPosture` / `NpcType`, no `PerformShove` or
+  `CombatTuning.shove`, no melee warnings, no root motion, no phrase delay. `NpcProfile::role` was unused and is gone, as are the
+  unused animator state (`PainProgress`, `inPain`) and the warning `weapon_twinsword` gave the old melee guard. The Visual Studio
+  project and filters were pruned (77 entries each), the CMake glob was rerun, and the old brain's debug panel went with its
+  classes. Greps for every deleted symbol find nothing in code or data.
+- **Scenarios.** The old `chase_*` and `squad_*` scenarios are gone. What they covered is `combat_escape` (to a hidden spot),
+  `combat_fly_up` and `combat_leave_map`; new are `combat_run_away` (he runs over open ground, then hides: fight and search end within
+  their times and everyone is back on its routine) and `combat_two_guards_hunt` (two guards: no flanker is given, `flankMinMembers` is 3,
+  but the hunt goes on: one gets within 5.8 m of the hidden puppet and none stands still more than 1.7 s while the search is on,
+  unless it holds a doorway). The old `noise_far_away` is dropped: the `sense` sound scenarios cover it.
+- **Ally gunfire.** A guard that hears a friend's shots (a `fight:<id>` Person record, an Alarm concern) goes to help: the support
+  skill (`Brain/SkillSupport.cpp`, priority 45, below the fight) runs at the chase speed to a post 4 to 9 m from the shooter's place
+  (`PostQuery::FindOpenPost`, `support` in the profile), keeps its gun ready, looks at the place, and picks a new post when the fight
+  record moves 3 m. It learns the friend's place and never the player's. It ends when the guard sees a hostile itself (the fight
+  skill takes over) or when the gunfire has been quiet for `combat.releaseAfter` (3 s); the search of the place follows by its normal
+  rules, and `Npc::SyncSituations` does not start it while the gunfire is still heard. `combat_ally_gunfire`: heard at 3.9 s and
+  supporting at once; the hearer closed from 14.6 m to 8.7 to 10.0 m of the shooter; it saw the player at 4.7 to 5.7 s and fought from
+  6.3 to 7.4 s, never before it had seen him, and it knew nothing of him before.
+- **Chokes.** `SearchMap` marks a cell as a choke when, along some axis, it has links both ways and the straight run across it is at
+  most `search.chokeWidth` (3) cells wide: a doorway or a narrow passage of one to three cells. `aitest` has 191 such cells of
+  2 622 (before: 0). `combat_doorway_squad`: two holders (`search.maxWatchers`) are posted at chokes of the search map, looking at them,
+  in every run; nobody else is frozen (0 of 6), six moved on, and the flanker goes round by a route outside the fight.
+- **The search map ages (found on the way).** `SearchMap::Seed` takes the age of the news and spreads the first mass by what the target
+  could have walked since (`search.spreadSpeed`). Without it, a target that went out of sight while the news was a few seconds old
+  was searched for on the one cell where he had been seen; the guards saw that cell empty at once, the map held no mass and no
+  watcher could be posted. The scenarios that hide the puppet show him to the guards on the way (a teleport from the middle of the
+  fight to a place 16 m off is not something the guards can follow).
+- **Harness.** `Abort` throws a stop that records FAIL with its reason, ends the scenario, settles two frames (nothing half-spawned
+  is rendered) and goes on to the next run or exits. A crash makes `run_ai_tests.ps1` stop the game, move the dump to the temp
+  folder and report it.
+- **Results.** All 65 scenarios, three runs each (sense 24, stealth 21, social and bodies 72, combat 78 runs): 195 passed, 0 failed.
+  Single failures seen on the way were scenario faults, fixed there: `combat_target_hides` counted guards firing at the place he was
+  as idle; `combat_ally_gunfire` required a fight after a glimpse that never identified him; `combat_run_away` gave the guards 90 s
+  to walk back from 100 m away; `sense_hearing_gunshot` read the alert in the frame of the first reaction.
+- **Open.** `combat_fly_up` failed in 2 of about 60 runs before Phase F (the wary guards at their posts did not see the returning
+  player for 20 s); since the cutover it passed in about 75 runs. The cause is not found; the guess (unproven) is that none of them
+  had the puppet in its vision cone when he appeared, a matter of where the scenario places him. `l1_town` could not be loaded
+  headless (no compiled map).
+- **Engine:** none changed (§24).
+- **What M4 needed (done in Phase H, §25.10).** The cutover made `npc_civilian` a `civilian` profile whose skills are `avoid_hazard`, `investigate` and `routine`
+  only: it no longer runs to a guard or flees as the old class did, so M4 (§22 case 5) starts with the Flee, Cower, Report and
+  Surrender skills, the fear rules, witnesses, staff and guests, the Panic situation and the VIP Escort, Evacuate and Escort-search
+  roles with `SafeRoom` (§14, §10). The pieces they build on are in place: the Mind, the director, the post and route queries, and the
+  scenario harness (a `social` or `bodies` tier file for each).
+
+### 25.9 Phase G as built (two-stage detection meter and the HUD rule, 2026-11-27)
+
+The user's decisions: one awareness meter per subject in two equal halves (yellow "I saw something", red "I saw the target");
+red full takes a little longer than Identify did; losing the target puts the meter at exactly half and keeps it there during the
+search; the HUD shows only the meters that are rising. Nothing else in the Mind changed: it is still one meter with stage
+thresholds (§6.2), and every number is in `GameData/ai/perception.json`.
+
+- **Numbers (`meter`, `hud`).** `fillRate` 0.6 → **0.48**, `notice` 0.35 → **0.3**, `suspect` 0.7 → **0.5** (now yellow full),
+  `identify` 1.0 (red full); new `hud.fadeTime` **0.6** s. The modifiers (distance, zone, light, motion, crouch, state
+  multipliers, sound fill, hold and decay) are untouched. Why 0.48: yellow full raises the alert to Wary (x1.5), so a calm
+  guard's time to red full is 0.5/r + 0.5/(1.5 r) = 0.833/r with r = fill per second. The old meter needed 0.7/r0 + 0.3/(1.5 r0)
+  = 1.5 s at r0 = 0.6 (strength 1, walking); 0.48 gives 1.74 s, **+16 %**. A guard that starts Wary or Alarmed (the multiplier is
+  the same from the first second) takes +25 % (0.6 / 0.48). Yellow full comes at 1.04 s where Suspect came at 1.17 s, and the
+  glance at 0.63 s where it was 0.58 s, so the reactions of the first half are as quick as they were.
+
+  Measured (`sense_red_full_against_legacy_*`: seconds in sight, a still player in front of a calm guard, the old meter fed the
+  same sightings):
+
+  | Distance | Old Identify | New red full | Longer by |
+  |---|---|---|---|
+  | 10 m | 2.50 s | 2.93 s | 17 % |
+  | 15 m | 3.27 s | 3.77 s | 15 % |
+  | 20 m | 4.50 s | 5.13 s | 14 % (granularity of 1/30 s; the formula says 16 %) |
+
+- **Yellow (`NpcMind::Evaluate`).** Notice (glance, bark) and yellow full (Curious concern, "suspect" bark, Wary, the Investigate
+  situation) are as the old Notice and Suspect, at the new thresholds; red full is the old Identify (Threat concern, `hostile`
+  record, call, area event). Sound alone is capped at yellow full (it was Identify − 0.05), so red is only for what the guard saw.
+- **Losing the target.** `Npc::SyncSituations` tells the Mind (`NpcMind::SearchingFor`) which subjects it is in the Search for; a
+  meter of a person at yellow full or above is flagged `searching` (saved). `DecayMeters`: a searching meter that is not seen for
+  `alert.targetLostAfter` is set to exactly `meter.suspect` and held there while the Mind still has a concern about the subject; when the
+  concern is gone (the search ended, `Resolve`, or the lead ran out) the flag is dropped and the usual hold and decay apply. A
+  meter that is seen again rises from there, so the red half is all that is left, and falls back to yellow full when it is lost again
+  while the search lasts. The head turns and the walk to where the target was partly seen are unchanged (they come from the same
+  records and glances). Nothing is read from another NPC.
+- **HUD.** `NpcAwarenessMarkers` (`UI/Player/UiNpcAwareness`) keeps the last value and the time of the last rise per NPC; its
+  marker is fully shown on a frame in which the meter rose, then fades linearly over `hud.fadeTime`. No marker (and the track is
+  dropped) at red full, for an NPC in Combat, or with no meter. Yellow `?` below `meter.suspect`, red `!` from it. The on-screen
+  marker and the edge arrow use the same marker (alpha and colour).
+- **Tests** (all in the `-ai_test` suite; the old meter's constants live in `LegacyMeter` of `Sense.cpp` for the comparison):
+  `sense_red_full_against_legacy_10m/15m/20m`, `sense_yellow_full_investigates` (a Curious concern and an Investigate membership
+  at yellow full, red not reached), `sense_hud_markers` (shown and coloured while rising, none at red full or in combat, faded
+  within `fadeTime` when it holds), `stealth_lost_target_holds_yellow` (exactly 0.5 for the whole search, then the normal decay to
+  nothing) and `stealth_lost_target_respot_red_half` (seen again during the search: the rise is the red half and takes time
+  crouching). The tests that read levels of the meter (`sense_sight_distances`, `sense_sight_motion`: now 0.45, inside the yellow
+  half where the alert stays as it was; `sense_sight_identify`: staged formula to red full; `stealth_w2_spotted_then_gone`: the
+  player leaves at 0.6) were updated.
+- **Results.** All 72 scenarios (8 of them new), three runs each: 216 passed, 0 failed.
+- **Engine:** none for Phase G (the HUD and the Mind are game code). `-headless` now mutes through `SoundManager::Muted` (§24 item 4);
+  the headless test runs build and pass with it.
+
+### 25.10 Phase H as built (M4: civilians and VIP, 2026-11-27)
+
+- **Fear rules (§14.1) are data.** `NpcFearRules` in each profile (`fear` block of `roles/*.json`; `perception.json` keeps only the
+  shared `heavyDamage`, `safetyDecay`, `safeAfter`): alarm sound 0.6 within 25 m of the NPC (by where it was *heard*, which is blurred
+  by distance), body 0.8, drained 1.0, weapon drawn +0.4 once and +0.1 a second while in view, a gun aimed from under 10 m floors fear at
+  0.6, violence seen 1.0, a scream 1.5 x (1 - distance / 15 m). A guard has none of the stranger rules (all 0). `NpcMind::SenseStranger`
+  writes a Person record "armed" for a stranger that frightens it, so there is a place to back away from (`Danger()` counts it only
+  while seen within `safeAfter`). Civilian morale: uneasy 0.3, scared (Shaken) 0.55, panic 0.95.
+- **Skills.** `afraid` (uneasy and scared civilians back away facing the danger, hands up when aimed at), `report` (run to the nearest
+  known guard, both stand while it is told, a witness mid-panic runs to a guard only when it is nearer than the danger and not past it),
+  `escort` (VIP and bodyguards by order role). `flee` gained the cower latch and uses `PostQuery::FleeSelector` and `GroundAway`
+  (also used by `fight`); a spared NPC (surrender released) gets `reportDue` and reports later. Scream = one Shout message with
+  `scream` set (listeners take distance-scaled fear); a bark that outranks the NPC's own last bark is heard (`ArbitrateBarks`),
+  scream priority is 72.
+- **Witness and Report.** A witness profile sets `reportDue` on identifying a hostile (violence seen) or a body; `Report` to an
+  authority adds an `NpcListen` to the addressee so both stand for the report delay. What is told is the witness's own records
+  (kind, place, original time, certainty x 0.8), never the culprit's live position; a dead witness sends nothing (delivery needs
+  `CanAct`). Guards are known through `Ally` records (a new record kind) made by sight.
+- **Situations.** `Panic` (one per danger: places shared with `PostQuery::NotClaimed`, spacing 3 m) and `Escort` (VIP plus bodyguards:
+  Escort slots round the VIP, Lead and Rear in an evacuation, `Evacuee` for the VIP; evacuation to the nearest `SafeRoom` whose way
+  avoids the threat). `SafeRoom` is a map point entity (`safe_room`, registered in `entities.ent`). A VIP missing 10 s
+  (`missing.vipSilentTime`) is an Alarm concern, so the normal Search runs (checker, searchers); a dead VIP's body raises the Alarm
+  area floor. Bodyguards look round at their VIP every `checkPeriod` (3 s) for `checkTime` (0.7 s), longer while a body is being made
+  out: that is how they notice it gone or dead. A VIP is seen from afar (`noticeMultiplier` 1.0 in `vip.json`; everyone else 0.3).
+- **Data.** New: `roles/bodyguard.json`, `roles/vip.json`; `civilian.json` rewritten; `authority` on the guard roles; `escort`,
+  `panic` in `situations.json`; barks `uneasy`, `scared`, `scream`, `witness`.
+- **Tests.** Tier `civilians` (19 scenarios, `Scenarios/Civilians.cpp`, knowledge watch on). Fear: `fear_gunshot`, `fear_weapon_drawn`,
+  `fear_aimed`, `fear_violence_panic`, `fear_body`, `fear_body_drained`, `fear_body_unconscious`, `scream_by_distance`,
+  `panic_shares_places`. Witness: `witness_reports`, `witness_runs_at_once`, `witness_killed_on_the_way` (§22.5: nothing reported),
+  `witness_killed_while_talking`, `body_witness_reports`, `spared_reports_later`. VIP: `vip_escort_formation`, `vip_evacuated`,
+  `vip_missing_searched`, `vip_dead_raises_alarm`. Harness notes: the puppet must be moved away at once and unarmed (`Room()`), bodies must be placed where a ground-level line from the eye is clear. (The "garbage pelvis point"
+  noted here in Phase H was a real bug in the hitbox set-up, fixed in 25.11.)
+- **Results.** All 91 scenarios, three runs each: 273 passed, 0 failed.
+- **Engine:** none changed (§24).
+- **Not done (since done in 25.11).** Cower has no scenario, the HUD witness icon and the "avoid the area" timer of §14.2, who counts as an
+  authority per faction, staff against guests as witness rules, zone-dependent fear, and the guard recognised from 7.5 m only (the scenarios
+  gave the civilian the earlier sighting as a memory): all built in Phase I. Still not done: carrying an unconscious VIP to the safe room; the
+  uneasy "step away" needs `afraid.uneasyDistance` (6 m) above the distance the player stands at.
+
+### 25.11 Phase I as built (M5: factions, zones, crimes, reserves, 2026-11-28)
+
+- **Factions (§15.1) are data, authority is the faction's.** `factions.json` holds the traits, `authority`, `strangers` ("hostile" or
+  "neutral": what a stranger is where no zone says), `relations` (friend / neutral / hostile, one way), and the shared `standing`
+  (hostile at -50, friendly at 50, limit 100), `suspicion` (hostile 1.0, restricted 0.8, brandish 0.6: how fast a stranger of that kind
+  fills the meter) and `crimes` (reputation change and a 30 s cooldown per culprit, faction and crime). Three factions: `citizen`
+  (strangers neutral, friend of the watch), `watch` (authority, strangers hostile, friend of citizens, enemy of bandits), `bandit`.
+  The guard roles (guard, officer, swordsman, thrower, watchman, bodyguard) are faction `watch`; `civilian`, `vip` and the new `servant`
+  are `citizen`. The map key `faction` on an `npc` overrides the profile's; `NpcBase::GetFractionTag()` is the one accessor every
+  skill reads. The profile's old `authority` and `defaultSuspicion` fields are gone. `NpcDirector::RelationOf` (static) is the table
+  with the script changes on top (`SetRelation`, saved). Only hostile factions hurt each other with bullets (`MayHurt` in
+  `Bullet.cpp`, near-miss suppression follows the rule). Ground with no zone is "where strangers are hostile" for the watch, so the
+  old `aitest` (no zones) keeps its fight-on-sight behaviour; a level that has zones covers its ground with a public one.
+- **Zones.** `area_zone` is a brush entity (`AreaZone : AreaBase`, `BodyType::Area3`, registered in `entities.ent`): `type` public /
+  restricted / hostile, `allow` (crimes that are no crime here: "brandish assault ..."), `targetname`. `AreaZone::At(point)` asks the
+  physics for the zone of a point (the most restrictive wins). A named zone is also the area of the events in it (`AreaFloor.zone`;
+  `FloorAt` uses `Contains`), so a long hall is wary end to end and the ground beside it is not. The same act is different by zone:
+  a drawn weapon frightens a civilian and is a matter for words for a guard in a public zone, and is nothing where `brandish` is
+  allowed; a blow is a crime unless `assault` is allowed. Access lists (§15.3 third column) need identities: M6.
+- **Stance (`NpcMind::Judge`, read from the Mind, nothing psychic).** A stranger in view is a hostile when its meter is past yellow,
+  its standing is at or under the hostile line, it is seen being violent where that is a crime, the zone is hostile, a restricted zone
+  is met while the NPC is Alarmed or worse, or strangers are hostile and there is no zone. A trespasser in a restricted zone (calm NPC)
+  fills the meter at the restricted suspicion up to yellow and no further, with the offence "trespass"; a drawn illegal weapon where it
+  is not allowed does the same with "brandish" (only for NPCs whose profile `confront` is on). Crossing yellow on an offence records the
+  crime (`RecordCrime`: a `Crime` record and a `Crime` request to the director), and adds a `Confront` concern (new type between Curious
+  and Body). A subject that was warned, then seen putting it right or out of sight for a moment, and is back within `returnWindow`
+  (30 s) is a hostile at once.
+- **Confront (`SkillConfront`).** Wanted (45) by the investigator of the Confront concern: react (0.4 s), walk to 6 m, warn (`confront_warn`),
+  then 5 s (`leaveTime`) to leave: the guard stands 3 m from him on the exit side (`AreaZone::ExitPoint`), facing him, and says
+  `confront_final` with 2 s left. He leaves or puts the weapon away: `confront_thanks` (priority 61, so that the spacing rule of the
+  barks does not swallow it a second after the warning), the meter is forgiven (`NpcMind::Forgive`), the concern is settled. He stays:
+  a guard `Escalate`s (hostile, Combat), staff mark `reportDue` and settle. The skill holds after the warning while the concern is the
+  same person's or none, because the concern is about the offence the warning was to end. The HUD meter's red half carries the
+  warning's progress (`ConfrontSkill::Progress`, merged into `hudMeters`), so the player sees the 5 s run out.
+- **Staff and guests (§14.2).** A profile `staff` flag plus the `confront` block make staff (`roles/servant.json`: civilian with
+  `confront.escalates` false and `fear.trespass` 0) speak first and report only when ignored. A guest (civilian, `fear.trespass` 0.35)
+  is uneasy and has `reportDue` at once; it has nobody to speak to but a guard.
+- **Crimes and reputation (§15.2, §15.4).** Reputation is per player and faction (`NpcDirector::Reputation`, `ChangeReputation`, saved).
+  Seen: the witness's Mind records the crime and the director changes the standing with the witness's faction (cooldown per culprit,
+  faction and crime). Told: the news a report carries includes the Crime records and the trespass / brandish Person records, so the
+  receiver's faction learns of it when it is told, and a told offender gives a guard a Confront concern. Unseen: a murder nobody saw
+  changes nothing, not even when the body is found. Murder and feeding come from `Npc::OnDamage` (`killerId`, only for a `Player`
+  causer) through `NpcDirector::CommitCrime`: the witnesses are the NPCs whose Mind sees the culprit at that moment with a clear line to
+  the place (`NpcWitnessed` in the inbox). A zone that allows the crime makes it none.
+- **Reserves (§17.11).** The map key `reserve` on an `npc` names an `alarm_point`. The first ring of that bell puts its name on the Alarm
+  message (`NpcMessage.bell`) and `Deliver` lets those NPCs hear it from anywhere; they then do what the existing Alarm does (alarmed,
+  told where the intruder roughly is, Search, Combat). No new system: the call is finite because `bellsCalled` is saved, and a reserve
+  that arrives after the first ring is not called again.
+- **Calm timer and avoid area (§14.2).** Profile `calm` block: after its fear has been under `calmBelow` (0.2) for `calmTime` (30 s in
+  `civilian.json`, 0 is off) the routine goes on; until then `AfraidSkill` (want 45, "calm down") stands and watches. For `avoidTime`
+  (120 s) the routine does not take it within `avoidRadius` (12 m) of where the trouble was: it waits instead.
+- **Safe rooms per zone (§14.3).** `safe_room` gained the key `zone`: a room with a zone is for the VIPs standing in that zone only. A
+  VIP with no room that fits does not evacuate.
+- **HUD witness icon (§14.2, §18.1).** `Npc::IsWitnessAbout(subject)` is true while the NPC `reportDue` has news about the subject, the
+  running skill is `report` and the two are not yet talking (`NpcMind::NewsSubjects` says who the news is about). `UiNpcAwareness` draws
+  a blue "!" over the witness (on screen only, no edge arrow; beside the awareness marker when both show). Nothing else shows it, and
+  no marker shows at all unless something is building up.
+- **6a. Recognising authority.** `vision.uniformMultiplier` (1.0, `perception.json`): a target of an authority faction is noticed from
+  max(profile `noticeMultiplier`, this) of the sight range, separate from the generic multiplier (0.3 for a person, so a person is made
+  out from 7.5 m and a uniform from the full range). It is the smallest change that lets a civilian know a guard 18 m away by sight, so
+  `Stage()` of the civilian scenarios no longer injects an `Ally` record. Side effect: guards see their authority-faction squadmates from farther, so a squadmate that walks off in plain view is seen to
+  the end of its walk, and "missing" (the place last sensed must be within the 12 m reach) does not apply to one that was last seen 20 m away:
+  `social_missing_ally` keeps its checks and its geometry, with its squadmate in plain clothes (the map key `faction` = citizen, so it is made
+  out from the short range as before), and its position check measures against where the squadmate really was last in view (2 m). Cost for M7: more authority-vs-observer rays per update.
+- **6b. The garbage pelvis point: a real bug, fixed at the root.** `NpcBase::LoadAssets` creates the hitboxes before the mesh stands
+  anywhere, so they sit at the origin until the first `UpdateHitboxes`; an NPC that is not on screen only gets that after its tick
+  interval (0.15 s + distance / 200, up to 1.7 s). The first update moves them from the origin to the NPC at the speed of a teleport,
+  and `SkeletalMesh::UpdateHitboxes` stores that as the hitbox's velocity, which `StartRagdoll` hands to the ragdoll. Measured before
+  the fix: an NPC killed at 0 s had its pelvis (the sight point of a body) 12.5 m away, at 0.6 and 1.5 s the corpse was thrown 16.7 m,
+  and only after about 3 s was it right. The harness workaround was the wrong reading of this ("a body made of a later NPC has no place
+  to be seen at"). Fix: `Npc::Start` places the hitboxes once the mesh has its transform and again at once, which clears the velocity
+  of the move. No engine change. New scenario `civilians_body_where_it_fell` (killed 0, 0.05, 0.2, 0.6 and 1.5 s after the spawn: the
+  pelvis is within 0.5 m of where the NPC stood). The `Stage()` comment and the spawn order of the victim are gone.
+- **Data.** New: `roles/servant.json`, barks `confront_warn` (60), `confront_final` (55), `confront_thanks` (61), `calm` and
+  `fear.trespass` in `civilian.json`, `confront` in the six guard roles (and the skill in their lists), `strangers`, `relations`,
+  `standing`, `suspicion`, `crimes` in `factions.json`. Entities: `area_zone`; keys `faction`, `reserve` (npc), `zone` (safe_room).
+- **Tests.** Tier `factions` (24 scenarios, `Scenarios/Factions.cpp`, knowledge watch on, zones built per scenario with
+  `World::SpawnZone`): trespass warn / escort / combat (final warning 3.0 s after the first, fight 5.03 s after it, the guard 2.3 m
+  from him on the exit side, the meter rising through the red half), leave resolves, return escalates (fight 1.9 s after coming back,
+  no second warning), return after the window warns again, hostile and public zones, standing makes hostile, murder seen (-60) and
+  unseen, assault seen (-30) and allowed, crime cooldown, weapon fear (public against allowed), brandish confronted / stays armed /
+  allowed, staff confront then report, guest fears and reports, zone alert floor, relations at run time (one way, saved), reserves
+  called (arrive 14 s after the ring; a second ring does not call a late one; no ring, no call), authority is the faction's. Civilians
+  tier additions: guard recognised at 17.7 m, witness icon and told crime (citizens -30 at once, the watch when told), witness
+  silenced, cower cornered, calm timer and avoid area (calm 29.9 s, goes there at 135 s), safe room of the zone (and of another zone:
+  none), body where it fell.
+- **Cower scenario.** `FindCorner` scans the navigation grid with the very query the civilian uses (`PostQuery::FleeSelector` over
+  `CellsAround`) for a place and a threat 4 to 8 m away in view where it finds no place to run to; the map has such places (a dead
+  end the threat stands in front of), so no geometry is built. The civilian cowers, stays down while the danger stands there, and gets up
+  after the danger has not been seen for the safe time (`fear.safeAfter`, 6 s) and then for the release time: a cornered civilian knows only where
+  the danger was last seen, a few metres off, so "far away" alone would have kept it down for good (a freeze bug of Phase H, fixed in
+  `FleeSkill`).
+- **Results.** All 123 scenarios (the 91 of Phase H, 24 in the new `factions` tier, 8 more in `civilians`), three runs each: 369 passed, 0 failed,
+  with the knowledge watch and the fairness checks on. Two things the new scenarios found in Phase H code were fixed: the hitbox set-up
+  (6b) and a cornered civilian that never got up (`FleeSkill`).
+- **Engine:** none changed (§24).
+- **Not done (done in 25.13).** Hostile-faction infighting (bandits against the watch): the Mind, Fight and situations are player-only (`IsPlayer`),
+  and nothing in M5's list asked for it; the hostile relation drives bullets, reports, the radio and ally logic only. Access lists on
+  zones and acting out of character (identities, M6). The officer's radio call and a runner that reaches the reserves (only the bell
+  calls them). A civilian that avoids an area waits where it stands rather than walking round.
+- **M6 needs (all built in 25.13 except supernatural enemies).** Identity (cover, likeness, possession) for zone access and for attributing crimes to the identity that did them
+  (`CommitCrime` and `RecordCrime` take the culprit's id: that is where the identity goes); powers as crime sources (`PowerUse`,
+  `BodyCarry` have no tuning row yet); hunters and dogs as factions with their own `strangers`; NPC-vs-NPC combat if bandits are to fight
+  the watch (the Combat situation needs a subject that is not the player).
+
+---
+
+### 25.12 Task points as built (2026-11-28)
+
+The map task entities (TaskPoint, TaskWaypoint "nav_point", TaskSimpleAction "task_smoke", TaskPhasedAction "task_chair", TaskPairedAction "task_chat") are driven by the routine skill through NpcBase's task code. There is no second system; this section is the rule set.
+
+**State.** The NPC owns a `TaskState` (stage, timers, `HidesWeapon`, `DoingJob`, `CanBeCanceled`, `AllowWeapon`; serialized with defaults so old saves load). The point is shared map state: an exclusive point holds an `EntityHandle occupant`, which is never saved. On load the NPC re-claims its point by id (`taskPointId`; old saves fall back to the name lookup) through `NpcRestored`. Stages: waiting, entering, loop, exiting, leaving, acting, reacting, `_waitingForTurn_`; an empty stage means interrupted.
+
+**Release.** `UpdateTask` calls `StopTask` whenever the NPC cannot act (`CanAct()` false: dead, knocked out, possessed, mesmerized, disoriented), and `Destroy()` does the same. `StopTask` exits the point, stops the animation and resets the state. `Occupant()` also reads as free when the holder cannot act. An NPC that wakes re-enters the point from the start (the empty stage triggers `NpcEntered`).
+
+**Interruption (GameData/ai/tasks.json).** The routine is only asked to yield through `NpcSkill::Yields`. Polite takeover: it sets `taskWrapUp`, the point runs its own exit (`NpcTryInterrupt`: the chair stands up, "leaving"), and the skill hands over when the task reports `CanBeCanceled`. Urgent takeover cuts at once: a skill in `urgentSkills`, a hit or near miss within `underFireWindow` s, or a `closeSkills` skill with its top concern within `closeDistance` m. A glance (head turn) is not a skill and never interrupts. All of these numbers are in tasks.json (`urgentSkills`, `closeSkills`, `closeDistance`, `underFireWindow`, `queueDistance`, `queueRadius`, `queueTimeout`, `partnerLookTime`).
+
+**Paired chat.** Partner effects go through the shared point state, not NpcDirector: each half reads the partner point's occupant and stage (`PartnerNow`: none, away, present) and its last occupant (`PartnerLost`). Nothing is written to another NPC, so there is no cross-thread write and an interrupted pair resumes by itself (an away partner sends the other back to "waiting", keeping its timer). A lost partner leads to "reacting": look toward the partner point for `partnerLookTime`, then finish or move on. The wait for a partner that never comes ends by the point's own timeout.
+
+**Waiting for a turn.** A second NPC at an exclusive point walks to `queueDistance` from it, faces it, and claims it when it is free. After `queueTimeout` s it moves on to the point's `target`. Two NPCs never hold one exclusive point.
+
+**Weapons.** A Wary armed NPC (`alert >= Wary`) puts its weapon in its hand; a task with `HidesWeapon` is not started then (arrival is withheld), and a running one with `AllowWeapon` false is wrapped up.
+
+**Chains.** A missing or self `target` logs one warning and ends the chain ("done"); a missing `partner` is the same for the pair. Patrol loops resume at the waypoint the NPC was heading for.
+
+**Tests.** Tier `tasks` (Debug/AiTests/Scenarios/Tasks.cpp, 32 scenarios): release (chair death, despawn, possession; smoke knockout, mesmerized, despawn), interruption (glance keeps sitting, curious stands first, hit cuts, combat at close range cuts), chat (goes on, partner despawned, killed, interrupted and resumes, never comes, missing, dead beforehand), waiting (near and facing, timeout moves on, three NPCs one chair), save/load (chair at every stage, smoking, chatting, waiting, old save format), patrol (resume at the right point, three laps), chain ends (missing and self target), Wary does not smoke. All pass 3 of 3. Not covered by a scenario: a near miss alone cutting the task (an unseen shot makes no skill take over, so there is nothing to observe; the window is shared with the hit case in `Urgent`).
+
+**Engine changes:** none. `NpcBody` `Arrived()` now also requires the path target to equal the destination (a stale arrival from the previous goal fired early).
+
+### 25.13 Phase J as built (M6: identity, powers, hunters, dogs; infighting; the investigate walk, 2026-11-28)
+
+- **Investigate walks to the point (§12).** A lead investigator of a yellow / Curious / Suspect lead walks to the point itself (`arriveRadius` 1.2 m),
+  whether or not it can see the point from where it stands, and then sweeps its head toward the cells beyond the point that its eyes could not see when
+  it set off (`SearchMap` seeded round the point, `ClearView` from the eye position it noticed with: the way the target could have gone round a corner).
+  The backup keeps its post `backupExtraDistance` farther out; the Threat approach keeps `holdDistance`; the reaction time and the head turn are as before.
+  `stealth_investigate_corner_peek` (partly seen from a corner, steps back: the guard goes to the corner and looks behind it) passes.
+- **The stop-short arrivals had two causes, neither a bug of the walk.** (1) A sound is placed by ear: `AiPerceptionSystem` blurs a heard position by up to a
+  quarter of the distance (5.4), so the guard walks to where it *believes* the noise was, up to about 2 m from the true place, and the scenarios measured against
+  the true one (before the fix, from 8.5 m away: 1.5 to 2.1 m from the true place, always within 1.5 m of the believed one). The scenarios now measure against
+  the concern's position (`NpcMind::ConcernPosition`). (2) The path follower's acceptance was the whole arrive radius, judged against the navigation point nearest
+  the goal with positions one path query old, plus a 0.3 m slack in the skill, so a stop was anywhere from 0.9 to 1.5 m of the believed place. `InvestigateSkill`
+  now asks the follower for 0.3 m only (a goal off the mesh still ends at the mesh's edge) and decides "close enough" itself, every frame, by the flat distance to
+  the place (`arriveRadius`; 0.8 m for the backup's post). Measured after: it looks round from 1.1 to 1.2 m of the believed place in every run (noise,
+  save/load mid-investigation) and 0.9 to 1.3 m of the place it saw him at (corner peek, lost target). The scenario tolerance is `arriveRadius + 0.15` (a frame
+  of walking), it was `+ 0.5`.
+- **Identity and cover (16.1-16.4).** Map keys `squad`, `acquaintances`, `access`, `possessable`, `likenessAllowed` and `character` (what is in character for it:
+  weapon, run, crouch, climb). `NpcDirector` keeps who wears whose face (`ApparentOf`); `NpcMind::PersonaOf` says who a person in view looks like and `Judge`
+  what that is worth: a face that may be where it stands is no stranger (zone access through `AreaZone::Admits`); the out-of-character signals of 16.3 add up to
+  `identity.cap` (running counts while the NPC is not Alarmed, was Calm only: the question puts the NPC on edge and the second run must still count); an
+  acquaintance notices twice as fast, greets from `greetRadius` (bark `greet`), asks at Identify (`greet_check`, `NpcMeter.asked`) and the face is blown when the
+  answer is more of the same. A curious sound adds nothing to the awareness of somebody that is in view: sight decides about that one (a colleague's running steps
+  were filling its meter and taking it Wary). Identity records (`NpcRecordKind::Identity`: "blown", "possessed", "worn") are news, so what one guard learns the
+  ones it tells learn.
+- **Crimes by identity (15.4).** `RecordCrime` and `CommitCrime` take the identity that did it. New rows in `factions.json`: `powerUse` (-60), `bodyCarry` (-30).
+  A carried body is read from the observation tag `carrying_body`, which `Player::carryingBody` sets (the hook for the player's carry code, which does not exist
+  yet): seen, it is a hostile at once and a crime unless the zone allows `bodyCarry`.
+- **The player's powers (16.5, 16.6).** The verb is `NpcDirector::UsePower(power, user, where, victim)`: whoever is looking at the user and can see the place has
+  seen it; it is a crime on the name of the face; a hunter's ward, holy water and the map's `possessable` / `likenessAllowed` make it fail (false: the player's side
+  staggers him). Possession puts the host off (`Npc::BeginPossession`, `convulse`) and witnesses hold the host for the intruder; the release makes the host
+  Disoriented (`disoriented` s, then lost time and Wary) and forgives it; mesmerize holds a host off up to `mesmerize` s or until hurt and wipes its memory. Ignorant
+  witnesses are afraid and report; after `rumourAfter` reports the faction is Rumoured and acquaintances test each other (x1.5); hunters and the church know
+  (`LoreOf`). The player has no vampire powers yet: the director verb is the whole hook, and the scenarios call it as the player's code will.
+- **Hunters.** Faction `hunter`: strangers neutral, `knowsVampires`, `authority`. `roles/hunter.json`: `aura` 6 m (the face under any disguise, `SenseKind::Aura`),
+  `ward` 3 m, `holyWater`, `morale.fearless`. **Dogs.** `roles/dog.json` on the existing `npc_dog` model and clips (there is no other dog art): `smell` 10 m
+  (`ExtraSense` Smell: through disguises, stopped by walls), a fast bite (`melee.attacks.slash`, clip `attack`), the dog animator, barks through the dog's voice and,
+  as shouts, to the guards at its side. Tracking is new: `NpcDirector` lays the player's path on the ground (`powers.scentStep` 0.5 s, `scentLife` 20 s: `LayScent`
+  in `Step`, read with `ScentNear`), and `NpcMind::SenseScent` moves the record of a hostile that a dog has on its mind and does not see to the newest bit of
+  trail within reach of its nose (source `Smelled`). The scent is the local player's only (`Player::Instance`) and is not saved.
+- **NPC-vs-NPC combat (user decision): one combat, and the subject is any person.** The subject of the Combat situation, the Fight and Melee skills, the dodge and
+  the Mind is an entity id; what was the player's is now a test on the subject: the shooters' tokens (`AssignTokens`), the off-screen miss rule (`HitChance`), the
+  damage cap (`Shoot`), the melee view rule and the dodge (it reads a player's weapon) apply only when the subject is a `Player`. The Mind judges a person of a
+  faction `RelationOf` says is hostile as a hostile (`Judge`, `PersonaOf`) and perceives it like the player (`SenseSubject`: sight, hearing, the two-stage meter; no
+  read of its position, and the watchKnowledge check covers NPC subjects). `Bullet::MayHurt` lets a shot hurt a hostile faction. A hostile that is down is no more
+  a hostile and no body to look into (`ConfirmDown` forgets it, resolves the concern and ends the alarm with `FinishSearch`), so a survivor goes back to its routine.
+  Losers flee or surrender by morale as ever. The first duel showed a fault of the general code that holds for a player target too: a gun whose muzzle is behind a wall
+  the eyes see over (a 0.9 m wall) shot that wall for ever. `FightSkill::Shoot` now fires nothing at a target with a wall between the muzzle and it (further than
+  `suppressMaxBlock` short of the target) and asks the situation for another post after `fight.blockedAfter` (1.5 s); `PlanPost` does not pick again the post it was
+  asked to replace; `NpcBase::MuzzlePosition` says where a bullet leaves. The duel scenarios pick open ground on one level (a clear lane at every height).
+- **Tests.** Tier `powers` (17 scenarios), `infighting` (5), `factions` (+2: body carry). All 180 scenarios, three runs each: 540 passed, 0 failed.
+
+| Scenario | Key metrics |
+|---|---|
+| `powers_acquaintance_asks_then_compromises` | the question (`greet_check`) 6.0 s after the first greeting, then the face is blown and it is a fight |
+| `powers_dog_follows_the_trail` | the dog learns where he went from the trail (source `Smelled`) and bites him in his hiding place 5.5 to 5.8 s after he left |
+| `infighting_enemies_fight` | combat 3.5 to 3.6 s after they are in view, each noticed the other through its meter first, first hit on an NPC 5.3 to 5.5 s, no shooters' token |
+| `infighting_melee_enemies_fight` | one goes down at 107 s; the other is back on its routine skill, holds no record of the one it put down, and is out of combat |
+| `infighting_friends_do_not`, `_neutrals_do_not`, `_unseen_enemies_are_not_known` | no fight in 30 s; enemies behind a wall know nothing of each other |
+| `factions_crime_body_carry`, `_allowed_in_zone` | hostile within 3.1 s and the watch's standing -30; allowed: nothing for 8 s and standing 0 |
+| `stealth_investigate_noise`, `stealth_save_load_mid_investigation` | looks round from 1.1 to 1.2 m of where it heard the noise (was 1.5 to 2.1 m of the true place) |
+
+- **Data.** `powers.scentLife`, `scentStep` (perception.json); `fight.blockedAfter` in the seven shooter roles; `factions.json` rows `powerUse`, `bodyCarry`;
+  `roles/hunter.json`, `roles/dog.json`.
+- **Engine:** none changed (§24). Game: `Player::carryingBody` and the tag `carrying_body`.
+- **Not done.** Supernatural enemies (17.12: teleport to a Flank post with a tell, mist, lunge) and the player's mist form; the hunters' flare and the crucifix ward;
+  hunters sent by a rumour (the area becomes Alarmed, nobody is sent); the scent of a co-op player or of a body the player is in. A lone gunman whose target cowers
+  behind a low wall it cannot shoot through stays where it is (a squad of four pushes and three flank, 17.7, a lone shooter does neither), so a gun duel on ground
+  with low walls can stand off: the gun duel scenario checks the first hit, the blade duel the end.
+- **M7 needs.** Performance for 60 NPCs: the authority-vs-observer rays (25.11), the aura and smell senses (an extra sense per hunter and dog), the muzzle ray per
+  shot. Co-op: `LayScent` and the carry tag for every player, `UsePower` for a remote player, tokens per player target. Deletion of the old NPC code as listed in 25.8.
 
 ---
 
 ## 26. Open items and risks
 
 - Two-handed guns on pistol clips look wrong until new clips exist (accepted).
-- Dogs need a body (model and clips); the existing `npc_dog` (TestNpc) assets are the starting point.
+- Dogs use the existing `npc_dog` (TestNpc) model and clips (25.13); there is no dedicated dog art.
 - NavGrid build time on large maps: measure on `l1_town`; bake if needed.
 - Walls muffle sound by a flat penalty (no portal routing): a loud sound next door is heard, a faint one is not; tune the penalty. Closed doors are not counted as walls yet.
 - Tuning is the bulk of the work after M3: the debug panel and overlays exist from M1 for that reason.

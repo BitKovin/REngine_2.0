@@ -42,6 +42,10 @@ public:
 	virtual float Want(const NpcContext& context) const = 0;
 
 	virtual void Start(NpcContext& context) {}
+
+	// Another skill wants the body (`next`; null when nobody wants it any more, asked every update). True when this one lets go now; one that
+	// must finish something first (a seated NPC stands up) says false until it has, and keeps running.
+	virtual bool Yields(NpcContext& context, const NpcSkill* next) { return true; }
 	virtual void Update(NpcContext& context) = 0;
 	virtual void Stop(NpcContext& context) {}
 

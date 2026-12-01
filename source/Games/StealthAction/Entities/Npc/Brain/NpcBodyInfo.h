@@ -52,6 +52,7 @@ struct NpcBodyInfo
 	NpcBodyCause cause = NpcBodyCause::Unknown;
 	double since = 0.0;            // game time it went down
 	bool hidden = false;           // in a hiding spot: not a perception subject
+	bool officer = false;          // it was somebody's officer: finding it dead breaks nerve (6.5)
 
 	bool Drained() const { return state == NpcBodyState::Dead && cause == NpcBodyCause::Drained; }
 

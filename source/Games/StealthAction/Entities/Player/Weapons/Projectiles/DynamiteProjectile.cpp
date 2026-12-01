@@ -68,6 +68,8 @@ public:
 		ThrownProjectileBase::Destroy();
 	}
 
+	float HazardRadius() const override { return explosionRadius; }
+
 protected:
 
 	bool OnImpact(const Physics::HitResult& hit, float speed) override

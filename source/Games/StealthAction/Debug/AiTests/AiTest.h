@@ -5,7 +5,8 @@
 //
 //   StealthAction.exe -headless -no_map -ai_test [filter ...] [-ai_runs N]
 //
-// A filter is a scenario name, a tier ("sense", "chase", "squad") or "all" (the default).
+// A filter is a scenario name, a tier ("sense", "stealth", "social", "bodies", "combat", "civilians", "factions", "powers", "infighting", "tasks")
+// or "all" (the default).
 // The results go to SaveData/ai_tests/: summary.log, result.json and one trace_<scenario>.csv per scenario.
 // run_ai_tests.ps1 (next to this file) is the wrapper that also sets the process exit code.
 
@@ -19,8 +20,9 @@
 #include <string>
 #include <vector>
 
+class AreaZone;
 class Entity;
-class NpcBase;
+class Npc;
 class Player;
 enum class NpcSoundType : int;
 
@@ -51,31 +53,26 @@ namespace AiTest
 		float speed = 0.0f;       // horizontal metres per second, measured from the position change
 		float yaw = 0.0f;
 		float detection = 0.0f;   // the awareness value the HUD shows for the player
-		bool attacking = false;   // target_attack
-		bool following = false;   // target_follow
-		bool sees = false;        // target_sees
-		std::string tactic;       // current combat tactic id ("" without a combat brain)
-		std::string role;         // squad role name
-		std::string lane;         // lane phase name ("" without a lane order)
-		std::string contact;      // squad belief about the player: none / visible / concealed / lost
-		float estimateError = -1.0f; // metres between where the squad thinks the player is and where he is (-1: no belief)
+		bool attacking = false;   // the fight skill runs
+		bool sees = false;        // the Mind has the player in view
+		std::string role;         // role in the combat situation ("" outside one)
 		float distanceToPlayer = 0.0f;
 		bool perceives = false;   // the player is in its observer's sight results this step
 		bool hears = false;       // a sound the player made reached its observer this step
-		std::string skill;        // new brain: the running skill ("" without one)
-		int alert = -1;           // new brain: NpcAlert as a number (-1 without a Mind)
+		std::string skill;        // the running skill ("" when none)
+		int alert = -1;           // NpcAlert as a number
 	};
 
 	// What the player carries (a real weapon of the Player entity, so the guards' view of the target is the real one).
 	enum class Loadout
 	{
-		Gun,      // an illegal firearm: guards hold it against him on sight, CombatTargetView::hasGun
+		Gun,      // an illegal firearm: guards hold it against him on sight
 		Blade,    // a sword: melee armed, nothing illegal
 		Unarmed
 	};
 
 	// Scripted player: the real Player entity, walked along a navigation path through its real character controller
-	// (the inputs of a player who walks, runs or crouches), so the footsteps, the observation target and the combat AI's
+	// (the inputs of a player who walks, runs or crouches), so the footsteps, the observation target and the NPCs'
 	// view of the target are the real ones. Only placing it (TeleportTo, Park) and the gun's noise (Shoot) are scripted.
 	class Puppet
 	{
@@ -107,6 +104,9 @@ namespace AiTest
 		void Shoot();                                    // a gunshot at the puppet's position
 		void Emit(NpcSoundType type, float loudness = 0.0f);
 
+		// Health the NPCs have taken off the puppet since it was bound (it is refilled every step).
+		float DamageTaken() const { return damageTaken; }
+
 		// What went wrong with the last move ("" when nothing); reading it clears it.
 		std::string TakeProblem();
 
@@ -126,6 +126,7 @@ namespace AiTest
 		size_t waypoint = 0;
 		float stillSeconds = 0.0f;
 		std::string problem;
+		float damageTaken = 0.0f;
 
 		void Release();
 		void ApplyPosture(bool forward);
@@ -135,8 +136,8 @@ namespace AiTest
 	class World
 	{
 	public:
-		std::vector<NpcBase*> Npcs() const;
-		NpcBase* FindNpc(const std::string& name) const;
+		std::vector<Npc*> Npcs() const;
+		Npc* FindNpc(const std::string& name) const;
 
 		// Removes every NPC the map came with (a clean room), returns how many.
 		int RemoveNpcs();
@@ -146,8 +147,13 @@ namespace AiTest
 		Entity* SpawnEntity(const std::string& className, const std::string& name, const glm::vec3& position, float yawDegrees,
 			const std::map<std::string, std::string>& properties = {});
 
+		// A zone (class "area_zone") that fills a box `size` metres across and high with its floor centre at `floorCentre`, as a brush of a map
+		// would: `type` is "public", "restricted" or "hostile", `allow` the crimes that are no crime in it, a named zone is an area of its own.
+		AreaZone* SpawnZone(const std::string& name, const glm::vec3& floorCentre, const glm::vec3& size, const std::string& type,
+			const std::string& allow = "", const std::string& access = "");
+
 		// An NPC: SpawnEntity for the NPC classes.
-		NpcBase* SpawnNpc(const std::string& className, const std::string& name, const glm::vec3& position, float yawDegrees,
+		Npc* SpawnNpc(const std::string& className, const std::string& name, const glm::vec3& position, float yawDegrees,
 			const std::map<std::string, std::string>& properties = {});
 
 		// Direction -> yaw in degrees as the helpers below use it (0 = +z, 90 = +x).
@@ -189,17 +195,12 @@ namespace AiTest
 		// This step: did any NPC see the puppet or hear a sound it made?
 		bool PuppetPerceived() const { return perceived; }
 
-		// Where the squad believes the puppet is this step: the last place it was seen while someone sees it or has just lost
-		// it, the estimate of its hiding place after. No belief while the squad has never met it.
-		bool HasBelief() const { return hasBelief; }
-		const glm::vec3& BeliefPoint() const { return beliefPoint; }
-		int BeliefContact() const { return beliefContact; }
+		// The game time any NPC last sensed this subject (saw it, smelled it, heard a sound it made), -1 when none did.
+		double PerceivedAt(const std::string& subject) const;
 
 	private:
 		bool perceived = false;
-		bool hasBelief = false;
-		glm::vec3 beliefPoint{};
-		int beliefContact = 0;
+		std::map<std::string, double> perceivedAt;
 		std::vector<Snapshot> latest;
 		std::vector<std::pair<std::string, glm::vec3>> lastPositions;
 		double lastTime = 0.0;
@@ -253,9 +254,12 @@ namespace AiTest
 		const std::string& Log() const { return log; }
 		const std::vector<std::pair<std::string, double>>& Metrics() const { return metrics; }
 
-		// The scenario asked to stop early (a setup problem it cannot continue from).
-		bool aborted = false;
+		// The scenario asked to stop early (a setup problem it cannot continue from): the run records it as a failure with the
+		// reason, ends the scenario there and goes on with the next one.
 		void Abort(const char* format, ...);
+
+		// Used by the runner after every scenario, however it ended.
+		void Settle();
 
 	private:
 		double now = 0.0;
@@ -263,14 +267,8 @@ namespace AiTest
 		double lastPerceivedGame = -1.0;
 		int failures = 0;
 
-		// The invariant of the chase and squad tiers: no knowledge without perception. While nothing perceived the puppet
-		// (more than a second ago), the squad's estimate of where it is must not move toward where it really is.
+		// The invariant of the watched scenarios: no knowledge without perception (see CheckNpcKnowledge).
 		bool watchKnowledge = false;
-		bool hadBelief = false;
-		int lastContact = 0;
-		glm::vec3 lastBelief{};
-		int leaks = 0;
-		void CheckKnowledge();
 		void CheckNpcKnowledge();
 		int npcLeaks = 0;
 		void ReportPuppetProblem();
@@ -286,7 +284,7 @@ namespace AiTest
 		const char* tier = "";
 		const char* map = "GameData/maps/aitest.bsp";
 		ScenarioFn run = nullptr;
-		bool watchKnowledge = false;   // check "no knowledge without perception" on every step (chase and squad tiers)
+		bool watchKnowledge = false;   // check "no knowledge without perception" on every step
 		float timeLimit = 180.0f;      // simulated seconds before the runner gives up
 	};
 

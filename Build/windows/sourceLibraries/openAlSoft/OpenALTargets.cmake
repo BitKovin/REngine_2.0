@@ -55,11 +55,11 @@ set_target_properties(OpenAL::OpenAL PROPERTIES
   INTERFACE_LINK_LIBRARIES "\$<LINK_ONLY:winmm>;\$<LINK_ONLY:avrt>;\$<LINK_ONLY:>"
 )
 
-# Import target "OpenAL::OpenAL" for configuration "Release"
-set_property(TARGET OpenAL::OpenAL APPEND PROPERTY IMPORTED_CONFIGURATIONS RELEASE)
+# Import target "OpenAL::OpenAL" for configuration "RelWithDebInfo"
+set_property(TARGET OpenAL::OpenAL APPEND PROPERTY IMPORTED_CONFIGURATIONS RELWITHDEBINFO)
 set_target_properties(OpenAL::OpenAL PROPERTIES
-  IMPORTED_LINK_INTERFACE_LANGUAGES_RELEASE "CXX"
-  IMPORTED_LOCATION_RELEASE "F:/Git/SdlWasmEngine/Build/windows/sourceLibraries/openAlSoft/OpenAL32.lib"
+  IMPORTED_LINK_INTERFACE_LANGUAGES_RELWITHDEBINFO "CXX"
+  IMPORTED_LOCATION_RELWITHDEBINFO "F:/Git/SdlWasmEngine/Build/windows/sourceLibraries/openAlSoft/OpenAL32.lib"
   )
 
 # This file does not depend on other imported targets which have

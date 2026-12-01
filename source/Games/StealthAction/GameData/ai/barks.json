@@ -23,6 +23,23 @@
     "body_unconscious":  { "priority": 40 },
     "wake_up":           { "priority": 50 },
     "missing_ally":      { "priority": 45 },
-    "alarm_raise":       { "priority": 80 }
+    "alarm_raise":       { "priority": 80 },
+    "reloading":         { "priority": 30 },
+    "flank":             { "priority": 35 },
+    "grenade":           { "priority": 75 },
+    "morale_break":      { "priority": 65 },
+    "surrender":         { "priority": 65 },
+    "uneasy":            { "priority": 12 },
+    "scared":            { "priority": 35 },
+    "scream":            { "priority": 72 },
+    "witness":           { "priority": 55 },
+    "confront_warn":     { "priority": 60 },
+    "confront_final":    { "priority": 55 },
+    "confront_thanks":   { "priority": 61 },
+    "greet":             { "priority": 22 },
+    "greet_check":       { "priority": 58 },
+    "possession_seen":   { "priority": 74 },
+    "unnatural":         { "priority": 73 },
+    "vampire":           { "priority": 76 }
   }
 }

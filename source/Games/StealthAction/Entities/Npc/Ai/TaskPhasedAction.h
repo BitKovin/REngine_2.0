@@ -1,6 +1,8 @@
-﻿#pragma once
+#pragma once
 #include "TaskPoint.h"
 
+// Enter (sit down), loop (sitting), exit (stand up). The exit is also what an interruption that can wait goes through ("leaving"): the NPC
+// stands up first and the brain takes the body after, then the NPC comes back to the point.
 class TaskPhasedAction : public TaskPoint
 {
 protected:
@@ -13,15 +15,14 @@ protected:
     void UpdatePositionBlend(NpcBase* npc);
 
     void StartLoop(NpcBase* npc);
-    void StartExit(NpcBase* npc);
+    void StartExit(NpcBase* npc, bool leaving);
+
+    void BeginTask(NpcBase* npc) override;
+    void OnNpcTargetReached(NpcBase* npc) override;
 
 public:
     virtual void FromData(EntityData data) override;
 
-    void OnNpcTargetReached(NpcBase* npc) override;
-    void NpcEntered(NpcBase* npc) override;
     void NpcUpdate(NpcBase* npc) override;
-    void NpcTryInterrupt(NpcBase* npc) override;
-    void NpcInterrupted(NpcBase* npc) override;
-    void NpcReturned(NpcBase* npc) override;
+    bool NpcTryInterrupt(NpcBase* npc) override;
 };

@@ -1,0 +1,39 @@
+{
+  "fallback": { "aggression": 0.5, "organisation": 0.5, "training": 0.5, "tech": 0.5 },
+  "standing": { "hostileAt": -50.0, "friendlyAt": 50.0, "limit": 100.0 },
+  "suspicion": { "hostile": 1.0, "restricted": 0.8, "brandish": 0.6 },
+  "crimes": {
+    "trespass": { "reputation": -5.0,  "cooldown": 30.0 },
+    "brandish": { "reputation": -5.0,  "cooldown": 30.0 },
+    "assault":  { "reputation": -30.0, "cooldown": 30.0 },
+    "murder":   { "reputation": -60.0, "cooldown": 30.0 },
+    "feeding":  { "reputation": -80.0, "cooldown": 30.0 },
+    "powerUse": { "reputation": -60.0, "cooldown": 30.0 },
+    "bodyCarry": { "reputation": -30.0, "cooldown": 30.0 }
+  },
+  "factions": {
+    "citizen": {
+      "aggression": 0.5, "organisation": 0.7, "training": 0.5, "tech": 0.5,
+      "strangers": "neutral",
+      "relations": { "watch": "friend", "hunter": "friend" }
+    },
+    "watch": {
+      "aggression": 0.5, "organisation": 0.7, "training": 0.5, "tech": 0.5,
+      "authority": true,
+      "strangers": "hostile",
+      "relations": { "citizen": "friend", "hunter": "friend", "bandit": "hostile" }
+    },
+    "bandit": {
+      "aggression": 0.9, "organisation": 0.1, "training": 0.2, "tech": 0.2,
+      "strangers": "hostile",
+      "relations": { "watch": "hostile", "hunter": "hostile" }
+    },
+    "hunter": {
+      "aggression": 0.5, "organisation": 0.8, "training": 0.9, "tech": 0.9,
+      "authority": true,
+      "strangers": "neutral",
+      "knowsVampires": true,
+      "relations": { "citizen": "friend", "watch": "friend", "bandit": "hostile" }
+    }
+  }
+}

@@ -3,17 +3,19 @@
     "contextMenu": true,
     "dragDrop": true,
     "events": true,
-    "hudLayers": false,
+    "hudLayers": true,
     "inputPrompts": true,
     "layers": true,
     "markup": true,
     "menus": true,
     "motion": true,
     "painting": true,
-    "svg": true
+    "sceneView": true,
+    "svg": true,
+    "worldSurface": true
   },
   "engine": {
-    "buildId": "Nov 23 2026 13:53:14",
+    "buildId": "Nov 28 2026 03:30:45",
     "previewProtocol": 1,
     "version": "1"
   },
@@ -880,6 +882,153 @@
       "host": {
         "kind": "viewport"
       },
+      "id": "document:ui/kit/tests/p5_hidehud_page.xml",
+      "kind": "document",
+      "name": "ui/kit/tests/p5_hidehud_page.xml",
+      "parameters": [],
+      "requiredCapabilities": [],
+      "scenarios": [],
+      "sourceRefs": [
+        {
+          "kind": "document",
+          "path": "ui/kit/tests/p5_hidehud_page.xml"
+        }
+      ],
+      "supportsLiveCapture": false
+    },
+    {
+      "animationScenarios": [],
+      "category": "Documents",
+      "description": "Layout document",
+      "host": {
+        "kind": "viewport"
+      },
+      "id": "document:ui/kit/tests/p5_hud.xml",
+      "kind": "document",
+      "name": "ui/kit/tests/p5_hud.xml",
+      "parameters": [],
+      "requiredCapabilities": [],
+      "scenarios": [],
+      "sourceRefs": [
+        {
+          "kind": "document",
+          "path": "ui/kit/tests/p5_hud.xml"
+        }
+      ],
+      "supportsLiveCapture": false
+    },
+    {
+      "animationScenarios": [],
+      "category": "Documents",
+      "description": "Layout document",
+      "host": {
+        "kind": "viewport"
+      },
+      "id": "document:ui/kit/tests/p5_loading.xml",
+      "kind": "document",
+      "name": "ui/kit/tests/p5_loading.xml",
+      "parameters": [],
+      "requiredCapabilities": [],
+      "scenarios": [],
+      "sourceRefs": [
+        {
+          "kind": "document",
+          "path": "ui/kit/tests/p5_loading.xml"
+        }
+      ],
+      "supportsLiveCapture": false
+    },
+    {
+      "animationScenarios": [],
+      "category": "Documents",
+      "description": "Layout document",
+      "host": {
+        "kind": "viewport"
+      },
+      "id": "document:ui/kit/tests/p5_overlay.xml",
+      "kind": "document",
+      "name": "ui/kit/tests/p5_overlay.xml",
+      "parameters": [],
+      "requiredCapabilities": [],
+      "scenarios": [],
+      "sourceRefs": [
+        {
+          "kind": "document",
+          "path": "ui/kit/tests/p5_overlay.xml"
+        }
+      ],
+      "supportsLiveCapture": false
+    },
+    {
+      "animationScenarios": [],
+      "category": "Documents",
+      "description": "Layout document",
+      "host": {
+        "kind": "viewport"
+      },
+      "id": "document:ui/kit/tests/p5_terminal.xml",
+      "kind": "document",
+      "name": "ui/kit/tests/p5_terminal.xml",
+      "parameters": [],
+      "requiredCapabilities": [],
+      "scenarios": [],
+      "sourceRefs": [
+        {
+          "kind": "document",
+          "path": "ui/kit/tests/p5_terminal.xml"
+        }
+      ],
+      "supportsLiveCapture": false
+    },
+    {
+      "animationScenarios": [],
+      "category": "Documents",
+      "description": "Layout document",
+      "host": {
+        "kind": "viewport"
+      },
+      "id": "document:ui/kit/tests/p5_tooltip.xml",
+      "kind": "document",
+      "name": "ui/kit/tests/p5_tooltip.xml",
+      "parameters": [],
+      "requiredCapabilities": [],
+      "scenarios": [],
+      "sourceRefs": [
+        {
+          "kind": "document",
+          "path": "ui/kit/tests/p5_tooltip.xml"
+        }
+      ],
+      "supportsLiveCapture": false
+    },
+    {
+      "animationScenarios": [],
+      "category": "Documents",
+      "description": "Layout document",
+      "host": {
+        "kind": "viewport"
+      },
+      "id": "document:ui/kit/tests/p5_worldpanel.xml",
+      "kind": "document",
+      "name": "ui/kit/tests/p5_worldpanel.xml",
+      "parameters": [],
+      "requiredCapabilities": [],
+      "scenarios": [],
+      "sourceRefs": [
+        {
+          "kind": "document",
+          "path": "ui/kit/tests/p5_worldpanel.xml"
+        }
+      ],
+      "supportsLiveCapture": false
+    },
+    {
+      "animationScenarios": [],
+      "category": "Documents",
+      "description": "Layout document",
+      "host": {
+        "kind": "viewport"
+      },
       "id": "document:ui/kit/tests/p7_backdrop.xml",
       "kind": "document",
       "name": "ui/kit/tests/p7_backdrop.xml",
@@ -995,6 +1144,27 @@
         {
           "kind": "document",
           "path": "ui/kit/tests/p7_svg.xml"
+        }
+      ],
+      "supportsLiveCapture": false
+    },
+    {
+      "animationScenarios": [],
+      "category": "Documents",
+      "description": "Layout document",
+      "host": {
+        "kind": "viewport"
+      },
+      "id": "document:ui/kit/tests/p8_scene.xml",
+      "kind": "document",
+      "name": "ui/kit/tests/p8_scene.xml",
+      "parameters": [],
+      "requiredCapabilities": [],
+      "scenarios": [],
+      "sourceRefs": [
+        {
+          "kind": "document",
+          "path": "ui/kit/tests/p8_scene.xml"
         }
       ],
       "supportsLiveCapture": false
@@ -1171,9 +1341,41 @@
       "host": {
         "kind": "viewport"
       },
+      "id": "element:builtin:Light",
+      "kind": "element",
+      "name": "Light",
+      "parameters": [],
+      "requiredCapabilities": [],
+      "scenarios": [],
+      "sourceRefs": [],
+      "supportsLiveCapture": false
+    },
+    {
+      "animationScenarios": [],
+      "category": "Elements",
+      "description": "Single element",
+      "host": {
+        "kind": "viewport"
+      },
       "id": "element:builtin:ListView",
       "kind": "element",
       "name": "ListView",
+      "parameters": [],
+      "requiredCapabilities": [],
+      "scenarios": [],
+      "sourceRefs": [],
+      "supportsLiveCapture": false
+    },
+    {
+      "animationScenarios": [],
+      "category": "Elements",
+      "description": "Single element",
+      "host": {
+        "kind": "viewport"
+      },
+      "id": "element:builtin:Model",
+      "kind": "element",
+      "name": "Model",
       "parameters": [],
       "requiredCapabilities": [],
       "scenarios": [],
@@ -1267,6 +1469,22 @@
       "host": {
         "kind": "viewport"
       },
+      "id": "element:builtin:SceneView",
+      "kind": "element",
+      "name": "SceneView",
+      "parameters": [],
+      "requiredCapabilities": [],
+      "scenarios": [],
+      "sourceRefs": [],
+      "supportsLiveCapture": false
+    },
+    {
+      "animationScenarios": [],
+      "category": "Elements",
+      "description": "Single element",
+      "host": {
+        "kind": "viewport"
+      },
       "id": "element:builtin:ShaderPanel",
       "kind": "element",
       "name": "ShaderPanel",
@@ -1334,6 +1552,22 @@
       "id": "element:builtin:ToggleButton",
       "kind": "element",
       "name": "ToggleButton",
+      "parameters": [],
+      "requiredCapabilities": [],
+      "scenarios": [],
+      "sourceRefs": [],
+      "supportsLiveCapture": false
+    },
+    {
+      "animationScenarios": [],
+      "category": "Elements",
+      "description": "Single element",
+      "host": {
+        "kind": "viewport"
+      },
+      "id": "element:builtin:WorldPanel",
+      "kind": "element",
+      "name": "WorldPanel",
       "parameters": [],
       "requiredCapabilities": [],
       "scenarios": [],
@@ -2245,6 +2479,285 @@
         {
           "kind": "code",
           "path": "source/Engine/UI/Elements/UiElemActionBar.cpp"
+        }
+      ],
+      "supportsLiveCapture": false
+    },
+    {
+      "animationScenarios": [],
+      "category": "HUD",
+      "description": "A crosshair of four ticks. Synthetic fixture: spread in pixels and a hit marker; no player is read.",
+      "host": {
+        "kind": "hud-layer",
+        "layer": "hud"
+      },
+      "id": "runtime.engine.hud-crosshair",
+      "kind": "runtime",
+      "name": "Crosshair (sample HUD)",
+      "parameters": [
+        {
+          "default": 6.0,
+          "help": "Distance of the ticks from the centre (px)",
+          "max": 80.0,
+          "min": 0.0,
+          "name": "spread",
+          "step": 1.0,
+          "type": "float",
+          "unit": "px"
+        },
+        {
+          "default": false,
+          "help": "Hit marker: the ticks turn red",
+          "name": "hit",
+          "type": "bool"
+        }
+      ],
+      "providerId": "engine.ui.preview.hud-crosshair",
+      "providerVersion": 1,
+      "requiredCapabilities": [
+        "markup"
+      ],
+      "scenarios": [
+        {
+          "id": "idle",
+          "label": "Idle",
+          "values": {
+            "hit": false,
+            "spread": 6.0
+          }
+        },
+        {
+          "id": "moving",
+          "label": "Moving",
+          "values": {
+            "hit": false,
+            "spread": 18.0
+          }
+        },
+        {
+          "id": "hip-fire",
+          "label": "Hip-fire spread",
+          "values": {
+            "hit": false,
+            "spread": 40.0
+          }
+        },
+        {
+          "id": "aiming",
+          "label": "Aiming",
+          "values": {
+            "hit": false,
+            "spread": 2.0
+          }
+        },
+        {
+          "id": "target-hit",
+          "label": "Hit marker",
+          "values": {
+            "hit": true,
+            "spread": 6.0
+          }
+        }
+      ],
+      "sourceRefs": [
+        {
+          "kind": "code",
+          "path": "source/Engine/UI/Hud/UiHudPreviews.cpp"
+        }
+      ],
+      "supportsLiveCapture": false
+    },
+    {
+      "animationScenarios": [],
+      "category": "World UI",
+      "description": "A SceneView with one model, a key light and an ambient light. The picture is rendered into a target of the content size.",
+      "host": {
+        "kind": "viewport"
+      },
+      "id": "runtime.engine.scene-view",
+      "kind": "runtime",
+      "name": "Scene view (sample)",
+      "parameters": [
+        {
+          "default": 320,
+          "help": "View width (px)",
+          "max": 1024,
+          "min": 64,
+          "name": "width",
+          "step": 16,
+          "type": "int"
+        },
+        {
+          "default": 320,
+          "help": "View height (px)",
+          "max": 1024,
+          "min": 64,
+          "name": "height",
+          "step": 16,
+          "type": "int"
+        },
+        {
+          "default": "GameData/models/engine/widgetPlane.glb",
+          "help": "GameData-relative path of the .glb",
+          "name": "model",
+          "type": "string"
+        },
+        {
+          "default": 2.5,
+          "help": "Camera distance from the origin (m)",
+          "max": 20.0,
+          "min": 0.2,
+          "name": "distance",
+          "type": "float"
+        },
+        {
+          "default": 40.0,
+          "help": "Vertical field of view (degrees)",
+          "max": 120.0,
+          "min": 10.0,
+          "name": "fov",
+          "type": "float"
+        },
+        {
+          "default": 0.0,
+          "help": "Model rotation about the vertical axis (degrees)",
+          "max": 180.0,
+          "min": -180.0,
+          "name": "yaw",
+          "type": "float"
+        }
+      ],
+      "providerId": "engine.ui.preview.scene-view",
+      "providerVersion": 1,
+      "requiredCapabilities": [
+        "markup",
+        "sceneView"
+      ],
+      "scenarios": [
+        {
+          "id": "default",
+          "label": "Default",
+          "values": {
+            "height": 320,
+            "width": 320,
+            "yaw": 0.0
+          }
+        },
+        {
+          "id": "turned",
+          "label": "Turned 60 degrees",
+          "values": {
+            "height": 320,
+            "width": 320,
+            "yaw": 60.0
+          }
+        }
+      ],
+      "sourceRefs": [
+        {
+          "kind": "code",
+          "path": "source/Engine/UI/SceneView/UiElemSceneView.cpp"
+        }
+      ],
+      "supportsLiveCapture": false
+    },
+    {
+      "animationScenarios": [],
+      "category": "World UI",
+      "description": "The page of a world surface at its pixel size. Surface settings are declared by the descriptor; no entity is spawned.",
+      "host": {
+        "kind": "world-surface"
+      },
+      "id": "runtime.engine.world-surface-panel",
+      "kind": "world-surface",
+      "name": "World surface panel (sample)",
+      "parameters": [
+        {
+          "default": 512,
+          "help": "Surface width (px)",
+          "max": 2048,
+          "min": 64,
+          "name": "width",
+          "step": 16,
+          "type": "int"
+        },
+        {
+          "default": 256,
+          "help": "Surface height (px)",
+          "max": 2048,
+          "min": 64,
+          "name": "height",
+          "step": 16,
+          "type": "int"
+        },
+        {
+          "default": "Terminal",
+          "help": "Title text",
+          "name": "title",
+          "type": "string"
+        },
+        {
+          "default": 512.0,
+          "help": "Pixels per metre of the plane",
+          "max": 2048.0,
+          "min": 64.0,
+          "name": "pixelsPerMeter",
+          "type": "float"
+        },
+        {
+          "choices": [
+            "fixed",
+            "billboard",
+            "billboard-y"
+          ],
+          "default": "fixed",
+          "help": "Facing mode of the surface",
+          "name": "facing",
+          "type": "choice"
+        },
+        {
+          "choices": [
+            "none",
+            "aim",
+            "focus",
+            "both"
+          ],
+          "default": "aim",
+          "help": "Interaction mode of the surface",
+          "name": "interaction",
+          "type": "choice"
+        }
+      ],
+      "providerId": "engine.ui.preview.world-surface-panel",
+      "providerVersion": 1,
+      "requiredCapabilities": [
+        "markup",
+        "worldSurface"
+      ],
+      "scenarios": [
+        {
+          "id": "default",
+          "label": "Default",
+          "values": {
+            "height": 256,
+            "title": "Terminal",
+            "width": 512
+          }
+        },
+        {
+          "id": "wide",
+          "label": "Wide sign",
+          "values": {
+            "height": 128,
+            "title": "Welcome to the vault",
+            "width": 1024
+          }
+        }
+      ],
+      "sourceRefs": [
+        {
+          "kind": "code",
+          "path": "source/Engine/UI/WorldSpace/UiWorldSurface.cpp"
         }
       ],
       "supportsLiveCapture": false
@@ -3982,6 +4495,27 @@
         "path": "ui/kit/tests/p4_widgets.xml"
       },
       {
+        "path": "ui/kit/tests/p5_hidehud_page.xml"
+      },
+      {
+        "path": "ui/kit/tests/p5_hud.xml"
+      },
+      {
+        "path": "ui/kit/tests/p5_loading.xml"
+      },
+      {
+        "path": "ui/kit/tests/p5_overlay.xml"
+      },
+      {
+        "path": "ui/kit/tests/p5_terminal.xml"
+      },
+      {
+        "path": "ui/kit/tests/p5_tooltip.xml"
+      },
+      {
+        "path": "ui/kit/tests/p5_worldpanel.xml"
+      },
+      {
         "path": "ui/kit/tests/p7_backdrop.xml"
       },
       {
@@ -3998,6 +4532,9 @@
       },
       {
         "path": "ui/kit/tests/p7_svg.xml"
+      },
+      {
+        "path": "ui/kit/tests/p8_scene.xml"
       },
       {
         "path": "ui/kit/tests/p8_text_events.xml"
@@ -4088,6 +4625,30 @@
         ]
       },
       {
+        "context": "main",
+        "description": "The HUD: pages added with UiHost::AddHud draw below the menu stack",
+        "drawOrder": 0,
+        "hitCheck": false,
+        "id": "hud",
+        "interactions": [
+          "pointer",
+          "focus"
+        ],
+        "name": "hud-layer",
+        "visibilityRules": [
+          "class hud-hidden (opacity 0, 0.2 s) while a page with hides-hud is on the menu stack"
+        ]
+      },
+      {
+        "context": "own",
+        "description": "LoadingScreenSystem::SetLoadingScreen(layout): a page in its own viewport, updated while a level loads; the variable progress (0..1) is set each frame",
+        "interactions": [],
+        "name": "loading-screen",
+        "variables": [
+          "progress"
+        ]
+      },
+      {
         "back": {
           "cancelAction": "ui_cancel",
           "emptyStack": "OnEmptyBack",
@@ -4129,8 +4690,82 @@
         "topPageOnlyInteractive": true
       },
       {
+        "context": "main",
+        "description": "Above everything, including legacy elements added later (late draw): tooltips, toasts, drag ghosts",
+        "drawOrder": 2,
+        "hitCheck": false,
+        "id": "overlay",
+        "interactions": [
+          "pointer"
+        ],
+        "name": "overlay"
+      },
+      {
+        "api": [
+          "SetCamera",
+          "AddModel",
+          "Find<UiSceneModel>"
+        ],
+        "context": "any",
+        "description": "SceneView element: Model and Light children rendered into a target of the content size before the UI pass; re-renders only when something changed",
+        "interactions": [
+          "pointer (orbit)"
+        ],
+        "name": "scene-view",
+        "tags": [
+          "SceneView",
+          "Model",
+          "Light"
+        ]
+      },
+      {
         "description": "Plain parent: no lifecycle, no host options",
         "name": "viewport"
+      },
+      {
+        "api": [
+          "SetContent",
+          "On",
+          "Hover(x, y)",
+          "Click()",
+          "EnterFocus",
+          "ExitFocus"
+        ],
+        "attributes": [
+          "interaction",
+          "facing",
+          "pixels-per-meter",
+          "max-distance",
+          "update-rate-distance",
+          "freeze-distance"
+        ],
+        "context": "own",
+        "defaults": {
+          "facing": "fixed",
+          "freezeDistance": 40.0,
+          "interaction": "aim",
+          "maxAngleDeg": 70.0,
+          "maxDistance": 3.0,
+          "pixelsPerMeter": 512,
+          "updateRateDistance": 15.0
+        },
+        "description": "UiWorldSurface: a page on a quad in the world; own pointer, hover, press, capture and focus",
+        "interactions": [
+          "none",
+          "aim",
+          "focus",
+          "both"
+        ],
+        "name": "world-surface",
+        "pseudoClasses": [
+          "hover",
+          "active",
+          "focus",
+          "out-of-range"
+        ],
+        "targetModes": [
+          "own plane"
+        ]
       }
     ],
     "inputActions": [
@@ -5731,6 +6366,9 @@
         "name": "leaving"
       },
       {
+        "name": "out-of-range"
+      },
+      {
         "name": "rejected"
       },
       {
@@ -5979,6 +6617,62 @@
             "required": false,
             "type": "bool",
             "variables": true
+          },
+          {
+            "default": "",
+            "description": "Text shown in a tooltip after 0.5 s of hover or 0.8 s of focus (${KEY} is localised)",
+            "name": "tooltip",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Layout shown as the tooltip instead of a text",
+            "name": "tooltip-layout",
+            "required": false,
+            "type": "path",
+            "variables": true
+          },
+          {
+            "default": "aim",
+            "description": "Root of a world-surface page: none | aim | focus | both",
+            "name": "interaction",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "fixed",
+            "description": "Root of a world-surface page: fixed | billboard | billboard-y",
+            "name": "facing",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "512",
+            "description": "Root of a world-surface page: pixels per metre of the plane",
+            "name": "pixels-per-meter",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "15",
+            "description": "Root of a world-surface page: beyond this distance (m) it updates at 10 Hz",
+            "name": "update-rate-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "40",
+            "description": "Root of a world-surface page: beyond this distance (m) it neither updates nor renders",
+            "name": "freeze-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
           },
           {
             "default": "false",
@@ -6235,6 +6929,62 @@
             "required": false,
             "type": "bool",
             "variables": true
+          },
+          {
+            "default": "",
+            "description": "Text shown in a tooltip after 0.5 s of hover or 0.8 s of focus (${KEY} is localised)",
+            "name": "tooltip",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Layout shown as the tooltip instead of a text",
+            "name": "tooltip-layout",
+            "required": false,
+            "type": "path",
+            "variables": true
+          },
+          {
+            "default": "aim",
+            "description": "Root of a world-surface page: none | aim | focus | both",
+            "name": "interaction",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "fixed",
+            "description": "Root of a world-surface page: fixed | billboard | billboard-y",
+            "name": "facing",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "512",
+            "description": "Root of a world-surface page: pixels per metre of the plane",
+            "name": "pixels-per-meter",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "15",
+            "description": "Root of a world-surface page: beyond this distance (m) it updates at 10 Hz",
+            "name": "update-rate-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "40",
+            "description": "Root of a world-surface page: beyond this distance (m) it neither updates nor renders",
+            "name": "freeze-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
           },
           {
             "default": "false",
@@ -6525,6 +7275,62 @@
             "variables": true
           },
           {
+            "default": "",
+            "description": "Text shown in a tooltip after 0.5 s of hover or 0.8 s of focus (${KEY} is localised)",
+            "name": "tooltip",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Layout shown as the tooltip instead of a text",
+            "name": "tooltip-layout",
+            "required": false,
+            "type": "path",
+            "variables": true
+          },
+          {
+            "default": "aim",
+            "description": "Root of a world-surface page: none | aim | focus | both",
+            "name": "interaction",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "fixed",
+            "description": "Root of a world-surface page: fixed | billboard | billboard-y",
+            "name": "facing",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "512",
+            "description": "Root of a world-surface page: pixels per metre of the plane",
+            "name": "pixels-per-meter",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "15",
+            "description": "Root of a world-surface page: beyond this distance (m) it updates at 10 Hz",
+            "name": "update-rate-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "40",
+            "description": "Root of a world-surface page: beyond this distance (m) it neither updates nor renders",
+            "name": "freeze-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
             "default": "false",
             "description": "Menu page: back with changed bound settings asks to apply or discard them first",
             "name": "confirm-changes",
@@ -6795,6 +7601,62 @@
             "required": false,
             "type": "bool",
             "variables": true
+          },
+          {
+            "default": "",
+            "description": "Text shown in a tooltip after 0.5 s of hover or 0.8 s of focus (${KEY} is localised)",
+            "name": "tooltip",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Layout shown as the tooltip instead of a text",
+            "name": "tooltip-layout",
+            "required": false,
+            "type": "path",
+            "variables": true
+          },
+          {
+            "default": "aim",
+            "description": "Root of a world-surface page: none | aim | focus | both",
+            "name": "interaction",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "fixed",
+            "description": "Root of a world-surface page: fixed | billboard | billboard-y",
+            "name": "facing",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "512",
+            "description": "Root of a world-surface page: pixels per metre of the plane",
+            "name": "pixels-per-meter",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "15",
+            "description": "Root of a world-surface page: beyond this distance (m) it updates at 10 Hz",
+            "name": "update-rate-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "40",
+            "description": "Root of a world-surface page: beyond this distance (m) it neither updates nor renders",
+            "name": "freeze-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
           },
           {
             "default": "false",
@@ -7075,6 +7937,62 @@
             "required": false,
             "type": "bool",
             "variables": true
+          },
+          {
+            "default": "",
+            "description": "Text shown in a tooltip after 0.5 s of hover or 0.8 s of focus (${KEY} is localised)",
+            "name": "tooltip",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Layout shown as the tooltip instead of a text",
+            "name": "tooltip-layout",
+            "required": false,
+            "type": "path",
+            "variables": true
+          },
+          {
+            "default": "aim",
+            "description": "Root of a world-surface page: none | aim | focus | both",
+            "name": "interaction",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "fixed",
+            "description": "Root of a world-surface page: fixed | billboard | billboard-y",
+            "name": "facing",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "512",
+            "description": "Root of a world-surface page: pixels per metre of the plane",
+            "name": "pixels-per-meter",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "15",
+            "description": "Root of a world-surface page: beyond this distance (m) it updates at 10 Hz",
+            "name": "update-rate-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "40",
+            "description": "Root of a world-surface page: beyond this distance (m) it neither updates nor renders",
+            "name": "freeze-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
           },
           {
             "default": "false",
@@ -7373,6 +8291,62 @@
             "variables": true
           },
           {
+            "default": "",
+            "description": "Text shown in a tooltip after 0.5 s of hover or 0.8 s of focus (${KEY} is localised)",
+            "name": "tooltip",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Layout shown as the tooltip instead of a text",
+            "name": "tooltip-layout",
+            "required": false,
+            "type": "path",
+            "variables": true
+          },
+          {
+            "default": "aim",
+            "description": "Root of a world-surface page: none | aim | focus | both",
+            "name": "interaction",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "fixed",
+            "description": "Root of a world-surface page: fixed | billboard | billboard-y",
+            "name": "facing",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "512",
+            "description": "Root of a world-surface page: pixels per metre of the plane",
+            "name": "pixels-per-meter",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "15",
+            "description": "Root of a world-surface page: beyond this distance (m) it updates at 10 Hz",
+            "name": "update-rate-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "40",
+            "description": "Root of a world-surface page: beyond this distance (m) it neither updates nor renders",
+            "name": "freeze-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
             "default": "false",
             "description": "Menu page: back with changed bound settings asks to apply or discard them first",
             "name": "confirm-changes",
@@ -7645,6 +8619,62 @@
             "variables": true
           },
           {
+            "default": "",
+            "description": "Text shown in a tooltip after 0.5 s of hover or 0.8 s of focus (${KEY} is localised)",
+            "name": "tooltip",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Layout shown as the tooltip instead of a text",
+            "name": "tooltip-layout",
+            "required": false,
+            "type": "path",
+            "variables": true
+          },
+          {
+            "default": "aim",
+            "description": "Root of a world-surface page: none | aim | focus | both",
+            "name": "interaction",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "fixed",
+            "description": "Root of a world-surface page: fixed | billboard | billboard-y",
+            "name": "facing",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "512",
+            "description": "Root of a world-surface page: pixels per metre of the plane",
+            "name": "pixels-per-meter",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "15",
+            "description": "Root of a world-surface page: beyond this distance (m) it updates at 10 Hz",
+            "name": "update-rate-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "40",
+            "description": "Root of a world-surface page: beyond this distance (m) it neither updates nor renders",
+            "name": "freeze-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
             "default": "false",
             "description": "Menu page: back with changed bound settings asks to apply or discard them first",
             "name": "confirm-changes",
@@ -7909,6 +8939,62 @@
             "variables": true
           },
           {
+            "default": "",
+            "description": "Text shown in a tooltip after 0.5 s of hover or 0.8 s of focus (${KEY} is localised)",
+            "name": "tooltip",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Layout shown as the tooltip instead of a text",
+            "name": "tooltip-layout",
+            "required": false,
+            "type": "path",
+            "variables": true
+          },
+          {
+            "default": "aim",
+            "description": "Root of a world-surface page: none | aim | focus | both",
+            "name": "interaction",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "fixed",
+            "description": "Root of a world-surface page: fixed | billboard | billboard-y",
+            "name": "facing",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "512",
+            "description": "Root of a world-surface page: pixels per metre of the plane",
+            "name": "pixels-per-meter",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "15",
+            "description": "Root of a world-surface page: beyond this distance (m) it updates at 10 Hz",
+            "name": "update-rate-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "40",
+            "description": "Root of a world-surface page: beyond this distance (m) it neither updates nor renders",
+            "name": "freeze-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
             "default": "false",
             "description": "Menu page: back with changed bound settings asks to apply or discard them first",
             "name": "confirm-changes",
@@ -8171,6 +9257,62 @@
             "required": false,
             "type": "bool",
             "variables": true
+          },
+          {
+            "default": "",
+            "description": "Text shown in a tooltip after 0.5 s of hover or 0.8 s of focus (${KEY} is localised)",
+            "name": "tooltip",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Layout shown as the tooltip instead of a text",
+            "name": "tooltip-layout",
+            "required": false,
+            "type": "path",
+            "variables": true
+          },
+          {
+            "default": "aim",
+            "description": "Root of a world-surface page: none | aim | focus | both",
+            "name": "interaction",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "fixed",
+            "description": "Root of a world-surface page: fixed | billboard | billboard-y",
+            "name": "facing",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "512",
+            "description": "Root of a world-surface page: pixels per metre of the plane",
+            "name": "pixels-per-meter",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "15",
+            "description": "Root of a world-surface page: beyond this distance (m) it updates at 10 Hz",
+            "name": "update-rate-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "40",
+            "description": "Root of a world-surface page: beyond this distance (m) it neither updates nor renders",
+            "name": "freeze-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
           },
           {
             "default": "false",
@@ -8443,6 +9585,422 @@
             "required": false,
             "type": "bool",
             "variables": true
+          },
+          {
+            "default": "",
+            "description": "Text shown in a tooltip after 0.5 s of hover or 0.8 s of focus (${KEY} is localised)",
+            "name": "tooltip",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Layout shown as the tooltip instead of a text",
+            "name": "tooltip-layout",
+            "required": false,
+            "type": "path",
+            "variables": true
+          },
+          {
+            "default": "aim",
+            "description": "Root of a world-surface page: none | aim | focus | both",
+            "name": "interaction",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "fixed",
+            "description": "Root of a world-surface page: fixed | billboard | billboard-y",
+            "name": "facing",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "512",
+            "description": "Root of a world-surface page: pixels per metre of the plane",
+            "name": "pixels-per-meter",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "15",
+            "description": "Root of a world-surface page: beyond this distance (m) it updates at 10 Hz",
+            "name": "update-rate-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "40",
+            "description": "Root of a world-surface page: beyond this distance (m) it neither updates nor renders",
+            "name": "freeze-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "false",
+            "description": "Menu page: back with changed bound settings asks to apply or discard them first",
+            "name": "confirm-changes",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "#id of the element focus moves to on up (overrides spatial navigation)",
+            "name": "nav-up",
+            "required": false,
+            "type": "string",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "#id of the element focus moves to on down",
+            "name": "nav-down",
+            "required": false,
+            "type": "string",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "#id of the element focus moves to on left",
+            "name": "nav-left",
+            "required": false,
+            "type": "string",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "#id of the element focus moves to on right",
+            "name": "nav-right",
+            "required": false,
+            "type": "string",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Calls run when the element is activated, e.g. Push('ui/a.xml'); PlaySound('x.wav')",
+            "name": "onactivate",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run when the pointer enters the element",
+            "name": "onmouseover",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run when the pointer leaves the element",
+            "name": "onmouseout",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run when the element receives navigation focus",
+            "name": "onfocus",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run when the element loses navigation focus",
+            "name": "onblur",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run when back is requested on this page",
+            "name": "oncancel",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run once after the element's first layout",
+            "name": "onload",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "false",
+            "description": "true lets the pointer (after 6 px) or a gamepad confirm pick the element up; see ondragstart",
+            "name": "draggable",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "false",
+            "description": "true makes the element take drops of a dragged element",
+            "name": "droptarget",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Calls run on the dragged element when a drag starts; code sets UiElem::DragPayload here",
+            "name": "ondragstart",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run on a drop target when a drag enters it",
+            "name": "ondragenter",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run on a drop target when a drag leaves it",
+            "name": "ondragleave",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run on a drop target when the dragged element is dropped on it",
+            "name": "ondrop",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run on a right click, a 0.5 s touch hold or the ui_context action",
+            "name": "oncontextmenu",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "directional",
+            "description": "directional | ambient | point",
+            "name": "type",
+            "required": false,
+            "type": "choice",
+            "variables": false
+          },
+          {
+            "default": "-0.3 -1 -0.5",
+            "description": "Direction the light travels 'x y z'",
+            "name": "direction",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "0 0 0",
+            "description": "Position of a point light",
+            "name": "position",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "#ffffff",
+            "description": "#rrggbb",
+            "name": "color",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "1",
+            "description": "Multiplies the colour",
+            "name": "intensity",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "10",
+            "description": "Reach of a point light (m)",
+            "name": "range",
+            "required": false,
+            "type": "number",
+            "variables": false
+          }
+        ],
+        "category": "layout",
+        "description": "A light inside a SceneView: the first directional (or point) light lights the models, ambient lights add up",
+        "legacy": false,
+        "name": "Light"
+      },
+      {
+        "attributes": [
+          {
+            "default": "",
+            "description": "Element id, unique inside its document instance",
+            "name": "id",
+            "required": false,
+            "type": "string",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Space separated style classes",
+            "name": "class",
+            "required": false,
+            "type": "string",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Inline declarations, e.g. width: 100px; height: 20px",
+            "name": "style",
+            "required": false,
+            "type": "string",
+            "variables": true
+          },
+          {
+            "default": "true",
+            "description": "false collapses the element",
+            "name": "visible",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "true",
+            "description": "false disables focus and activation",
+            "name": "enabled",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "false",
+            "description": "Sets the :selected state",
+            "name": "selected",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "false",
+            "description": "true makes the element take pointer hits",
+            "name": "hittest",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "false",
+            "description": "The element a menu page focuses first (first in document order)",
+            "name": "default-focus",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "true",
+            "description": "Host option of a menu page: back pops it",
+            "name": "close-on-back",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "false",
+            "description": "Host option of a menu page: pages under it stay visible",
+            "name": "shows-below",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "false",
+            "description": "Host option of a menu page: the game is paused while it is on the stack",
+            "name": "pauses-game",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "false",
+            "description": "Host option of a menu page: the HUD is hidden while it is on the stack",
+            "name": "hides-hud",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Text shown in a tooltip after 0.5 s of hover or 0.8 s of focus (${KEY} is localised)",
+            "name": "tooltip",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Layout shown as the tooltip instead of a text",
+            "name": "tooltip-layout",
+            "required": false,
+            "type": "path",
+            "variables": true
+          },
+          {
+            "default": "aim",
+            "description": "Root of a world-surface page: none | aim | focus | both",
+            "name": "interaction",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "fixed",
+            "description": "Root of a world-surface page: fixed | billboard | billboard-y",
+            "name": "facing",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "512",
+            "description": "Root of a world-surface page: pixels per metre of the plane",
+            "name": "pixels-per-meter",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "15",
+            "description": "Root of a world-surface page: beyond this distance (m) it updates at 10 Hz",
+            "name": "update-rate-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "40",
+            "description": "Root of a world-surface page: beyond this distance (m) it neither updates nor renders",
+            "name": "freeze-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
           },
           {
             "default": "false",
@@ -8741,6 +10299,422 @@
             "variables": true
           },
           {
+            "default": "",
+            "description": "Text shown in a tooltip after 0.5 s of hover or 0.8 s of focus (${KEY} is localised)",
+            "name": "tooltip",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Layout shown as the tooltip instead of a text",
+            "name": "tooltip-layout",
+            "required": false,
+            "type": "path",
+            "variables": true
+          },
+          {
+            "default": "aim",
+            "description": "Root of a world-surface page: none | aim | focus | both",
+            "name": "interaction",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "fixed",
+            "description": "Root of a world-surface page: fixed | billboard | billboard-y",
+            "name": "facing",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "512",
+            "description": "Root of a world-surface page: pixels per metre of the plane",
+            "name": "pixels-per-meter",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "15",
+            "description": "Root of a world-surface page: beyond this distance (m) it updates at 10 Hz",
+            "name": "update-rate-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "40",
+            "description": "Root of a world-surface page: beyond this distance (m) it neither updates nor renders",
+            "name": "freeze-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "false",
+            "description": "Menu page: back with changed bound settings asks to apply or discard them first",
+            "name": "confirm-changes",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "#id of the element focus moves to on up (overrides spatial navigation)",
+            "name": "nav-up",
+            "required": false,
+            "type": "string",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "#id of the element focus moves to on down",
+            "name": "nav-down",
+            "required": false,
+            "type": "string",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "#id of the element focus moves to on left",
+            "name": "nav-left",
+            "required": false,
+            "type": "string",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "#id of the element focus moves to on right",
+            "name": "nav-right",
+            "required": false,
+            "type": "string",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Calls run when the element is activated, e.g. Push('ui/a.xml'); PlaySound('x.wav')",
+            "name": "onactivate",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run when the pointer enters the element",
+            "name": "onmouseover",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run when the pointer leaves the element",
+            "name": "onmouseout",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run when the element receives navigation focus",
+            "name": "onfocus",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run when the element loses navigation focus",
+            "name": "onblur",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run when back is requested on this page",
+            "name": "oncancel",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run once after the element's first layout",
+            "name": "onload",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "false",
+            "description": "true lets the pointer (after 6 px) or a gamepad confirm pick the element up; see ondragstart",
+            "name": "draggable",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "false",
+            "description": "true makes the element take drops of a dragged element",
+            "name": "droptarget",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Calls run on the dragged element when a drag starts; code sets UiElem::DragPayload here",
+            "name": "ondragstart",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run on a drop target when a drag enters it",
+            "name": "ondragenter",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run on a drop target when a drag leaves it",
+            "name": "ondragleave",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run on a drop target when the dragged element is dropped on it",
+            "name": "ondrop",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run on a right click, a 0.5 s touch hold or the ui_context action",
+            "name": "oncontextmenu",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "GameData-relative path of the model",
+            "name": "src",
+            "required": false,
+            "type": "asset",
+            "variables": false
+          },
+          {
+            "default": "0 0 0",
+            "description": "'x y z' (metres)",
+            "name": "position",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "0 0 0",
+            "description": "Degrees about x, y, z",
+            "name": "rotation",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "1",
+            "description": "One number, or 'x y z'",
+            "name": "scale",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Name of an animation clip, played looped",
+            "name": "animation",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "false",
+            "description": "Draws both sides of the faces",
+            "name": "two-sided",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          }
+        ],
+        "category": "layout",
+        "description": "A 3D model inside a SceneView (.glb); takes no room in the layout",
+        "legacy": false,
+        "name": "Model"
+      },
+      {
+        "attributes": [
+          {
+            "default": "",
+            "description": "Element id, unique inside its document instance",
+            "name": "id",
+            "required": false,
+            "type": "string",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Space separated style classes",
+            "name": "class",
+            "required": false,
+            "type": "string",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Inline declarations, e.g. width: 100px; height: 20px",
+            "name": "style",
+            "required": false,
+            "type": "string",
+            "variables": true
+          },
+          {
+            "default": "true",
+            "description": "false collapses the element",
+            "name": "visible",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "true",
+            "description": "false disables focus and activation",
+            "name": "enabled",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "false",
+            "description": "Sets the :selected state",
+            "name": "selected",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "false",
+            "description": "true makes the element take pointer hits",
+            "name": "hittest",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "false",
+            "description": "The element a menu page focuses first (first in document order)",
+            "name": "default-focus",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "true",
+            "description": "Host option of a menu page: back pops it",
+            "name": "close-on-back",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "false",
+            "description": "Host option of a menu page: pages under it stay visible",
+            "name": "shows-below",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "false",
+            "description": "Host option of a menu page: the game is paused while it is on the stack",
+            "name": "pauses-game",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "false",
+            "description": "Host option of a menu page: the HUD is hidden while it is on the stack",
+            "name": "hides-hud",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Text shown in a tooltip after 0.5 s of hover or 0.8 s of focus (${KEY} is localised)",
+            "name": "tooltip",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Layout shown as the tooltip instead of a text",
+            "name": "tooltip-layout",
+            "required": false,
+            "type": "path",
+            "variables": true
+          },
+          {
+            "default": "aim",
+            "description": "Root of a world-surface page: none | aim | focus | both",
+            "name": "interaction",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "fixed",
+            "description": "Root of a world-surface page: fixed | billboard | billboard-y",
+            "name": "facing",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "512",
+            "description": "Root of a world-surface page: pixels per metre of the plane",
+            "name": "pixels-per-meter",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "15",
+            "description": "Root of a world-surface page: beyond this distance (m) it updates at 10 Hz",
+            "name": "update-rate-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "40",
+            "description": "Root of a world-surface page: beyond this distance (m) it neither updates nor renders",
+            "name": "freeze-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
             "default": "false",
             "description": "Menu page: back with changed bound settings asks to apply or discard them first",
             "name": "confirm-changes",
@@ -9027,6 +11001,62 @@
             "required": false,
             "type": "bool",
             "variables": true
+          },
+          {
+            "default": "",
+            "description": "Text shown in a tooltip after 0.5 s of hover or 0.8 s of focus (${KEY} is localised)",
+            "name": "tooltip",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Layout shown as the tooltip instead of a text",
+            "name": "tooltip-layout",
+            "required": false,
+            "type": "path",
+            "variables": true
+          },
+          {
+            "default": "aim",
+            "description": "Root of a world-surface page: none | aim | focus | both",
+            "name": "interaction",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "fixed",
+            "description": "Root of a world-surface page: fixed | billboard | billboard-y",
+            "name": "facing",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "512",
+            "description": "Root of a world-surface page: pixels per metre of the plane",
+            "name": "pixels-per-meter",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "15",
+            "description": "Root of a world-surface page: beyond this distance (m) it updates at 10 Hz",
+            "name": "update-rate-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "40",
+            "description": "Root of a world-surface page: beyond this distance (m) it neither updates nor renders",
+            "name": "freeze-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
           },
           {
             "default": "false",
@@ -9397,6 +11427,62 @@
             "variables": true
           },
           {
+            "default": "",
+            "description": "Text shown in a tooltip after 0.5 s of hover or 0.8 s of focus (${KEY} is localised)",
+            "name": "tooltip",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Layout shown as the tooltip instead of a text",
+            "name": "tooltip-layout",
+            "required": false,
+            "type": "path",
+            "variables": true
+          },
+          {
+            "default": "aim",
+            "description": "Root of a world-surface page: none | aim | focus | both",
+            "name": "interaction",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "fixed",
+            "description": "Root of a world-surface page: fixed | billboard | billboard-y",
+            "name": "facing",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "512",
+            "description": "Root of a world-surface page: pixels per metre of the plane",
+            "name": "pixels-per-meter",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "15",
+            "description": "Root of a world-surface page: beyond this distance (m) it updates at 10 Hz",
+            "name": "update-rate-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "40",
+            "description": "Root of a world-surface page: beyond this distance (m) it neither updates nor renders",
+            "name": "freeze-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
             "default": "false",
             "description": "Menu page: back with changed bound settings asks to apply or discard them first",
             "name": "confirm-changes",
@@ -9651,6 +11737,62 @@
             "required": false,
             "type": "bool",
             "variables": true
+          },
+          {
+            "default": "",
+            "description": "Text shown in a tooltip after 0.5 s of hover or 0.8 s of focus (${KEY} is localised)",
+            "name": "tooltip",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Layout shown as the tooltip instead of a text",
+            "name": "tooltip-layout",
+            "required": false,
+            "type": "path",
+            "variables": true
+          },
+          {
+            "default": "aim",
+            "description": "Root of a world-surface page: none | aim | focus | both",
+            "name": "interaction",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "fixed",
+            "description": "Root of a world-surface page: fixed | billboard | billboard-y",
+            "name": "facing",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "512",
+            "description": "Root of a world-surface page: pixels per metre of the plane",
+            "name": "pixels-per-meter",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "15",
+            "description": "Root of a world-surface page: beyond this distance (m) it updates at 10 Hz",
+            "name": "update-rate-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "40",
+            "description": "Root of a world-surface page: beyond this distance (m) it neither updates nor renders",
+            "name": "freeze-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
           },
           {
             "default": "false",
@@ -9923,6 +12065,62 @@
             "required": false,
             "type": "bool",
             "variables": true
+          },
+          {
+            "default": "",
+            "description": "Text shown in a tooltip after 0.5 s of hover or 0.8 s of focus (${KEY} is localised)",
+            "name": "tooltip",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Layout shown as the tooltip instead of a text",
+            "name": "tooltip-layout",
+            "required": false,
+            "type": "path",
+            "variables": true
+          },
+          {
+            "default": "aim",
+            "description": "Root of a world-surface page: none | aim | focus | both",
+            "name": "interaction",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "fixed",
+            "description": "Root of a world-surface page: fixed | billboard | billboard-y",
+            "name": "facing",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "512",
+            "description": "Root of a world-surface page: pixels per metre of the plane",
+            "name": "pixels-per-meter",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "15",
+            "description": "Root of a world-surface page: beyond this distance (m) it updates at 10 Hz",
+            "name": "update-rate-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "40",
+            "description": "Root of a world-surface page: beyond this distance (m) it neither updates nor renders",
+            "name": "freeze-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
           },
           {
             "default": "false",
@@ -10213,6 +12411,414 @@
             "variables": true
           },
           {
+            "default": "",
+            "description": "Text shown in a tooltip after 0.5 s of hover or 0.8 s of focus (${KEY} is localised)",
+            "name": "tooltip",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Layout shown as the tooltip instead of a text",
+            "name": "tooltip-layout",
+            "required": false,
+            "type": "path",
+            "variables": true
+          },
+          {
+            "default": "aim",
+            "description": "Root of a world-surface page: none | aim | focus | both",
+            "name": "interaction",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "fixed",
+            "description": "Root of a world-surface page: fixed | billboard | billboard-y",
+            "name": "facing",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "512",
+            "description": "Root of a world-surface page: pixels per metre of the plane",
+            "name": "pixels-per-meter",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "15",
+            "description": "Root of a world-surface page: beyond this distance (m) it updates at 10 Hz",
+            "name": "update-rate-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "40",
+            "description": "Root of a world-surface page: beyond this distance (m) it neither updates nor renders",
+            "name": "freeze-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "false",
+            "description": "Menu page: back with changed bound settings asks to apply or discard them first",
+            "name": "confirm-changes",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "#id of the element focus moves to on up (overrides spatial navigation)",
+            "name": "nav-up",
+            "required": false,
+            "type": "string",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "#id of the element focus moves to on down",
+            "name": "nav-down",
+            "required": false,
+            "type": "string",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "#id of the element focus moves to on left",
+            "name": "nav-left",
+            "required": false,
+            "type": "string",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "#id of the element focus moves to on right",
+            "name": "nav-right",
+            "required": false,
+            "type": "string",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Calls run when the element is activated, e.g. Push('ui/a.xml'); PlaySound('x.wav')",
+            "name": "onactivate",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run when the pointer enters the element",
+            "name": "onmouseover",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run when the pointer leaves the element",
+            "name": "onmouseout",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run when the element receives navigation focus",
+            "name": "onfocus",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run when the element loses navigation focus",
+            "name": "onblur",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run when back is requested on this page",
+            "name": "oncancel",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run once after the element's first layout",
+            "name": "onload",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "false",
+            "description": "true lets the pointer (after 6 px) or a gamepad confirm pick the element up; see ondragstart",
+            "name": "draggable",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "false",
+            "description": "true makes the element take drops of a dragged element",
+            "name": "droptarget",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Calls run on the dragged element when a drag starts; code sets UiElem::DragPayload here",
+            "name": "ondragstart",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run on a drop target when a drag enters it",
+            "name": "ondragenter",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run on a drop target when a drag leaves it",
+            "name": "ondragleave",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run on a drop target when the dragged element is dropped on it",
+            "name": "ondrop",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run on a right click, a 0.5 s touch hold or the ui_context action",
+            "name": "oncontextmenu",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "0 1 3",
+            "description": "Camera position 'x y z' (metres)",
+            "name": "camera-position",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "0 0 0",
+            "description": "The point the camera looks at 'x y z'",
+            "name": "camera-target",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "40",
+            "description": "Vertical field of view in degrees",
+            "name": "fov",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "transparent",
+            "description": "transparent, or #rgb / #rrggbb / #rrggbbaa",
+            "name": "background",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "false",
+            "description": "A pointer drag turns the camera around camera-target",
+            "name": "orbit",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          }
+        ],
+        "category": "layout",
+        "description": "A 3D scene as the content of an element: a camera and Model / Light children. Rendered into a target of the content size before the UI pass; it re-renders only when something changed",
+        "legacy": false,
+        "name": "SceneView"
+      },
+      {
+        "attributes": [
+          {
+            "default": "",
+            "description": "Element id, unique inside its document instance",
+            "name": "id",
+            "required": false,
+            "type": "string",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Space separated style classes",
+            "name": "class",
+            "required": false,
+            "type": "string",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Inline declarations, e.g. width: 100px; height: 20px",
+            "name": "style",
+            "required": false,
+            "type": "string",
+            "variables": true
+          },
+          {
+            "default": "true",
+            "description": "false collapses the element",
+            "name": "visible",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "true",
+            "description": "false disables focus and activation",
+            "name": "enabled",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "false",
+            "description": "Sets the :selected state",
+            "name": "selected",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "false",
+            "description": "true makes the element take pointer hits",
+            "name": "hittest",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "false",
+            "description": "The element a menu page focuses first (first in document order)",
+            "name": "default-focus",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "true",
+            "description": "Host option of a menu page: back pops it",
+            "name": "close-on-back",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "false",
+            "description": "Host option of a menu page: pages under it stay visible",
+            "name": "shows-below",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "false",
+            "description": "Host option of a menu page: the game is paused while it is on the stack",
+            "name": "pauses-game",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "false",
+            "description": "Host option of a menu page: the HUD is hidden while it is on the stack",
+            "name": "hides-hud",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Text shown in a tooltip after 0.5 s of hover or 0.8 s of focus (${KEY} is localised)",
+            "name": "tooltip",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Layout shown as the tooltip instead of a text",
+            "name": "tooltip-layout",
+            "required": false,
+            "type": "path",
+            "variables": true
+          },
+          {
+            "default": "aim",
+            "description": "Root of a world-surface page: none | aim | focus | both",
+            "name": "interaction",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "fixed",
+            "description": "Root of a world-surface page: fixed | billboard | billboard-y",
+            "name": "facing",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "512",
+            "description": "Root of a world-surface page: pixels per metre of the plane",
+            "name": "pixels-per-meter",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "15",
+            "description": "Root of a world-surface page: beyond this distance (m) it updates at 10 Hz",
+            "name": "update-rate-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "40",
+            "description": "Root of a world-surface page: beyond this distance (m) it neither updates nor renders",
+            "name": "freeze-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
             "default": "false",
             "description": "Menu page: back with changed bound settings asks to apply or discard them first",
             "name": "confirm-changes",
@@ -10483,6 +13089,62 @@
             "required": false,
             "type": "bool",
             "variables": true
+          },
+          {
+            "default": "",
+            "description": "Text shown in a tooltip after 0.5 s of hover or 0.8 s of focus (${KEY} is localised)",
+            "name": "tooltip",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Layout shown as the tooltip instead of a text",
+            "name": "tooltip-layout",
+            "required": false,
+            "type": "path",
+            "variables": true
+          },
+          {
+            "default": "aim",
+            "description": "Root of a world-surface page: none | aim | focus | both",
+            "name": "interaction",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "fixed",
+            "description": "Root of a world-surface page: fixed | billboard | billboard-y",
+            "name": "facing",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "512",
+            "description": "Root of a world-surface page: pixels per metre of the plane",
+            "name": "pixels-per-meter",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "15",
+            "description": "Root of a world-surface page: beyond this distance (m) it updates at 10 Hz",
+            "name": "update-rate-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "40",
+            "description": "Root of a world-surface page: beyond this distance (m) it neither updates nor renders",
+            "name": "freeze-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
           },
           {
             "default": "false",
@@ -10781,6 +13443,62 @@
             "variables": true
           },
           {
+            "default": "",
+            "description": "Text shown in a tooltip after 0.5 s of hover or 0.8 s of focus (${KEY} is localised)",
+            "name": "tooltip",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Layout shown as the tooltip instead of a text",
+            "name": "tooltip-layout",
+            "required": false,
+            "type": "path",
+            "variables": true
+          },
+          {
+            "default": "aim",
+            "description": "Root of a world-surface page: none | aim | focus | both",
+            "name": "interaction",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "fixed",
+            "description": "Root of a world-surface page: fixed | billboard | billboard-y",
+            "name": "facing",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "512",
+            "description": "Root of a world-surface page: pixels per metre of the plane",
+            "name": "pixels-per-meter",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "15",
+            "description": "Root of a world-surface page: beyond this distance (m) it updates at 10 Hz",
+            "name": "update-rate-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "40",
+            "description": "Root of a world-surface page: beyond this distance (m) it neither updates nor renders",
+            "name": "freeze-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
             "default": "false",
             "description": "Menu page: back with changed bound settings asks to apply or discard them first",
             "name": "confirm-changes",
@@ -11059,6 +13777,62 @@
             "required": false,
             "type": "bool",
             "variables": true
+          },
+          {
+            "default": "",
+            "description": "Text shown in a tooltip after 0.5 s of hover or 0.8 s of focus (${KEY} is localised)",
+            "name": "tooltip",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Layout shown as the tooltip instead of a text",
+            "name": "tooltip-layout",
+            "required": false,
+            "type": "path",
+            "variables": true
+          },
+          {
+            "default": "aim",
+            "description": "Root of a world-surface page: none | aim | focus | both",
+            "name": "interaction",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "fixed",
+            "description": "Root of a world-surface page: fixed | billboard | billboard-y",
+            "name": "facing",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "512",
+            "description": "Root of a world-surface page: pixels per metre of the plane",
+            "name": "pixels-per-meter",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "15",
+            "description": "Root of a world-surface page: beyond this distance (m) it updates at 10 Hz",
+            "name": "update-rate-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "40",
+            "description": "Root of a world-surface page: beyond this distance (m) it neither updates nor renders",
+            "name": "freeze-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
           },
           {
             "default": "false",
@@ -11397,6 +14171,62 @@
             "variables": true
           },
           {
+            "default": "",
+            "description": "Text shown in a tooltip after 0.5 s of hover or 0.8 s of focus (${KEY} is localised)",
+            "name": "tooltip",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Layout shown as the tooltip instead of a text",
+            "name": "tooltip-layout",
+            "required": false,
+            "type": "path",
+            "variables": true
+          },
+          {
+            "default": "aim",
+            "description": "Root of a world-surface page: none | aim | focus | both",
+            "name": "interaction",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "fixed",
+            "description": "Root of a world-surface page: fixed | billboard | billboard-y",
+            "name": "facing",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "512",
+            "description": "Root of a world-surface page: pixels per metre of the plane",
+            "name": "pixels-per-meter",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "15",
+            "description": "Root of a world-surface page: beyond this distance (m) it updates at 10 Hz",
+            "name": "update-rate-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "40",
+            "description": "Root of a world-surface page: beyond this distance (m) it neither updates nor renders",
+            "name": "freeze-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
             "default": "false",
             "description": "Menu page: back with changed bound settings asks to apply or discard them first",
             "name": "confirm-changes",
@@ -11585,6 +14415,374 @@
         "description": "Button that toggles :checked; events: valuechanged; variable: value (0/1)",
         "legacy": false,
         "name": "ToggleButton"
+      },
+      {
+        "attributes": [
+          {
+            "default": "",
+            "description": "Element id, unique inside its document instance",
+            "name": "id",
+            "required": false,
+            "type": "string",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Space separated style classes",
+            "name": "class",
+            "required": false,
+            "type": "string",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Inline declarations, e.g. width: 100px; height: 20px",
+            "name": "style",
+            "required": false,
+            "type": "string",
+            "variables": true
+          },
+          {
+            "default": "true",
+            "description": "false collapses the element",
+            "name": "visible",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "true",
+            "description": "false disables focus and activation",
+            "name": "enabled",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "false",
+            "description": "Sets the :selected state",
+            "name": "selected",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "false",
+            "description": "true makes the element take pointer hits",
+            "name": "hittest",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "false",
+            "description": "The element a menu page focuses first (first in document order)",
+            "name": "default-focus",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "true",
+            "description": "Host option of a menu page: back pops it",
+            "name": "close-on-back",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "false",
+            "description": "Host option of a menu page: pages under it stay visible",
+            "name": "shows-below",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "false",
+            "description": "Host option of a menu page: the game is paused while it is on the stack",
+            "name": "pauses-game",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "false",
+            "description": "Host option of a menu page: the HUD is hidden while it is on the stack",
+            "name": "hides-hud",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Text shown in a tooltip after 0.5 s of hover or 0.8 s of focus (${KEY} is localised)",
+            "name": "tooltip",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Layout shown as the tooltip instead of a text",
+            "name": "tooltip-layout",
+            "required": false,
+            "type": "path",
+            "variables": true
+          },
+          {
+            "default": "aim",
+            "description": "Root of a world-surface page: none | aim | focus | both",
+            "name": "interaction",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "fixed",
+            "description": "Root of a world-surface page: fixed | billboard | billboard-y",
+            "name": "facing",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "512",
+            "description": "Root of a world-surface page: pixels per metre of the plane",
+            "name": "pixels-per-meter",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "15",
+            "description": "Root of a world-surface page: beyond this distance (m) it updates at 10 Hz",
+            "name": "update-rate-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "40",
+            "description": "Root of a world-surface page: beyond this distance (m) it neither updates nor renders",
+            "name": "freeze-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "false",
+            "description": "Menu page: back with changed bound settings asks to apply or discard them first",
+            "name": "confirm-changes",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "#id of the element focus moves to on up (overrides spatial navigation)",
+            "name": "nav-up",
+            "required": false,
+            "type": "string",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "#id of the element focus moves to on down",
+            "name": "nav-down",
+            "required": false,
+            "type": "string",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "#id of the element focus moves to on left",
+            "name": "nav-left",
+            "required": false,
+            "type": "string",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "#id of the element focus moves to on right",
+            "name": "nav-right",
+            "required": false,
+            "type": "string",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Calls run when the element is activated, e.g. Push('ui/a.xml'); PlaySound('x.wav')",
+            "name": "onactivate",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run when the pointer enters the element",
+            "name": "onmouseover",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run when the pointer leaves the element",
+            "name": "onmouseout",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run when the element receives navigation focus",
+            "name": "onfocus",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run when the element loses navigation focus",
+            "name": "onblur",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run when back is requested on this page",
+            "name": "oncancel",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run once after the element's first layout",
+            "name": "onload",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "false",
+            "description": "true lets the pointer (after 6 px) or a gamepad confirm pick the element up; see ondragstart",
+            "name": "draggable",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "false",
+            "description": "true makes the element take drops of a dragged element",
+            "name": "droptarget",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "",
+            "description": "Calls run on the dragged element when a drag starts; code sets UiElem::DragPayload here",
+            "name": "ondragstart",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run on a drop target when a drag enters it",
+            "name": "ondragenter",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run on a drop target when a drag leaves it",
+            "name": "ondragleave",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run on a drop target when the dragged element is dropped on it",
+            "name": "ondrop",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "Calls run on a right click, a 0.5 s touch hold or the ui_context action",
+            "name": "oncontextmenu",
+            "required": false,
+            "type": "actions",
+            "variables": false
+          },
+          {
+            "default": "0 0 0",
+            "description": "World position 'x y z' (metres)",
+            "name": "world-position",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "0 0 0",
+            "description": "Added to the world position, 'x y z'",
+            "name": "world-offset",
+            "required": false,
+            "type": "text",
+            "variables": true
+          },
+          {
+            "default": "false",
+            "description": "Stays on the screen edge when the position is off screen or behind the camera",
+            "name": "clamp-to-edge",
+            "required": false,
+            "type": "bool",
+            "variables": true
+          },
+          {
+            "default": "32",
+            "description": "Distance from the edge when clamped (px)",
+            "name": "edge-margin",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "0",
+            "description": "Fully faded at this distance (m); 0 = off",
+            "name": "fade-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "0",
+            "description": "Hidden beyond this distance (m); 0 = off",
+            "name": "max-distance",
+            "required": false,
+            "type": "number",
+            "variables": false
+          },
+          {
+            "default": "",
+            "description": "'near far minScale': scale 1 at near, minScale at far",
+            "name": "scale-with-distance",
+            "required": false,
+            "type": "text",
+            "variables": true
+          }
+        ],
+        "category": "layout",
+        "description": "Panel that follows a world position: its border box is centred on the projected point. A child with class .arrow points toward the position while the panel is clamped to the screen edge",
+        "legacy": false,
+        "name": "WorldPanel"
       },
       {
         "attributes": [
@@ -12637,10 +15835,19 @@
         "name": "expect_roots"
       },
       {
+        "name": "expect_scene"
+      },
+      {
         "name": "expect_setting"
       },
       {
         "name": "expect_stack"
+      },
+      {
+        "name": "expect_terminal"
+      },
+      {
+        "name": "expect_tooltip"
       },
       {
         "name": "expect_ui_errors"
@@ -12652,7 +15859,13 @@
         "name": "expect_uidb"
       },
       {
+        "name": "expect_worldpanel"
+      },
+      {
         "name": "focus_trap"
+      },
+      {
+        "name": "hud_add"
       },
       {
         "name": "key"
@@ -12661,7 +15874,13 @@
         "name": "layer_mark"
       },
       {
+        "name": "loading_test"
+      },
+      {
         "name": "log"
+      },
+      {
+        "name": "mouse_center"
       },
       {
         "name": "mouse_down"
@@ -12674,6 +15893,9 @@
       },
       {
         "name": "mouse_up"
+      },
+      {
+        "name": "overlay_add"
       },
       {
         "name": "prompt_provider_test"
@@ -12697,6 +15919,24 @@
         "name": "sim_device"
       },
       {
+        "name": "spawn_terminal"
+      },
+      {
+        "name": "terminal_click"
+      },
+      {
+        "name": "terminal_focus"
+      },
+      {
+        "name": "terminal_hover"
+      },
+      {
+        "name": "terminal_ray"
+      },
+      {
+        "name": "terminal_unhover"
+      },
+      {
         "name": "test_settings"
       },
       {
@@ -12716,6 +15956,12 @@
       },
       {
         "name": "wheel"
+      },
+      {
+        "name": "worldpanel_at"
+      },
+      {
+        "name": "worldpanel_clamp"
       }
     ],
     "themeTokens": [

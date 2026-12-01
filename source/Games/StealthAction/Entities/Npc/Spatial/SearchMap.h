@@ -20,8 +20,8 @@ class SearchMap
 public:
 
 	// Starts over around a place: the cells reachable from it (up to maxCells), one unit of probability spread over the
-	// cells within `(1 - certainty) * uncertaintyRadius` of it. False when the place is not on the navigation grid.
-	bool Seed(const glm::vec3& place, float certainty, const NpcSearchTuning& tuning);
+	// cells within `(1 - certainty) * uncertaintyRadius` plus what it could have walked in `age` seconds of it. False when the place is not on the navigation grid.
+	bool Seed(const glm::vec3& place, float certainty, float age, const NpcSearchTuning& tuning);
 
 	// The same with the radius given instead of worked out from a certainty (a body: how fresh the kill is).
 	bool SeedRadius(const glm::vec3& place, float radius, const NpcSearchTuning& tuning);
@@ -51,7 +51,7 @@ public:
 	// The cell nearest to a position (horizontally), -1 when the map is empty.
 	int Nearest(const glm::vec3& position) const;
 
-	// A doorway: a cell that can be left only in two opposite directions.
+	// A doorway or a narrow passage: a way through that is no more than `chokeWidth` cells across.
 	bool IsChoke(int cell) const { return cells[cell].choke; }
 
 	// Where a searcher at `from` should look: the unseen cell with the most probability next to what is seen (the edge of

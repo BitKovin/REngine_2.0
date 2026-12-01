@@ -9,9 +9,9 @@ public:
 
     virtual void FromData(EntityData data) override;
 
-    void OnNpcTargetReached(NpcBase* npc) override;
-    void NpcEntered(NpcBase* npc) override;
     void NpcUpdate(NpcBase* npc) override;
-    void NpcInterrupted(NpcBase* npc) override;
-    void NpcReturned(NpcBase* npc) override;
+
+protected:
+    void BeginTask(NpcBase* npc) override;
+    void OnNpcTargetReached(NpcBase* npc) override;
 };

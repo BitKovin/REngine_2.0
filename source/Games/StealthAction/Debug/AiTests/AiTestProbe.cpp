@@ -6,9 +6,9 @@
 #include <AiPerception/Observer.h>
 
 #include "../../Entities/Npc/Npc.h"
-#include "../../Entities/Npc/Combat/CombatBehaviorBase.h"
-#include "../../Entities/Npc/Combat/CombatCoordinator.h"
-#include "../../Entities/Npc/Combat/CombatTacticBase.h"
+#include "../../Entities/Npc/Director/NpcDirector.h"
+
+#include <Time.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -16,27 +16,14 @@
 
 namespace AiTest
 {
-	namespace
-	{
-		const char* ContactName(TargetContact contact)
-		{
-			switch (contact)
-			{
-			case TargetContact::Visible: return "visible";
-			case TargetContact::Concealed: return "concealed";
-			case TargetContact::Lost: return "lost";
-			default: return "none";
-			}
-		}
-	}
-
 	void Probe::Begin(const std::string& scenario)
 	{
 		latest.clear();
+		perceivedAt.clear();
 		lastPositions.clear();
 		lastTime = 0.0;
 		lastRow = -1.0;
-		csv = "time,name,class,alive,x,y,z,speed,yaw,distance,detection,attacking,following,sees,perceives,hears,tactic,role,lane,contact,est_err,skill,alert\n";
+		csv = "time,name,class,alive,x,y,z,speed,yaw,distance,detection,attacking,sees,perceives,hears,role,skill,alert\n";
 	}
 
 	const Snapshot* Probe::Find(const std::string& name) const
@@ -48,6 +35,12 @@ namespace AiTest
 		return nullptr;
 	}
 
+	double Probe::PerceivedAt(const std::string& subject) const
+	{
+		const auto found = perceivedAt.find(subject);
+		return found == perceivedAt.end() ? -1.0 : found->second;
+	}
+
 	void Probe::Sample(double time, const Puppet& puppet, const World& world)
 	{
 		const double dt = time - lastTime;
@@ -56,12 +49,10 @@ namespace AiTest
 		const std::string playerId = puppet.Id();
 		const glm::vec3 playerPosition = puppet.Position();
 
-		const TargetBelief* belief = playerId.empty() ? nullptr : CombatCoordinator::FindBelief(playerId);
-
 		std::vector<Snapshot> snapshots;
 		perceived = false;
 
-		for (NpcBase* npc : world.Npcs())
+		for (Npc* npc : world.Npcs())
 		{
 			Snapshot snapshot;
 			snapshot.name = npc->Name;
@@ -87,9 +78,9 @@ namespace AiTest
 				}
 			}
 
-			std::vector<NpcBase::AwarenessReading> readings;
+			std::vector<Npc::AwarenessReading> readings;
 			npc->GetAwareness(readings);
-			for (const NpcBase::AwarenessReading& reading : readings)
+			for (const Npc::AwarenessReading& reading : readings)
 			{
 				if (reading.subject == playerId)
 					snapshot.detection = std::max(snapshot.detection, reading.value);
@@ -106,41 +97,28 @@ namespace AiTest
 					if (sound.causerId == playerId) snapshot.hears = true;
 				}
 				perceived |= snapshot.perceives || snapshot.hears;
+
+				// What each NPC senses of everybody (sight, smell, aura, sounds): the knowledge watch of the NPC subjects reads it.
+				for (const SightResult& result : npc->observer->sightResults)
+				{
+					if (result.target != nullptr)
+						perceivedAt[result.target->ownerId] = Time::GameTime;
+				}
+				for (const HeardSound& sound : npc->observer->heardSounds)
+					perceivedAt[sound.causerId] = Time::GameTime;
 			}
 
-			if (const Npc* brain = dynamic_cast<const Npc*>(npc))
-			{
-				snapshot.skill = brain->CurrentSkillId();
-				snapshot.alert = static_cast<int>(brain->GetMind().alert);
-			}
+			snapshot.skill = npc->CurrentSkillId();
+			snapshot.alert = static_cast<int>(npc->GetMind().alert);
+			snapshot.sees = npc->GetMind().Sees(playerId);
+			snapshot.attacking = snapshot.skill == std::string("fight");
 
-			snapshot.attacking = npc->WantsToAttackTarget();
-			snapshot.following = npc->IsFollowingTarget();
-			snapshot.sees = npc->SeesTarget();
-
-			if (CombatBehaviorBase* brain = npc->GetCombatBehavior())
-			{
-				if (const CombatTacticBase* tactic = brain->GetCurrentTactic())
-					snapshot.tactic = tactic->Id();
-
-				const SquadOrder& order = brain->GetSquadOrder();
-				snapshot.role = SquadRoleName(order.role);
-				if (order.hasLane)
-					snapshot.lane = LanePhaseName(brain->GetLanePhase());
-			}
-
-			snapshot.contact = ContactName(belief ? belief->contact : TargetContact::None);
-				if (belief && belief->contact != TargetContact::None)
-					snapshot.estimateError = glm::distance(belief->estimatePosition, playerPosition);
+			NpcOrder order;
+			std::string subject;
+			if (NpcDirector::FindOrder(npc->Id, SituationKind::Combat, order, subject))
+				snapshot.role = NpcRoleName(order.role);
 
 			snapshots.push_back(snapshot);
-		}
-
-		hasBelief = belief != nullptr && belief->contact != TargetContact::None;
-		if (hasBelief)
-		{
-			beliefContact = static_cast<int>(belief->contact);
-			beliefPoint = belief->contact == TargetContact::Visible ? belief->lastVisiblePosition : belief->estimatePosition;
 		}
 
 		lastPositions.clear();
@@ -156,10 +134,10 @@ namespace AiTest
 		char row[512];
 		for (const Snapshot& s : snapshots)
 		{
-			snprintf(row, sizeof(row), "%.2f,%s,%s,%d,%.2f,%.2f,%.2f,%.2f,%.0f,%.2f,%.2f,%d,%d,%d,%d,%d,%s,%s,%s,%s,%.1f,%s,%d\n",
+			snprintf(row, sizeof(row), "%.2f,%s,%s,%d,%.2f,%.2f,%.2f,%.2f,%.0f,%.2f,%.2f,%d,%d,%d,%d,%s,%s,%d\n",
 				time, s.name.c_str(), s.className.c_str(), s.alive ? 1 : 0, s.position.x, s.position.y, s.position.z, s.speed,
-				s.yaw, s.distanceToPlayer, s.detection, s.attacking ? 1 : 0, s.following ? 1 : 0, s.sees ? 1 : 0, s.perceives ? 1 : 0, s.hears ? 1 : 0,
-				s.tactic.c_str(), s.role.c_str(), s.lane.c_str(), s.contact.c_str(), s.estimateError, s.skill.c_str(), s.alert);
+				s.yaw, s.distanceToPlayer, s.detection, s.attacking ? 1 : 0, s.sees ? 1 : 0, s.perceives ? 1 : 0, s.hears ? 1 : 0,
+				s.role.c_str(), s.skill.c_str(), s.alert);
 			csv += row;
 		}
 	}

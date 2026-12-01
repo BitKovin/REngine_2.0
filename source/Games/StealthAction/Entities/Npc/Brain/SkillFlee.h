@@ -1,0 +1,58 @@
+#pragma once
+
+#include "NpcSkill.h"
+#include "SkillRaiseAlarm.h"
+
+// Break and flee (NPC_AI_DESIGN.md §17.10). An NPC whose fear has passed the break level of its profile runs: to a bell when
+// there is one in reach (it rings it: the runner is a target worth catching), else to a place out of sight of the hostile and
+// far from it. With no such place, or a hostile close by that aims at it, it surrenders instead (SurrenderSkill). The fear
+// falling to the rally level steadies it again and the fight is its business once more.
+//
+// A panic (14.1) is the same flight: a civilian runs from the danger it knows of (a hostile, a body, a scream, a shot), to the place
+// the Panic situation gave it (so the ones that run from the same danger do not all run to one place), and when there is nowhere
+// to go it cowers: down on one knee until the danger has been far away for a while.
+class FleeSkill : public NpcSkill
+{
+public:
+
+	const char* Id() const override { return "flee"; }
+
+	float Want(const NpcContext& context) const override;
+	void Start(NpcContext& context) override;
+	void Update(NpcContext& context) override;
+	void Stop(NpcContext& context) override { ring.Reset(); hasPlace = false; cowering = false; }
+
+	json Serialize(double now) const override { return ring.Serialize(now); }
+	void Deserialize(const json& data, double now) override { ring.Deserialize(data, now); }
+	std::string Describe(double now) const override { return mode; }
+
+private:
+
+	bool hasPlace = false;
+	bool atBell = false;
+	bool cowering = false;
+	double farSince = -1.0;
+	vec3 place = vec3();
+	vec3 bell = vec3();
+	double plannedAt = -1.0e9;
+	std::string mode = "idle";
+	BellRinging ring;
+
+	bool Plan(NpcContext& context, const vec3& threat);
+};
+
+// Hands up, weapon down (17.10): the NPC stands where it is, out of the fight, until the hostile has left it alone for long
+// enough (the mind lets it go then: it flees and the player has spared it) or it is knocked out or killed.
+class SurrenderSkill : public NpcSkill
+{
+public:
+
+	const char* Id() const override { return "surrender"; }
+
+	float Want(const NpcContext& context) const override;
+	void Update(NpcContext& context) override;
+
+private:
+
+	double lastBark = -1.0e9;
+};

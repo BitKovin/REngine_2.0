@@ -1,0 +1,376 @@
+// The situations of the civilians (NPC_AI_DESIGN.md §14): Panic, the flight of those who run from one danger, and Escort, a VIP and
+// its bodyguards.
+
+#include "NpcSituation.h"
+
+#include "NpcDirector.h"
+#include "../Npc.h"
+#include "../AreaZone.h"
+#include "../SafeRoom.h"
+#include "../Spatial/PostQuery.h"
+
+#include <MathHelper.hpp>
+#include <Navigation/NavGrid.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <limits>
+
+namespace
+{
+	float Flat(const glm::vec3& a, const glm::vec3& b)
+	{
+		return glm::length(MathHelper::XZ(a - b));
+	}
+
+	// The floor of the navigation grid at a point (the point itself when the grid has nothing there).
+	glm::vec3 OnGrid(const glm::vec3& point)
+	{
+		if (NavGrid::IsReady())
+		{
+			const int cell = NavGrid::FindCell(point, 2.0f);
+			if (cell >= 0)
+				return NavGrid::GetCell(cell).floor;
+		}
+		return point;
+	}
+
+	// Whether the straight way from `from` to `to` keeps `radius` clear of `point`.
+	bool WayIsClear(const glm::vec3& from, const glm::vec3& to, const glm::vec3& point, float radius)
+	{
+		return PostQuery::AvoidsPoint(from, point, radius).score(PostCandidate{ -1, to }) > 0.0f;
+	}
+}
+
+// ── Panic ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+void PanicSituation::Step(NpcDirector& director, double now, float dt)
+{
+	const NpcPanicTuning& tuning = NpcSituationTuning::Get().panic;
+
+	for (SituationMember& member : members)
+	{
+		const Npc* npc = director.FindActing(member.npcId);
+		if (npc == nullptr) continue;
+
+		const NpcRecord* danger = npc->GetMind().Danger(now);
+		if (danger == nullptr) continue;
+
+		// A place is kept while the danger stays where it was chosen against; one that could not be found is looked for again in a second.
+		const bool kept = member.hasPost ? Flat(member.postThreat, danger->position) <= tuning.replanDistance : now - member.postedAt < 1.0;
+		if (kept) continue;
+
+		std::vector<glm::vec3> taken;
+		for (const SituationMember& other : members)
+		{
+			if (&other != &member && other.hasPost)
+				taken.push_back(other.post);
+		}
+
+		const NpcMoraleTuning& morale = npc->GetProfile().morale;
+
+		PostSelector selector = PostQuery::FleeSelector(npc->Position, danger->position, morale.fleeMinDistance);
+		selector.push_back(PostQuery::NotClaimed(taken, tuning.spacing));
+
+		member.postedAt = now;
+		member.postThreat = danger->position;
+		member.hasPost = PostQuery::Find(PostQuery::CellsAround(npc->Position, morale.fleeSearch, 2.5f), selector, member.post);
+
+		member.order.hasDestination = member.hasPost;
+		member.order.destination = member.post;
+	}
+}
+
+std::string PanicSituation::Describe(double now) const
+{
+	int placed = 0;
+	for (const SituationMember& member : members)
+		placed += member.hasPost ? 1 : 0;
+
+	char text[96];
+	snprintf(text, sizeof(text), "%d running, %d with a place", static_cast<int>(members.size()), placed);
+	return text;
+}
+
+// ── Escort ──────────────────────────────────────────────────────────────────────────────────────────────────────
+
+// Where the VIP is: what its bodyguards last saw of it (the freshest record). A VIP with nobody who has seen it knows where it is
+// itself, which is all the evacuation of a VIP without bodyguards needs.
+bool EscortSituation::FindVip(NpcDirector& director, glm::vec3& position) const
+{
+	const NpcRecord* best = nullptr;
+
+	for (const SituationMember& member : members)
+	{
+		const Npc* npc = director.FindActing(member.npcId);
+		if (npc == nullptr || npc->GetProfile().bodyguard == false) continue;
+
+		const NpcRecord* record = npc->GetMind().memory.Find(subject, NpcRecordKind::Ally);
+		if (record != nullptr && (best == nullptr || record->time > best->time))
+			best = record;
+	}
+
+	if (best != nullptr)
+	{
+		position = OnGrid(best->position);
+		return true;
+	}
+
+	if (const Npc* vip = director.FindActing(subject))
+	{
+		position = vip->Position;
+		return true;
+	}
+
+	return false;
+}
+
+// A danger near the VIP that a member knows of (its own memory): the newest of them is where the threat is.
+bool EscortSituation::FindThreat(NpcDirector& director, const glm::vec3& vip, double now)
+{
+	const NpcEscortTuning& tuning = NpcSituationTuning::Get().escort;
+	const NpcRecord* best = nullptr;
+
+	for (const SituationMember& member : members)
+	{
+		const Npc* npc = director.FindActing(member.npcId);
+		if (npc == nullptr) continue;
+
+		const NpcRecord* danger = npc->GetMind().Danger(now);
+		if (danger == nullptr || now - danger->time > tuning.threatAge || Flat(danger->position, vip) > tuning.threatDistance) continue;
+
+		if (best == nullptr || danger->time > best->time)
+			best = danger;
+	}
+
+	if (best == nullptr) return false;
+
+	threat = best->position;
+	lastThreatAt = now;
+	return true;
+}
+
+// The nearest safe room whose way from the VIP keeps clear of the threat; with none, the one farthest from the threat.
+void EscortSituation::ChooseRoom(const glm::vec3& vip)
+{
+	const float avoid = NpcSituationTuning::Get().escort.avoidRadius;
+
+	const SafeRoom* nearest = nullptr;
+	const SafeRoom* farthest = nullptr;
+	float nearestDistance = std::numeric_limits<float>::max();
+	float farthestDistance = 0.0f;
+
+	// A room of a zone is for the VIPs in that zone.
+	const AreaZone* zoneOfVip = AreaZone::At(vip);
+
+	for (const SafeRoom* candidate : SafeRoom::All())
+	{
+		if (candidate->Zone().empty() == false && (zoneOfVip == nullptr || zoneOfVip->Name != candidate->Zone())) continue;
+
+		const glm::vec3 place = candidate->StandingPlace();
+
+		if (WayIsClear(vip, place, threat, avoid) && Flat(vip, place) < nearestDistance)
+		{
+			nearestDistance = Flat(vip, place);
+			nearest = candidate;
+		}
+
+		if (Flat(threat, place) > farthestDistance)
+		{
+			farthestDistance = Flat(threat, place);
+			farthest = candidate;
+		}
+	}
+
+	room = nearest != nullptr ? nearest : farthest;
+}
+
+// A slot behind the VIP, spread to the sides by how many there are, with the sector it covers: outward from the VIP.
+void EscortSituation::PlanSlot(SituationMember& member, int index, int count, const glm::vec3& vip)
+{
+	const NpcEscortTuning& tuning = NpcSituationTuning::Get().escort;
+
+	const float yaw = (static_cast<float>(index) - static_cast<float>(count - 1) * 0.5f) * tuning.slotSpread;
+	const glm::vec3 outward = MathHelper::RotateVector(-heading, glm::vec3(0.0f, yaw, 0.0f));
+	const float distance = tuning.slotMin + (tuning.slotMax - tuning.slotMin) * static_cast<float>(index % 2);
+
+	member.post = OnGrid(vip + outward * distance);
+	member.postThreat = vip;
+	member.hasPost = true;
+
+	member.order.hasDestination = true;
+	member.order.destination = member.post;
+	member.order.hasLook = true;
+	member.order.look = member.post + outward * 8.0f;
+}
+
+void EscortSituation::Step(NpcDirector& director, double now, float dt)
+{
+	const NpcEscortTuning& tuning = NpcSituationTuning::Get().escort;
+
+	glm::vec3 vip;
+	if (FindVip(director, vip) == false)
+	{
+		for (SituationMember& member : members)
+			member.order = NpcOrder();
+		return;
+	}
+
+	// The way the VIP goes: where its formation is behind.
+	if (headingKnown == false)
+	{
+		headingFrom = vip;
+		headingKnown = true;
+	}
+	else if (Flat(vip, headingFrom) > 0.5f)
+	{
+		heading = glm::normalize(MathHelper::XZ(vip - headingFrom));
+		headingFrom = vip;
+	}
+
+	FindThreat(director, vip, now);
+
+	evacuating = now - lastThreatAt <= tuning.clearAfter && SafeRoom::All().empty() == false;
+	if (evacuating == false)
+		room = nullptr;
+
+	glm::vec3 roomPlace = glm::vec3(0.0f);
+	bool arrived = false;
+
+	if (evacuating)
+	{
+		if (room != nullptr)
+		{
+			roomPlace = room->StandingPlace();
+			arrived = Flat(vip, roomPlace) <= tuning.arriveRadius * 2.0f;
+		}
+
+		// The way to the room runs into the threat now (and the VIP is not there yet): another room.
+		if (room == nullptr || (arrived == false && WayIsClear(vip, roomPlace, threat, tuning.avoidRadius) == false))
+			ChooseRoom(vip);
+
+		// No room is for the zone the VIP stands in: there is nowhere to take it.
+		if (room == nullptr)
+		{
+			evacuating = false;
+		}
+		else
+		{
+			roomPlace = room->StandingPlace();
+			arrived = Flat(vip, roomPlace) <= tuning.arriveRadius * 2.0f;
+		}
+	}
+
+	SituationMember* vipMember = nullptr;
+	std::vector<SituationMember*> guards;
+
+	for (SituationMember& member : members)
+	{
+		const Npc* npc = director.FindActing(member.npcId);
+		if (npc == nullptr) continue;
+
+		if (member.npcId == subject)
+			vipMember = &member;
+		else if (npc->GetProfile().bodyguard)
+			guards.push_back(&member);
+	}
+
+	std::sort(guards.begin(), guards.end(), [](const SituationMember* a, const SituationMember* b) { return a->npcId < b->npcId; });
+
+	if (vipMember != nullptr)
+	{
+		vipMember->order = NpcOrder();
+		if (evacuating)
+		{
+			vipMember->order.role = NpcRole::Evacuee;
+			vipMember->order.hasDestination = true;
+			vipMember->order.destination = roomPlace;
+		}
+	}
+
+	// The lead runs ahead to the room, the rear stands between the VIP and the threat; the VIP that is there already has neither.
+	SituationMember* lead = nullptr;
+	SituationMember* rear = nullptr;
+
+	if (evacuating && arrived == false && guards.empty() == false)
+	{
+		float best = std::numeric_limits<float>::max();
+		for (SituationMember* member : guards)
+		{
+			const float distance = Flat(director.FindActing(member->npcId)->Position, roomPlace);
+			if (distance < best)
+			{
+				best = distance;
+				lead = member;
+			}
+		}
+
+		best = std::numeric_limits<float>::max();
+		for (SituationMember* member : guards)
+		{
+			const float distance = Flat(director.FindActing(member->npcId)->Position, threat);
+			if (member != lead && distance < best)
+			{
+				best = distance;
+				rear = member;
+			}
+		}
+	}
+
+	int holders = 0;
+	for (const SituationMember* member : guards)
+		holders += member == lead || member == rear ? 0 : 1;
+
+	// A bodyguard that joins or leaves moves everyone's slot.
+	if (holders != slotsFor)
+	{
+		for (SituationMember* member : guards)
+			member->hasPost = false;
+		slotsFor = holders;
+	}
+
+	int index = 0;
+	for (SituationMember* member : guards)
+	{
+		if (member == lead)
+		{
+			member->order = NpcOrder();
+			member->order.role = NpcRole::Lead;
+			member->order.hasDestination = true;
+			member->order.destination = roomPlace;
+			member->order.hasLook = true;
+			member->order.look = threat;
+			member->hasPost = false;
+		}
+		else if (member == rear)
+		{
+			const glm::vec3 toThreat = MathHelper::XZ(threat - vip);
+			const glm::vec3 direction = glm::length(toThreat) > 0.01f ? glm::normalize(toThreat) : heading;
+
+			member->order = NpcOrder();
+			member->order.role = NpcRole::Rear;
+			member->order.hasDestination = true;
+			member->order.destination = OnGrid(vip + direction * tuning.rearDistance);
+			member->order.hasLook = true;
+			member->order.look = threat;
+			member->hasPost = false;
+		}
+		else
+		{
+			if (member->hasPost == false || Flat(member->postThreat, vip) > tuning.slotKeep || member->order.role != NpcRole::Escort)
+			{
+				member->order = NpcOrder();
+				member->order.role = NpcRole::Escort;
+				PlanSlot(*member, index, holders, vip);
+			}
+			++index;
+		}
+	}
+}
+
+std::string EscortSituation::Describe(double now) const
+{
+	char text[96];
+	snprintf(text, sizeof(text), "%d members%s", static_cast<int>(members.size()), evacuating ? ", evacuating" : "");
+	return text;
+}

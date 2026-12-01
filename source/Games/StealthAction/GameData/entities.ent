@@ -83,8 +83,10 @@ same as func_group but isn't part of visibility
         <angle key="angle" name="Yaw Angle" value="0" />
         <string key="targetname" name="Name" />
         <target key="target" name="Start Task" />
-        <string key="profile" name="Profile" value="guard">Role profile in GameData/ai/roles (guard, civilian).</string>
-        <string key="squad" name="Squad">NPCs with the same squad name know each other: one that was around and goes missing is looked for.</string>
+        <string key="profile" name="Profile" value="guard">Role profile in GameData/ai/roles (guard, officer, civilian, vip, bodyguard ...).</string>
+        <string key="squad" name="Squad">NPCs with the same squad name know each other: one that was around and goes missing is looked for. A vip and its bodyguards share a squad.</string>
+        <string key="faction" name="Faction">The faction of the NPC when it is not the one of its profile (GameData/ai/factions.json).</string>
+        <string key="reserve" name="Reserve of">The name of the alarm point that calls this NPC: it comes when that bell rings, wherever it stands. A reserve is called once.</string>
         <string key="classname" name="Classname" value="npc">The classname of the entity.</string>
         <angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Full rotation: Pitch Yaw Roll in degrees.</angles>
         <integer key="spawnflags" name="Spawnflags" value="0">Bitmask of spawning flags.</integer>
@@ -96,6 +98,13 @@ same as func_group but isn't part of visibility
         <string key="targetname" name="Name" />
         <real key="radius" name="Alarm Radius" value="0">Metres round the point that are alarmed when it rings (0: the default of GameData/ai/situations.json).</real>
         <string key="classname" name="Classname" value="alarm_point">The classname of the entity.</string>
+        <angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Full rotation: Pitch Yaw Roll in degrees.</angles>
+        <integer key="spawnflags" name="Spawnflags" value="0">Bitmask of spawning flags.</integer>
+    </point>
+    <point name="safe_room" color="0.2 0.8 0.4" box="-8 -8 -8 8 8 8">
+        <string key="targetname" name="Name" />
+        <string key="zone" name="Zone">The name of the area_zone this room belongs to: only a VIP standing in that zone is taken here. No zone: any VIP may be.</string>
+        <string key="classname" name="Classname" value="safe_room">The classname of the entity.</string>
         <angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Full rotation: Pitch Yaw Roll in degrees.</angles>
         <integer key="spawnflags" name="Spawnflags" value="0">Bitmask of spawning flags.</integer>
     </point>
@@ -113,6 +122,12 @@ same as func_group but isn't part of visibility
     <group name="area_restricted" color="0 0.5 1">
         <integer key="RestrictionLevel" name="Restriction Level" value="1" />
         <string key="classname" name="Classname" value="area_restricted">The classname of the entity.</string>
+    </group>
+    <group name="area_zone" color="0.9 0.6 0.1">
+        <string key="targetname" name="Name">A named zone is also the area of the events inside it: a body found there keeps the whole zone on alert.</string>
+        <string key="type" name="Type" value="public">public: strangers are fine. restricted: a stranger trespasses (warning, escort out, then attack). hostile: a stranger is a threat.</string>
+        <string key="allow" name="Allowed acts">Crimes that are no crime here, separated by spaces: brandish assault murder feeding.</string>
+        <string key="classname" name="Classname" value="area_zone">The classname of the entity.</string>
     </group>
     <group name="trigger" color="0 0.5 1">
         <target key="target" name="Target" />
@@ -143,8 +158,8 @@ same as func_group but isn't part of visibility
         <string key="classname" name="Classname" value="ent_cat_point">The classname of the entity.</string>
     </point>
     <point name="spawner" color="1 0.2 0.8" box="-16 -16 -32 16 16 16">
-        <string key="className" name="Class Name" value="npc_base" />
-        <boolean key="autoTrigger" name="Auto Trigger" value="npc_base" />
+        <string key="className" name="Class Name" value="npc_guard" />
+        <boolean key="autoTrigger" name="Auto Trigger" value="0" />
         <string key="targetname" name="Name" />
         <target key="target" name="Target" />
         <angles key="angles" name="Rotation" value="0 0 0" />

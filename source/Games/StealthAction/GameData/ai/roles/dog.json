@@ -1,0 +1,86 @@
+{
+  "model": "GameData/models/enemies/dog/dog.glb",
+  "faction": "watch",
+  "voice": "Dog",
+  "animator": "dog",
+  "skills": [
+    "melee",
+    "flee",
+    "chase",
+    "support",
+    "search",
+    "investigate",
+    "routine"
+  ],
+  "height": 0.9,
+  "radius": 0.35,
+  "acuity": 1.5,
+  "smell": 10.0,
+  "walkSpeed": 3.0,
+  "runSpeed": 7.0,
+  "glanceTime": 0.8,
+  "eyeHeight": 0.2,
+  "armed": false,
+  "alarmRunner": false,
+  "reports": false,
+  "body": {
+    "headYawLimit": 20.0,
+    "headPitchLimit": 20.0,
+    "headSpeed": 420.0,
+    "turnRateStand": 300.0,
+    "turnRateWalk": 200.0
+  },
+  "investigate": {
+    "speed": 3.0,
+    "threatSpeed": 7.0,
+    "holdDistance": 3.0,
+    "postMin": 1.0,
+    "postMax": 2.5,
+    "arriveRadius": 1.0
+  },
+  "pursuit": {
+    "chaseSpeed": 7.0,
+    "searchSpeed": 3.5,
+    "arriveRadius": 1.2
+  },
+  "melee": {
+    "ringMin": 1.2,
+    "ringMax": 2.0,
+    "attackRange": 1.3,
+    "startAngle": 30.0,
+    "approachSpeed": 6.0,
+    "ringSpeed": 3.0,
+    "windupTurnRate": 360.0,
+    "viewAngle": 70.0,
+    "attacks": {
+      "slash": {
+        "clip": "attack",
+        "windupScale": 1.0,
+        "commit": 0.1,
+        "hit": 0.3,
+        "activeHalf": 0.1,
+        "reach": 1.2,
+        "arc": 50.0,
+        "radius": 0.35,
+        "damage": 8.0,
+        "recovery": 0.5,
+        "cooldown": 1.0,
+        "parryable": true,
+        "breaksBlock": false
+      }
+    }
+  },
+  "pain": {
+    "flinchDamage": 3.0,
+    "falterDamage": 30.0,
+    "staggerDamage": 60.0,
+    "knockdownDamage": 1000.0,
+    "poise": 80.0
+  },
+  "morale": {
+    "shakenAt": 0.6,
+    "breakAt": 0.9,
+    "rallyAt": 0.5,
+    "fleeSpeed": 7.0
+  }
+}

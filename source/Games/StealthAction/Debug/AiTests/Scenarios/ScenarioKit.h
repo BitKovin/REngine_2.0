@@ -28,56 +28,6 @@ namespace AiTest::Kit
 		return result;
 	}
 
-	// NPCs that are in a fight with the puppet (following it and set to attack).
-	inline int CountAttacking(Ctx& ctx)
-	{
-		int count = 0;
-		for (const Snapshot& snapshot : Alive(ctx))
-		{
-			if (snapshot.attacking) ++count;
-		}
-		return count;
-	}
-
-	inline int CountSeeing(Ctx& ctx)
-	{
-		int count = 0;
-		for (const Snapshot& snapshot : Alive(ctx))
-		{
-			if (snapshot.sees) ++count;
-		}
-		return count;
-	}
-
-	inline const Snapshot* NearestNpc(Ctx& ctx, const glm::vec3& point)
-	{
-		const Snapshot* best = nullptr;
-		float bestDistance = 1.0e9f;
-		for (const Snapshot& snapshot : ctx.probe.Latest())
-		{
-			if (snapshot.alive == false) continue;
-			const float distance = glm::distance(snapshot.position, point);
-			if (distance < bestDistance)
-			{
-				bestDistance = distance;
-				best = &snapshot;
-			}
-		}
-		return best;
-	}
-
-	inline glm::vec3 Centroid(Ctx& ctx)
-	{
-		glm::vec3 sum(0.0f);
-		int count = 0;
-		for (const Snapshot& snapshot : Alive(ctx))
-		{
-			sum += snapshot.position;
-			++count;
-		}
-		return count > 0 ? sum / static_cast<float>(count) : glm::vec3(0.0f);
-	}
-
 	// Eye points of every living NPC.
 	inline std::vector<glm::vec3> Eyes(Ctx& ctx)
 	{
@@ -87,38 +37,9 @@ namespace AiTest::Kit
 		return eyes;
 	}
 
-	// A spot no living NPC can see, `minDistance` or more from each of them, nearest to `around` (tries smaller distances in turn).
-	inline bool HiddenFromEveryone(Ctx& ctx, const glm::vec3& around, float minDistance, glm::vec3& out)
-	{
-		const std::vector<glm::vec3> eyes = Eyes(ctx);
-		for (float distance = minDistance; distance >= 12.0f; distance -= 6.0f)
-		{
-			if (ctx.world.FindSpotHiddenFromAll(eyes, around, distance, 140.0f, out))
-				return true;
-		}
-		return false;
-	}
-
-	inline float NearestDistanceToPlayer(Ctx& ctx)
-	{
-		float best = 1.0e9f;
-		for (const Snapshot& snapshot : Alive(ctx))
-			best = std::min(best, snapshot.distanceToPlayer);
-		return best;
-	}
-
 	// ── The new brain ───────────────────────────────────────────────────────────────────────────────────────────────
 
 	inline const glm::vec3 FarAway(300.0f, 100.0f, 300.0f);
-
-	// The NPC of the new class with this name (the scenario fails when there is none).
-	inline Npc& Guard(Ctx& ctx, const char* name)
-	{
-		Npc* npc = dynamic_cast<Npc*>(ctx.world.FindNpc(name));
-		if (npc == nullptr)
-			ctx.Abort("there is no npc called %s", name);
-		return *npc;
-	}
 
 	// A guard of the new class standing on the floor at `floor`, turned to `yaw`; `task` is the task point it starts on
 	// (its post). The caller lets it settle.
@@ -147,6 +68,28 @@ namespace AiTest::Kit
 			ctx.Abort("could not spawn the task point %s", name);
 	}
 
+	// The body centre of an NPC is this far above the floor (the helpers of the world hand out centre points).
+	inline const glm::vec3 CentreOffset(0.0f, 1.4f, 0.0f);
+
+	inline glm::vec3 FloorOf(const glm::vec3& centre)
+	{
+		return centre - CentreOffset;
+	}
+
+	// `count` floor points round `centre` (a floor point), `distance` away with a view of it, one every 360 / count degrees.
+	inline bool Ring(Ctx& ctx, const glm::vec3& centre, int count, float distance, float firstYaw, std::vector<glm::vec3>& floors)
+	{
+		floors.clear();
+		for (int i = 0; i < count; ++i)
+		{
+			glm::vec3 spot;
+			if (ctx.world.FindClearSpot(centre, distance, firstYaw + 360.0f * static_cast<float>(i) / static_cast<float>(count), 30.0f, spot, 1.5f) == false)
+				return false;
+			floors.push_back(FloorOf(spot));
+		}
+		return true;
+	}
+
 	// An empty level: the map's own NPCs are gone and the puppet is far away. Returns the floor where the puppet started.
 	inline glm::vec3 CleanRoom(Ctx& ctx)
 	{
@@ -160,6 +103,23 @@ namespace AiTest::Kit
 
 		ctx.puppet.Park(floor + FarAway);
 		return floor;
+	}
+
+	// The first time (game time) an NPC said a bark, -1 when it never did; `npcId` "" for anybody.
+	inline double BarkTime(const std::string& bark, const std::string& npcId = "", int nth = 0)
+	{
+		int seen = 0;
+		for (const NpcDirector::BarkEntry& entry : NpcDirector::Get()->BarkLog())
+		{
+			if (entry.bark == bark && (npcId.empty() || entry.npcId == npcId) && seen++ == nth) return entry.time;
+		}
+		return -1.0;
+	}
+
+	// A combat situation about this subject is open.
+	inline bool FightsOver(const std::string& subject)
+	{
+		return NpcDirector::Get()->FindSituation(SituationKind::Combat, subject) != nullptr;
 	}
 
 	inline float Flat(const glm::vec3& a, const glm::vec3& b)
@@ -234,59 +194,6 @@ namespace AiTest::Kit
 		if (a == b) return true;
 		where = path + ": " + a.dump() + " against " + b.dump();
 		return false;
-	}
-
-	// Puts the puppet in the open in sight of the guard nearest to where it starts, shoots, and steps until at
-	// least `minAttackers` guards are fighting it. Returns false (with a failed check) when that did not happen.
-	inline bool EngageSquad(Ctx& ctx, int minAttackers, float timeout = 30.0f)
-	{
-		ctx.Wait(3.0f); // let the guards settle (the first frames place them and turn them to their posts)
-
-		const glm::vec3 start = ctx.puppet.Position();
-		const Snapshot* nearest = NearestNpc(ctx, start);
-		if (nearest == nullptr)
-		{
-			ctx.Abort("no NPC in the level to fight");
-			return false;
-		}
-
-		// An armed player is a crime in sight: he has to stand in front of a guard, in the open, for the fight to start
-		// (a shot nobody can tie to him is not enough). The nearest guard's facing decides where.
-		const glm::vec3 guard = nearest->position;
-		const float facing = nearest->yaw;
-
-		glm::vec3 spot;
-		bool placed = false;
-		for (float distance : { 10.0f, 8.0f, 14.0f, 6.0f, 18.0f })
-		{
-			if (ctx.world.FindClearSpot(guard, distance, facing, 25.0f, spot))
-			{
-				placed = true;
-				break;
-			}
-		}
-
-		if (placed == false)
-		{
-			ctx.Info("no open ground in sight of the nearest guard: fighting from the start position");
-			spot = start;
-		}
-
-		ctx.puppet.TeleportTo(spot);
-		ctx.puppet.Hold(Posture::Still);
-		ctx.Wait(1.5f);
-
-		// A player in a fight keeps shooting: a shot every 3 s (each makes him a violent criminal for a few seconds).
-		bool engaged = false;
-		const double started = ctx.Now();
-		while (ctx.Now() - started < timeout)
-		{
-			ctx.puppet.Shoot();
-			engaged = ctx.WaitUntil([&] { return CountAttacking(ctx) >= minAttackers; }, 3.0f);
-			if (engaged) break;
-		}
-		ctx.Check(engaged, "at least %d guards fight the puppet within %.0f s of the first shot (%d do)", minAttackers, timeout, CountAttacking(ctx));
-		return engaged;
 	}
 }
 

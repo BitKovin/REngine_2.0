@@ -38,6 +38,7 @@ public:
 	float MaxDistance = 100;
 
 	Entity* owner = nullptr;
+	std::string OwnerId; // who fired it, to look up (the pointer above may be dangling once the shooter is gone)
 
 	ParticleSystem* trail;
 

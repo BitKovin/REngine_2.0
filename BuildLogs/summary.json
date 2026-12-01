@@ -2,7 +2,7 @@
   {
     "Name": "emscripten",
     "Success": true,
-    "DurationSeconds": 137.0176403,
+    "DurationSeconds": 67.8205289,
     "LogFilePath": "F:\\Git\\SdlWasmEngine\\BuildLogs\\emscripten.log",
     "ErrorMessage": null
   }

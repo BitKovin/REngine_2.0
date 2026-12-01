@@ -54,12 +54,22 @@ void ThrownProjectileBase::Start()
 	if (owner == nullptr)
 		owner = Player::Instance;
 
+	if (HazardRadius() > 0.0f)
+		hazardTarget = AiPerceptionSystem::CreateTarget(Position, Id, { "hazard" });
+
 	UpdateVisuals();
 }
 
 void ThrownProjectileBase::Destroy()
 {
 	finished = true;
+
+	if (hazardTarget != nullptr)
+	{
+		AiPerceptionSystem::RemoveTarget(hazardTarget);
+		hazardTarget = nullptr;
+	}
+
 	Entity::Destroy();
 }
 
@@ -250,6 +260,9 @@ void ThrownProjectileBase::UpdateVisuals()
 	const vec3 up = WorldOrientationManager::GetUpVector();
 
 	Rotation = MathHelper::ToYawPitchRoll(orientation);
+
+	if (hazardTarget != nullptr)
+		hazardTarget->position = Position;
 
 	if (mesh != nullptr)
 	{

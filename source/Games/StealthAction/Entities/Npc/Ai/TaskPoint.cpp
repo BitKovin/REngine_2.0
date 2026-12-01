@@ -1,6 +1,9 @@
 // TaskPoint.cpp
 #include "TaskPoint.h"
 #include "../NpcBase.h"
+#include "../Brain/NpcData.h"
+
+#include <Logger.hpp>
 
 void TaskPoint::FromData(EntityData data)
 {
@@ -13,76 +16,139 @@ TaskState TaskPoint::GetDefaultTaskState()
 {
     TaskState state;
     state.TaskName = Name;
+    state.HidesWeapon = hidesWeapon;
     return state;
+}
+
+NpcBase* TaskPoint::Occupant()
+{
+    NpcBase* holder = dynamic_cast<NpcBase*>(occupant.Resolve());
+    return holder != nullptr && holder->CanAct() ? holder : nullptr;
+}
+
+bool TaskPoint::IsFreeFor(NpcBase* npc)
+{
+    if (AllowMultipleNpcs) return true;
+
+    NpcBase* holder = Occupant();
+    return holder == nullptr || holder == npc;
 }
 
 void TaskPoint::NpcEntered(NpcBase* npc)
 {
-
-    if (AllowMultipleNpcs == false)
+    if (IsFreeFor(npc) == false)
     {
-        if (currentNpc != nullptr && currentNpc != npc) 
-        {
-
-            npc->taskState = GetDefaultTaskState();
-            npc->taskState.TaskStage = "_waitingForTurn_";
-            npc->taskState.HasToMoveToTarget = false;
-
-            //Logger::Log("Task already occupied: " + Name);
-            return;
-		}
+        WaitForTurn(npc);
+        return;
     }
 
     npc->taskState = GetDefaultTaskState();
-    currentNpc = npc;
+
+    if (AllowMultipleNpcs == false)
+        occupant = EntityHandle::FromEntity(npc);
+
+    BeginTask(npc);
 }
 
 void TaskPoint::NpcExited(NpcBase* npc)
 {
-    if (currentNpc == npc) currentNpc = nullptr;
+    if (occupant == EntityHandle::FromEntity(npc))
+        occupant.Clear();
 }
 
-void TaskPoint::NpcUpdate(NpcBase* npc) 
+void TaskPoint::NpcRestored(NpcBase* npc)
 {
-    TaskState& s = npc->GetTaskStateRef();
+    const std::string& stage = npc->GetTaskStateRef().TaskStage;
 
-    if (s.TaskStage == "_waitingForTurn_")
+    // Waiting for its turn, or done: it holds nothing.
+    if (stage == TaskState::WaitingForTurn || stage == "done") return;
+
+    if (IsFreeFor(npc) == false)
     {
-        NpcEntered(npc);
+        WaitForTurn(npc);
+        return;
     }
 
+    if (AllowMultipleNpcs == false)
+        occupant = EntityHandle::FromEntity(npc);
 }
+
+// An exclusive point that is taken: the NPC walks to a place near it and waits there, facing it. When the point is free it is the NPC's; after the
+// queue time it gives the point up and goes on to the point's target.
+void TaskPoint::WaitForTurn(NpcBase* npc)
+{
+    const NpcTaskTuning& tuning = NpcTaskTuning::Get();
+
+    npc->taskState = GetDefaultTaskState();
+    npc->GetTaskStateRef().TaskStage = TaskState::WaitingForTurn;
+
+    const vec3 away = MathHelper::XZ(npc->Position - Position);
+    const float distance = glm::length(away);
+
+    if (distance > tuning.queueDistance + tuning.queueRadius)
+        MoveNpcTo(npc, Position + glm::normalize(away) * tuning.queueDistance, tuning.queueRadius);
+    else
+        FaceThePoint(npc);
+}
+
+void TaskPoint::FaceThePoint(NpcBase* npc)
+{
+    const vec3 toPoint = MathHelper::XZ(Position - npc->Position);
+
+    if (glm::length(toPoint) < 0.05f) return;
+
+    TaskState& s = npc->GetTaskStateRef();
+    s.HasToLookAtTarget = true;
+    s.TargetOrientation = MathHelper::FindLookAtRotation(vec3(0.0f), toPoint);
+}
+
+void TaskPoint::NpcUpdate(NpcBase* npc)
+{
+    TaskState& s = npc->GetTaskStateRef();
+
+    if (s.TaskStage != TaskState::WaitingForTurn) return;
+
+    if (IsFreeFor(npc))
+    {
+        NpcEntered(npc);
+        return;
+    }
+
+    s.Timer1 += Time::DeltaTimeF;
+
+    if (s.Timer1 >= NpcTaskTuning::Get().queueTimeout)
+        FinishTask(npc);
+}
+
+void TaskPoint::TargetReached(NpcBase* npc)
+{
+    if (npc->GetTaskStateRef().TaskStage == TaskState::WaitingForTurn)
+        FaceThePoint(npc);
+    else
+        OnNpcTargetReached(npc);
+}
+
 void TaskPoint::NpcInterrupted(NpcBase* npc)
 {
-    //Logger::Log("npc interrupted task");
     npc->animator->StopTaskAnimation();
-    
+
     TaskState& s = npc->GetTaskStateRef();
     s.HasToLockPosition = false;
+    s.HasToMoveToTarget = false;
     s.DoingJob = false;
-
-}
-void TaskPoint::NpcReturned(NpcBase* npc) 
-{ 
-
-    npc->PrepareToStartMovement();
-
-    //Logger::Log("npc returned to task"); 
+    s.CanBeCanceled = true;
+    s.AllowWeapon = true;
+    s.TaskStage = "";
 }
 
-TaskPoint* TaskPoint::FindTaskByName(const std::string name)
+bool TaskPoint::NpcTryInterrupt(NpcBase* npc)
 {
-    return dynamic_cast<TaskPoint*>(Level::Current->FindEntityWithName(name));
-}
-
-void TaskPoint::OnNpcTargetReached(NpcBase* npc)
-{
-    npc->GetTaskStateRef().HasToMoveToTarget = false;
+    NpcInterrupted(npc);
+    return true;
 }
 
 void TaskPoint::MoveNpcTo(NpcBase* npc, vec3 target, float radius)
 {
-
     auto& s = npc->GetTaskStateRef();
 
     if (s.HasToMoveToTarget == false)
@@ -105,20 +171,27 @@ void TaskPoint::StopTaskAnimation(NpcBase* npc)
     npc->animator->StopTaskAnimation();
 }
 
-void TaskPoint::NpcTryInterrupt(NpcBase* npc)
-{
-    NpcInterrupted(npc);
-}
-
+// The task is over: on to the point's target, or, with none (or one that is this very point or does not exist), done.
 void TaskPoint::FinishTask(NpcBase* npc)
 {
-    if (!nextTask.empty()) {
-        npc->StartTask(nextTask);
+    if (nextTask.empty() == false)
+    {
+        if (nextTask != Name && Level::Current->FindEntityWithName(nextTask) != nullptr)
+        {
+            npc->StartTask(nextTask);
+            return;
+        }
+
+        if (missingNextLogged == false)
+        {
+            missingNextLogged = true;
+            Logger::Warning("task point '%s': its target '%s' is itself or does not exist, the chain ends here", Name.c_str(), nextTask.c_str());
+        }
     }
-    else {
-        auto& s = npc->GetTaskStateRef();
-        s.DoingJob = false;
-        s.TaskStage = "done";
-        NpcExited(npc);
-    }
+
+    auto& s = npc->GetTaskStateRef();
+    s.DoingJob = false;
+    s.CanBeCanceled = true;
+    s.TaskStage = "done";
+    NpcExited(npc);
 }

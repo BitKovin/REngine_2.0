@@ -1,0 +1,10 @@
+{
+  "urgentSkills": [ "avoid_hazard", "flee", "surrender", "afraid" ],
+  "closeSkills": [ "fight", "melee" ],
+  "closeDistance": 8.0,
+  "underFireWindow": 4.0,
+  "queueDistance": 2.0,
+  "queueRadius": 0.6,
+  "queueTimeout": 20.0,
+  "partnerLookTime": 1.5
+}

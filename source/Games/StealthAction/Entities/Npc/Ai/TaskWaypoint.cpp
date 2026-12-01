@@ -10,9 +10,14 @@ void TaskWaypoint::FromData(EntityData data)
     if (waitTime < 0) waitTime = 0;
 }
 
+void TaskWaypoint::BeginTask(NpcBase* npc)
+{
+    MoveNpcTo(npc, Position, acceptanceRadius);
+    npc->GetTaskStateRef().TaskStage = "moving";
+}
+
 void TaskWaypoint::OnNpcTargetReached(NpcBase* npc)
 {
-    TaskPoint::OnNpcTargetReached(npc);
     auto& s = npc->GetTaskStateRef();
     if (waitTime < 0.01f) {
         FinishTask(npc);
@@ -26,14 +31,6 @@ void TaskWaypoint::OnNpcTargetReached(NpcBase* npc)
     }
 }
 
-void TaskWaypoint::NpcEntered(NpcBase* npc)
-{
-    TaskPoint::NpcEntered(npc);
-    if (currentNpc != npc) return;
-    MoveNpcTo(npc, Position, acceptanceRadius);
-    npc->GetTaskStateRef().TaskStage = "moving";
-}
-
 void TaskWaypoint::NpcUpdate(NpcBase* npc)
 {
     TaskPoint::NpcUpdate(npc);
@@ -44,12 +41,4 @@ void TaskWaypoint::NpcUpdate(NpcBase* npc)
         if (s.Timer1 >= waitTime)
             FinishTask(npc);
     }
-}
-
-void TaskWaypoint::NpcInterrupted(NpcBase* npc) { TaskPoint::NpcInterrupted(npc); }
-void TaskWaypoint::NpcReturned(NpcBase* npc)
-{
-    TaskPoint::NpcReturned(npc);
-    MoveNpcTo(npc, Position, acceptanceRadius);
-    npc->GetTaskStateRef().TaskStage = "moving";
 }

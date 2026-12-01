@@ -9,7 +9,6 @@ public:
 	NpcAnimatorBase(Entity* ownerEntity) : Animator(ownerEntity) {}
 
 	float movementSpeed = 0;
-	float PainProgress  = 0;
 
 	bool weapon_holds        = false;
 	bool weapon_ready        = false;
@@ -54,7 +53,6 @@ protected:
 
 	Animation* locomotion = nullptr;
 	Animation* pistol     = nullptr;
-	Animation* inPain     = nullptr;
 
 	virtual void LoadAssets();
 

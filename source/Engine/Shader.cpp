@@ -9,6 +9,8 @@
 #include <ShaderManager.h>
 #include <BgfxStateManager.h>
 
+#include <Logger.hpp>
+
 // ---------------------------------------------------------------------------
 // Static member definitions
 // ---------------------------------------------------------------------------
@@ -39,21 +41,31 @@ static std::string GetPlatformRendererFolder()
     std::string renderer;
     switch (bgfx::getRendererType())
     {
-    case bgfx::RendererType::Direct3D11: renderer = "dx11/";   break;
-    case bgfx::RendererType::Direct3D12: renderer = "dx12/";   break;
-    case bgfx::RendererType::OpenGL:     renderer = "gl/";     break;
-    case bgfx::RendererType::OpenGLES:   renderer = "gles/";   break;
-    case bgfx::RendererType::Vulkan:     renderer = "spirv/";  break;
-    case bgfx::RendererType::Metal:      renderer = "metal/";  break;
-    case bgfx::RendererType::WebGPU:     renderer = "wgpu/";   break;
-    default:                             renderer = "unknown/"; break;
+    case bgfx::RendererType::Noop:       renderer = "noop/";    break;
+    case bgfx::RendererType::Agc:        renderer = "agc/";     break;
+    case bgfx::RendererType::Direct3D11: renderer = "dx11/";    break;
+    case bgfx::RendererType::Direct3D12: renderer = "dx12/";    break;
+    case bgfx::RendererType::Gnm:        renderer = "gnm/";     break;
+    case bgfx::RendererType::Metal:      renderer = "metal/";   break;
+    case bgfx::RendererType::Nvn:        renderer = "nvn/";     break;
+    case bgfx::RendererType::OpenGLES:   renderer = "gles/";    break;
+    case bgfx::RendererType::OpenGL:     renderer = "gl/";      break;
+    case bgfx::RendererType::Vulkan:     renderer = "spirv/";   break;
+    case bgfx::RendererType::WebGPU:     renderer = "webgpu/";    break;
+    case bgfx::RendererType::Count:
+    default:          
+        renderer = "unknown/"; 
+
+		Logger::Error("Shader::GetPlatformRendererFolder — unknown bgfx renderer type: %s", std::to_string((int)bgfx::getRendererType()));
+
+        break;
     }
     return platform + renderer;
 }
 
 std::string Shader::ResolveCompiledPath(const std::string& shaderName)
 {
-    return "GameData/shaders/compiled/" + GetPlatformRendererFolder() + shaderName + ".bin";
+    return "GameData/shaders/compiled/" + GetPlatformRendererFolder() + shaderName + ".bin"; 
 }
 
 std::string Shader::ResolveSourcePath(const std::string& shaderName)

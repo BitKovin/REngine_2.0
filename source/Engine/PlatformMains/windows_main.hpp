@@ -720,7 +720,7 @@ int main(int argc, char* args[])
     {
         SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
         kImGuiMultiViewport = false;
-        SoundManager::GlobalVolume = 0.0f;
+        SoundManager::Muted = true;
         Logger::Log("headless mode");
     }
 

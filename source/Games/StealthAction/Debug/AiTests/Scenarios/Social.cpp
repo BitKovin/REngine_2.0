@@ -21,13 +21,8 @@ namespace AiTest
 {
 	namespace
 	{
-		// The body centre is this far above the floor (the helpers of the world hand out centre points).
-		const glm::vec3 CentreOffset(0.0f, 1.4f, 0.0f);
-
-		glm::vec3 FloorOf(const glm::vec3& centre)
-		{
-			return centre - CentreOffset;
-		}
+		using Kit::FloorOf;
+		using Kit::Ring;
 
 		const NpcRecord* RecordOf(const Npc& npc, const std::string& subject)
 		{
@@ -65,20 +60,6 @@ namespace AiTest
 			const double started = Time::GameTime;
 			const bool told = ctx.WaitUntil([&] { return RecordOf(npc, subject) != nullptr; }, timeout);
 			return told ? Time::GameTime - started : -1.0;
-		}
-
-		// `count` floor points round `centre` (a floor point), `distance` away with a view of it, one every 360 / count degrees.
-		bool Ring(Ctx& ctx, const glm::vec3& centre, int count, float distance, float firstYaw, std::vector<glm::vec3>& floors)
-		{
-			floors.clear();
-			for (int i = 0; i < count; ++i)
-			{
-				glm::vec3 spot;
-				if (ctx.world.FindClearSpot(centre, distance, firstYaw + 360.0f * static_cast<float>(i) / static_cast<float>(count), 30.0f, spot, 1.5f) == false)
-					return false;
-				floors.push_back(FloorOf(spot));
-			}
-			return true;
 		}
 
 		const SearchSituation* FindSearch(const std::string& subject)
@@ -149,12 +130,13 @@ namespace AiTest
 			}
 			ctx.Check(inRange.GetMind().alert >= NpcAlert::Alarmed, "a hostile somebody saw makes it alarmed (%s)", NpcAlertName(inRange.GetMind().alert));
 
-			ctx.Check(RecordOf(outOfRange, subject) == nullptr && outOfRange.GetMind().alert == NpcAlert::Calm,
-				"the guard out of range (%.1f m, the radius is %.0f) is told nothing and stays calm", Kit::Flat(shouter.Position, outOfRange.Position), tuning.shout.radius);
+			// (The guard that was told shoots at the place, and the shots are heard: the others may be alarmed by them, but know nothing of the intruder.)
+			ctx.Check(RecordOf(outOfRange, subject) == nullptr,
+				"the guard out of range (%.1f m, the radius is %.0f) is told nothing", Kit::Flat(shouter.Position, outOfRange.Position), tuning.shout.radius);
 
 			if (wallCounts)
 			{
-				ctx.Check(RecordOf(*walled, subject) == nullptr && walled->GetMind().alert == NpcAlert::Calm,
+				ctx.Check(RecordOf(*walled, subject) == nullptr,
 					"the guard behind a wall (%.1f m straight, %.1f m muffled) is told nothing", Kit::Flat(shouter.Position, walled->Position), muffled);
 			}
 
@@ -201,7 +183,8 @@ namespace AiTest
 
 			ctx.Check(RecordOf(listener, "intruder_dead") == nullptr, "nobody is told by a shouter that was %s before its shout was due", destroy ? "destroyed" : "killed");
 			ctx.Check(listener.GetMind().Concerns().empty() || RecordOf(listener, "intruder_dead") == nullptr, "and it has no concern about it");
-			ctx.Check(director != nullptr && director->PendingMessages() == 0, "the message is gone from the queue");
+			// (Others may be talking by now, about the body of the dead one; the queue is empty between their words.)
+			ctx.Check(director != nullptr && ctx.WaitUntil([&] { return director->PendingMessages() == 0; }, 3.0f), "the message is gone from the queue");
 
 			std::vector<std::pair<SituationKind, std::string>> parts;
 			if (director) director->MembershipsOf(doomedId, parts);

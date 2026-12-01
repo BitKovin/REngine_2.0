@@ -38,6 +38,8 @@ public:
 
     // ── Volume ───────────────────────────────────────────────────────────────
     static float GlobalVolume;
+    // Silences every output (OpenAL contexts and FMOD) whatever the volume settings say. Set by -headless.
+    inline static bool Muted = false;
     static float SfxVolume;
     static float MusicVolume;
 	static float VoiceVolume;

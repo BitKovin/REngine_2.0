@@ -10,7 +10,8 @@
 #include <Navigation/NavGrid.h>
 #include <Navigation/Navigation.hpp>
 
-#include "../../Entities/Npc/NpcBase.h"
+#include "../../Entities/Npc/AreaZone.h"
+#include "../../Entities/Npc/Npc.h"
 #include "../../Entities/Npc/Brain/NpcSounds.h"
 #include "../../Entities/Player/Player.hpp"
 
@@ -208,12 +209,15 @@ namespace AiTest
 	{
 		if (player == nullptr) return;
 
-		// The puppet cannot die: the tests are about what the NPCs do, not about the player's health.
+		// The puppet cannot die: the tests are about what the NPCs do, not about the player's health. What the NPCs did to it
+		// is counted before it is given back.
+		damageTaken += std::max(0.0f, 100.0f - player->Health);
 		player->Health = 100.0f;
 
 		if (parked)
 		{
 			player->Teleport(parkPosition);
+			player->controller.SetVelocity(glm::vec3(0.0f));
 			return;
 		}
 
@@ -266,22 +270,22 @@ namespace AiTest
 		return glm::degrees(std::atan2(direction.x, direction.z));
 	}
 
-	std::vector<NpcBase*> World::Npcs() const
+	std::vector<Npc*> World::Npcs() const
 	{
-		std::vector<NpcBase*> result;
+		std::vector<Npc*> result;
 		if (Level::Current == nullptr) return result;
 
 		for (LevelObject* object : Level::Current->LevelObjects)
 		{
-			if (NpcBase* npc = dynamic_cast<NpcBase*>(object))
+			if (Npc* npc = dynamic_cast<Npc*>(object))
 				result.push_back(npc);
 		}
 		return result;
 	}
 
-	NpcBase* World::FindNpc(const std::string& name) const
+	Npc* World::FindNpc(const std::string& name) const
 	{
-		for (NpcBase* npc : Npcs())
+		for (Npc* npc : Npcs())
 		{
 			if (npc->Name == name) return npc;
 		}
@@ -290,9 +294,9 @@ namespace AiTest
 
 	int World::RemoveNpcs()
 	{
-		const std::vector<NpcBase*> npcs = Npcs();
+		const std::vector<Npc*> npcs = Npcs();
 
-		for (NpcBase* npc : npcs)
+		for (Npc* npc : npcs)
 			npc->Destroy();
 
 		if (Level::Current)
@@ -330,10 +334,38 @@ namespace AiTest
 		return entity;
 	}
 
-	NpcBase* World::SpawnNpc(const std::string& className, const std::string& name, const glm::vec3& position, float yawDegrees,
+	AreaZone* World::SpawnZone(const std::string& name, const glm::vec3& floorCentre, const glm::vec3& size, const std::string& type, const std::string& allow, const std::string& access)
+	{
+		if (Level::Current == nullptr) return nullptr;
+
+		AreaZone* zone = dynamic_cast<AreaZone*>(LevelObjectFactory::instance().create("area_zone"));
+		if (zone == nullptr) return nullptr;
+
+		EntityData data;
+		data.Classname = "area_zone";
+		data.Properties["type"] = type;
+		data.Properties["allow"] = allow;
+		data.Properties["access"] = access;
+		zone->FromData(data);
+		zone->Name = name;
+
+		// The volume a brush of the map would give it (a sensor), standing on the floor.
+		const glm::vec3 centre = floorCentre + glm::vec3(0.0f, size.y * 0.5f - 0.3f, 0.0f);
+		zone->LeadBody = Physics::CreateBodyFromShape(zone, centre, Physics::CreateBoxShape(size), 300, JPH::EMotionType::Kinematic,
+			zone->DefaultBrushGroup, zone->DefaultBrushCollisionMask);
+
+		Level::Current->AddEntity(zone);
+		zone->Position = centre;
+		zone->LoadAssetsIfNeeded();
+		zone->Start();
+
+		return zone;
+	}
+
+	Npc* World::SpawnNpc(const std::string& className, const std::string& name, const glm::vec3& position, float yawDegrees,
 		const std::map<std::string, std::string>& properties)
 	{
-		return dynamic_cast<NpcBase*>(SpawnEntity(className, name, position, yawDegrees, properties));
+		return dynamic_cast<Npc*>(SpawnEntity(className, name, position, yawDegrees, properties));
 	}
 
 	bool World::SnapToFloor(const glm::vec3& position, glm::vec3& out) const

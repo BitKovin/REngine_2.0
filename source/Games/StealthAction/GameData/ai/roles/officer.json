@@ -1,16 +1,31 @@
 {
-  "role": "guard",
   "model": "GameData/models/npc/guard.glb",
-  "faction": "citizen",
+  "faction": "watch",
   "voice": "Officer",
-  "skills": ["raise_alarm", "tend_body", "chase", "search", "investigate", "routine"],
+  "skills": [
+    "avoid_hazard",
+    "flee",
+    "surrender",
+    "report",
+    "raise_alarm",
+    "fight",
+    "tend_body",
+    "chase",
+    "support",
+    "search",
+    "confront",
+    "investigate",
+    "routine"
+  ],
   "acuity": 1.2,
-  "defaultSuspicion": 1.0,
   "walkSpeed": 1.9,
   "runSpeed": 5.0,
   "glanceTime": 1.0,
   "eyeHeight": 0.7,
   "armed": true,
+  "character": [
+    "weapon"
+  ],
   "alarmRunner": true,
   "reports": true,
   "radio": true,
@@ -29,11 +44,15 @@
     "lookAroundYaw": 70.0,
     "giveUpAfter": 30.0,
     "arriveRadius": 1.2,
-    "holdDistance": 5.0,
     "speed": 2.2,
-    "threatSpeed": 4.5,
     "retargetDistance": 2.5,
     "backupExtraDistance": 3.0
+  },
+  "support": {
+    "postMin": 4.0,
+    "postMax": 9.0,
+    "retargetDistance": 3.0,
+    "arriveRadius": 0.8
   },
   "pursuit": {
     "chaseSpeed": 4.5,
@@ -44,10 +63,199 @@
     "searchLookPeriod": 3.0,
     "arriveRadius": 1.5
   },
+  "fight": {
+    "shoots": true,
+    "minRange": 8.0,
+    "maxRange": 20.0,
+    "reactTime": 0.3,
+    "backOffDistance": 4.0,
+    "shoveDistance": 1.5,
+    "backOffStep": 3.0,
+    "backOffSpeed": 2.2,
+    "sprintDistance": 5.0,
+    "postSpeed": 2.8,
+    "maxFireSpeed": 3.3,
+    "arriveRadius": 0.8,
+    "exposedLimit": [
+      2.5,
+      6.0
+    ],
+    "flankedAngle": 70.0,
+    "blindLimit": 3.0,
+    "reacquireAfter": 2.5,
+    "aimUp": [
+      0.9,
+      0.5
+    ],
+    "peekAimUp": 0.3,
+    "shotInterval": 0.28,
+    "burstShots": [
+      2,
+      5
+    ],
+    "burstPause": [
+      1.6,
+      0.7
+    ],
+    "accuracy": [
+      0.4,
+      0.85
+    ],
+    "walkingFactor": 0.8,
+    "runningFactor": 0.45,
+    "falloffNear": 10.0,
+    "falloffFar": 25.0,
+    "falloffMin": 0.6,
+    "offscreenAngle": 60.0,
+    "suppressInterval": 0.45,
+    "suppressMaxBlock": 2.5,
+    "blockedAfter": 1.5,
+    "lineRadius": 0.15,
+    "lineTolerance": 0.25,
+    "walkUpAfterPosts": 1,
+    "glanceInterval": [
+      2.0,
+      4.0
+    ],
+    "glanceTime": 0.9,
+    "gun": {
+      "magazineSize": 8,
+      "reloadTime": 1.5,
+      "idleRefillDelay": 4.0,
+      "missMin": 0.8,
+      "missMax": 1.6,
+      "hitSpread": 0.1,
+      "bulletDamage": 5.0,
+      "bulletSpeed": 50.0
+    },
+    "shakenAccuracy": 0.7,
+    "dodge": {
+      "enabled": true,
+      "minTraining": 0.5,
+      "aimTime": 0.4,
+      "aimCone": 6.0,
+      "range": 15.0,
+      "cooldown": 4.0,
+      "tell": 0.25,
+      "distance": 2.2,
+      "speed": 7.0
+    },
+    "throwing": {
+      "enabled": false,
+      "minRange": 8.0,
+      "maxRange": 18.0,
+      "speed": 15.0,
+      "windup": 1.0,
+      "fuse": 3.0,
+      "handHeight": 0.5,
+      "stock": 2,
+      "allyMargin": 2.0,
+      "selfMargin": 3.0,
+      "blastRadius": 4.0,
+      "campAfter": 4.0,
+      "cooldown": 12.0
+    }
+  },
   "tend": {
     "deadTime": 2.0,
     "unconsciousTime": 3.0,
     "speed": 2.4,
     "arriveRadius": 1.0
+  },
+  "officer": true,
+  "melee": {
+    "drawSwordUnder": 0.0,
+    "sheatheOver": 6.0,
+    "ringMin": 2.5,
+    "ringMax": 3.5,
+    "attackRange": 1.6,
+    "startAngle": 25.0,
+    "approachSpeed": 3.2,
+    "ringSpeed": 1.8,
+    "windupTurnRate": 180.0,
+    "viewAngle": 70.0,
+    "blockAngle": 60.0,
+    "guardTime": [
+      0.8,
+      1.6
+    ],
+    "guardPause": [
+      4.0,
+      2.0
+    ],
+    "blocksToBreak": 3,
+    "heavyDamage": 25.0,
+    "turtleTime": 1.5,
+    "feintInterval": [
+      6.0,
+      2.5
+    ],
+    "feintStep": 0.9,
+    "feintTime": 0.6,
+    "feintMinTraining": 0.5,
+    "attacks": {
+      "kick": {
+        "clip": "sword_kick",
+        "windupScale": 1.0,
+        "commit": 0.42,
+        "hit": 0.6,
+        "activeHalf": 0.08,
+        "reach": 1.4,
+        "arc": 40.0,
+        "radius": 0.35,
+        "damage": 5.0,
+        "recovery": 0.45,
+        "cooldown": 3.0,
+        "knockback": 7.0,
+        "lift": 2.0,
+        "parryable": false,
+        "breaksBlock": true
+      }
+    }
+  },
+  "pain": {
+    "flinchDamage": 3.0,
+    "falterDamage": 20.0,
+    "staggerDamage": 40.0,
+    "knockdownDamage": 60.0,
+    "flinchTime": 0.25,
+    "falterTime": 0.6,
+    "staggerTime": 1.8,
+    "poise": 60.0,
+    "regenDelay": 2.0
+  },
+  "morale": {
+    "fearless": false,
+    "shakenAt": 0.6,
+    "breakAt": 0.85,
+    "rallyAt": 0.5,
+    "officerRadius": 12.0,
+    "officerCalm": 0.1,
+    "outnumbered": 0.1,
+    "officerKilled": 0.25,
+    "fleeSearch": 25.0,
+    "fleeMinDistance": 14.0,
+    "aimedDistance": 4.0,
+    "aimedCone": 15.0,
+    "spareAfter": 5.0,
+    "fleeSpeed": 5.0
+  },
+  "hazard": {
+    "margin": 2.0,
+    "reactTime": 0.2,
+    "speed": 5.5,
+    "maxSearch": 16.0
+  },
+  "confront": {
+    "enabled": true,
+    "escalates": true,
+    "reactionTime": 0.4,
+    "speakDistance": 6.0,
+    "leaveTime": 5.0,
+    "finalWarnAt": 2.0,
+    "followDistance": 3.0,
+    "speed": 2.2,
+    "returnWindow": 30.0,
+    "giveUpAfter": 20.0
   }
 }

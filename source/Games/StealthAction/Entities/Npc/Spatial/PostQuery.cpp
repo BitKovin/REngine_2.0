@@ -4,9 +4,14 @@
 #include <Physics.h>
 
 #include <algorithm>
+#include <cmath>
 
 namespace PostQuery
 {
+	// Where the head is, crouched and standing, above the floor of a cell.
+	constexpr float CrouchedHead = 0.7f;
+	constexpr float StandingHead = 1.5f;
+
 	std::vector<int> CellsAround(const glm::vec3& center, float radius, float maxVertical)
 	{
 		std::vector<int> cells;
@@ -114,6 +119,52 @@ namespace PostQuery
 		}, false };
 	}
 
+	PostCriterion AvoidsPoint(const glm::vec3& from, const glm::vec3& point, float radius)
+	{
+		return { [=](const PostCandidate& candidate)
+		{
+			// The distance of the point from the segment `from` -> candidate, on the ground.
+			const glm::vec2 a(from.x, from.z), b(candidate.floor.x, candidate.floor.z), p(point.x, point.z);
+			const glm::vec2 ab = b - a;
+			const float lengthSquared = glm::dot(ab, ab);
+			const float t = lengthSquared > 1.0e-4f ? std::clamp(glm::dot(p - a, ab) / lengthSquared, 0.0f, 1.0f) : 0.0f;
+			return glm::length(p - (a + ab * t)) < radius ? 0.0f : 1.0f;
+		}, false };
+	}
+
+	PostCriterion ClearOfAllies(const std::vector<glm::vec3>& allies, const glm::vec3& point, float radius)
+	{
+		return { [allies, point, radius](const PostCandidate& candidate)
+		{
+			const glm::vec2 a(candidate.floor.x, candidate.floor.z), b(point.x, point.z);
+			const glm::vec2 ab = b - a;
+			const float lengthSquared = glm::dot(ab, ab);
+
+			for (const glm::vec3& ally : allies)
+			{
+				const glm::vec2 p(ally.x, ally.z);
+				const float t = lengthSquared > 1.0e-4f ? glm::dot(p - a, ab) / lengthSquared : 0.0f;
+				if (t > 0.0f && t < 1.0f && glm::length(p - (a + ab * t)) < radius)
+					return 0.0f;
+			}
+			return 1.0f;
+		}, false };
+	}
+
+	bool HasLowCover(const glm::vec3& floor, const glm::vec3& threatEye)
+	{
+		return Physics::LineTrace(threatEye, floor + glm::vec3(0.0f, CrouchedHead, 0.0f), BodyType::World).hasHit
+			&& Physics::LineTrace(threatEye, floor + glm::vec3(0.0f, StandingHead, 0.0f), BodyType::World).hasHit == false;
+	}
+
+	PostCriterion CoverFrom(const glm::vec3& threatEye, float open)
+	{
+		return { [=](const PostCandidate& candidate)
+		{
+			return Physics::LineTrace(threatEye, candidate.floor + glm::vec3(0.0f, CrouchedHead, 0.0f), BodyType::World).hasHit ? 1.0f : open;
+		}, true };
+	}
+
 	PostSelector OpenPost(const glm::vec3& point, const glm::vec3& from, float min, float max, const std::vector<glm::vec3>& claimed)
 	{
 		PostSelector selector;
@@ -122,5 +173,45 @@ namespace PostQuery
 		selector.push_back(Near(from, 10.0f));
 		selector.push_back(SightTo(point));
 		return selector;
+	}
+
+	PostSelector FleeSelector(const glm::vec3& from, const glm::vec3& threat, float minDistance)
+	{
+		PostSelector selector;
+		selector.push_back(DistanceBand(threat, minDistance, 1.0e4f));
+		selector.push_back(AvoidsPoint(from, threat, 4.0f));
+		selector.push_back(Near(from, 10.0f));
+		selector.push_back(CoverFrom(threat + glm::vec3(0.0f, 1.5f, 0.0f), 0.15f));
+		return selector;
+	}
+
+	bool GroundAway(const glm::vec3& from, const glm::vec3& threat, float step, glm::vec3& ground)
+	{
+		const auto flat = [](const glm::vec3& a, const glm::vec3& b) { return glm::length(glm::vec2(a.x - b.x, a.z - b.z)); };
+
+		glm::vec3 away(from.x - threat.x, 0.0f, from.z - threat.z);
+		away = glm::length(away) > 0.01f ? glm::normalize(away) : glm::vec3(0.0f, 0.0f, 1.0f);
+
+		for (const float turn : { 0.0f, 40.0f, -40.0f, 80.0f, -80.0f })
+		{
+			const float radians = glm::radians(turn);
+			const glm::vec3 direction(away.x * std::cos(radians) + away.z * std::sin(radians), 0.0f, away.z * std::cos(radians) - away.x * std::sin(radians));
+
+			const int cell = NavGrid::FindCell(from + direction * step, 1.5f);
+			if (cell < 0) continue;
+
+			const glm::vec3 floor = NavGrid::GetCell(cell).floor;
+			if (flat(floor, threat) > flat(from, threat) + 0.5f)
+			{
+				ground = floor;
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool FindOpenPost(const glm::vec3& point, const glm::vec3& from, float min, float max, glm::vec3& post)
+	{
+		return Find(CellsAround(point, max), OpenPost(point, from, min, max, {}), post);
 	}
 }

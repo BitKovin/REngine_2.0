@@ -545,6 +545,9 @@ public:
 
 	Delay violanceCrimeActiveDelay;
 
+	// The player's body-carrying code sets this while a body is on his shoulders: seen, it is a crime (NPC_AI_DESIGN.md 13.1, 15.4).
+	bool carryingBody = false;
+
 	float RunProgress = 0;
 
 	bool ThirdPersonView = false;

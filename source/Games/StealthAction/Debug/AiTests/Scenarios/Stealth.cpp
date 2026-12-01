@@ -87,7 +87,9 @@ namespace AiTest
 			if (investigating && Starts(description, "look around") && watch.lookAt < 0.0)
 			{
 				watch.lookAt = now;
-				watch.distanceAtLook = Kit::Flat(guard.Position, point);
+				// Where it believes the noise was: a sound is placed by ear, up to a quarter of the distance off (5.4), and it goes to that.
+				const NpcConcern* concern = guard.GetMind().TopConcern();
+				watch.distanceAtLook = Kit::Flat(guard.Position, concern != nullptr ? guard.GetMind().ConcernPosition(*concern) : point);
 			}
 
 			if (watch.wasInvestigating && investigating == false && watch.doneAt < 0.0 && guard.GetMind().TopConcern() == nullptr)
@@ -303,11 +305,11 @@ namespace AiTest
 				ctx.Check(false, "it walks to the noise (no steps measured on the way)");
 			}
 
-			ctx.Check(watch.lookAt >= 0.0, "it gets to a spot and looks around");
+			ctx.Check(watch.lookAt >= 0.0, "it gets to the noise and looks around");
 			if (watch.lookAt >= 0.0)
 			{
-				ctx.Check(watch.distanceAtLook >= tuning.postMin - 1.0f && watch.distanceAtLook <= tuning.postMax + 1.0f,
-					"from a spot %.1f to %.1f m from the noise (it stands %.1f m away)", tuning.postMin, tuning.postMax, watch.distanceAtLook);
+				ctx.Check(watch.distanceAtLook <= tuning.arriveRadius + 0.15f,
+					"from the place where it heard the noise itself (within %.1f m of it, it stands %.1f m away)", tuning.arriveRadius, watch.distanceAtLook);
 
 				const double looked = watch.doneAt - watch.lookAt;
 				ctx.Metric("look_around_seconds", looked);
@@ -479,8 +481,8 @@ namespace AiTest
 			while (rest.doneAt < 0.0 && ctx.Now() < limit)
 				Observe(ctx, guard, place, rest);
 
-			ctx.Check(rest.lookAt >= 0.0 && rest.distanceAtLook >= tuning.postMin - 1.0f && rest.distanceAtLook <= tuning.postMax + 1.0f,
-				"it gets to its spot and looks around (%.1f m from the noise)", rest.distanceAtLook);
+			ctx.Check(rest.lookAt >= 0.0 && rest.distanceAtLook <= tuning.arriveRadius + 0.15f,
+				"it gets to where it heard the noise and looks around (%.1f m from it)", rest.distanceAtLook);
 			ctx.Check(rest.doneAt >= 0.0 && guard.GetMind().TopConcern() == nullptr, "and gives up as it would have");
 
 			const bool home = ctx.WaitUntil([&] { return Kit::Flat(guard.Position, posted.post) < 1.0f && std::string(guard.CurrentSkillId()) == "routine"; }, 40.0f);
@@ -619,8 +621,8 @@ namespace AiTest
 			ctx.puppet.TeleportTo(seen);
 			ctx.puppet.Hold(Posture::CrouchStill);
 
-			// Seen: the meter climbs. At 0.75 (past Suspect) the player steps behind cover.
-			const bool filling = ctx.WaitUntil([&] { return guard.GetMind().MeterValue(playerId) >= 0.75f; }, 20.0f);
+			// Seen: the meter climbs. At 0.6 (in the red half, not full) the player steps behind cover.
+			const bool filling = ctx.WaitUntil([&] { return guard.GetMind().MeterValue(playerId) >= 0.6f; }, 20.0f);
 			ctx.Check(filling, "spotted at %.0f m the awareness fills (%.2f)", distance, guard.GetMind().MeterValue(playerId));
 			if (filling == false) return;
 
@@ -679,11 +681,258 @@ namespace AiTest
 
 			ctx.Check(curious, "the guard is curious about it");
 			ctx.Check(threat == false && combat == false, "and never takes it for a fight (threat %d, combat %d)", threat ? 1 : 0, combat ? 1 : 0);
-			ctx.Check(watch.closest <= tuning.postMax + 1.5f, "it goes to where it saw something (down to %.1f m of it)", watch.closest);
+			ctx.Check(watch.closest <= tuning.arriveRadius + 0.15f, "it goes to where it saw something (down to %.1f m of it)", watch.closest);
 			ctx.Check(watch.lookAt >= 0.0 && watch.doneAt >= 0.0, "looks around and gives up");
 
 			const bool home = ctx.WaitUntil([&] { return Kit::Flat(guard.Position, floor) < 1.0f && std::string(guard.CurrentSkillId()) == "routine"; }, 40.0f);
 			ctx.Check(home, "and goes back to its post");
+		}
+
+		// ── Peeking round a corner ───────────────────────────────────────────────────────────────────────────
+
+		// The player peeks out into the open 6 to 14 m from a guard, is partly seen (yellow, not full) and steps back round the corner. The
+		// guard walks to the place where it saw him (not to a spot a few metres short of it) and looks round toward the ground that it could
+		// not see from where it stood: with him gone it looks and gives up, with him standing just behind the corner it finds him.
+		struct Peek
+		{
+			bool partly = false;
+			float closest = 1.0e9f;      // nearest the guard came to the place where it saw him
+			float gaze = 180.0f;         // nearest its gaze came to a point behind the corner, in degrees
+			bool looked = false;
+			bool found = false;
+			bool done = false;
+		};
+
+		Peek PeekRoundTheCorner(Ctx& ctx, Npc& guard, const glm::vec3& seen, const glm::vec3& hidden, bool stays)
+		{
+			const NpcMeterTuning meter = NpcPerceptionTuning::Get().meter;
+			const std::string playerId = ctx.puppet.Id();
+			Peek peek;
+
+			ctx.puppet.TeleportTo(seen);
+			ctx.puppet.Hold(Posture::CrouchStill);
+			peek.partly = ctx.WaitUntil([&] { return guard.GetMind().MeterValue(playerId) >= meter.suspect + 0.05f; }, 20.0f);
+			if (peek.partly == false) return peek;
+
+			// Back round the corner.
+			ctx.puppet.TeleportTo(hidden);
+			ctx.puppet.Hold(Posture::CrouchStill);
+			if (stays == false)
+				ctx.puppet.Park(hidden + Kit::FarAway);
+
+			Watch watch;
+			watch.noiseAt = Time::GameTime;
+			const double limit = ctx.Now() + 40.0;
+			while (ctx.Now() < limit && peek.found == false && watch.doneAt < 0.0)
+			{
+				Observe(ctx, guard, seen, watch);
+				peek.found = guard.GetMind().alert == NpcAlert::Combat || guard.GetMind().MeterValue(playerId) >= meter.identify;
+
+				// The head sweeps level (its yaw), so the gaze is measured against the ground behind the corner at the height of its eyes.
+				if (watch.lookAt >= 0.0 && guard.observer != nullptr)
+				{
+					glm::vec3 level = hidden;
+					level.y = guard.observer->position.y;
+					peek.gaze = std::min(peek.gaze, Kit::GazeError(guard, level));
+				}
+			}
+
+			peek.closest = watch.closest;
+			peek.looked = watch.lookAt >= 0.0;
+			peek.done = watch.doneAt >= 0.0;
+			return peek;
+		}
+
+		void InvestigateCornerPeek(Ctx& ctx)
+		{
+			const NpcInvestigateTuning tuning = NpcProfile::Get("guard").investigate;
+
+			const glm::vec3 floor = Kit::CleanRoom(ctx);
+
+			glm::vec3 seen, hidden;
+			Npc* probe = &Kit::SpawnGuard(ctx, "guard", floor, 0.0f);
+			ctx.Wait(1.0f);
+
+			if (ctx.world.FindEdgeSpot(probe->observer->position, 6.0f, 14.0f, 1.6f, seen, hidden) == false)
+			{
+				ctx.Abort("no spot 6 to 14 m from the guard with cover a step away");
+				return;
+			}
+
+			ctx.world.RemoveNpcs();
+
+			const float yaw = World::YawDegrees(seen - floor);
+			Kit::SpawnTaskPoint(ctx, "post", floor);
+			Npc& guard = Kit::SpawnGuard(ctx, "guard", floor, yaw, "post");
+			ctx.Wait(3.0f);
+
+			// He is gone: the guard walks to the place and sweeps the ground behind the corner.
+			const Peek gone = PeekRoundTheCorner(ctx, guard, seen, hidden, false);
+			ctx.Metric("closest_to_the_seen_point", gone.closest);
+			ctx.Metric("gaze_error_to_the_corner", gone.gaze);
+			ctx.Check(gone.partly, "he is partly seen");
+			ctx.Check(gone.looked && gone.done, "the guard walks there, looks round and gives up");
+			ctx.Check(gone.closest <= tuning.arriveRadius + 0.15f, "it goes to the place where it saw him (down to %.1f m of it, the data says %.1f)", gone.closest, tuning.arriveRadius);
+			ctx.Check(gone.gaze <= 25.0f, "and its gaze sweeps across the ground behind the corner (%.0f degrees off at the nearest)", gone.gaze);
+			ctx.Check(gone.found == false, "he was not there to be found");
+
+			// The same again with a guard that has not seen him, and him standing just behind the corner.
+			ctx.puppet.Park(seen + Kit::FarAway);
+			ctx.world.RemoveNpcs();
+			Npc& fresh = Kit::SpawnGuard(ctx, "guard", floor, yaw);
+			ctx.Wait(3.0f);
+
+			const Peek caught = PeekRoundTheCorner(ctx, fresh, seen, hidden, true);
+			ctx.Check(caught.partly, "he is partly seen again");
+			ctx.Check(caught.found, "and this time the guard finds him standing behind the corner");
+		}
+
+		// ── Losing the target ────────────────────────────────────────────────────────────────────────────────
+
+		struct LostTarget
+		{
+			Npc* guard = nullptr;
+			glm::vec3 seen{};
+			std::string playerId;
+		};
+
+		float MeterOfGuard(const LostTarget& lost)
+		{
+			return lost.guard->GetMind().MeterValue(lost.playerId);
+		}
+
+		bool Searching(const LostTarget& lost)
+		{
+			return NpcDirector::Get()->IsMember(lost.guard->Id, SituationKind::Search, lost.playerId);
+		}
+
+		// A guard identifies the player 6 to 14 m away (red full), who steps behind cover and is gone: it fights, loses him and goes
+		// into the search. Returns once its meter has dropped to yellow full; false (with the reason said) when something fails.
+		bool LoseTheTarget(Ctx& ctx, LostTarget& lost)
+		{
+			const float yellowFull = NpcPerceptionTuning::Get().meter.suspect;
+			const NpcSituationTuning& situations = NpcSituationTuning::Get();
+
+			const glm::vec3 floor = Kit::CleanRoom(ctx);
+
+			glm::vec3 hidden;
+			Npc* probe = &Kit::SpawnGuard(ctx, "guard", floor, 0.0f);
+			ctx.Wait(1.0f);
+
+			if (ctx.world.FindEdgeSpot(probe->observer->position, 6.0f, 14.0f, 1.6f, lost.seen, hidden) == false)
+			{
+				ctx.Abort("no spot 6 to 14 m from the guard with cover a step away");
+				return false;
+			}
+
+			ctx.world.RemoveNpcs();
+
+			const float yaw = World::YawDegrees(lost.seen - floor);
+			lost.guard = &Kit::SpawnGuard(ctx, "guard", floor, yaw);
+			lost.playerId = ctx.puppet.Id();
+			ctx.Wait(3.0f);
+
+			ctx.puppet.TeleportTo(lost.seen);
+			ctx.puppet.Hold(Posture::Still);
+
+			const bool identified = ctx.WaitUntil([&] { return MeterOfGuard(lost) >= NpcPerceptionTuning::Get().meter.identify; }, 20.0f);
+			ctx.Check(identified, "the guard identifies the player (red full, %.2f)", MeterOfGuard(lost));
+			if (identified == false) return false;
+
+			ctx.puppet.TeleportTo(hidden);
+			ctx.puppet.Hold(Posture::Still);
+			ctx.Wait(0.4f);
+			ctx.puppet.Park(hidden + Kit::FarAway);
+
+			const bool search = ctx.WaitUntil([&] { return Searching(lost); }, situations.combat.liveTime + 40.0f);
+			ctx.Check(search, "the guard loses him and goes into the search");
+			if (search == false) return false;
+
+			const bool dropped = ctx.WaitUntil([&] { return std::abs(MeterOfGuard(lost) - yellowFull) < 0.001f; }, 3.0f);
+			ctx.Check(dropped, "its meter for him drops to exactly yellow full, %.2f (%.3f)", yellowFull, MeterOfGuard(lost));
+			return dropped;
+		}
+
+		// The meter stays at yellow full for as long as the search lasts; when the search is over it decays like any other.
+		void LostTargetHoldsYellow(Ctx& ctx)
+		{
+			const float yellowFull = NpcPerceptionTuning::Get().meter.suspect;
+			const NpcSearchTuning& search = NpcSituationTuning::Get().search;
+
+			LostTarget lost;
+			if (LoseTheTarget(ctx, lost) == false) return;
+
+			double heldFor = 0.0;
+			bool held = true;
+			const double limit = ctx.Now() + search.timeout + 60.0;
+			while (Searching(lost) && ctx.Now() < limit)
+			{
+				ctx.Step();
+				if (Searching(lost) == false) break;
+				held &= std::abs(MeterOfGuard(lost) - yellowFull) < 0.001f;
+				heldFor += StepSeconds;
+			}
+
+			ctx.Metric("seconds_held_at_yellow_full", heldFor);
+			ctx.Check(heldFor >= 3.0, "the search lasted %.1f s", heldFor);
+			ctx.Check(held, "and the meter stayed at exactly %.2f all of that time", yellowFull);
+			ctx.Check(Searching(lost) == false, "the search ends");
+
+			const bool decays = ctx.WaitUntil([&] { return MeterOfGuard(lost) < yellowFull - 0.05f; }, 10.0f);
+			ctx.Check(decays, "and then the meter decays as usual (%.2f)", MeterOfGuard(lost));
+			const bool gone = ctx.WaitUntil([&] { return MeterOfGuard(lost) <= 0.0f; }, 30.0f);
+			ctx.Check(gone, "down to nothing (%.2f)", MeterOfGuard(lost));
+		}
+
+		// Seeing him again during the search only takes the red half, but it still takes time: a crouching player can sneak.
+		void LostTargetRespotNeedsRedHalf(Ctx& ctx)
+		{
+			const NpcMeterTuning& meter = NpcPerceptionTuning::Get().meter;
+
+			LostTarget lost;
+			if (LoseTheTarget(ctx, lost) == false) return;
+
+			glm::vec3 front;
+			if (ctx.world.FindClearSpot(lost.guard->Position, 6.0f, World::YawDegrees(lost.guard->observer->forward), 25.0f, front, 1.5f) == false)
+			{
+				ctx.Abort("no open ground 6 m in front of the searching guard");
+				return;
+			}
+
+			ctx.puppet.TeleportTo(front);
+			ctx.puppet.Hold(Posture::CrouchStill);
+
+			const NpcAlert alert = lost.guard->GetMind().alert;
+			const double started = ctx.Now();
+			const float start = MeterOfGuard(lost);
+			double expected = 0.0;
+			bool seen = false;
+
+			while (MeterOfGuard(lost) < meter.identify && ctx.Now() - started < 30.0)
+			{
+				const NpcAlert before = lost.guard->GetMind().alert;
+				ctx.Step();
+
+				for (const SightResult& result : lost.guard->observer->sightResults)
+				{
+					if (result.sense != SenseKind::Sight || result.target == nullptr || result.target->ownerId != lost.playerId) continue;
+
+					seen = true;
+					const NpcProfile& profile = lost.guard->GetProfile();
+					const float motion = result.target->motion == TargetMotion::CrouchStill ? meter.motionCrouchStill : meter.motionStill;
+					expected += meter.fillRate * result.strength * motion * meter.stateMul[static_cast<int>(before)] * profile.acuity * NpcFactionTable::Get().suspicion.hostile * StepSeconds;
+				}
+			}
+
+			const double took = ctx.Now() - started;
+			ctx.Metric("seconds_red_half_crouching", took);
+			ctx.Metric("seconds_red_half_formula", expected);
+
+			ctx.Check(std::abs(start - meter.suspect) < 0.001f && seen, "it sees him again from yellow full (%.3f, alert %d)", start, static_cast<int>(alert));
+			ctx.Check(MeterOfGuard(lost) >= meter.identify, "and he is identified (%.2f) in %.1f s", MeterOfGuard(lost), took);
+			ctx.Check(std::abs((meter.identify - start) - expected) <= 0.2 * (meter.identify - start),
+				"the rise of %.2f is the red half only; the formula gives %.2f for what the eyes reported", meter.identify - start, expected);
+			ctx.Check(took >= 0.5, "crouching still, he is not found at once (%.1f s)", took);
 		}
 	}
 
@@ -719,6 +968,18 @@ namespace AiTest
 
 		scenario.name = "stealth_w2_spotted_then_gone";
 		scenario.run = WalkthroughSpottedThenGone;
+		Register(scenario);
+
+		scenario.name = "stealth_investigate_corner_peek";
+		scenario.run = InvestigateCornerPeek;
+		Register(scenario);
+
+		scenario.name = "stealth_lost_target_holds_yellow";
+		scenario.run = LostTargetHoldsYellow;
+		Register(scenario);
+
+		scenario.name = "stealth_lost_target_respot_red_half";
+		scenario.run = LostTargetRespotNeedsRedHalf;
 		Register(scenario);
 	}
 }

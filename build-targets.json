@@ -1,6 +1,6 @@
 {
   "RepoRoot": ".",
-  "GameName": "StealthAction",
+  "GameName": "ShooterGame",
   "LogDirectory": "BuildLogs",
   "Parallel": false,
   "MaxParallelism": 2,

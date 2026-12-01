@@ -45,32 +45,40 @@ bool SearchMap::Build(const glm::vec3& place, const NpcSearchTuning& newTuning)
 		cell.grid = order[i];
 		cell.floor = source.floor;
 
-		int open = 0;
 		for (int direction = 0; direction < NavGrid::LinkCount; ++direction)
 		{
 			const auto found = source.link[direction] >= 0 ? local.find(source.link[direction]) : local.end();
 			cell.link[direction] = found == local.end() ? -1 : found->second;
-			if (source.link[direction] >= 0) ++open;
 		}
+	}
 
-		// Two links, opposite each other: a doorway or a one-cell corridor.
-		cell.choke = false;
-		if (open == 2)
+	// A doorway or a narrow passage: a cell that can be walked through along some line (a link each way), and that has no more
+	// than `chokeWidth` cells across that line (counting the cells joined to it on both sides, straight across).
+	for (Cell& cell : cells)
+	{
+		for (int along = 0; along < 4 && cell.choke == false; ++along)
 		{
-			for (int direction = 0; direction < 4; ++direction)
+			if (cell.link[along] < 0 || cell.link[along + 4] < 0) continue;
+
+			const int across = (along + 2) % 4;
+			int width = 1;
+
+			for (const int direction : { across, across + 4 })
 			{
-				if (source.link[direction] >= 0 && source.link[direction + 4] >= 0)
-					cell.choke = true;
+				for (const Cell* at = &cell; width <= tuning.chokeWidth && at->link[direction] >= 0; ++width)
+					at = &cells[at->link[direction]];
 			}
+
+			cell.choke = width <= tuning.chokeWidth;
 		}
 	}
 
 	return true;
 }
 
-bool SearchMap::Seed(const glm::vec3& place, float certainty, const NpcSearchTuning& newTuning)
+bool SearchMap::Seed(const glm::vec3& place, float certainty, float age, const NpcSearchTuning& newTuning)
 {
-	return SeedRadius(place, (1.0f - std::clamp(certainty, 0.0f, 1.0f)) * newTuning.uncertaintyRadius, newTuning);
+	return SeedRadius(place, (1.0f - std::clamp(certainty, 0.0f, 1.0f)) * newTuning.uncertaintyRadius + newTuning.spreadSpeed * std::max(age, 0.0f), newTuning);
 }
 
 bool SearchMap::SeedRadius(const glm::vec3& place, float radius, const NpcSearchTuning& newTuning)

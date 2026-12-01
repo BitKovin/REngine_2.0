@@ -567,17 +567,8 @@ void WeaponFirearm::FireSingleBullet(const vec3& startLoc, const vec4& gridOffse
 void WeaponFirearm::NotifyNpcs()
 {
 
-	// Walls muffle the shot (NPC_AI_DESIGN.md 5.4); the new NPCs and the old ones hear it the same way.
+	// Walls muffle the shot (NPC_AI_DESIGN.md 5.4).
 	NpcSounds::Emit(NpcSoundType::Gunshot, owner->Position, Player::Instance->Id, params.npcNotifyRadius);
-
-	auto observers = AiPerceptionSystem::GetObserversInRadius(owner->Position, params.npcNotifyRadius);
-	for (auto observer : observers) {
-		auto ownerNpc = dynamic_cast<NpcBase*>(Level::Current->FindEntityWithId(observer->owner));
-		if (ownerNpc)
-		{
-			ownerNpc->TryStartInvestigation(InvestigationReason::Noise, owner->Position, Player::Instance->Id);
-		}
-	}
 }
 
 void WeaponFirearm::AsyncUpdate()

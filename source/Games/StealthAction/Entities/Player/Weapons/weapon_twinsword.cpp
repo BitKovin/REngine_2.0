@@ -7,7 +7,6 @@
 #include "../../Enemy/IEnemy.h"
 #include <ParticleSystems/particle_system_meleeTrail.hpp>
 
-#include <Entities/Npc/NpcGuardMelee.h>
 
 class weapon_twinsword : public Weapon
 {
@@ -251,26 +250,6 @@ public:
 		}
 	}
 
-	void WarnAboutAttack()
-	{
-		auto hit = Physics::SphereTrace(
-			Camera::position,
-			Camera::position + MathHelper::GetForwardVector(Camera::rotation) * 1.5f,
-			0.5f,
-			BodyType::GroupHitTest,
-			{ Player::Instance->LeadBody },
-			{ Player::Instance }
-		);
-
-		if (hit.hasHit && hit.entity != nullptr)
-		{
-			if (auto* enemy = dynamic_cast<NpcGuardMelee*>(hit.entity))
-			{
-				enemy->WarnAboutAttack(owner);
-			}
-		}
-	}
-
 	// -----------------------------------------------------------------------
 	// Attack
 	// -----------------------------------------------------------------------
@@ -347,8 +326,6 @@ public:
 
 		pendingAttack = true;
 		reAttackDelay.AddDelay(0.55f / s);
-
-		WarnAboutAttack();
 	}
 
 	// Called every frame while the hit window is open.

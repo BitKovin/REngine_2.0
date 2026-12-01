@@ -64,7 +64,7 @@ class ShaderCompiler
 
             // Web
             ("web/gles",      "html5",   "glsl",  "300_es", "300_es"),
-            ("web/spirv",     "html5",   "spirv", "spirv",  "spirv"),
+            ("web/webgpu",     "html5",   "wgsl",  "wgsl",   "wgsl")
         };
 
         // Group targets whose (type + profiles) produce identical output.

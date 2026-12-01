@@ -3,6 +3,7 @@
 #include "../NpcBase.h"
 #include "../Director/NpcDirector.h"
 #include "../Spatial/PostQuery.h"
+#include "../Spatial/SearchMap.h"
 
 #include <Physics.h>
 
@@ -21,22 +22,6 @@ namespace
 		return Physics::LineTrace(from, to, BodyType::World).hasHit == false;
 	}
 
-	// A spot `min` to `max` from the point with a view of it, the nearest to `from`: the investigator looks from there
-	// instead of standing on the spot. False when the grid is missing or no cell fits (the caller walks to the point).
-	bool FindPost(const vec3& point, const vec3& from, float min, float max, vec3& post)
-	{
-		const std::vector<int> cells = PostQuery::CellsAround(point, max);
-		return PostQuery::Find(cells, PostQuery::OpenPost(point, from, min, max, {}), post);
-	}
-
-	NpcWeaponState WeaponFor(NpcConcernType type, bool seesHostile)
-	{
-		if (type == NpcConcernType::Threat)
-			return seesHostile ? NpcWeaponState::Aimed : NpcWeaponState::Ready;
-
-		return NpcWeaponState::Held;
-	}
-
 	// The part of this NPC in the investigate situation of the subject (none when it has none).
 	NpcRole RoleFor(const NpcContext& context, const std::string& subject)
 	{
@@ -51,39 +36,26 @@ namespace
 
 float InvestigateSkill::Want(const NpcContext& context) const
 {
+	// An alarm is a search (SearchSkill, ChaseSkill) and a hostile is a fight (FightSkill).
 	const NpcConcern* concern = context.mind.TopConcern();
-	if (concern == nullptr) return 0.0f;
+	if (concern == nullptr || concern->type != NpcConcernType::Curious) return 0.0f;
 
-	switch (concern->type)
-	{
-	case NpcConcernType::Threat:
-		return 48.0f;
-
-	case NpcConcernType::Curious:
-	{
-		// Only the ones the situation sent look into it; the rest glanced and carry on.
-		const NpcRole role = RoleFor(context, concern->subject);
-		return role == NpcRole::Investigator || role == NpcRole::Backup ? 40.0f : 0.0f;
-	}
-
-	default:
-		return 0.0f; // an alarm is a search (SearchSkill, ChaseSkill)
-	}
+	// Only the ones the situation sent look into it; the rest glanced and carry on.
+	const NpcRole role = RoleFor(context, concern->subject);
+	return role == NpcRole::Investigator || role == NpcRole::Backup ? 40.0f : 0.0f;
 }
 
 void InvestigateSkill::Begin(NpcContext& context, const NpcConcern& concern)
 {
 	active = true;
 	subject = concern.subject;
-	type = concern.type;
 	role = RoleFor(context, subject);
 	point = context.mind.ConcernPosition(concern);
 	plannedPoint = point;
 	startedAt = context.now;
 	hasPost = false;
 
-	if (type == NpcConcernType::Curious)
-		context.mind.Bark("investigate_start");
+	context.mind.Bark("investigate_start");
 
 	EnterPhase(context, Phase::React);
 }
@@ -94,51 +66,77 @@ void InvestigateSkill::EnterPhase(NpcContext& context, Phase next)
 	phaseStartedAt = context.now;
 
 	if (next == Phase::LookAround)
-	{
-		const vec3 toPoint = MathHelper::XZ(point - context.npc.Position);
-		lookBase = glm::length(toPoint) > 0.1f
-			? glm::normalize(toPoint)
-			: MathHelper::XZ(MathHelper::GetForwardVector(context.npc.mesh->Rotation));
-	}
+		lookBase = LookDirection(context);
 }
 
-// After the reaction: where to go. A hostile is closed on directly; anything else is looked at from a post (the backup's
-// is farther off).
+// Where the head sweeps round: toward the cells near the point that its eyes could not see when it noticed the target (the way the
+// target could have gone, round the corner it peeked from, 11.4), else toward the point.
+vec3 InvestigateSkill::LookDirection(NpcContext& context) const
+{
+	const NpcSearchTuning& search = NpcSituationTuning::Get().search;
+	const vec3 eye = context.body.EyePosition();
+
+	SearchMap map;
+	if (map.SeedRadius(point, context.profile.investigate.lookReach, search))
+	{
+		// The cell nearest to the point that was out of sight then: the way the target could have gone.
+		int nearest = -1;
+		for (int cell = 0; cell < map.Count(); ++cell)
+		{
+			if (ClearView(noticedEye, map.Floor(cell) + vec3(0.0f, search.clearHeight, 0.0f))) continue;
+
+			if (nearest < 0 || FlatDistance(map.Floor(cell), point) < FlatDistance(map.Floor(nearest), point))
+				nearest = cell;
+		}
+
+		if (nearest >= 0)
+		{
+			const vec3 toGaze = MathHelper::XZ(map.Floor(nearest) - eye);
+			if (glm::length(toGaze) > 0.1f)
+				return glm::normalize(toGaze);
+		}
+	}
+
+	const vec3 toPoint = MathHelper::XZ(point - context.npc.Position);
+	return glm::length(toPoint) > 0.1f
+		? glm::normalize(toPoint)
+		: MathHelper::XZ(MathHelper::GetForwardVector(context.npc.mesh->Rotation));
+}
+
+// After the reaction: where to go. The investigator walks to the point itself, whatever it can see from here (what is round the corner
+// is not seen from a few metres off); the backup covers it from a post a little farther off, or from where it stands when that has a view.
 void InvestigateSkill::PlanApproach(NpcContext& context)
 {
 	const NpcInvestigateTuning& tuning = context.profile.investigate;
 
 	plannedPoint = point;
 	hasPost = false;
+	noticedEye = context.body.EyePosition();
 
-	if (type == NpcConcernType::Threat)
+	if (role != NpcRole::Backup)
 	{
 		EnterPhase(context, Phase::Approach);
 		return;
 	}
 
-	const bool backup = role == NpcRole::Backup;
-	const float extra = backup ? tuning.backupExtraDistance : 0.0f;
-
-	// Already standing where a post would be, with a view of it: just look.
-	if (FlatDistance(context.npc.Position, point) <= tuning.postMax + extra + 0.5f && ClearView(context.body.EyePosition(), point))
+	const float extra = tuning.backupExtraDistance;
+	if (FlatDistance(context.npc.Position, point) <= tuning.postMax + extra + 0.5f && ClearView(noticedEye, point))
 	{
-		EnterPhase(context, backup ? Phase::Cover : Phase::LookAround);
+		EnterPhase(context, Phase::Cover);
 		return;
 	}
 
-	hasPost = FindPost(point, context.npc.Position, tuning.postMin + extra, tuning.postMax + extra, post);
+	hasPost = PostQuery::FindOpenPost(point, context.npc.Position, tuning.postMin + extra, tuning.postMax + extra, post);
 	EnterPhase(context, Phase::Approach);
 }
 
 void InvestigateSkill::Finish(NpcContext& context)
 {
 	// The investigator tells its situation that the matter is settled; the others' concerns are settled with it.
-	if (type == NpcConcernType::Curious && role == NpcRole::Investigator)
+	if (role == NpcRole::Investigator)
 		context.mind.Request(NpcRequestType::Progress, SituationKind::Investigate, subject, NpcProgress::Resolved);
 
-	if (type == NpcConcernType::Curious)
-		context.mind.Bark("investigate_clear");
+	context.mind.Bark("investigate_clear");
 
 	context.mind.Resolve(subject);
 
@@ -167,7 +165,6 @@ void InvestigateSkill::Update(NpcContext& context)
 	}
 	else
 	{
-		type = top->type;
 		point = context.mind.ConcernPosition(*top);
 
 		// The part changed (the backup was sent in, or the situation was won): plan again.
@@ -190,11 +187,9 @@ void InvestigateSkill::Update(NpcContext& context)
 		return;
 	}
 
-	const bool seesHostile = context.mind.SeesHostile();
-
 	intent.hasGaze = true;
 	intent.gazePoint = point;
-	intent.weapon = WeaponFor(type, seesHostile);
+	intent.weapon = NpcWeaponState::Held;
 
 	switch (phase)
 	{
@@ -205,36 +200,23 @@ void InvestigateSkill::Update(NpcContext& context)
 
 	case Phase::Approach:
 	{
-		// A hostile in view: close on it to the hold distance and watch it.
-		if (type == NpcConcernType::Threat && seesHostile && FlatDistance(npc.Position, point) <= tuning.holdDistance)
-		{
-			intent.facing = BodyFacing::Point;
-			intent.facingPoint = point;
-			break;
-		}
-
-		const bool closingOnHostile = type == NpcConcernType::Threat && seesHostile;
-
 		intent.move = true;
 		intent.destination = hasPost ? post : point;
-		intent.acceptRadius = hasPost ? 0.8f : (closingOnHostile ? tuning.holdDistance : tuning.arriveRadius);
-		intent.speed = type == NpcConcernType::Threat ? tuning.threatSpeed : tuning.speed;
+		// The path follower measures against the navigation mesh point nearest to the goal and with positions that are a path query old, so
+		// it is only asked for a tight acceptance (a goal off the mesh ends the walk at the mesh's edge); "close enough" is this frame's own
+		// distance to the place itself.
+		intent.acceptRadius = 0.3f;
+		intent.speed = tuning.speed;
 
-		const bool near = FlatDistance(npc.Position, intent.destination) <= intent.acceptRadius + 0.3f;
+		const float closeEnough = hasPost ? 0.8f : tuning.arriveRadius;
 
-		if (context.body.Arrived() || near)
+		if (context.body.Arrived() || FlatDistance(npc.Position, intent.destination) <= closeEnough)
 			EnterPhase(context, role == NpcRole::Backup ? Phase::Cover : Phase::LookAround);
 		break;
 	}
 
 	case Phase::LookAround:
 	{
-		if (type == NpcConcernType::Threat && seesHostile)
-		{
-			EnterPhase(context, Phase::Approach);
-			break;
-		}
-
 		const float progress = static_cast<float>((context.now - phaseStartedAt) / tuning.lookAroundTime);
 		intent.gazePoint = SweepGazePoint(context.body, lookBase, std::sin(progress * glm::two_pi<float>()) * tuning.lookAroundYaw);
 
@@ -254,7 +236,6 @@ json InvestigateSkill::Serialize(double now) const
 	json data;
 	data["active"] = active;
 	data["subject"] = subject;
-	data["type"] = type;
 	data["role"] = role;
 	data["point"] = point;
 	data["plannedPoint"] = plannedPoint;
@@ -264,6 +245,7 @@ json InvestigateSkill::Serialize(double now) const
 	data["hasPost"] = hasPost;
 	data["post"] = post;
 	data["lookBase"] = lookBase;
+	data["noticedEye"] = noticedEye;
 	return data;
 }
 
@@ -271,7 +253,6 @@ void InvestigateSkill::Deserialize(const json& data, double now)
 {
 	active = data.value("active", false);
 	subject = data.value("subject", std::string());
-	type = data.value("type", NpcConcernType::Curious);
 	role = data.value("role", NpcRole::None);
 	point = data.value("point", vec3());
 	plannedPoint = data.value("plannedPoint", vec3());
@@ -281,6 +262,7 @@ void InvestigateSkill::Deserialize(const json& data, double now)
 	hasPost = data.value("hasPost", false);
 	post = data.value("post", vec3());
 	lookBase = data.value("lookBase", vec3(0.0f, 0.0f, 1.0f));
+	noticedEye = data.value("noticedEye", vec3());
 }
 
 std::string InvestigateSkill::Describe(double now) const
@@ -288,9 +270,7 @@ std::string InvestigateSkill::Describe(double now) const
 	if (active == false) return "idle";
 
 	const char* phaseName = phase == Phase::React ? "react" : (phase == Phase::Approach ? "approach" : (phase == Phase::LookAround ? "look around" : "cover"));
-	const char* typeName = type == NpcConcernType::Threat ? "threat" : (type == NpcConcernType::Alarm ? "alarm" : "curious");
-
 	char text[160];
-	snprintf(text, sizeof(text), "%s of %s (%s, %s), %.1fs%s", phaseName, subject.c_str(), typeName, NpcRoleName(role), now - startedAt, hasPost ? ", from a post" : "");
+	snprintf(text, sizeof(text), "%s of %s (%s), %.1fs%s", phaseName, subject.c_str(), NpcRoleName(role), now - startedAt, hasPost ? ", from a post" : "");
 	return text;
 }

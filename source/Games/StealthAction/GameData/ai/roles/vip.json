@@ -1,0 +1,81 @@
+{
+  "model": "GameData/models/npc/base.glb",
+  "faction": "citizen",
+  "voice": "Civilian",
+  "skills": [
+    "avoid_hazard",
+    "flee",
+    "surrender",
+    "afraid",
+    "escort",
+    "routine"
+  ],
+  "acuity": 0.8,
+  "walkSpeed": 1.7,
+  "runSpeed": 4.5,
+  "glanceTime": 1.2,
+  "eyeHeight": 0.7,
+  "noticeMultiplier": 1.0,
+  "armed": false,
+  "investigate": {
+    "speed": 1.9,
+    "threatSpeed": 3.0,
+    "holdDistance": 8.0
+  },
+  "pain": {
+    "flinchDamage": 3.0,
+    "falterDamage": 20.0,
+    "staggerDamage": 40.0,
+    "knockdownDamage": 60.0,
+    "flinchTime": 0.25,
+    "falterTime": 0.6,
+    "staggerTime": 1.8,
+    "poise": 60.0,
+    "regenDelay": 2.0
+  },
+  "hazard": {
+    "margin": 2.0,
+    "reactTime": 0.2,
+    "speed": 5.5,
+    "maxSearch": 16.0
+  },
+  "witness": false,
+  "fear": {
+    "alarmSound": 0.6,
+    "alarmRange": 25.0,
+    "body": 0.8,
+    "bodyDrained": 1.0,
+    "weaponDrawn": 0.4,
+    "weaponDrawnRate": 0.1,
+    "aimed": 0.6,
+    "aimedDistance": 10.0,
+    "aimedCone": 15.0,
+    "violence": 1.0,
+    "scream": 1.5
+  },
+  "morale": {
+    "panics": true,
+    "uneasyAt": 0.3,
+    "shakenAt": 0.55,
+    "breakAt": 0.95,
+    "rallyAt": 0.5,
+    "fleeSearch": 25.0,
+    "fleeMinDistance": 14.0,
+    "aimedDistance": 4.0,
+    "spareAfter": 5.0,
+    "fleeSpeed": 4.5,
+    "cowerReleaseDistance": 8.0,
+    "cowerReleaseTime": 5.0
+  },
+  "report": {
+    "guardMemory": 120.0,
+    "arriveRadius": 1.8
+  },
+  "afraid": {
+    "step": 2.5,
+    "speed": 1.8,
+    "uneasyDistance": 6.0,
+    "scaredDistance": 10.0
+  },
+  "vip": true
+}
