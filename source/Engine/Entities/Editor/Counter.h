@@ -5,7 +5,11 @@
 class Counter : public Entity
 {
 public:
-	
+
+	RS_CLASS_AS(Counter, Counter, Entity);
+
+	RS_EVENT0(OnReached);
+
 	Counter()
 	{
 
@@ -40,32 +44,38 @@ public:
 		if (num == targetNum)
 		{
 
+			OnReached();
+
 			CallActionOnEveryEntityWithName(target, eventName);
 
 		}
 
 	}
 
+	void Add()
+	{
+		num++;
+		CheckNum();
+	}
+	RS_METHOD(Add, "", "Counts up by one; fires OnReached when the target number is hit");
+
+	void Subtract()
+	{
+		num--;
+		CheckNum();
+	}
+	RS_METHOD(Subtract, "", "Counts down by one; fires OnReached when the target number is hit");
+
+	int GetCount() const { return num; }
+	RS_PURE_METHOD(GetCount, "", "The current number");
+
 	void OnAction(std::string action)
 	{
 		
 		Entity::OnAction(action);
 
-		if (action == "add")
-		{
-			num++;
-
-			CheckNum();
-
-		}
-		else if(action == "sub")
-		{
-
-			num--;
-
-			CheckNum();
-
-		}
+		if (action == "add") Add();
+		else if (action == "sub") Subtract();
 
 	}
 
