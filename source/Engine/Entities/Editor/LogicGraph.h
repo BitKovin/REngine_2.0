@@ -96,6 +96,24 @@ public:
 		lastFaultNode = f.line >= 1 && f.line <= sourceLines.size() ? NodeOfLine(sourceLines[f.line - 1]) : std::string();
 		std::fprintf(stderr, "logic_graph '%s': script fault at line %u%s%s: %s\n", scriptPath.c_str(), f.line,
 			lastFaultNode.empty() ? "" : ", node ", lastFaultNode.c_str(), f.message.c_str());
+		// the editor's Graph panel reads this file ("Load faults"): every fault this entity has reported, newest last
+		faultsJson += std::string(faultsJson.empty() ? "" : ",") + "{\"node\":\"" + JsonEscape(lastFaultNode) + "\",\"line\":" + std::to_string(f.line) +
+			",\"message\":\"" + JsonEscape(f.message) + "\"}";
+		FileSystemEngine::WriteFile(scriptPath + ".faults.json", "[" + faultsJson + "]");
+	}
+
+	std::string faultsJson;
+
+	static std::string JsonEscape(const std::string& t)
+	{
+		std::string o;
+		for (char c : t)
+		{
+			if (c == '"' || c == '\\') { o += '\\'; o += c; }
+			else if (static_cast<unsigned char>(c) < 0x20) o += ' ';
+			else o += c;
+		}
+		return o;
 	}
 
 	void Update()
