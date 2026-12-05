@@ -29,6 +29,8 @@ public:
     // The script handle of an entity: its ECS id. Resolve returns null for a stale handle or an entity that is being destroyed.
     static unsigned long long HandleOf(const Entity* e);
     static Entity* Resolve(unsigned long long raw);
+    // Cancels every event subscription the instance made (call before destroying it; the handlers point into it).
+    static void ReleaseSubscriptions(rscript::Instance* inst);
 
     // Self-test used by `--script-selftest`: a script calls registered methods on a real Entity. Returns an empty string when it passed.
     static std::string SelfTest();

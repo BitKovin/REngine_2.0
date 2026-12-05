@@ -76,7 +76,15 @@ struct MethodInfo {
     std::string category, doc;
 };
 
-struct EventInfo { std::string name; std::vector<ParamInfo> params; std::string doc; };
+// Erased access to an event of a live object, for the script host. Present only when every payload value is a plain slot value.
+// subscribe(self, handler, once) returns an id; the handler receives the payload as raw slot values. cancel(self, id) removes it.
+struct EventInfo {
+    std::string name;
+    std::vector<ParamInfo> params;
+    std::string doc;
+    std::function<int(void* self, std::function<void(const uint64_t*)> handler, bool once)> subscribe;
+    std::function<bool(void* self, int id)> cancel;
+};
 
 struct ClassInfo {
     std::string name, base, doc, category;
@@ -184,6 +192,7 @@ public:
 
     ClassInfo& Class(const std::string& name) { ClassInfo& c = classes_[name]; c.name = name; return c; }
     const std::map<std::string, ClassInfo>& Classes() const { return classes_; }
+    void RemoveClass(const std::string& name) { classes_.erase(name); }
     const std::vector<MethodInfo>& Functions() const { return functions_; }
     void AddFunction(MethodInfo f) { for (auto& x : functions_) if (x.name == f.name) { x = std::move(f); return; } functions_.push_back(std::move(f)); }
 
@@ -289,16 +298,6 @@ template <class... A> struct EventSig<void(A...)> {
     static std::vector<std::string> Types() { return {TypeName<A>::Get()...}; }
 };
 
-template <class Sig> bool RegisterEvent(const char* cls, const char* name, const char* paramText) {
-    EventInfo e;
-    e.name = name;
-    const auto types = EventSig<Sig>::Types();
-    const auto names = ParseParamText(paramText ? paramText : "");
-    for (size_t i = 0; i < types.size(); ++i) e.params.push_back({i < names.size() && !names[i].first.empty() ? names[i].first : "arg" + std::to_string(i), types[i], ""});
-    Registry::Get().Class(cls).events.push_back(std::move(e));
-    return true;
-}
-
 // ---- events, C++ side ---------------------------------------------------------------------------------------------------------------
 // `OnBlocked(other, 12.f);` fires it. The script event system subscribes through the same interface (a later step).
 template <class Sig> class Event;
@@ -323,6 +322,28 @@ private:
     int next_ = 0;
 };
 
+template <class C, class... A>
+EventInfo DescribeEvent(const char* name, const char* paramText, Event<void(A...)> C::* pm) {
+    EventInfo e;
+    e.name = name;
+    const auto types = EventSig<void(A...)>::Types();
+    const auto names = ParseParamText(paramText ? paramText : "");
+    for (size_t i = 0; i < types.size(); ++i) e.params.push_back({i < names.size() && !names[i].first.empty() ? names[i].first : "arg" + std::to_string(i), types[i], ""});
+    if constexpr ((IsSlotValue<std::decay_t<A>> && ...)) {
+        e.subscribe = [pm](void* self, std::function<void(const uint64_t*)> fn, bool once) {
+            Event<void(A...)>& ev = static_cast<C*>(self)->*pm;
+            auto h = [fn](A... a) { uint64_t v[sizeof...(A) + 1] = {ToSlot<std::decay_t<A>>(a)..., 0}; fn(v); };
+            return once ? ev.SubscribeOnce(h) : ev.Subscribe(h);
+        };
+        e.cancel = [pm](void* self, int id) { return (static_cast<C*>(self)->*pm).Cancel(id); };
+    }
+    return e;
+}
+inline bool RegisterEventInfo(const char* cls, EventInfo (*describe)()) {
+    Registry::Get().Class(cls).events.push_back(describe());
+    return true;
+}
+
 } // namespace rs
 
 // ---- macros ---------------------------------------------------------------------------------------------------------------------------
@@ -336,14 +357,15 @@ private:
     static inline const bool RS_CAT(rs_class_, Self) = ::rs::RegisterClass(#Self, #Base)
 
 // An event without payload. (RS_EVENT with an empty list breaks the traditional MSVC preprocessor, hence a separate name.)
-#define RS_EVENT0(Name) \
-    ::rs::Event<void()> Name; \
-    static inline const bool RS_CAT(rs_event_, Name) = ::rs::RegisterEvent<void()>(RsClassName(), #Name, "")
+#define RS_EVENT_IMPL(Name, ParamText, Sig) \
+    ::rs::Event<Sig> Name; \
+    static ::rs::EventInfo RS_CAT(rs_describe_event_, Name)() { return ::rs::DescribeEvent(#Name, ParamText, &RsSelf::Name); } \
+    static inline const bool RS_CAT(rs_event_, Name) = ::rs::RegisterEventInfo(RsClassName(), &RS_CAT(rs_describe_event_, Name))
+
+#define RS_EVENT0(Name) RS_EVENT_IMPL(Name, "", void())
 
 // An event with payload: RS_EVENT(OnBlocked, Entity* blocker, float force)
-#define RS_EVENT(Name, ...) \
-    ::rs::Event<void(__VA_ARGS__)> Name; \
-    static inline const bool RS_CAT(rs_event_, Name) = ::rs::RegisterEvent<void(__VA_ARGS__)>(RsClassName(), #Name, #__VA_ARGS__)
+#define RS_EVENT(Name, ...) RS_EVENT_IMPL(Name, #__VA_ARGS__, void(__VA_ARGS__))
 
 #define RS_METHOD_IMPL(Name, ParamText, Doc, Pure) \
     static ::rs::MethodInfo RS_CAT(rs_describe_, Name)() { \

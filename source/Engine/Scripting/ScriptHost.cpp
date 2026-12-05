@@ -3,6 +3,7 @@
 #ifdef ENGINE_HAS_RSCRIPT
 
 #include <deque>
+#include <cstdio>
 
 #include <rscript.h>
 
@@ -48,7 +49,66 @@ bool SelfThunk(void (*)(), rscript::NativeCall& call, const rscript::Slot*, rscr
     return true;
 }
 
+// ---- event subscription ---------------------------------------------------------------------------------------------------------------
+struct EventBinding { const EventInfo* ev; bool once; };
+
+struct Subscription { rscript::Instance* inst; unsigned long long entity; const EventInfo* ev; int id; };
+std::vector<Subscription>& Subscriptions() { static std::vector<Subscription> s; return s; }
+
+rscript::ScriptValue PayloadValue(const std::string& type, uint64_t bits) {
+    if (type == "bool") return rscript::ScriptValue::Bool(bits != 0);
+    if (type == "float") return rscript::ScriptValue::Float(FromSlot<float>(bits));
+    if (type == "double") return rscript::ScriptValue::Double(FromSlot<double>(bits));
+    if (type.rfind("uint", 0) == 0) return rscript::ScriptValue::UInt(bits);
+    return rscript::ScriptValue::Int(static_cast<int64_t>(bits));
+}
+
+// `door.OnOpen.Subscribe(Handler)`: the handler runs whenever the event fires, with the source entity first when it declares it.
+bool SubscribeThunk(void (*fn)(), rscript::NativeCall& call, const rscript::Slot* args, rscript::Slot*) {
+    const EventBinding* b = reinterpret_cast<const EventBinding*>(fn);
+    Entity* e = ScriptHost::Resolve(args[0].U());
+    if (!e) { call.Fail("the entity no longer exists"); return false; }
+    rscript::Instance* inst = call.instance;
+    rscript::FunctionHandle h;
+    h.index = static_cast<int32_t>(args[1].I());
+    const rscript::FunctionInfo* fi = inst ? inst->GetFunction(h) : nullptr;
+    if (!fi) { call.Fail("the event handler is not a script function"); return false; }
+    const std::string id = inst->FunctionId(h);   // "Name(Entity<Door>,float)->void"
+    const size_t open = id.find('(');
+    const bool selfFirst = open != std::string::npos && id.compare(open + 1, 6, "Entity") == 0;
+    const bool coroutine = fi->IsCoroutine();
+    const unsigned long long selfRaw = args[0].U();
+    std::vector<std::string> types;
+    for (const ParamInfo& p : b->ev->params) types.push_back(p.type);
+    // a handler takes the source entity (optional) and then either the whole payload or nothing
+    const size_t declared = fi->declParams.size();
+    const size_t usePayload = declared > (selfFirst ? 1u : 0u) ? types.size() : 0u;
+    auto handler = [inst, h, selfFirst, coroutine, selfRaw, types, usePayload](const uint64_t* v) {
+        std::vector<rscript::ScriptValue> vals;
+        if (selfFirst) vals.push_back(rscript::ScriptValue::Handle(selfRaw));
+        for (size_t i = 0; i < usePayload; ++i) vals.push_back(PayloadValue(types[i], v[i]));
+        if (coroutine) {
+            rscript::TaskId t = 0;
+            inst->StartCoroutineValues(h, vals.data(), vals.size(), &t);
+        } else {
+            inst->InvokeValues(h, vals.data(), vals.size());
+        }
+    };
+    const int sid = b->ev->subscribe(e, handler, b->once);
+    Subscriptions().push_back({inst, selfRaw, b->ev, sid});
+    return true;
+}
+
 } // namespace
+
+void ScriptHost::ReleaseSubscriptions(rscript::Instance* inst) {
+    auto& subs = Subscriptions();
+    for (size_t i = 0; i < subs.size();) {
+        if (subs[i].inst != inst) { ++i; continue; }
+        if (Entity* e = Resolve(subs[i].entity)) subs[i].ev->cancel(e, subs[i].id);
+        subs.erase(subs.begin() + static_cast<long>(i));
+    }
+}
 
 unsigned long long ScriptHost::HandleOf(const Entity* e) {
     return e ? static_cast<unsigned long long>(static_cast<uint32_t>(e->Handle())) + 1ull : 0ull;   // +1: 0 is "no entity"
@@ -85,6 +145,25 @@ ScriptHost::ScriptHost() : engine_(std::make_unique<rscript::Engine>()) {
             if (!m.doc.empty()) decl.Doc(m.doc);
             en.RegisterRaw(TypeFor(kv.first) + "." + m.name, types, TypeFor(m.ret), &Thunk, reinterpret_cast<void (*)()>(&bindings.back()),
                            m.pure ? rscript::NativeInfo::Pure() : rscript::NativeInfo(), decl, true);
+        }
+    }
+    static std::deque<EventBinding> eventBindings;
+    for (const auto& kv : classes) {
+        for (const EventInfo& ev : kv.second.events) {
+            if (!ev.subscribe) continue;
+            const std::string self = TypeFor(kv.first);
+            std::string payload;
+            for (const ParamInfo& p : ev.params) payload += (payload.empty() ? "" : ", ") + TypeFor(p.type);
+            std::vector<std::string> sigs{"void()", "void(" + self + ")"};
+            if (!payload.empty()) { sigs.push_back("void(" + payload + ")"); sigs.push_back("void(" + self + ", " + payload + ")"); }
+            for (int once = 0; once < 2; ++once) {
+                eventBindings.push_back({&ev, once != 0});
+                rscript::NativeDecl decl;
+                decl.Callback(1, sigs);
+                decl.Doc(once ? "Runs the handler the next time the event fires" : "Runs the handler every time the event fires");
+                en.RegisterRaw(self + "." + ev.name + (once ? ".SubscribeOnce" : ".Subscribe"), {self, "int32"}, "void", &SubscribeThunk,
+                               reinterpret_cast<void (*)()>(&eventBindings.back()), rscript::NativeInfo(), decl, true);
+            }
         }
     }
     for (const MethodInfo& m : Registry::Get().Functions()) {
@@ -126,7 +205,28 @@ std::unique_ptr<rscript::Instance> ScriptHost::Instantiate(std::shared_ptr<const
     return engine_->CreateInstance(std::move(module), d, &errs);
 }
 
+namespace {
+Event<void(float)> g_selfTestHit;   // the event of the test-only class below
+struct SelfTestClass {   // registered for the duration of the self-test only: the real API (and its dump) never contains it
+    SelfTestClass() {
+        ClassInfo& c = Registry::Get().Class("SelfTestDoor");
+        c.base = "Entity";
+        EventInfo e;
+        e.name = "OnHit";
+        e.params.push_back({"force", "float", ""});
+        e.subscribe = [](void*, std::function<void(const uint64_t*)> fn, bool once) {
+            auto h = [fn](float f) { const uint64_t v[2] = {ToSlot<float>(f), 0}; fn(v); };
+            return once ? g_selfTestHit.SubscribeOnce(h) : g_selfTestHit.Subscribe(h);
+        };
+        e.cancel = [](void*, int id) { return g_selfTestHit.Cancel(id); };
+        c.events.push_back(std::move(e));
+    }
+    ~SelfTestClass() { Registry::Get().RemoveClass("SelfTestDoor"); }
+};
+}
+
 std::string ScriptHost::SelfTest() {
+    SelfTestClass testClass;
     ScriptHost host;
     std::string err;
     auto m = host.Compile("void Run() { Entity e = Self(); e.DestroyWithDelay(1.5); }", &err);
@@ -137,6 +237,25 @@ std::string ScriptHost::SelfTest() {
     auto r = inst->Call("Run");
     if (!r.Ok()) return "the script faulted";
     if (e->destroyDelay.totalDuration != 1.5) return "DestroyWithDelay was not called on the entity (duration " + std::to_string(e->destroyDelay.totalDuration) + ")";
+
+    // events: a handler subscribed from a script runs when C++ fires the event
+    auto m2 = host.Compile(
+        "global float got = 0.0; global int32 calls = 0;\n"
+        "void OnHit(Entity<SelfTestDoor> d, float f) { got = f; calls += 1; }\n"
+        "void OnceHit() { calls += 100; }\n"
+        "void Setup(Entity<SelfTestDoor> d) { d.OnHit.Subscribe(OnHit); d.OnHit.SubscribeOnce(OnceHit); }", &err);
+    if (!m2) return "event script: compile failed: " + err;
+    auto inst2 = host.Instantiate(m2, e.get(), "selftest-events");
+    if (!inst2) return "could not create the event instance";
+    if (!inst2->Call("Setup", rscript::ScriptValue::Handle(HandleOf(e.get()))).Ok()) return "event script: Setup faulted";
+    g_selfTestHit(4.5f);
+    g_selfTestHit(1.0f);
+    const int calls = inst2->GetGlobal<int32_t>("calls").Get();
+    const float got = inst2->GetGlobal<float>("got").Get();
+    if (calls != 102 || got != 1.0f) return "event handlers: calls " + std::to_string(calls) + " (want 102), last value " + std::to_string(got) + " (want 1)";
+    ReleaseSubscriptions(inst2.get());
+    g_selfTestHit(9.0f);
+    if (inst2->GetGlobal<int32_t>("calls").Get() != 102) return "a released subscription still fired";
     return std::string();
 }
 

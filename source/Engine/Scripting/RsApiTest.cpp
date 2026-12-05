@@ -17,6 +17,7 @@ class Door : public Entity {
 public:
     RS_EVENT0(OnOpened);
     RS_EVENT(OnBlocked, Entity* blocker, float force);
+    RS_EVENT(OnHit, float force, int32_t count);
     void Open(float speed = 1.0f) { opened = true; OnOpened(); (void)speed; }
     RS_METHOD(Open, "speed = 1.0", "Opens the door");
     bool IsOpen() const { return opened; }
@@ -78,6 +79,22 @@ int main(int argc, char** argv) {
         uint64_t out = 0;
         if (rr && rr->invoke) rr->invoke(nullptr, a2, &out);
         CHECK(static_cast<int64_t>(out) == 20);
+    }
+    // erased subscription (what the script host uses)
+    {
+        const rs::EventInfo* hit = nullptr;
+        const rs::EventInfo* blocked = nullptr;
+        for (const rs::EventInfo& e : rs::Registry::Get().Classes().at("Door").events) { if (e.name == "OnHit") hit = &e; if (e.name == "OnBlocked") blocked = &e; }
+        CHECK(hit && hit->subscribe && hit->cancel);
+        CHECK(blocked && !blocked->subscribe);   // an Entity* payload is not a plain slot value yet
+        Door d3;
+        float got = 0; int64_t cnt = 0; int calls = 0;
+        const int id = hit->subscribe(&d3, [&](const uint64_t* v) { got = rs::FromSlot<float>(v[0]); cnt = static_cast<int64_t>(v[1]); ++calls; }, false);
+        d3.OnHit(2.5f, 7);
+        CHECK(calls == 1 && got == 2.5f && cnt == 7);
+        CHECK(hit->cancel(&d3, id));
+        d3.OnHit(1.0f, 1);
+        CHECK(calls == 1);
     }
     if (argc > 1) { std::ofstream(argv[1]) << j; }
     std::printf(failures ? "FAILED\n" : "rsapi ok\n");
