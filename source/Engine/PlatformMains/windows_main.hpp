@@ -717,7 +717,9 @@ int main(int argc, char* args[])
     // audio uses its dummy driver, there is no multi-viewport ImGui, no Raw Input thread / mouse capture, and sound is muted.
     // Checked on the raw arguments: ParseCommands splits a single-dash all-letter flag like -headless into letters.
     g_Headless = std::find(args_s.begin(), args_s.end(), "-headless") != args_s.end() ||
-        std::find(args_s.begin(), args_s.end(), "--headless") != args_s.end();
+        std::find(args_s.begin(), args_s.end(), "--headless") != args_s.end() ||
+        std::find(args_s.begin(), args_s.end(), "--script-selftest") != args_s.end() ||
+        std::any_of(args_s.begin(), args_s.end(), [](const std::string& a) { return a.rfind("--dump-script-api", 0) == 0; });
     if (g_Headless)
     {
         SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
