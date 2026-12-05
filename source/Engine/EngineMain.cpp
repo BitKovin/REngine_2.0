@@ -1,6 +1,8 @@
 ﻿#include "EngineMain.h"
 
 #include <LevelObjectFactory.h>
+#include <fstream>
+#include "Scripting/RsApi.h"
 #include <Time.hpp>
 #include "Screenshot.h"
 #include <Physics.h>
@@ -206,6 +208,15 @@ void EngineMain::Init(std::vector<std::string> args)
     tracy::SetThreadName("Main Thread");
 
     Arguments = ParseCommands(args);
+
+    // --dump-script-api[=file]: write the API the node editor loads (Load API...) and exit; no window, no level.
+    if (Arguments.count("dump-script-api"))
+    {
+        const auto& v = Arguments["dump-script-api"];
+        const std::string path = v.empty() ? std::string("script_api.json") : v[0];
+        std::ofstream(path, std::ios::binary) << rs::Registry::Get().DumpApiJson();
+        std::exit(0);
+    }
 
     if (FileSystem == nullptr)
         FileSystem = std::make_shared<NativeFileSystem>();

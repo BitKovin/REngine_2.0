@@ -26,11 +26,14 @@
 #include <tuple>
 #include <Ecs/ComponentRef.h>
 #include <Ecs/ComponentList.h>
+#include "Scripting/RsEngineTypes.h"
 
 using namespace std;
 
 class Entity : public LevelObject
 {
+	RS_CLASS(Entity, Entity);
+
 public:
 
 	vec3 Position = vec3();
@@ -181,6 +184,9 @@ public:
 	}
 
 	virtual void Destroy();
+	RS_METHOD(Destroy, "", "Destroys the entity at the end of the frame");
+	RS_METHOD(DestroyWithDelay, "delay", "Destroys the entity after a delay in seconds");
+	RS_METHOD(Teleport, "position", "Moves the entity to a position");
 
 	//destroys entity here and now if dones't exists in level list.
 	virtual void DestroyOnPlace();
