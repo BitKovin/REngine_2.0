@@ -1,0 +1,24 @@
+# Engine scripting API (visual scripting)
+
+`RsApi.h` is the registration half of `rscript/docs/VISUAL_SCRIPTING_DESIGN.md` section 3: header only, no dependency on rscript or the rest of
+the engine. Annotate classes, events and free functions next to their declaration (`RS_CLASS`, `RS_EVENT0`, `RS_EVENT`, `RS_METHOD`,
+`RS_PURE_METHOD`, `RS_FUNCTION`, `RS_PURE_FUNCTION`) and `rs::Registry::Get().DumpApiJson()` writes the file the node editor loads
+(Load API...). `rgraph::Library::LoadFunctionsJson` reads it; a contract test in `rscript/tests/test_rgraph.cpp` uses its output.
+`RsEngineTypes.h` names the engine value types (`vec3`, `vec2`, `quat`).
+
+Check the registry without the engine (GCC and MSVC `/std:c++20 /W4` both pass):
+
+    g++ -std=c++20 RsApiTest.cpp -o rsapi_test && ./rsapi_test api.json
+
+## Done
+- The registry, the macros, the API JSON dump with the events table, the C++ side of events (`rs::Event`).
+- `RS_CLASS(Entity, Entity)` with `Destroy`, `DestroyWithDelay` and `Teleport` registered in `Entity.h`.
+- `--dump-script-api[=file]` in `EngineMain::Init`: writes the JSON (default `script_api.json`) and exits.
+- `Entity.cpp` and `EngineMain.cpp` pass a syntax-only compile (`/Zs`) with the engine's flags. The full engine was not built or run.
+
+## Not done yet (needs the engine build and the rscript runtime inside the engine)
+- linking the engine library whole-archive so engine classes in unreferenced object files register;
+- stable entity ids, the script handle, the native thunks that call the registered methods, a virtual `GetScriptClass` for downcasts;
+- the event dispatch that `Subscribe` / `Wait` use, and persistence of subscriptions (design 6);
+- the `logic_graph` entity (loads the generated `.g.rscript`, exposes `var_<symbol>` keyvalues) and the Play hook in the map editor;
+- fault -> node mapping for the debug inspector.
