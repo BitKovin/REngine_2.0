@@ -1,0 +1,42 @@
+// ScriptHost - rscript inside the engine (visual scripting step 2). Binds rs::Registry (RsApi.h) to an rscript::Engine: the script handle,
+// one native per registered method, compile and instantiate. Compiled only when the engine is configured with rscript (ENGINE_HAS_RSCRIPT).
+// No rscript type appears in Entity.h; only this file and ScriptHost.cpp include rscript.h.
+#pragma once
+
+#ifdef ENGINE_HAS_RSCRIPT
+
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace rscript { class Engine; class Instance; struct Module; }
+class Entity;
+
+namespace rs {
+
+class ScriptHost {
+public:
+    ScriptHost();
+    ~ScriptHost();
+
+    // Compiles source text; on failure returns null and fills `errors`.
+    std::shared_ptr<const rscript::Module> Compile(const std::string& source, std::string* errors);
+    // `owner` is what `Self()` returns inside the script (the logic_graph entity later).
+    std::unique_ptr<rscript::Instance> Instantiate(std::shared_ptr<const rscript::Module> module, Entity* owner, const std::string& instanceId);
+
+    rscript::Engine& Engine() { return *engine_; }
+
+    // The script handle of an entity: its ECS id. Resolve returns null for a stale handle or an entity that is being destroyed.
+    static unsigned long long HandleOf(const Entity* e);
+    static Entity* Resolve(unsigned long long raw);
+
+    // Self-test used by `--script-selftest`: a script calls registered methods on a real Entity. Returns an empty string when it passed.
+    static std::string SelfTest();
+
+private:
+    std::unique_ptr<rscript::Engine> engine_;
+};
+
+} // namespace rs
+
+#endif

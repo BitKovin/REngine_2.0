@@ -1,4 +1,6 @@
-# Engine scripting API (visual scripting)
+# Engine scripting API (shared by handwritten scripts and visual scripting)
+
+There is one engine API for all scripting. `RsApi.h` describes it once, next to the C++ declarations; `ScriptHost` binds that description to rscript, so a handwritten `.rscript` file calls exactly the natives a node graph does. The node editor adds no API of its own: it loads the file dumped from the same registry (`--dump-script-api`) and its generated code is ordinary rscript running on the same `ScriptHost`.
 
 `RsApi.h` is the registration half of `rscript/docs/VISUAL_SCRIPTING_DESIGN.md` section 3: header only, no dependency on rscript or the rest of
 the engine. Annotate classes, events and free functions next to their declaration (`RS_CLASS`, `RS_EVENT0`, `RS_EVENT`, `RS_METHOD`,

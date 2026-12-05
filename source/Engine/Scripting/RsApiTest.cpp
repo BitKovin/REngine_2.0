@@ -53,6 +53,32 @@ int main(int argc, char** argv) {
     d.OnBlocked.Subscribe([&](Entity*, float f) { seen = f; });
     d.OnBlocked(nullptr, 12.0f);
     CHECK(seen == 12.0f);
+    // run-time invocation on raw slots (what the script host does)
+    {
+        const rs::MethodInfo* open = nullptr;
+        const rs::MethodInfo* isOpen = nullptr;
+        for (const rs::MethodInfo& m : rs::Registry::Get().Classes().at("Door").methods) { if (m.name == "Open") open = &m; if (m.name == "IsOpen") isOpen = &m; }
+        CHECK(open && open->invoke);
+        CHECK(isOpen && isOpen->invoke);
+        Door d2;
+        float speed = 2.0f;
+        uint32_t bits;
+        std::memcpy(&bits, &speed, 4);
+        const uint64_t args[1] = {bits};
+        if (open && open->invoke) open->invoke(&d2, args, nullptr);
+        CHECK(d2.opened);
+        uint64_t ret = 0;
+        if (isOpen && isOpen->invoke) isOpen->invoke(&d2, nullptr, &ret);
+        CHECK(ret == 1);
+        // a free function
+        const rs::MethodInfo* rr = nullptr;
+        for (const rs::MethodInfo& m : rs::Registry::Get().Functions()) if (m.name == "RandomRange") rr = &m;
+        CHECK(rr && rr->invoke);
+        const uint64_t a2[2] = {10, 30};
+        uint64_t out = 0;
+        if (rr && rr->invoke) rr->invoke(nullptr, a2, &out);
+        CHECK(static_cast<int64_t>(out) == 20);
+    }
     if (argc > 1) { std::ofstream(argv[1]) << j; }
     std::printf(failures ? "FAILED\n" : "rsapi ok\n");
     return failures ? 1 : 0;

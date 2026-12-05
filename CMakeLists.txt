@@ -228,8 +228,23 @@ file(GLOB_RECURSE ENGINE_SOURCES
     "${ENGINE_ROOT}/source/Engine/*.c"
 )
 
+# The standalone check of RsApi.h has its own main() and stand-in classes: not part of the library.
+list(FILTER ENGINE_SOURCES EXCLUDE REGEX "Scripting/RsApiTest\.cpp$")
+
 add_library(engine STATIC ${ENGINE_SOURCES})
 engine_enable_lto(engine)
+
+# rscript (visual scripting runtime). Found next to this repository unless RSCRIPT_DIR says otherwise; without it the engine builds with no scripting.
+set(RSCRIPT_DIR "${ENGINE_ROOT}/../rscript" CACHE PATH "rscript checkout (visual scripting)")
+if(EXISTS "${RSCRIPT_DIR}/rscript.h")
+    if(NOT TARGET rscript)
+        add_subdirectory("${RSCRIPT_DIR}" "${CMAKE_BINARY_DIR}/rscript")
+    endif()
+    target_link_libraries(engine PUBLIC rscript)
+    target_compile_definitions(engine PUBLIC ENGINE_HAS_RSCRIPT=1)
+else()
+    message(STATUS "rscript not found at ${RSCRIPT_DIR}: building without scripting")
+endif()
 
 # Standard C++ exception handling — applied to our targets only, not globally,
 # to avoid D9025 warnings from vendored libs that disable exceptions themselves.

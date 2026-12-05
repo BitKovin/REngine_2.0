@@ -21,6 +21,7 @@
 
 #include <cctype>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <map>
 #include <string>
@@ -61,8 +62,13 @@ template <class T> struct TypeName<const T&> { static std::string Get() { return
 // ---- description --------------------------------------------------------------------------------------------------------------------
 struct ParamInfo { std::string name, type, defaultText; };
 
+// Run-time call of a registered method on raw 64-bit slots (the layout rscript uses: integers sign-extended, float in the low 32 bits,
+// bool 0/1, handles as their raw id). `self` is the receiver object (null for a free function). Only for signatures made of such types.
+using Invoker = std::function<void(void* self, const uint64_t* args, uint64_t* ret)>;
+
 struct MethodInfo {
     std::string name;              // "Open" (a class member) or "GetPlayer" (a free function)
+    Invoker invoke;                // empty when a parameter or the result is not a plain slot value (strings, vectors ...)
     std::string ret = "void";
     std::vector<ParamInfo> params; // without the receiver
     bool pure = false;             // no side effects: the editor offers a data node
@@ -123,6 +129,53 @@ template <class R, class... A> struct FnTraits<R (*)(A...)> {
 template <class R, class... A> struct FnTraits<R(A...)> : FnTraits<R (*)(A...)> {};
 template <class R, class C, class... A> struct FnTraits<R (C::*)(A...)> : FnTraits<R (*)(A...)> {};
 template <class R, class C, class... A> struct FnTraits<R (C::*)(A...) const> : FnTraits<R (*)(A...)> {};
+
+// ---- slot values ----------------------------------------------------------------------------------------------------------------------
+template <class T> constexpr bool IsSlotValue = std::is_arithmetic_v<T>;
+
+template <class T> T FromSlot(uint64_t bits) {
+    if constexpr (std::is_same_v<T, bool>) return bits != 0;
+    else if constexpr (std::is_same_v<T, float>) { uint32_t t = static_cast<uint32_t>(bits); float v; std::memcpy(&v, &t, 4); return v; }
+    else if constexpr (std::is_same_v<T, double>) { double v; std::memcpy(&v, &bits, 8); return v; }
+    else return static_cast<T>(static_cast<int64_t>(bits));
+}
+template <class T> uint64_t ToSlot(T v) {
+    if constexpr (std::is_same_v<T, bool>) return v ? 1u : 0u;
+    else if constexpr (std::is_same_v<T, float>) { uint32_t t; std::memcpy(&t, &v, 4); return t; }
+    else if constexpr (std::is_same_v<T, double>) { uint64_t t; std::memcpy(&t, &v, 8); return t; }
+    else return static_cast<uint64_t>(static_cast<int64_t>(v));
+}
+
+template <class C, class R, class... A, size_t... I>
+void InvokeMember(R (C::*pmf)(A...), void* self, const uint64_t* a, uint64_t* r, std::index_sequence<I...>) {
+    C* obj = static_cast<C*>(self);
+    if constexpr (std::is_void_v<R>) (obj->*pmf)(FromSlot<std::decay_t<A>>(a[I])...);
+    else if (r) *r = ToSlot<R>((obj->*pmf)(FromSlot<std::decay_t<A>>(a[I])...));
+    else (obj->*pmf)(FromSlot<std::decay_t<A>>(a[I])...);
+    (void)a;
+}
+template <class C, class R, class... A>
+Invoker MakeInvoker(R (C::*pmf)(A...)) {
+    if constexpr ((IsSlotValue<std::decay_t<A>> && ...) && (IsSlotValue<R> || std::is_void_v<R>))
+        return [pmf](void* self, const uint64_t* a, uint64_t* r) { InvokeMember(pmf, self, a, r, std::index_sequence_for<A...>{}); };
+    else return Invoker();
+}
+template <class C, class R, class... A>
+Invoker MakeInvoker(R (C::*pmf)(A...) const) {
+    return MakeInvoker<C, R, A...>(reinterpret_cast<R (C::*)(A...)>(pmf));   // a const member is called through a non-const pointer: same layout
+}
+template <class R, class... A>
+Invoker MakeInvoker(R (*fn)(A...)) {
+    if constexpr ((IsSlotValue<std::decay_t<A>> && ...) && (IsSlotValue<R> || std::is_void_v<R>))
+        return [fn](void*, const uint64_t* a, uint64_t* r) {
+            [&]<size_t... I>(std::index_sequence<I...>) {
+                if constexpr (std::is_void_v<R>) fn(FromSlot<std::decay_t<A>>(a[I])...);
+                else if (r) *r = ToSlot<R>(fn(FromSlot<std::decay_t<A>>(a[I])...));
+                else fn(FromSlot<std::decay_t<A>>(a[I])...);
+            }(std::index_sequence_for<A...>{});
+        };
+    else return Invoker();
+}
 
 // ---- registry -----------------------------------------------------------------------------------------------------------------------
 class Registry {
@@ -210,13 +263,24 @@ MethodInfo Describe(const char* name, const char* paramText, const char* doc, bo
     return m;
 }
 
-template <class F> bool RegisterMethod(const char* cls, const char* name, const char* params, const char* doc, bool pure) {
-    Registry::Get().Class(cls).methods.push_back(Describe<F>(name, params, doc, pure));
+template <class F> bool RegisterMethod(const char* cls, const char* name, const char* params, const char* doc, bool pure, F fn) {
+    MethodInfo m = Describe<F>(name, params, doc, pure);
+    m.invoke = MakeInvoker(fn);
+    Registry::Get().Class(cls).methods.push_back(std::move(m));
     return true;
 }
 
-template <class F> bool RegisterFunction(const char* name, const char* params, const char* doc, bool pure) {
-    Registry::Get().AddFunction(Describe<F>(name, params, doc, pure));
+// Registration through a describe function: the member pointer is taken inside a static member function (complete-class context), never in
+// the class body itself. A pointer to a virtual member taken while the class is still incomplete gets a wrong vtable index with MSVC.
+inline bool RegisterMethodInfo(const char* cls, MethodInfo (*describe)()) {
+    Registry::Get().Class(cls).methods.push_back(describe());
+    return true;
+}
+
+template <class F> bool RegisterFunction(const char* name, const char* params, const char* doc, bool pure, F fn) {
+    MethodInfo m = Describe<F>(name, params, doc, pure);
+    m.invoke = MakeInvoker(fn);
+    Registry::Get().AddFunction(std::move(m));
     return true;
 }
 
@@ -281,15 +345,21 @@ private:
     ::rs::Event<void(__VA_ARGS__)> Name; \
     static inline const bool RS_CAT(rs_event_, Name) = ::rs::RegisterEvent<void(__VA_ARGS__)>(RsClassName(), #Name, #__VA_ARGS__)
 
-#define RS_METHOD(Name, ParamText, Doc) \
-    static inline const bool RS_CAT(rs_method_, Name) = ::rs::RegisterMethod<decltype(&RsSelf::Name)>(RsClassName(), #Name, ParamText, Doc, false)
+#define RS_METHOD_IMPL(Name, ParamText, Doc, Pure) \
+    static ::rs::MethodInfo RS_CAT(rs_describe_, Name)() { \
+        auto pmf = &RsSelf::Name; \
+        ::rs::MethodInfo m = ::rs::Describe<decltype(pmf)>(#Name, ParamText, Doc, Pure); \
+        m.invoke = ::rs::MakeInvoker(pmf); \
+        return m; \
+    } \
+    static inline const bool RS_CAT(rs_method_, Name) = ::rs::RegisterMethodInfo(RsClassName(), &RS_CAT(rs_describe_, Name))
 
-#define RS_PURE_METHOD(Name, ParamText, Doc) \
-    static inline const bool RS_CAT(rs_method_, Name) = ::rs::RegisterMethod<decltype(&RsSelf::Name)>(RsClassName(), #Name, ParamText, Doc, true)
+#define RS_METHOD(Name, ParamText, Doc) RS_METHOD_IMPL(Name, ParamText, Doc, false)
+#define RS_PURE_METHOD(Name, ParamText, Doc) RS_METHOD_IMPL(Name, ParamText, Doc, true)
 
 // at namespace scope
 #define RS_FUNCTION(Name, ParamText, Doc) \
-    static const bool RS_CAT(rs_function_, Name) = ::rs::RegisterFunction<decltype(&Name)>(#Name, ParamText, Doc, false)
+    static const bool RS_CAT(rs_function_, Name) = ::rs::RegisterFunction(#Name, ParamText, Doc, false, &Name)
 
 #define RS_PURE_FUNCTION(Name, ParamText, Doc) \
-    static const bool RS_CAT(rs_function_, Name) = ::rs::RegisterFunction<decltype(&Name)>(#Name, ParamText, Doc, true)
+    static const bool RS_CAT(rs_function_, Name) = ::rs::RegisterFunction(#Name, ParamText, Doc, true, &Name)
