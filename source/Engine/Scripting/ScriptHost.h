@@ -24,6 +24,9 @@ public:
     // `owner` is what `Self()` returns inside the script (the logic_graph entity later).
     std::unique_ptr<rscript::Instance> Instantiate(std::shared_ptr<const rscript::Module> module, Entity* owner, const std::string& instanceId);
 
+    // The host the level's logic_graph entities share (created on first use, after every class registered).
+    static ScriptHost& Shared();
+
     rscript::Engine& Engine() { return *engine_; }
 
     // The script handle of an entity: its ECS id. Resolve returns null for a stale handle or an entity that is being destroyed.

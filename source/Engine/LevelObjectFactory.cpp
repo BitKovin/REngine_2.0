@@ -39,6 +39,7 @@ Entity* LevelObjectFactory::create(const std::string& technicalName) const
 #include "Entities/StaticMeshEntity.h"
 #include "Entities/Spawner.h"
 #include "Entities/Editor/Counter.h"
+#include "Entities/Editor/LogicGraph.h"
 #include "Entities/Editor/LogicOnce.h"
 #include "Entities/transformPoint.h"
 #include "Entities/Brushes/DestructibleBrush.hpp"
@@ -60,6 +61,7 @@ void LevelObjectFactory::registerDefaults()
     REGISTER_ENTITY_INLINE("worldspawn", WorldSpawn);
     REGISTER_ENTITY_INLINE("spawner", Spawner);
     REGISTER_ENTITY_INLINE("counter", Counter);
+    REGISTER_ENTITY_INLINE("logic_graph", LogicGraph);
     REGISTER_ENTITY_INLINE("logic_once", LogicOnce);
     REGISTER_ENTITY_INLINE("transformPoint", TransformPoint);
     REGISTER_ENTITY_INLINE("destructible", DestructibleBrush);

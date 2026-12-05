@@ -9,6 +9,8 @@
 
 #include "RsApi.h"
 #include "../Entity.h"
+#include "../Level.hpp"
+#include "../Entities/Editor/LogicGraph.h"
 
 namespace rs {
 
@@ -50,6 +52,14 @@ bool Thunk(void (*fn)(), rscript::NativeCall& call, const rscript::Slot* args, r
     uint64_t r = 0;
     b->method->invoke(self, a, &r);
     if (ret) *ret = rscript::Slot::FromU(r);
+    return true;
+}
+
+// FindEntityByLevelId<Class>("id"): the entity the level editor exported under that id, or null. `fn` carries nothing.
+bool FindByIdThunk(void (*)(), rscript::NativeCall& call, const rscript::Slot* args, rscript::Slot* ret) {
+    const std::string id(call.Str(args[0]));
+    Entity* e = Level::Current ? Level::Current->FindEntityWithId(id) : nullptr;
+    *ret = rscript::Slot::FromU(ScriptHost::HandleOf(e));
     return true;
 }
 
@@ -249,10 +259,18 @@ ScriptHost::ScriptHost() : engine_(std::make_unique<rscript::Engine>()) {
         en.RegisterRaw(m.name, types, TypeFor(m.ret), &Thunk, reinterpret_cast<void (*)()>(&bindings.back()),
                        m.pure ? rscript::NativeInfo::Pure() : rscript::NativeInfo(), decl, false);
     }
+    for (const auto& kv : classes)
+        en.RegisterRaw("FindEntityByLevelId<" + kv.first + ">", {"string"}, TypeFor(kv.first), &FindByIdThunk, nullptr, rscript::NativeInfo(),
+                       rscript::NativeDecl().Params("id").Doc("The entity the level editor exported under this id (null when absent)"), false);
     en.RegisterRaw("Self", {}, "Entity", &SelfThunk, nullptr, rscript::NativeInfo(), rscript::NativeDecl().Doc("The entity that hosts this script"), false);
 }
 
 ScriptHost::~ScriptHost() = default;
+
+ScriptHost& ScriptHost::Shared() {
+    static ScriptHost host;
+    return host;
+}
 
 std::shared_ptr<const rscript::Module> ScriptHost::Compile(const std::string& source, std::string* errors) {
     rscript::CompileOptions o;
@@ -305,6 +323,15 @@ std::string ScriptHost::SelfTest() {
     auto r = inst->Call("Run");
     if (!r.Ok()) return "the script faulted";
     if (e->destroyDelay.totalDuration != 1.5) return "DestroyWithDelay was not called on the entity (duration " + std::to_string(e->destroyDelay.totalDuration) + ")";
+
+    // logic_graph entity: variables from keyvalues, OnStart, coroutine updates
+    {
+        LogicGraph lg;
+        lg.variables["n"] = "41";
+        if (!lg.Run("global int32 n = 0;\nvoid OnStart() { n += 1; }")) return "logic_graph: could not run the script";
+        if (lg.instance->GetGlobal<int32_t>("n").Get() != 42) return "logic_graph: the variable keyvalue or OnStart did not apply";
+        lg.Update();
+    }
 
     // vec3 argument
     auto mv = host.Compile("void Move() { Entity e = Self(); e.Teleport(vec3(1.0, 2.0, 3.0)); }", &err);
