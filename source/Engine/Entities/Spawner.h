@@ -6,6 +6,10 @@ class Spawner : public Entity
 {
 public:
 
+	RS_CLASS_AS(Spawner, Spawner, Entity);
+
+	RS_EVENT0(OnSpawned);
+
 	string spawnClassName = "testnpc";
 	string onSpawnedAction = "spawned";
 	string onDespawnedAction = "despawned";
@@ -59,8 +63,12 @@ public:
 		
 
 		CallActionOnEveryEntityWithName(actionTarget, onSpawnedAction);
+		OnSpawned();
 
 	}
+
+	void Spawn() { PerformSpawn(); }
+	RS_METHOD(Spawn, "", "Spawns one entity of the configured class");
 
 	void OnAction(string action)
 	{
