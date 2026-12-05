@@ -82,6 +82,30 @@ rscript::ScriptValue PayloadValue(const std::string& type, uint64_t bits) {
     return rscript::ScriptValue::Int(static_cast<int64_t>(bits));
 }
 
+// All payload values of an event firing: `v` is the slot array the event wrote (a vec3 takes three slots, a string is the address of a
+// std::string that lives for the call, an entity is its script handle).
+std::vector<rscript::ScriptValue> PayloadValues(const std::vector<std::string>& types, const uint64_t* v, size_t count) {
+    std::vector<rscript::ScriptValue> out;
+    const auto& classes = Registry::Get().Classes();
+    for (size_t i = 0; i < types.size() && i < count; ++i) {
+        const std::string& t = types[i];
+        if (t == "vec3") {
+            out.push_back(rscript::ScriptValue::Struct({rscript::ScriptValue::Float(FromSlot<float>(v[0])), rscript::ScriptValue::Float(FromSlot<float>(v[1])), rscript::ScriptValue::Float(FromSlot<float>(v[2]))}));
+            v += 3;
+        } else if (t == "string") {
+            out.push_back(rscript::ScriptValue::String(*reinterpret_cast<const std::string*>(v[0])));
+            v += 1;
+        } else if (classes.count(t)) {
+            out.push_back(rscript::ScriptValue::Handle(v[0]));
+            v += 1;
+        } else {
+            out.push_back(PayloadValue(t, v[0]));
+            v += 1;
+        }
+    }
+    return out;
+}
+
 // `door.OnOpen.Subscribe(Handler)`: the handler runs whenever the event fires, with the source entity first when it declares it.
 bool SubscribeThunk(void (*fn)(), rscript::NativeCall& call, const rscript::Slot* args, rscript::Slot*) {
     const EventBinding* b = reinterpret_cast<const EventBinding*>(fn);
@@ -105,7 +129,7 @@ bool SubscribeThunk(void (*fn)(), rscript::NativeCall& call, const rscript::Slot
     auto handler = [inst, h, selfFirst, coroutine, selfRaw, types, usePayload](const uint64_t* v) {
         std::vector<rscript::ScriptValue> vals;
         if (selfFirst) vals.push_back(rscript::ScriptValue::Handle(selfRaw));
-        for (size_t i = 0; i < usePayload; ++i) vals.push_back(PayloadValue(types[i], v[i]));
+        if (usePayload) for (auto& x : PayloadValues(types, v, types.size())) vals.push_back(std::move(x));
         if (coroutine) {
             rscript::TaskId t = 0;
             inst->StartCoroutineValues(h, vals.data(), vals.size(), &t);
@@ -132,8 +156,7 @@ rscript::NativeAsyncInfo MakeWaitInfo(const EventInfo* ev, uint32_t typeId) {
         rscript::Instance* inst = call.instance;
         const rscript::TaskId op = call.op;
         const int sid = ev->subscribe(e, [inst, op, types](const uint64_t* v) {
-            std::vector<rscript::ScriptValue> vals;
-            for (size_t i = 0; i < types.size(); ++i) vals.push_back(PayloadValue(types[i], v[i]));
+            std::vector<rscript::ScriptValue> vals = PayloadValues(types, v, types.size());
             rscript::ScriptValue r;
             if (vals.empty()) r = rscript::ScriptValue::Bool(true);
             else if (vals.size() == 1) r = rscript::ScriptValue::Some(vals[0]);
@@ -166,6 +189,9 @@ void ScriptHost::ReleaseSubscriptions(rscript::Instance* inst) {
         subs.erase(subs.begin() + static_cast<long>(i));
     }
 }
+
+uint64_t EntityToHandle(const Entity* e) { return ScriptHost::HandleOf(e); }
+Entity* HandleToEntity(uint64_t handle) { return ScriptHost::Resolve(handle); }
 
 unsigned long long ScriptHost::HandleOf(const Entity* e) {
     return e ? static_cast<unsigned long long>(static_cast<uint32_t>(e->Handle())) + 1ull : 0ull;   // +1: 0 is "no entity"
@@ -292,7 +318,8 @@ std::unique_ptr<rscript::Instance> ScriptHost::Instantiate(std::shared_ptr<const
 }
 
 namespace {
-Event<void(float)> g_selfTestHit;   // the event of the test-only class below
+Event<void(float)> g_selfTestHit;
+Event<void(glm::vec3, const std::string&)> g_selfTestMove;   // the event of the test-only class below
 struct SelfTestClass {   // registered for the duration of the self-test only: the real API (and its dump) never contains it
     SelfTestClass() {
         ClassInfo& c = Registry::Get().Class("SelfTestDoor");
@@ -306,6 +333,22 @@ struct SelfTestClass {   // registered for the duration of the self-test only: t
         };
         e.cancel = [](void*, int id) { return g_selfTestHit.Cancel(id); };
         c.events.push_back(std::move(e));
+        EventInfo m;   // payload with a vec3 and a string
+        m.name = "OnMove";
+        m.params.push_back({"position", "vec3", ""});
+        m.params.push_back({"label", "string", ""});
+        m.subscribe = [](void*, std::function<void(const uint64_t*)> fn, bool once) {
+            auto h = [fn](glm::vec3 p, const std::string& s) {
+                uint64_t v[5] = {};
+                uint64_t* w = v;
+                Marshal<glm::vec3>::Write(w, p);
+                Marshal<std::string>::Write(w, s);
+                fn(v);
+            };
+            return once ? g_selfTestMove.SubscribeOnce(h) : g_selfTestMove.Subscribe(h);
+        };
+        m.cancel = [](void*, int id) { return g_selfTestMove.Cancel(id); };
+        c.events.push_back(std::move(m));
     }
     ~SelfTestClass() { Registry::Get().RemoveClass("SelfTestDoor"); }
 };
@@ -358,6 +401,17 @@ std::string ScriptHost::SelfTest() {
     ReleaseSubscriptions(inst2.get());
     g_selfTestHit(9.0f);
     if (inst2->GetGlobal<int32_t>("calls").Get() != 102) return "a released subscription still fired";
+    // vec3 and string payloads
+    auto m4 = host.Compile(
+        "global float mx = 0.0; global int32 slen = 0;\n"
+        "void OnMove(vec3 p, string s) { mx = p.x; slen = int32(s.Length); }\n"
+        "void Setup(Entity<SelfTestDoor> d) { d.OnMove.Subscribe(OnMove); }", &err);
+    if (!m4) return "payload script: compile failed: " + err;
+    auto inst4 = host.Instantiate(m4, e.get(), "selftest-payload");
+    if (!inst4 || !inst4->Call("Setup", rscript::ScriptValue::Handle(HandleOf(e.get()))).Ok()) return "payload script: Setup failed";
+    g_selfTestMove(glm::vec3(3.5f, 0, 0), "hello");
+    if (inst4->GetGlobal<float>("mx").Get() != 3.5f || inst4->GetGlobal<int32_t>("slen").Get() != 5) return "vec3 / string event payload did not arrive";
+    ReleaseSubscriptions(inst4.get());
     // Wait
     auto m3 = host.Compile(
         "global float waited = 0.0; global int32 done = 0;\n"

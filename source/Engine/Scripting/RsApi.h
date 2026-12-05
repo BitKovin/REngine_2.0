@@ -162,11 +162,13 @@ template <class T> struct Marshal<T, std::enable_if_t<std::is_arithmetic_v<T>>> 
     static constexpr bool ok = true;
     static constexpr int Slots = 1;
     static T Read(const uint64_t*& p) { return FromSlot<T>(*p++); }
+    static void Write(uint64_t*& p, const T& v) { *p++ = ToSlot<T>(v); }
 };
 template <> struct Marshal<std::string> {
     static constexpr bool ok = true;
     static constexpr int Slots = 1;
     static std::string Read(const uint64_t*& p) { return *reinterpret_cast<const std::string*>(*p++); }
+    static void Write(uint64_t*& p, const std::string& v) { *p++ = reinterpret_cast<uint64_t>(&v); }   // valid only for the duration of the call
 };
 
 template <class... A, class F> decltype(auto) WithArgs(const uint64_t* a, F&& f) {
@@ -347,10 +349,15 @@ EventInfo DescribeEvent(const char* name, const char* paramText, Event<void(A...
     const auto types = EventSig<void(A...)>::Types();
     const auto names = ParseParamText(paramText ? paramText : "");
     for (size_t i = 0; i < types.size(); ++i) e.params.push_back({i < names.size() && !names[i].first.empty() ? names[i].first : "arg" + std::to_string(i), types[i], ""});
-    if constexpr ((IsSlotValue<std::decay_t<A>> && ...)) {
+    if constexpr ((Marshal<std::decay_t<A>>::ok && ...)) {
         e.subscribe = [pm](void* self, std::function<void(const uint64_t*)> fn, bool once) {
             Event<void(A...)>& ev = static_cast<C*>(self)->*pm;
-            auto h = [fn](A... a) { uint64_t v[sizeof...(A) + 1] = {ToSlot<std::decay_t<A>>(a)..., 0}; fn(v); };
+            auto h = [fn](A... a) {
+                uint64_t v[(0 + ... + Marshal<std::decay_t<A>>::Slots) + 1] = {};
+                uint64_t* w = v;
+                (Marshal<std::decay_t<A>>::Write(w, a), ...);
+                fn(v);
+            };
             return once ? ev.SubscribeOnce(h) : ev.Subscribe(h);
         };
         e.cancel = [pm](void* self, int id) { return (static_cast<C*>(self)->*pm).Cancel(id); };
