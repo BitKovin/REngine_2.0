@@ -18,8 +18,12 @@ Check the registry without the engine (GCC and MSVC `/std:c++20 /W4` both pass):
 - `--dump-script-api[=file]` in `EngineMain::Init`: writes the JSON (default `script_api.json`) and exits.
 - Built with the engine's own CMake build and run: `StealthAction.exe --dump-script-api=api.json` writes the three Entity methods (checked 2026-12-05). The game itself was not played.
 
+- rscript linked into the engine (CMake, `RSCRIPT_DIR`, default `../rscript`; without it the engine builds with no scripting). `ScriptHost` registers the `Entity` handle family, one native per registered method (slot invokers, numbers and bools only for now) and `Self()`. `StealthAction.exe --script-selftest` runs a script that calls `DestroyWithDelay` on a real Entity: passes.
+- Lesson: take a member pointer inside a static member function (`RS_METHOD` does), never in the class body: MSVC gives a wrong vtable index to a virtual member pointer taken while the class is incomplete.
+
 ## Not done yet (needs the engine build and the rscript runtime inside the engine)
 - linking the engine library whole-archive so engine classes in unreferenced object files register;
+- string and vector arguments (`Teleport(vec3)`), handle persistence adapters, `GetScriptClass` for downcasts;
 - stable entity ids, the script handle, the native thunks that call the registered methods, a virtual `GetScriptClass` for downcasts;
 - the event dispatch that `Subscribe` / `Wait` use, and persistence of subscriptions (design 6);
 - the `logic_graph` entity (loads the generated `.g.rscript`, exposes `var_<symbol>` keyvalues) and the Play hook in the map editor;
