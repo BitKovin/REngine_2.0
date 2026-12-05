@@ -11,6 +11,9 @@ void Entity::FromData(EntityData data)
 
 	Name = data.GetPropertyString("targetname");
 
+	//the level editor's id of this entity: scripts find it with FindEntityByLevelId
+	Id = data.GetPropertyString("levelId", Id);
+
 	Position = data.GetPropertyVectorPosition("origin");
 
 	Unique = data.GetPropertyBool("unique", Unique);
