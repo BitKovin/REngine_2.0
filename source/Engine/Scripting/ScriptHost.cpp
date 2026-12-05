@@ -73,6 +73,14 @@ bool SelfThunk(void (*)(), rscript::NativeCall& call, const rscript::Slot*, rscr
     return true;
 }
 
+// GraphTrace("<guid>"): counts one execution of a graph node for the owning entity (see ScriptHost::Trace).
+bool TraceThunk(void (*)(), rscript::NativeCall& call, const rscript::Slot* args, rscript::Slot*) {
+    ScriptHost::TraceData& t = ScriptHost::Trace(call.owner);
+    ++t.counts[std::string(call.Str(args[0]))];
+    t.dirty = true;
+    return true;
+}
+
 // ---- event subscription ---------------------------------------------------------------------------------------------------------------
 struct EventBinding { const EventInfo* ev; bool once; };
 
@@ -294,9 +302,16 @@ ScriptHost::ScriptHost() : engine_(std::make_unique<rscript::Engine>()) {
         en.RegisterRaw("FindEntityByLevelId<" + kv.first + ">", {"string"}, TypeFor(kv.first), &FindByIdThunk, nullptr, rscript::NativeInfo(),
                        rscript::NativeDecl().Params("id").Doc("The entity the level editor exported under this id (null when absent)"), false);
     en.RegisterRaw("Self", {}, "Entity", &SelfThunk, nullptr, rscript::NativeInfo(), rscript::NativeDecl().Doc("The entity that hosts this script"), false);
+    en.RegisterRaw("GraphTrace", {"string"}, "void", &TraceThunk, nullptr, rscript::NativeInfo(), rscript::NativeDecl().Params("node").Doc("Counts one run of a node (the node editor adds these to published graph scripts)"), false);
 }
 
 ScriptHost::~ScriptHost() = default;
+
+namespace {
+std::map<const void*, ScriptHost::TraceData>& TraceTable() { static std::map<const void*, ScriptHost::TraceData> t; return t; }
+}
+ScriptHost::TraceData& ScriptHost::Trace(const void* owner) { return TraceTable()[owner]; }
+void ScriptHost::ForgetTrace(const void* owner) { TraceTable().erase(owner); }
 
 ScriptHost& ScriptHost::Shared() {
     static ScriptHost host;
@@ -376,8 +391,9 @@ std::string ScriptHost::SelfTest() {
     {
         LogicGraph lg;
         lg.variables["n"] = "41";
-        if (!lg.Run("global int32 n = 0;\nvoid OnStart() { n += 1; }")) return "logic_graph: could not run the script";
+        if (!lg.Run("global int32 n = 0;\nvoid OnStart() { GraphTrace(\"nodeA\"); n += 1; GraphTrace(\"nodeA\"); }")) return "logic_graph: could not run the script";
         if (lg.instance->GetGlobal<int32_t>("n").Get() != 42) return "logic_graph: the variable keyvalue or OnStart did not apply";
+        if (ScriptHost::Trace(&lg).counts["nodeA"] != 2) return "logic_graph: GraphTrace did not count";
         lg.Update();
     }
 

@@ -5,6 +5,7 @@
 
 #ifdef ENGINE_HAS_RSCRIPT
 
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -34,6 +35,12 @@ public:
     static Entity* Resolve(unsigned long long raw);
     // Cancels every event subscription the instance made (call before destroying it; the handlers point into it).
     static void ReleaseSubscriptions(rscript::Instance* inst);
+
+    // Execution trace of generated graph scripts: the script calls GraphTrace("<node guid>") before each node; the counts are kept per
+    // owning entity. Dirty is set by every hit and cleared by TakeTrace (the owner writes the file when something changed).
+    struct TraceData { std::map<std::string, unsigned long long> counts; bool dirty = false; };
+    static TraceData& Trace(const void* owner);
+    static void ForgetTrace(const void* owner);
 
     // Self-test used by `--script-selftest`: a script calls registered methods on a real Entity. Returns an empty string when it passed.
     static std::string SelfTest();

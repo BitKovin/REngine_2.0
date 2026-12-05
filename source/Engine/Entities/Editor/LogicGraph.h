@@ -116,13 +116,32 @@ public:
 		return o;
 	}
 
+	float traceTimer = 0.f;
+
+	// <script>.trace.json: how often each graph node ran ({"<guid>": count}); the editor's "Load trace" shows it on the nodes.
+	void FlushTrace(bool force)
+	{
+		rs::ScriptHost::TraceData& t = rs::ScriptHost::Trace(this);
+		if (!t.dirty || (!force && traceTimer < 0.5f)) return;
+		traceTimer = 0.f;
+		t.dirty = false;
+		std::string json;
+		for (const auto& kv : t.counts)
+			json += std::string(json.empty() ? "" : ",") + "\"" + JsonEscape(kv.first) + "\":" + std::to_string(kv.second);
+		FileSystemEngine::WriteFile(scriptPath + ".trace.json", "{" + json + "}");
+	}
+
 	void Update()
 	{
-		if (instance) instance->UpdateCoroutines(Time::DeltaTime);
+		if (!instance) return;
+		instance->UpdateCoroutines(Time::DeltaTime);
+		traceTimer += Time::DeltaTime;
+		FlushTrace(false);
 	}
 
 	void Destroy()
 	{
+		if (instance) FlushTrace(true);
 		Release();
 		Entity::Destroy();
 	}
@@ -136,6 +155,7 @@ private:
 		if (!instance) return;
 		rs::ScriptHost::ReleaseSubscriptions(instance.get());
 		instance.reset();
+		rs::ScriptHost::ForgetTrace(this);
 	}
 
 	// the keyvalue text is converted to the type the global already has
