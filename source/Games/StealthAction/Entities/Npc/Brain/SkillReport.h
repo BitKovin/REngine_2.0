@@ -8,12 +8,16 @@
 // The skill also holds the standing part of any report: while one is told face to face (7), the teller and the listener both stand
 // still facing each other for the report's time.
 //
-// A frightened NPC runs for safety first (FleeSkill); a guard that is closer than what it fears it runs to at once.
+// A witness never moves toward the danger to report: it runs for safety first (FleeSkill) and tells a guard once it is safe, when a guard comes to it,
+// or when a guard is on the way it runs anyway (SafeToReport).
 class ReportSkill : public NpcSkill
 {
 public:
 
 	const char* Id() const override { return "report"; }
+
+	// Whether going to `guard` takes it away from the danger it knows of (or there is none).
+	static bool SafeToReport(const NpcContext& context, const NpcRecord& guard);
 
 	float Want(const NpcContext& context) const override;
 	void Start(NpcContext& context) override;

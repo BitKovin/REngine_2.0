@@ -28,7 +28,10 @@
     "headPitchLimit": 20.0,
     "headSpeed": 420.0,
     "turnRateStand": 300.0,
-    "turnRateWalk": 200.0
+    "turnRateWalk": 200.0,
+    "turnRateRun": 240.0,
+    "runPace": 3.0,
+    "slideOutTime": 0.5
   },
   "investigate": {
     "speed": 3.0,

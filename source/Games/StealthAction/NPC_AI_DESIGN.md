@@ -192,6 +192,21 @@ Cause:
    knockdown, hazard step) may override it.
 6. **All timings are data** (`GameData/ai/*.json`), the same every time; difficulty scales them.
 
+7. **Two bounded exceptions to rule 2, both data-driven and both documented here (Phase K).**
+   - *The know window* (`combat.knowWindow`, 1.5 s): an NPC with a `fight` or `melee` skill that has just lost sight of a target it had identified keeps the
+     record of him at his true position for that long (`NpcMind::TrackKnown`: source Saw, the meter's `lastSight` untouched), then the record is frozen: what
+     it holds is where he was a moment after it lost him. A witness without those skills tells what it saw, not where he went; a surrendered, spared or broken
+     NPC does not track. This is what an NPC that was looking at him would still know (he turned a corner, he ducked), not a read of where he is now.
+   - *The hunt bias* (`status.huntBias`, `huntBiasRange`, `huntNoCloserThan`, `huntRadius`, `huntDrift`, `huntWalkScale`, `huntClaimSpacing`): while the target's status is Hunting, the
+     search situation (a) keeps a record of the ground it has looked at and never sends anybody back to it while unlooked ground is left, (b) recentres its map, at each widening, up to
+     `huntDrift` m from the last news toward where he really is (never to within `huntNoCloserThan` of him), and (c) scores a claim as
+     `(1 + huntBias * clamp(1 - away / huntBiasRange, 0, 1)) * unlooked mass around the cell / (1 + walk / huntWalkScale)`, with hunters `huntClaimSpacing` m apart (25.21).
+     The real position is read in `SearchSituation`, is never written to any `NpcMemory`, never decides where a head looks, and never ends a search. Without a status (a plain search)
+     there is no bias and no record.
+
+8. **Facing is a choice, not a side effect** (§9.2): the skill picks Movement, Entity or Position every frame, the Body turns to it at its one turn rate, and the gun fires only with the body turned to what it aims at.
+   An Entity facing is turned into a place by `Npc` from the NPC's own memory and only while it sees the entity, so it is no exception to rule 2.
+
 ### 4.2 Frame order
 
 1. Engine: `AiPerceptionSystem::Update` (parallel, observers time-sliced).
@@ -354,6 +369,12 @@ Examples (calm guard, s = 1, focus zone unless stated, the alert rising to Wary 
 walking in the peripheral zone at 5 m → 5.0 s; in combat at 15 m → 0.44 s. Before Phase G the same sightings took
 about 15 to 25 % less (rates in §25.9).
 
+**Shared combat is full detection (Phase K, decision 8).** An NPC that is engaged in a fight whose target status is in the Combat phase has its meter for that
+target held at `identify` or more (`NpcMind::PinCombat`, from `NpcDirector::CombatSubjectsOf`): the group's contact (a shout, a report) carries the full
+detection, and it ends with the status. Only the meter is held; what the NPC knows of where he is stays what it saw, heard or was told. One that surrendered or has
+a report to make is out of the fight and does not get the pin. In the Hunting phase a sighting counts as news of him only when the meter is at least
+`identify` (a glimpse does not restart Combat); detection there starts at half (the earlier phase G rule). In the Combat hold (10.1) the pin stays.
+
 ### 6.3 Suspiciousness (identity and context)
 
 What the observer thinks it is looking at decides how fast the meter fills:
@@ -435,6 +456,7 @@ situations; the table is the only place where "what does this mean" lives.
 | Report | face to face, ≤ 2.5 m | anyone | 2 s talking, both stand |
 | Radio / whistle | own squad / area | officers, hunters, organised factions | 1 s, a bark |
 | Alarm | whole alarm area | anyone at an `AlarmPoint` (2 s to ring) | area Alarmed, reserves dispatched |
+| Share | `share.radius` 15 m, clear eye-to-eye line (world geometry only) | an NPC in Combat with a target for more than `share.combatAfter` 1 s | instant, no bark; the receiver joins Combat at full meter with the sender's record as is (25.20) |
 
 Payload: memory records (with their original time and certainty × 0.8), concerns, situation
 invitations. The receiver merges records by the newest-time rule and reacts through its own Mind. A
@@ -494,7 +516,7 @@ Mind off), Disoriented (after possession, 4 s stun), Unconscious, Dead. Each end
 ```
 BodyIntent {
     destination, acceptRadius, gait (stand | walk | run | sprint | crouch-walk)
-    stance (stand | crouch), facing (path | point | gaze)
+    stance (stand | crouch), facing (movement | entity id | position)
     gaze { point, priority, glanceAllowed }
     weapon (holstered | held | ready | aimed | lowered)
     action (clip request), lockRotation (melee commit)
@@ -505,19 +527,36 @@ Written once per frame by the running skill, then applied: path following (exist
 `PathFollowQuery`), controller velocity, locomotion clip choice (existing `PickLocomotionAnimation`),
 weapon layer, spine aim, doors on the path (existing `UpdateDoorUpdate`).
 
-### 9.2 Gaze (the facing fix)
+### 9.2 Facing and gaze (the facing fix)
 
-What the NPC looks at is chosen, not a side effect:
+**Facing** is where the body points, and it is the skill's choice, one of three, written into the BodyIntent every frame:
 
-1. the attack target in sight (fighting);
-2. a noticed stimulus: a glance of 0.8–1.5 s if the skill allows glances;
+| Choice | The body turns to | Used when |
+|---|---|---|
+| `Movement` (the default) | the way it moves; a body that stands keeps the facing it has | everything on the way somewhere: walking, running, chasing, fleeing, a patrol, a search |
+| `Entity` (an id) | the entity, **only while the NPC sees it** | fighting, confronting, backing away from or watching something that is in view |
+| `Position` (a point) | a fixed place | only where facing a place is the point of the action (the list in §25.19) |
+
+- **Entity needs sight, and the Body never reads the entity.** The skill gives an id. `Npc::UpdateBrain` turns it into the place the NPC's own memory holds, and only if `NpcMind::Sees(id)` is true this frame; otherwise the
+  choice falls back to `Movement`. `NpcBody` is handed a point, never an entity, so a facing cannot be a psychic read (rule 2).
+- **One turn rate.** The Body turns the mesh yaw toward the choice at one rate and nothing smooths it again: `body.turnRateStand` 240 °/s, `turnRateWalk` 120 °/s while it walks, `turnRateRun` 240 °/s from `body.runPace`
+  (3.0 m/s) up; a melee blow overrides it (`intent.turnRate`). A run faces its way: the legs run forward, never backwards or sideways. `FightSkill` chooses `Movement` whenever it runs (a sprint to a post, a check, a flank)
+  and keeps the gun down.
+- **A turn is not a slide.** A dodge or a blow plays a clip that moves the body while the skill faces what it fights; the Body calls that `Committed()` for the clip and `body.slideOutTime` (0.5 s) after it.
+
+**Gaze** is where the head looks, what the perception eye follows. What it looks at is chosen, not a side effect, in this order:
+
+1. while the gun is **Aimed** (or a throw is due) the aim point, and nothing else: no glance, no look elsewhere. This is enforced in `NpcBody::ApplyGaze`, not asked of the skill;
+2. a noticed stimulus: a glance of 0.8–1.5 s, if the skill allows glances (never with the gun up: glances happen with the gun down);
 3. the skill's look point: a search frontier cell (§11.4), a watched door, an investigation point;
 4. the path ahead;
 5. the routine's orientation.
 
-Head and spine turn up to ±70° from the body (existing `spineRotation` plus head); beyond that the body
-turns (240°/s at most, 120°/s while walking). The perception eye uses this gaze direction, so the
-player can read exactly where an NPC can see by looking at its head.
+Head and spine turn up to ±70° from the body (existing `spineRotation` plus head); beyond that the skill that wants the look turns the body with `Position`. The perception eye uses this gaze direction, so the player can read
+exactly where an NPC can see by looking at its head.
+
+**The gun fires only with the body turned to it.** A shot, a suppressing shot and a thrown stick leave only when the body faces the aim point within `fight.fireFacingAngle` (20°, per role in `GameData/ai/roles`). A shot
+that is held waits for the turn and does not count as a shot (`stats.shotsHeldForTurn`; the burst, the interval and the accuracy are untouched). `stats.worstShotFacing` keeps the worst facing error at a shot, for the tests.
 
 ### 9.3 Clips (existing only)
 
@@ -554,7 +593,7 @@ record among them).
 |---|---|---|
 | Investigate | Curious concern | Investigator 1, Backup 0–1 (Wary: 1); the rest stay on routine and glance |
 | Search | target lost, body found, alarm | Searcher n, Watcher (chokes) 1–2, Checker 1, Leader (officer) |
-| Combat | Threat concern, per hostile target (each player separately) | MeleeAttack 1 (2 on hard), AccurateShot 2, Throw 1 / 12 s, Flank 1, Approach 1, Counter (hunter) 1, AlarmRun 1, pairs for back-covering |
+| Combat | Threat concern, per hostile target and status (each player, and each group of one, separately: 10.1) | MeleeAttack 1 (2 on hard), AccurateShot 2, Throw 1 / 12 s, Flank 1, Approach 1, Counter (hunter) 1, AlarmRun 1, pairs for back-covering |
 | Escort | a VIP's bodyguards | slots in formation, outward gaze sectors |
 | Evacuate | threat near a VIP | Lead, Rear, flanks |
 | Panic | civilians in one area | none (shared exits and flee flows) |
@@ -568,6 +607,31 @@ A situation ends when its subject is resolved or it has no members; its members'
 by §6.4.
 
 ---
+
+### 10.1 The target status (Phase K)
+
+*A Share message (25.20) links statuses like any other message: the receiver joins the sender's status and situation, and it enters Combat at full meter. Nobody joins by reading another NPC's state.*
+
+One **status** per (subject, group in contact), owned by `NpcDirector` (`TargetStatus`: id, subject, phase, since, lostSince, newsAt, seen, lost, members).
+The Combat and Search situations of a player belong to a status (`NpcSituation::StatusId`, one per (kind, subject, status); 0 for a noise, a body, an NPC subject, and a plain search that
+no fight started). A fighter that joins the Combat situation of a player with no status starts one (`StatusIdForJoin`). It moves **Combat -> Hunting -> Rest** (decision 9; there is no separate Search phase):
+
+- **Combat** while anybody of it has him or the news of him is fresh, and for `status.combatHold` (15 s) after he is lost (nobody sees him and the position is not confirmed any more,
+  12.1; `TargetStatus::lostSince` counts the hold). In the hold the pin stays (detection is not needed), the Combat situation has let go of its members (12.1) and they go on looking
+  from the last known position: the chase and the search of the search situation (it has no hunt bias yet). Any sight of him, or news of him that makes the place fresh again (a sound, a
+  report), ends the hold: he is not lost, the fight is on, and the hold starts again the next time he is lost.
+- **Hunting** for `status.huntTime` (60 s) after the hold (and after the last news of him): detection starts at half (yellow full, red empty), the same search situation goes on and,
+  with the bounded hunt bias (4.1), does not end on its map or clock while a status covers it (`UpdateHunt`; a map that has run out is seeded again wide, `WidenSearch`, the radius
+  growing with the age of the news up to `huntRadius`), so the search spreads out from where he was lost and keeps finding new ground: what it has looked at is remembered for the hunt
+  and not walked again while other ground is left, the map's centre drifts toward him by `huntDrift` m per widening, and the searchers are sent `huntClaimSpacing` m apart (25.21). A sighting that makes him out (meter at `identify`) puts the status back to
+  Combat; any other sign only re-seeds the search.
+- **Rest**: the status ends, the search ends, the meters decay like any other.
+- **Groups share a status only when linked by a message** (`LinkStatuses`, from `Deliver`): two groups that fight the same player without ever speaking to each
+  other keep two statuses **and two sets of situations**: separate beliefs (each pools only its own members' records, 4.1 rule 2), separate roles, separate search maps. An NPC that
+  is only told is inert until it is engaged. When a message links two statuses the situations merge too (`NpcDirector::MergeSituations`): of each kind that both have, the one whose
+  freshest record is newer takes over the members of the other (`NpcSituation::Absorb`: a role that the survivor already has a holder of goes back to None for the newcomer and is handed
+  out again at the next step, the claims made on the other map are dropped; the Combat situation keeps the older `openedAt` and the newer sight); a kind only one of them has changes owner.
+- Everything is data: `status.*` and the combat keys of `situations.json` (19).
 
 ## 11. Spatial reasoning
 
@@ -602,7 +666,7 @@ MH = 25 cells heat in one step, or MS steps are reached (difficulty: 20 / 30 / 4
 destination is the warm cells' weighted centroid (snapped to a warm cell). Runs over 3 frames.
 
 Chasers run there. A new high-priority stimulus re-runs it (at most 3 times per chase). On arrival
-without contact: a disappointment bark and a look-around (2 s), then Search.
+without contact: a disappointment bark and a look-around (2 s), then the search.
 
 Corridors make long chases; open rooms stop early and go to search. Players learn to lure chasers
 past traps, which is intended.
@@ -658,6 +722,19 @@ target must pass to reach it. With several NPCs, chokes are shared out (one watc
 
 ---
 
+### 12.1 Losing sight (Phase K)
+
+- The NPC that saw him tracks him for `combat.knowWindow` (4.1 rule 7), then his position is a frozen **last known position** that stays *unconfirmed* for up to
+  `combat.unconfirmedTime` (5 s). Any sight or sound of him re-confirms it and starts the clock again.
+- **Regain** (`NpcRole::Regainer`, `combat.regainers` 1): one fighter takes a post that sees the place or the way round cover (`regainBand` 3 to 12 m).
+- **Check** (`NpcRole::Checker`): when he may have moved (the news is not a sighting and is `checkMoveDistance` 5 m from where he was seen) or the place is still unconfirmed
+  after `checkAfter` (1.5 s), one member walks (runs) to the place, looks round for `checkLook` (1 s) and reports **Checked**; finding it empty ends the doubt at once
+  (`emptyAt`). An empty place, or `unconfirmedTime` without news, is *lost*. The Combat situation lets go of the members as soon as the fight is lost when the target is a player (the status stays Combat for the hold, 10.1); a fight against an NPC (no status) lets go only when it is `combat.npcFightMinTime` (15 s) old, or a duel of two that lose sight of each other on the way in would turn into a search (`infighting_enemies_fight`).
+- **Active searching (12.2, Phase K).** At each stop of a search (`SkillSearch`, `SkillChase` at the end of a run) the head goes through `pursuit.lookDirections` (3)
+  directions, chosen by `NpcLookAround` from 12 traced directions: open for at least `lookMinOpen` (3 m), weighted by the unsearched probability of the search map along them,
+  never a wall; the sweep lasts `searchLookPeriod`. While walking a search it glances to an open side every `glanceInterval` (2 to 4 s) for `glanceTime` (0.8 s) when that side is
+  open for `glanceOpen` (4 m). The gait is `searchSpeed` (3.4 m/s). A claim is held for `claimDwell`.
+
 ## 13. Bodies and evidence
 
 ### 13.1 Bodies
@@ -706,15 +783,62 @@ nearest guard it knows of. Unconscious body: no scream, Report. Drained body: as
 | A body seen | +0.8, and BodyFound |
 
 Reactions: **Uneasy** (glance, step away, mutter), **Scared** (back away facing the threat, hands up if
-aimed at), **Panic** (one scream, a 15 m shout; flee along the best safety post or exit flow). **Cower**
-instead of fleeing if the threat is within 4 m and no flee path leads away from it; stays until the
-threat is 8 m away for 5 s. Same inputs always give the same reaction.
+aimed at), **Panic** (one scream, a 15 m shout; flee along the flee field, 14.1.2). **Cower**
+instead of fleeing when the field says there is no way out that does not pass the threat (Cornered) or the
+civilian is stuck; stays until the threat is 8 m away for 5 s. Same inputs always give the same reaction.
+
+**14.1.1 Delayed reactions (Phase L).** A civilian does not react to a gunshot, a blast, a scream or a violence it
+sees on the frame it happens. The reaction is scheduled (`NpcMind::React`) for `delayBase + delayPerMetre x distance
++ random spread` (data, `react` block of the role), and a startle comes first: it turns toward the place and
+looks at it (`SkillAfraid`). Distance is the perceived distance (heard places are blurred). A room reacts as a wave
+from the event outward. A delay of 0 applies at once (guards, test profiles).
+
+What a civilian does with the event depends on the threat to it, from what it perceived:
+
+| Event | Civilian | Reaction |
+|---|---|---|
+| gunshot | saw the shooter in the last `seenWindow` s, or the shot is within `nearGunfire` | Panic |
+| gunshot | otherwise, within the alarm range | scared: `alarmSound` fear and a freeze (`freezeTime`, crouched, looking at the sound) |
+| blast | within `blastReach x blastMargin` | Panic |
+| blast | farther, within `explosionRange` | scared: `alarmSound` fear and a freeze, no flight unless the fear builds |
+| violence / a power seen | the civilian sees it | fear at once to the Panic level |
+| others panicking, no danger known | sees panickers (tag "panicking", `panicMultiplier` lets it see them from far) | contagion: fear rises by `contagion` per panicker seen per s up to `contagionMax`, and it follows the heading of the crowd (`HerdDirection`) when it has no danger of its own |
+
+A scream carries the danger records, so a civilian told by a scream joins the Panic situation by told
+knowledge only. No civilian reads another's memory (4.1).
+
+**14.1.2 The flee field (Phase L).** One `FleeField` (`Entities/Npc/Spatial/FleeField.*`) per Panic situation,
+over the engine nav grid, no exit or refuge entities, no tags (decision 4). Built from the freshest danger
+position of the members' memories, rebuilt when the danger moved more than `rebuildDistance`:
+1. flood from the danger over the grid up to `maxRadius` (path distance);
+2. rays from the danger's eye to each cell (within `sightRadius`): the cells it sees are exposed;
+3. a cell costs 1 per metre, x `exposedCost` if exposed, plus a term that rises toward the danger inside
+   `nearRadius`, and `blockedCost` within `blockRadius` (no way leads past the shooter);
+4. sources: one target per direction round the danger (`targetCount` sectors): the nearest hidden cell with a
+   path between `targetMin` and `targetMax`; plus refuges, hidden cells one per `refugeSpacing` square at least
+   `refugeMin` away, which start at `refugePenalty` (so a target is always preferred, a refuge is what remains
+   in a closed room);
+5. a multi-source Dijkstra from the sources gives every cell its cost; a civilian descends it
+   (`FleeField::Step`: Flow, Arrived, Cornered when the cost is at least `cornerCost`, Outside beyond the field).
+
+Congestion: a cell with at most `chokeLinks` links (a door, a narrow passage) costs `1 + congestion x load`,
+where the load is the number of civilians whose descent (traced `congestionLookAhead` cells) crosses it, smoothed
+by `loadKeep`; the field is re-solved with the load every `resolveInterval` s, so a crowd spreads over the
+doors there are. The build and each solve are time-sliced (`raysPerFrame`, `cellsPerFrame`) and double buffered,
+the field in use stays in use until the next is solved. A spatial-hash separation push (`separationRadius`,
+`separationWeight`) keeps civilians off each other; a civilian that moves slower than `stuckSpeed` for
+`stuckTime` cowers. The Detour crowd (`CrowdAgent`) was not used: no NPC uses it, the mover steers on the
+field directly (`BodyIntent.steer`), and it would be a second movement system.
 
 ### 14.2 Witnesses
 
 A civilian who identified a crime, a culprit or a body becomes a **witness** (a HUD icon shows it).
-After reaching safety (or at once if a guard is closer than the threat), it runs to the nearest guard
-it knows of (seen in the last 2 min, or a guard post), reports (2 s), and the guard gets its records:
+It never moves toward the danger to report (Phase L). It runs to the nearest guard it knows of (seen in the last
+2 min, or a guard post) when it is safe (the danger is `safeDistance` away and has not seen it for `safeSightTime`),
+or when the guard is within `guardComes` of it, or when the guard is on its way anyway (within `routeReach` of
+it and `routeAvoid` or more from the danger), and in every case only when the guard is not nearer to the danger than it is
+(`SkillReport::SafeToReport`). The danger is `NpcMind::ReportDanger` (the hostile record, else the culprit of the news).
+It reports (2 s), and the guard gets its records:
 the place, the culprit's apparent identity, what happened. Silencing the witness on the way means
 nothing is reported. Calm again (fear < 0.2 for 30 s): back to routine, avoiding the area.
 
@@ -928,6 +1052,14 @@ behind it). In Alarmed and Combat:
   point blank or near allies; molotov fire patches become hazards everyone avoids (path cost and
   AvoidHazard).
 
+- **The blocked shot is the check (Phase K, decision 5).** There is no separate walk-up. The shooter reports `Blocked` after `fight.blockedAfter` of a post with no line; the
+  first report asks for another post, a second one within `combat.checkBlockedWindow` (12 s) makes the shooter the **Checker** with `blockedCheck`. The situation sends it to a **post with a clear line**
+  to the target's place (`PlanPost` for a checker: the post selector with `LineBlocked` from the post's gun height, a distance band `combat.checkBand` of 0.8 to 1.3 times the fight's range, no cover
+  requirement), which takes it round the cover that stopped the gun (a flank), and it fights from there: the check ends when it stands at the post and `FightSkill::LineBlocked` is false (`Checked`),
+  the post becomes its post. With no post it walks up on the place as before (until it has a line and, when it sees him, within `shoveDistance`). One checker at a time, the others fight on.
+  A shooter that has been unable to hurt a target in view for `combat.checkStandoffAfter` (20 s) is made the checker the same way (`AssignStandoff`, `closeIn`: it goes to the same kind of post,
+  stays close and keeps its job until the fight ends). Removed: `walkUpAfterPosts`, `walkingUp`, `walkUps`, `walkUpStartedAt`.
+
 ### 17.8 Melee, moment to moment (fixes §2.2)
 
 Attack data (per attack, per archetype):
@@ -1004,6 +1136,10 @@ Hunter gear works on them too.
 - The markers are decided by `NpcAwarenessMarkers` (`UI/Player/UiNpcAwareness`), which keeps the last meter value and the
   time of the last rise per NPC; the HUD and the tests (`sense_hud_markers`) use the same class.
 
+- **Status banner (Phase K).** A panel at the top of the HUD (`player_hud.xml`, `status`) shows the status of the hunt that is after this player: *Combat* (red) or
+  *Hunted* with a bar that drains over the phase's time (Combat: full while he is fought or not yet lost, then draining over `combatHold` from `lostSince`; Hunting: `huntTime` from the last news). There is no Search banner.
+  `NpcStatusBanner::Read(subject, now)` (`UiNpcAwareness`) gives the HUD and the AI tests the same answer; the labels are `PLAYER_HUD_STATUS_*` (en, ja, ua).
+
 ### 18.2 Barks
 
 Three tiers (Blacklist): tier 1 specific (the first two uses per level), tier 2 generic, tier 3 very
@@ -1060,6 +1196,19 @@ Per-NPC map properties: `profile`, `faction`, `squad`, `acquaintances`, `possess
 
 ---
 
+Combat share keys in `situations.json`: `share.radius` 15, `combatAfter` 1, `interval` 0.5 (25.20).
+
+Phase K keys in `situations.json`: `combat.knowWindow` 1.5, `unconfirmedTime` 5, `regainers` 1, `regainBand` [3, 12], `checkBand` [0.8, 1.3], `checkAfter` 1.5, `checkMoveDistance` 5, `checkLook` 1, `checkMaxTime` 20,
+`checkBlockedWindow` 12, `checkStandoffAfter` 20, `liveTime` 20; `search.claimDwell` 2.4; the `status` block (`combatHold` 15,
+`huntTime` 60, `huntBias` 1.5, `huntBiasRange` 20, `huntNoCloserThan` 8, `huntRadius` 30). Role files (`roles/*.json`), `pursuit`: `searchSpeed` 3.4, `searchLookPeriod` 2.4,
+`lookDirections` 3, `lookMinOpen` 3, `lookRange` 15, `glanceInterval` [2, 4], `glanceOpen` 4, `glanceTime` 0.8 (`chaseLookYaw`, `searchLookYaw` and `walkUpAfterPosts` are gone).
+
+Phase L keys. `roles/civilian.json`, `react`: `delayBase` 0.25, `delayPerMetre` 0.03, `delaySpread` 0.35, `seenWindow` 2, `nearGunfire` 8, `blastReach` 4, `blastMargin` 4, `explosionRange` 60,
+`freezeTime` 1.5, `contagion` 0.13, `contagionMax` 0.97, `herdMemory` 2 (all 0 for a profile without a `react` block). `report`: `safeDistance` 12, `safeSightTime` 3, `guardComes` 6, `routeReach` 15, `routeAvoid` 6.
+`perception.json`, `vision.panicMultiplier` 1.0 (sight range of a panicking NPC for others). `situations.json`, `panic`: `rebuildDistance` 6, `maxRadius` 70, `sightRadius` 45, `blockRadius` 3.5, `blockedCost` 400,
+`nearRadius` 12, `nearCost` 3, `exposedCost` 4, `targetMin` 18, `targetMax` 45, `targetCount` 8, `refugeSpacing` 4, `refugeMin` 5, `refugePenalty` 150, `cornerCost` 300, `settleCost` 3, `chokeLinks` 5, `congestion` 1.2,
+`congestionLookAhead` 8, `loadKeep` 0.5, `resolveInterval` 0.5, `raysPerFrame` 300, `cellsPerFrame` 2500, `separationRadius` 1.1, `separationWeight` 1, `stuckTime` 1.5, `stuckSpeed` 0.4 (`panic.spacing` is gone).
+
 ## 20. Save and load
 
 - `NpcBase`: profile id, health, poise, fear, alert, memory records (times in game time), meters,
@@ -1086,6 +1235,10 @@ Tracy zones per layer. Co-op: subjects are entity ids; meters, tokens, roles, HU
 reputation are per player; nothing special-cases "the" player except the fairness rules, which apply
 to every player.
 
+**Measured baseline (2026-12-04, Phase L code, `-perf_crowd`, test3.bsp, 60% civilians, mean frame ms).** Headless: 120 NPCs 3.4 calm / 7.2 combat / 9.3 search; 250: 7.3 / 20.9 / 25.2; 500: 12.5 / 68 / 131. Rendered 500: 24 / 60 / 62. Cost is superlinear in NPC count and the frame is bound by the game update (the Mind's per-sighting work), not by render. Budgets above are not met at 500; the targets are unverified until the fixes are done.
+
+**Render fixes (2026-12-04, `-perf_crowd 500` rendered, 1080p, MSAA 8, Tracy profile build, mean of the calm phase).** NPC detail shadows (stencil volumes) were ~90% of the GPU time, and `Renderer::DrawDetailShadows` grouped its casters in O(n²). Now a shadow budget in `GameData/render.json` (`detailShadows.maxDistance` 15 m, `maxCount` 28; engine defaults 0 = no limit, set in `GameStart::ApplyRenderSettings` into `Renderer::DetailShadowMaxDistance` / `DetailShadowMaxCount`) lets only the nearest meshes cast, whole meshes at a time, with a hysteresis (a mesh that cast last frame keeps casting up to +1 m and +4 ranks); the player's own meshes are exempt (`AlwaysCastDetailShadows`). The grouping is a sorted sweep with union-find (same groups as before). Default camera (~130 NPCs visible): GPU 25.1 -> 24.0 ms with the grouping fix alone, -> 11.8 ms with the budget; frame 25.1 -> 24.7 -> 18.9 ms. All 500 visible: GPU 41.5 -> 40.8 -> 8.5 ms; frame 52.4 -> 44.9 -> 21.1 ms; detail-shadow CPU 38.4 -> 17.2 -> 0.3 ms. The rest of the frame is the game update.
+
 ---
 
 ## 22. Situations walkthrough (expected behaviour)
@@ -1101,8 +1254,12 @@ to every player.
 4. **Silent kill next to two chatting guards.** The chat task point is a group: the partner hears the
    body fall (6 m) → "Hey, did you hear that?"; killed out of earshot → the disappearing-NPC rule
    after 5 s.
-5. **A civilian sees a body.** Scream (others within 15 m: Uneasy / Panic by distance), flee, run to the
-   guard at the gate (witness icon). Kill or mesmerize it on the way → nothing reported.
+5. **A civilian sees a body.** Scream (others within 15 m: Uneasy / Panic by distance, each after its own
+   delay, startle first), flee down the flee field, report to a guard once safe or when one comes (never toward
+   the culprit; witness icon). Kill or mesmerize it on the way → nothing reported.
+5a. **Shots in a crowded room.** Those who see the shooter panic after 0.3 to 1 s, in a wave; those far off
+   or behind a wall freeze and look; the crowd leaves through the doors it can reach, spreading over several,
+   hides out of the shooter's sight, and the ones who cannot get away cower.
 6. **Likeness of a servant in the kitchen.** The cook (acquaintance) greets; walk past without stopping
    → "Bob? You alright?"; sprinting there → "Bob" is compromised for the cook, who shouts.
 7. **A guard sees the player possess his partner.** "His eyes— that's not Bob!": the host is hostile for
@@ -1119,6 +1276,11 @@ to every player.
     starts from 0.
 
 ---
+
+12. **He breaks line of sight in a fight, then slips round a corner.** The guard that had him tracks him for 1.5 s, then holds the place; one fighter moves to see it, another walks up and
+   finds it empty; after at most 5 s unconfirmed the fight has lost him, and the status stays Combat for the 15 s hold (the banner drains) while the guards chase and search from where he was lost, with looks round at every
+   stop and side glances on the way; any sight or sound of him puts the fight back on. After the hold it is Hunting (the banner says Hunted): detection starts at half, the search spreads out over new ground, never walking
+   again what it has looked at while other ground is left, drifting toward where he really is without ever putting anybody next to him (25.21); after 60 s without a sign it is Rest.
 
 ## 23. Debugging and tests
 
@@ -1845,6 +2007,238 @@ The map task entities (TaskPoint, TaskWaypoint "nav_point", TaskSimpleAction "ta
   shot. Co-op: `LayScent` and the carry tag for every player, `UsePower` for a remote player, tokens per player target. Deletion of the old NPC code as listed in 25.8.
 
 ---
+
+### 25.14 Phase K as built (losing sight, the status of the hunt, active searching, 2026-12-03)
+
+Built from `NPC_AI_NEXT.md` 1 to 3 and its decisions (those sections are marked as moved).
+
+- **Losing sight (4.1 rule 7, 12.1).** `NpcMind::TrackKnown` (know window), the roles `Regainer` and `Checker`, `NpcProgress::Blocked`, `CombatSituation::{AssignRegain, AssignCheck, AssignStandoff, StepChecker}`; `Lost()`
+  is `!seen && !holding && (now - newsAt >= unconfirmedTime || emptyAt >= newsAt)`; the Combat situation releases its members as soon as it is lost for a player (corrected in 25.17). `SkillFight` lost its walk-up (the
+  blocked shot is reported and the check handles it); `NpcFightStats` lost `walkingUp`, `walkUps`, `walkUpStartedAt`; the rule `FreeToWalkUp` and `blockedPosts` are gone.
+- **The status (10.1).** `NpcDirector::{TargetStatus, StepStatuses, LinkStatuses, StatusFor, StatusOfSubject, Statuses, CombatSubjectsOf}`, saved and loaded with the level, with lines in the debug UI.
+  `SearchSituation::{UpdateHunt, WidenSearch}` and the bounded bias in `ChooseClaim`. `NpcMind::PinCombat` is decision 8.
+- **HUD (18.1).** `status` panel, `statusText`, `statusBar` in `player_hud.xml` / `.css`, `PlayerHudView::RefreshStatus`, `NpcStatusBanner::Read`. `SaveData/UIStudio/uidb.json` was not touched.
+- **Active searching (12.1).** Header-only `NpcLookAround` (`Begin`, `Gaze`, `SideGlance`), used by `SkillSearch` and `SkillChase`.
+- **Data** (19): see the list there.
+- **Own decisions** (not in the NEXT decisions): the stand-off check (`checkStandoffAfter`, `closeIn`), `liveTime` 20, the know window only for NPCs with a `fight` or `melee` skill and not for a surrendered, spared or broken one,
+  Hunting counts a sighting as news only at `identify`, the pin only for engaged members that are not out of the fight.
+- **Scenarios added** (Combat tier unless noted): `combat_check_on_blocked_shot` (replaces `combat_walks_up_on_blocked_shot`), `combat_blocked_shots_send_the_checker`, `combat_know_window`, `combat_sound_reconfirms`,
+  `combat_unconfirmed_place_is_checked`, `combat_status_timeline` (with the banner), `combat_hunt_cheat_is_bounded`, `combat_shared_combat_is_full_detection`, `combat_statuses_follow_contact`, and
+  `social_search_looks_around` (Social tier). Scenario helper `Kit::HideTime()` (`knowWindow + 0.5`): a scenario that teleports the puppet out of sight and parks him far away waits that long first, as the
+  guards follow him for the window. `CheckNpcKnowledge` allows `knowWindow` more slack.
+- **Scenarios changed:** `combat_two_guards_hunt` (the window is `combatHold + 45` and "close" is `huntNoCloserThan + 4`, the bounded bias keeps searchers 8 m off), `combat_blast_from_thrower` (the landing is judged
+  against where he was when the guard lost him, the know-window place), `sense_hud_markers` (in Combat the meter is held full by the pin, so the check is that the meter stays full and no marker shows), the scenarios that
+  hid the puppet with a 0.4 s wait now use `Kit::HideTime()`.
+
+
+- **Review fixes (2026-12-03).**
+  1. *Situations belong to a status.* A Combat or Search situation of a player is keyed (kind, subject, `statusId`) (`NpcDirector::FindSituation`, `FindSituationOf`, `StatusIdForJoin`; the auto-create in `StepStatuses` is gone), saved with its
+     `statusId`. `LinkStatuses` calls `MergeSituations`: per kind the one with the fresher record keeps the other's members (`NpcSituation::Absorb`; roles kept where the survivor has no holder, claims dropped;
+     `CombatSituation::Absorb` keeps the older `openedAt` and the newer sight). NPC subjects are unchanged. Effect on scenarios: a pack of guards that each noticed him on their own is several statuses until a
+     shout reaches them (15 m, 0.4 s delay).
+  2. *The checker's post.* `PlanPost` for a checker (also the stand-off check) uses `checkBand` [0.8, 1.3] of the range, the criterion `!FightSkill::LineBlocked` from the post's muzzle height (`NpcBase::MuzzleHeight`) and
+     no cover requirement; `StepChecker` only walks to the belief when there is no post; the check ends (`Checked`) when it stands at the post with a line. `FightSkill::LineBlocked` is public.
+  3. *Natural blocked reports.* `combat_check_on_blocked_shot` has no injection: the player crouches where a low wall stops the gun and not the eyes, and the shooter's own two `Blocked` reports (`NpcFightStats::blockedReports`)
+     make it the checker. The injection scenario `combat_blocked_shots_send_the_checker` stays.
+  4. *Headless.* `InitImGui` sets `io.IniFilename = nullptr` when `g_Headless` (windows and linux mains).
+- **Scenarios changed for the fixes:** `combat_statuses_follow_contact` (rewritten: two far groups, separate statuses and situations, no belief leak, no approach for 20 s, then a radio from an officer links them into one status and one
+  situation per kind); `combat_check_on_blocked_shot` (above); `infighting_enemies_fight` (metrics only); `Surround(..., together)` puts the guards of `combat_token_holders`, `combat_alarm_with_bell`,
+  `combat_swordsmen_attack`, `combat_doorway_squad` within earshot so a shout chains them, and `Watch` counts tokens, watchers and runners only while the pack is under one status; `combat_doorway_squad` measures from the start of the
+  search (it now begins when the fight has lost him, not at a fixed time) with the puppet parked after the know window; `PlaceListeners` puts the listener beyond the bell's area 30 m (was 15 m) further out, since a guard
+  told of the intruder fights and its shots carry (`social_alarm_reaches_area`).
+- **Results.** Clean build; the full suite 570/570 over 3 runs; the named scenarios 3/3. The duel `infighting_enemies_fight` is still hit-rate limited, not stable: kill times 56 to 78 s in the passing run (run before: 74 to 125 s, passing
+  about 50 to 60 %), the checker fires 90 to 130 shots and hits for about 0.5 hp per shot (10 % of the nominal 5): a shot at a crouched NPC aims at the capsule centre (`AimPointAt`), which lies on the leg hitboxes,
+  and the leg zones carry a low damage multiplier. Not changed (balance); the fix would be an aim at a chest bone or a crouch lift in `AimPointAt`.
+
+### 25.15 Phase L as built (civilian reaction, flee field, reporting, scale, 2026-12-03)
+
+Built from `NPC_AI_NEXT.md` 4 (marked moved) and the decisions 4 and 7.
+
+- **Aim fix (step 0).** `NpcBase::AimPointAt` aims at `ObservationTarget::SightPoint()` of a non-player target; every NPC publishes chest and head sample points (`Npc::UpdateObservationTarget`), from
+  the `spine_02` and `neck_01` hitboxes, with a capsule fallback (headless hitboxes are stale and upright; the capsule-only version failed `infighting_enemies_fight` 0/10). Duel times (s, 120 s limit): 73.0,
+  32.3, 93.1, 86.7, 65.5, 92.8, 91.1, 96.3, 95.7, 35.3 (10/10).
+- **Reactions.** `NpcMind::{React, ResolveReactions, ApplyReaction, FearViolence, Startled, Frozen, HerdDirection, Panicking, ReportDanger}`, `NpcReactTuning` (`react` in the role), `SkillAfraid` (startle,
+  freeze), the `Explosion` entity emits a sound (`NpcSoundType::Explosion`) at its start, `Npc::panicking` and the "panicking" tag, `vision.panicMultiplier`. Scream events are no longer a danger record.
+- **Flee field.** `FleeField` (14.1.2), `PanicSituation::{Step, Field, LastStepMs}` writes `order.flee` per member, `SkillFlee::RunFromDanger` (Flow, Arrived hide, Cornered / stuck cower, run away while a threat is
+  inside the field radius, follow the herd with none), `BodyIntent.steer` / `NpcBase::steerDirection` (move along a direction and open doors on it).
+- **Reporting.** `SkillReport::SafeToReport`, `report.{safeDistance, safeSightTime, guardComes, routeReach, routeAvoid}`. A broken NPC within `2 x arriveRadius` of an authority reports (Talking 91).
+- **Scenarios added** (Panic tier, `Scenarios/Panic.cpp`, each 3/3): `panic_reaction_wave`, `panic_far_gunfire_scares`, `panic_sees_shooter_flees`, `panic_blast_near_and_far`, `panic_contagion_follows_the_crowd`,
+  `panic_indoor_flight`, `panic_crowd_spreads`, `panic_blocked_by_the_shooter_hides`, `panic_report_not_toward_the_danger`, `panic_report_once_safe`, `panic_crowd_budget` (120 civilians). The scenario helpers of
+  `Civilians.cpp` moved to `ScenarioKit.h` (`Kit::Spawn`, `Room`, `Stage`, `Corner`, `ReactionTime`, ...).
+- **Scenarios changed.** `civilians_fear_gunshot` and `civilians_fear_violence_panic` (wait the reaction time of the distance, not a fixed 0.6 s / 0.03 s); `civilians_scream_by_distance` (listeners face away so
+  contagion does not confound; the gain is the one-frame jump); `civilians_panic_shares_places` (`panic.spacing` is gone: at least 0.5 m apart and 10 m from the danger); `civilians_witness_reports` (the puppet is parked, then
+  0.5 s, then the record is read: the civilian still looks at him during its reaction delay); `civilians_cower_cornered` (`FindCorner` uses the field); `civilians_calm_timer_avoids_the_area` (measured from when fear first rose);
+  `civilians_witness_runs_at_once` removed (its premise, a guard closer than the culprit, is replaced by the safe-report rule and `panic_report_not_toward_the_danger`, `panic_report_once_safe`).
+- **Costs** (`panic_crowd_budget`, 120 civilians in the arena, headless, 3 runs): the Panic situation step 0.09 ms mean, 0.43 to 0.48 ms worst; the frame 0.95 ms idle and 5.0 to 5.3 ms while all panic (about 0.035 ms per
+  civilian, mostly the bodies and animation, not the field); the first panic frame about 26 ms (the field is built over several frames, the 120 reactions start). Budgets asserted: situation 4 ms mean and 12 ms worst, frame
+  8 ms over idle. At the end about 105 to 109 of 120 are far or hidden, none stuck for more than 1.5 s. AI level of detail was not started (decision of the brief).
+- **Fixes found by the full suite.** (1) `NpcMind::Receive` skips a record about the NPC itself: a shout of an enemy told the one who heard it that it was the hostile, so it joined a Combat situation about itself and stood
+  still ("to the last place") for about 90 s in `infighting_melee_enemies_fight`. (2) `NpcBase::InFight()` (Combat alert): an NPC in a fight poses its hitboxes every frame; off screen, and always in the headless tests,
+  they were up to 1.5 s stale, so blows and shots tested against where the body was a second ago (the swordsmen's duel took 107 s to 120 s or more, now 21 s; the gun duel `infighting_enemies_fight` 30 to 43 s, was 32 to 96 s).
+- **Not used.** The Detour crowd: `CrowdAgent` exists in the engine but no NPC uses it. The existing mover is kept.
+- **Own decisions.** `safeDistance` 12 (a refuge about 14 m off must count); in an open arena there are no hidden targets within `sightRadius`, so the crowd takes the nearest refuge (cover behind a pillar); `nearGunfire` panic
+  is by perceived distance (blurred, so unreliable, and `seenWindow` carries the rule); `chokeLinks` 5 (a cell next to a wall counts as narrow, so a wall-hugging path is a little dearer, which also spreads the crowd).
+  `Explosion` emits its sound with an empty causer when it has no damage causer.
+
+### 25.17 Status correction (decision 9, 2026-12-04)
+
+The user had described one phase after combat; the separate Search phase (25.14) was not theirs. The status is now **Combat -> Hunting -> Rest**:
+
+- **Dropped:** `TargetPhase::Search`, `status.searchTime`, `status.combatMinTime`, the "at least 15 s of fight" rule, `SearchSituation::Exhausted()` (nothing read it any more), the `PLAYER_HUD_STATUS_SEARCH`
+  key (en, ja, ua), the `search` class of the banner and its css, `TargetStatus::combatSince`.
+- **Combat** holds for the new `status.combatHold` (15 s) after the fight has lost him (`TargetStatus::lostSince`, set when `lost` becomes true, cleared when it goes false: a sight, or a sound or report that makes the
+  place fresh). `CombatSituation::ReleaseOrHold` releases its members at once when lost (a player target; an NPC target, which has no status, still keeps its posts until the fight is `combat.npcFightMinTime` old), so the guards chase and search from the last known place in the hold (the existing behaviour, no new one); the pin
+  (`PinCombat`) keeps the detection full while the phase is Combat. Then **Hunting** for `status.huntTime` (60 s from the last news): detection at half, the same search situation with the bounded hunt bias (the
+  bias and the wide `WidenSearch` seeding only run in Hunting, `SearchSituation::UpdateHunt`), so the old Search and Hunting are one phase in which the search starts around the last known place and widens to
+  `huntRadius`. Then Rest.
+- **Banner:** Combat (timer 1 until lost, then draining over `combatHold`) and Hunted (draining over `huntTime`).
+- **Saves:** the status keeps `phase` (0 Combat, anything else Hunting, so a save with the old Search phase loads as Hunting) and writes `lostAge` instead of `combatAge`.
+- **Scenarios:** `combat_status_timeline` rewritten (Combat holds `combatHold` after lost, detection full in the hold, Hunting `huntTime` starting at the yellow half, Rest, banner phases and draining timer);
+  new `combat_hold_resumes_on_sight` (a sight in the hold ends it: not lost, banner full); `combat_unconfirmed_place_is_checked` (the search starts once the fight has lost him, status still Combat), `combat_doorway_squad`
+  (waits for the search situation, not the Search phase), `combat_two_guards_hunt` / `combat_hunt_cheat_is_bounded` (window `combatHold + 45`).
+
+### 25.18 The flaky gun duel: a body through the floor (2026-12-04)
+
+`infighting_enemies_fight` failed 6 runs in 60, always at the 120 s limit. Per-frame traces of both duellists (position, order, mode, belief) showed the same thing in every one: a duellist crouched at its post, then fell **straight
+down through the floor** (x and z unchanged, y from 1.4 to -7, the world floor still at 0.5 over it, the next level 8 m below). Nobody had a line to anybody any more, the Combat situation released them (the fight had no sight
+for `npcFightMinTime`), the faller stood on the lower level and the other in its crouch, both went back to their routine at about 60 s, and there were no shots after the first dozen. Phase N (release when lost) and the aim
+point were not the cause; they only decided what the pair did once one of them was gone.
+
+- **Cause.** A stance change rebuilds the character body (`CharacterController::Crouch` / `UnCrouch`), and in the frame after a crouch the new body is not grounded yet (`onGround` false, vy -0.8). `FightSkill` ducks between
+  bursts (`stats.ducked`: `burstLeft <= 0 && now < burstPauseUntil`), so a duck can end a frame after it began, and `NpcBase::ApplyStance` stood the NPC up at once. The controller's air branch keeps a player's *camera* where it was
+  (`deltaPos.y = (newHeight - oldHeight) * 0.5 + (oldCam - newCam)`: standing up in the air moves the body centre 0.3 m down), which puts the feet of the standing body 0.8 m under the floor: inside the world mesh, so it fell.
+  Measured: `req=1 crouched=0 onGround=1 y=1.43` at 10.74 s, `req=0 crouched=1 onGround=0 y=1.00 vy=-0.83` at 10.77 s, then y 0.28, -0.1, -1.0 ... -7.1. It can hit any NPC that crouches and stands up within a frame or two (a duck
+  between bursts, cover, a door); a gun duel is where that cadence is frequent enough to show.
+- **Fix.** `NpcBase::ApplyStance` changes the stance only while the controller is on the ground (an NPC never jumps; the request waits a frame). The engine controller is unchanged: the camera rule is right for a player.
+- **The second failure kind** (about 2 runs in 100, seen once the first was gone): both guards are dead 20 s after the first one went down. The dying one's last burst was in the air, a trade and not a stall (`health_of_a` 5 and
+  `health_of_b` 0 when the first fell, both dead a second later; the dead keep `skill fight` and `alert combat`). The scenario now ends there with the metric `traded_kill` and checks the aftermath only when one of them is left.
+- **Results.** The gun duel before: 6 of 60 at the limit. After the fix: first kill at 20 to 43 s, no run at the limit in 400 runs, 4 trades in 340 (the scenario passes them). `infighting_melee_enemies_fight` 40/40. The full suite 603/603 twice.
+
+### 25.19 Facing and gaze: NPCs ran backwards and shot looking away (2026-12-04)
+
+Reported: NPCs run backwards or sideways when they chase, and look away while they shoot.
+
+- **Causes** (each found in the code, not guessed).
+  - `FightSkill` set a point facing every frame, also while the NPC ran to a post, so the legs ran one way and the body pointed at the target.
+  - The partner glance (§17.6) took the gaze on the frames a suppressing shot was due, so the head looked at the partner with the gun up.
+  - A shot had no facing check: the gun fired while the body was still turning.
+  - Facing was decided in about fifteen places (skills, `NpcBase`, the Body), each with its own rule, and `NpcBase` smoothed the result a second time with `Interp`, so the body lagged the order.
+- **Design.** §9.2: the skill chooses `Movement` (default), `Entity` (only while seen) or `Position`; the Body carries the choice out at one rate-limited turn; the head is locked on the aim point while the gun is Aimed or a throw
+  is due (in `NpcBody::ApplyGaze`, so no skill can break it); the gun and the thrown stick leave only with the body within `fight.fireFacingAngle` (20°) of the aim point. §4.1 rule 8.
+- **No psychic read.** An `Entity` facing is an id. `Npc::UpdateBrain` looks it up in the NPC's own memory and uses the place there only when `NpcMind::Sees(id)` is true this frame; the Body gets a point and never touches the
+  entity. A skill that asks for an entity it does not see gets `Movement`.
+- **Deleted.** `NpcBase`: `lockAtTarget`, the `movingDirection` accumulation with its `Interp`, the Normalize block, `desiredLookVector` (member, init, serialize, deserialize) and `ComputeFacingLock` (now
+  `ComputeFacing`, one call into the Body). `NpcBody`: `Start()`, `FacingLock`, `gazeBeyondHead`, `facingLocked`, `lockedLook`, `facingDirection`, the path/point/gaze facing enum. `Npc`: the `facing = Path` of the hurt branch. Each
+  skill's own facing lines became one `FaceEntity` / `FacePosition` call or were dropped (Movement is the default).
+- **Numbers in data** (`GameData/ai/roles/*.json`, defaults in `NpcData.h`): `body.turnRateRun` 240, `body.runPace` 3.0, `body.slideOutTime` 0.5, `fight.fireFacingAngle` 20, `fight.throwing.lobRadius` 0.1. No accuracy, damage,
+  time limit or combat timeline value changed.
+- **Harness checks** (`Debug/AiTests/AiTestRunner.cpp`, `Ctx::CheckNpcBodies`, run every step of every scenario).
+  1. A running NPC (travelling, not committed to a blow or a slide, faster than `runPace` + 0.5 m/s) faces within 30° of its velocity: a failure is more than 30° off for over 0.6 s (a start from a standstill or a turn about takes
+     time). With `FightSkill` forced to `Position` while running, 31 failures in the combat tier (the mutation check of the sustained form).
+  2. No shot, suppressing shot or throw leaves with the body more than `fireFacingAngle` + 1° off the aim point (`worstShotFacing`). With the gate in `Shoot` disabled, "fired with its body 60 / 81 /
+     109 / 118 degrees off the aim point" in 17 scenarios.
+  3. While the gun is Aimed the head is within the tolerance of the aim point ("has the gun up and looks 9.3 m from where it aims"). With the lock in `ApplyGaze` disabled, 5 scenarios fail.
+- **On the old code** (before the first change, the first form of check 1 being instantaneous): the three checks failed 84, 9 and 3 times, in 24 of 41 scenarios run.
+- **What the tests then showed, and the fixes that were AI and not test.**
+  - A run that could not turn first (a start, a reversal) is legitimate for a moment, hence the sustained check. A cap that held the pace to a walk until the body had turned was tried and removed: it slowed the squad's timeline
+    (`combat_doorway_squad`, the search began 1.9 s late).
+  - `civilians_vip_escort_formation`: a bodyguard that stands at its slot now faces its sector (`Position`, the head sweeps across it) and turns to where the VIP was for its look round (`civilians_vip_dead_raises_alarm` needs it to see a body behind it): the old rule turned
+    the body when the head could not reach, which Movement does not.
+  - `combat_offscreen` (at least 3 shots in 15 s): the first post of a shooter was behind a corner its gun does not clear (the eyes see over it), so it reported a blocked shot and walked a check. A post that never gave the gun a
+    line is now replaced by one that has it when there is one (`CombatSituation::PlanPost`); a post that did shoot is replaced as before (`combat_check_on_blocked_shot` still needs its second blocked report).
+  - `stealth_lost_target_respot_red_half` (1 run in 4 once the old second smoothing was gone): a searcher that began to walk turned its body away at once and its head, whose glance had run out, went with it, so the
+    guard lost a player it was half way to identifying and had to start the awareness again. A person in sight whose awareness is going up and is not full yet keeps the head now (`NpcMind::MakingOut`, `Npc::UpdateBrain`
+    refreshes the glance; the 2nd priority of the gaze, §9.2). 0 in 40 after.
+  - `combat_blast_from_thrower` (1 run in 40): `SolveLob` checked the lob with a line, so a flat lob next to a wall corner passed and the stick bounced back to the thrower's feet. It checks with a sphere of `lobRadius` now.
+- **Results.** Full suite 603/603 (201 scenarios x 3) twice in a row (a third pair had one `tasks_release_smoke_knockout` failure in 603; that scenario then passed 450 of 450 with its neighbours, and 960 of 960 in the whole tasks tier, so it is a rare race that is not in facing). Focused: `combat_offscreen` 12/12 (0/12 before the post fix), `combat_doorway_squad` 12/12, `combat_check_on_blocked_shot` 12/12, `combat_blast_from_thrower` 60/60, `civilians_vip_escort_formation` 12/12, `stealth_lost_target_respot_red_half` 40/40, combat tier x6 and civilians tier x6 clean. Not verified: how it looks in game (the turn feel, the walk-to-run start, the aim lock), that is for the user.
+- **Where `Position` is still chosen, and why.** Everything else is `Movement`, or `Entity` while the entity is seen.
+  1. `FightSkill` throw: a lob at a place (`FacePosition(believed)`, with `intent.throwing`).
+  2. `FightSkill` suppress: a shot at a place the target is believed to be (`FacePosition(believed)`).
+  3. `FightSkill` standing at a post with the target out of view (a post held, the look of a check): the place is the point.
+  4. `SkillRoutine` task point with `HasToLookAtTarget`: the task's set facing.
+  5. `SkillReport`: while it talks (the talk point) and while it waits to be heard by the guard it came to (the place); only standing.
+  6. `SkillRaiseAlarm`: the bell, while it rings.
+  7. `SkillTendBody`: the body, once it is there and tends it (the walk to it is Movement).
+  8. `SkillAfraid`: startled or frozen at a place it heard, standing (the place is the point of the reaction).
+  9. `SkillEscort`: a bodyguard standing at its slot faces its sector, and the place where its VIP was while it looks round for it.
+  `Entity` while seen: `FightSkill` (target, kick), `NpcMelee`/`SkillMelee`, `NpcDodge`, `SkillConfront`, `SkillFlee` (surrender), `SkillAfraid` (back away, watch).
+
+### 25.20 Group detection: one guard saw him, the others only walked around (2026-12-04)
+
+**Bug (user).** "Detection logic isn't properly shared. When only 1 NPC notices me from a group, the group doesn't know about me. They walk around slightly, but are not engaged in combat."
+
+**Cause.** The only thing the group got from the spotter was the shout (15 m, muffled, once per identification, 6 s cooldown). It gives the receivers a `Told` record at 0.8 certainty and an Alarm concern, so they end Alarmed, never in Combat. The status pin only fills the meter of a status member that is already Engaged; the Threat concern (and so the Combat alert) is created only by an NPC's own sight at identification. A guard that cannot see him joined the Combat situation only while its `lastSeen` was inside `joinWindow` (3 s), then was released to the search and walked around.
+
+**Rule (user).** "Fix this issue by just giving NPCs share radius that requires LOS. They share target they are in combat with. It doesn't share detection progress, but if NPC is in combat for more than 1 second - NPCs in share radius enter combat by having full detection and all information about target that sender has."
+
+- Sender: an NPC that can fight and has been in Combat with a target (Combat alert, full meter, hostile, Threat concern) for more than `share.combatAfter`, while its own record of the target is at most `combat.joinWindow` old. The clock (`NpcMeter::combatSince`) is runtime only. It repeats every `share.interval` (0.5 s) while the conditions hold.
+- Receiver: within `share.radius` of the sender, clear eye-to-eye line (`Physics::LineTrace`, `WorldOpaque` only), friendly to the sender in both directions (`RelationOf`), able to fight (skill fight or melee, not Broken, not surrendered), not the target, not already in combat with him (checked before the trace). Civilians have no fight skill, so they keep their own panic and reporting; a hostile faction is not friendly.
+- What arrives: the sender's records of the target (position, velocity, time, source, certainty) as a `Share` message the receiver processes itself (`ReceiveShare`): the record is remembered as is, the meter is raised to full, a Threat concern is added. The receiver joins the sender's status and situation like any linked message. `lastSight` is not set: sharing is not a psychic read of the target.
+- Never shared: detection progress (a rising meter shares nothing), anything outside the radius or without a line.
+- Chaining is natural: a receiver that stays in Combat for more than a second shares onward. No separate chain mechanism.
+- Cost: no all-pairs check per frame. A sender queues at most one message per 0.5 s; the director delivers it on the main thread with one pass over the NPC list, squared distance first, then the cheap state checks, and the line trace last. Only the few NPCs in a fight are senders.
+
+**Data.** `situations.json`: `"share": { "radius": 15.0, "combatAfter": 1.0, "interval": 0.5 }`, struct `NpcShareTuning` in `NpcData.h`.
+
+**Overlap with existing mechanisms (recommendation).** The shout (7) does a different job: it tells everything within earshot, through walls, that something is wrong, and raises Alarm concerns. The share is what makes the group fight. They overlap on a spotter in the open: the shout makes the group Alarmed, and a second later the share turns them to Combat. Recommendation: keep both. Nothing was deleted. Whether the shout's Alarm should be dropped for receivers the share will reach is a design choice for the user.
+
+**Consequences for old scenarios (the only two changed, both because the rule deliberately changes the behaviour, no check relaxed).** `combat_statuses_follow_contact` assumed an officer next to the gunmen radios; a guard pulled in by the share has no identification of its own, so it never radios. The officer is now placed beyond the share radius of both gunmen, so only the radio can link the statuses. `civilians_spared_reports_later` assumed a guard that sees the player is ignorant until told; the other guard now looks away, since one that sees him is in the fight and there is nothing to report.
+
+**Tests (`combat_share_*` in `Debug/AiTests/Scenarios/Combat.cpp`).** (1) a group of four in the open, only the spotter facing the player: all in Combat after 1 s with a full meter and the spotter's record; (2) nothing changes before 1 s of combat; (3) a guard behind a wall and a guard outside the radius are not reached; (4) chain A to B to C; (5) a rising meter shares nothing; (6) a civilian and a hostile-faction NPC are not pulled in. Mutations (no line check, no radius check, no relation check) each failed the matching scenario. Results: the six scenarios pass in every run of the combat, social and stealth tiers; the full suite (207 scenarios, 3 runs each) passed 621/621 twice at the end.
+
+### 25.21 Hunting search walked the same two metres (user, 2026-12-04)
+
+**Bug (user).** "when hunding for player they seem to just walk over same spots. Most usually it's just 2m around point where they started search behavior. Search vehavior should be more complex. I don't really notice that magnetistic behavior. By looking at code I see that there already is some advanced behavior in code, but it doesn't look smart in game."
+
+**Cause.** (1) The search map is a probability field that is reseeded uniformly at each widening and spreads again; nothing remembered what had been looked at, so a cleared cell was as likely as an unvisited one after every widen and the claim score (probability per walk, nearest first) kept picking cells near where the hunters stood, the start. (2) The lean toward him (`huntBias` 1.5, faded to nothing 28 m from him) could not bend a map that was centred on the last news and weighed by walk distance. (3) Claims were dropped and chosen again at every reseed, and the hunt kept its fight's claim spacing (5 m), so the squad bunched up on the same few cells.
+
+**Rule (user, approved).** A per-hunt looked-at record; the map recentres toward him by a bounded step per widening; the claim score weighs the unlooked probability around the cell; a claim is kept until arrival or until its cell is seen; hunters keep apart.
+
+- *Looked-at record* (`SearchSituation::looked`, NavGrid cell -> time last looked at): written by `ClearSeen` (the cells a searcher sees) and by a claim's dwell (the look-around at the stop). It survives `WidenSearch`; a reseed gives zero probability to looked cells (`SearchMap::SeedRadius` with the record); while Hunting `Spread` does not flow into looked cells. Only when no unlooked cell is in reach does a searcher take the looked cell that was looked at longest ago (nearest on ties within 1 s). New news about him (a record newer than the one the hunt began with, by more than 0.5 s) clears the record and recentres on the news. Saved with the situation (`looked` as grid + age pairs, `huntCenter`, `huntNewsAge`).
+- *Drift*: at each widening while Hunting, the map centre moves from where the news put it toward his real position by at most `huntDrift` (20 m), never to within `huntNoCloserThan` (8 m) of him, snapped to a walkable cell of the map. The radius still grows with the age of the news, capped at `huntRadius`. His position never enters an `NpcMemory`, no head looks at him, no cell within `huntNoCloserThan` is claimed.
+- *Claim score* (hunting): `lean * areaMass / (1 + walk / huntWalkScale)`, with `lean = 1 + huntBias * clamp(1 - away / huntBiasRange, 0, 1)` and `areaMass` the unlooked probability within the claim spacing (`SearchMap::AreaMasses`). `huntBias` is 4 (was 1.5), `huntWalkScale` 40 m (the fight's search uses 10), hunters keep `huntClaimSpacing` (10 m) apart. Claims are carried over a reseed by their NavGrid cell (the map renumbers its cells; carrying them by index was a bug the first draft had: a claim ended up 5 m from him) and are dropped only on arrival, when their cell is seen, or when it was looked at since they were made.
+- *Look-around at every stop* already existed (`NpcLookAround::Begin` weights directions by the map's probability, so looked cells are excluded, and it runs at every standing stop). Verified, unchanged.
+- Not done, by decision: pairs, hiding-spot/corner checks, a new Search phase.
+
+**Data.** `situations.json` `status`: `huntBias` 4.0 (was 1.5), new `huntDrift` 20.0, `huntWalkScale` 40.0, `huntClaimSpacing` 10.0, `huntStuckTime` 2.5; the same keys in `NpcStatusTuning` (`NpcData.h`).
+
+**Tests (`combat_hunt_*` in `Debug/AiTests/Scenarios/Combat.cpp`).** Eight guards in a corner of the arena (about 63 m from him) fight, lose him, and he hides (parked in the air above the middle for the sweep and fan scenarios, or teleported to the far hiding place for the drift one); 45 to 55 s of Hunting are watched.
+- `combat_hunt_sweeps_new_ground`: claims sent to already looked ground while 20 or more other uncrowded unlooked cells held probability < 15% (with fewer, a few scattered cells are what is left of a swept map; one run of ten went to 20% on the looser reading, where any single cell counted); the looked-cell count grows after each sweep while 20 or more cells are left; nobody spends more than 10 s within 4 m of the lost point after the first 10 s.
+- `combat_hunt_drifts_toward_player`: the mean searcher distance falls by at least 8 m (compared only when the hunt lasts 25 s or more: a guard that happens upon him earlier ends it before the squad has walked the distance); the map centre moves toward him (checked when the hunt lasts 12 s or more; a guard that happens upon him in the first seconds ends it before any progress shows, about one run in twenty), at most `huntDrift` plus a cell or two per move, never away, never within `huntNoCloserThan` (less 2 m for where it lands); no claim nearer than `huntNoCloserThan`; no NPC memory record of him newer than the last sight or sound (plus hide time).
+- `combat_hunt_fans_out`: claims always at least `huntClaimSpacing` apart after 3 s; at most one claim dropped before arrival on unlooked ground.
+
+**Numbers (10 runs each, simulated).** Baseline (all four parts off, `huntBias` 1.5) against the fix:
+
+| measure | baseline | fix |
+|---|---|---|
+| sweeps: claims on looked ground while other ground was left | 42 to 71% (mean 51%) | 1 to 10% (mean 5%) |
+| sweeps: scenario | 0 of 10 pass | 10 of 10 pass |
+| drift: mean searcher distance at the nearest (start about 63 m) | 60.0 m mean | 48.5 m mean |
+| drift: map centre moves toward him | 0 moves | 1 to 3 per hunt, 19 to 58 m |
+| fans: closest pair of claims | 5.0 m | 10.0 m |
+| longest stay within 4 m of the lost point | 3.5 s mean (1.2 to 8 s) | 3.6 s mean (1.8 to 6.4 s) |
+
+The last row does not separate the two in this arena (it is small and the squad sweeps all of it within the 60 s either way); the looked-ground share is what shows the repeat walking.
+
+**Mutation check (each part switched off in turn, 10 runs of the three scenarios).** Looked-at record off: `combat_hunt_sweeps_new_ground` fails 10 of 10 (claims on looked ground). Drift off: `combat_hunt_drifts_toward_player` fails 10 of 10 (the map centre does not move). Claim score and spacing off: `combat_hunt_fans_out` fails 10 of 10 (claims closer than 10 m). Claims-kept off: 2 to 10 claims of about 115 are dropped before arrival (against 0 with the fix), caught by the `fans_out` check at most 1 (the first version of that check, a tenth, did not catch it).
+
+**Follow-up: hunters stood still for 15 to 30 s (coordinator, 2026-12-05).** Traces showed searchers at one spot for 15 to 30 s while hunting, and `combat_hunt_sweeps_new_ground` failing about one run in fifteen on "no searcher stays over 10 s within 4 m". Checked in the scenario with a temporary dump per searcher standing (path state, role, skill, claim): the path was never the problem (target found, path calculated, a path of 14 to 30 points), and `ChooseClaim` never returned -1 (every standing searcher held a claim). Two causes:
+- *The Report skill (cause of the long stands, in nearly every run).* `NpcMind::Seen` makes any guard (`reports` true) that sees another guard within `messages.report.radius` (2.5 m) send it its news, and both then stand `report.delay` (2 s) with the Report skill at 85 (wins over the Search skill at 50): the reporter by `Report`, the listener by the `NpcListen` the director queues. The hunters bunch round the place he was lost, there are 8 of them and the cooldown is per listener (20 s), so each stood in pairs for 2 s at a time until every pair had spoken: 14 s and more in a row. Fix: `ReportSkill::Want` is 0 for a member of a search that is Hunting (`SearchSituation::Hunting()`): what it knows is in the situation, and nothing in a hunt is told face to face. The message still goes (the listener learns it); nobody stops for it. Nothing outside a hunt changes.
+- *A claim that cannot be reached (found after the first fix, a searcher stood 25 s and more at 1.7 m from its claim).* The searcher's skill counts a stop at `arriveRadius + 0.3` (1.5 m), the director counts arrival at `arriveRadius` (1.2 m), and the path ends 1.7 m short of a cell shut in by a wall: it never walked on, never arrived, and the claim was never spent. This is a consequence of "a claim is kept until arrival" that I wrote. Fix: a hunter that has come no nearer its claim (by 0.5 m) for `status.huntStuckTime` (2.5 s, new key) gives it up and the cell counts as looked at (`UpdateClaims`).
+
+**Rule.** A hunting searcher is never idle for longer than its look-around at a stop (2.4 s) plus the 2.5 s it is given to come nearer a claim. Test: `combat_hunt_sweeps_new_ground` also checks that no searcher stands in one place (0.3 m) for more than `2 * huntStuckTime + claimDwell + 1.5` (8.9 s) after the first 3 s of the hunt (metric `hunt_longest_stand_s`; the longest seen in 120 runs is 4.2 s). The same check is in `combat_hunt_fans_out`.
+
+- *A third kind, left alone.* Where two hunters stand 0.9 m apart head on in a narrow place the walk of both stalls (the path is there, `Travelling` is true, nobody moves): a movement jam, not a search choice. The stuck rule gives each its claim up after 2.5 s and the next claim usually frees them (the longest stall in the fans scenario fell from 9.6 s to 2.9 s with the shorter time); it is not solved at the root (that is path avoidance between NPCs).
+- *Also corrected in the test's reading of the sweeps check:* `UnlookedCells` (what the scenario counts as other ground) now counts a cell only when `Nearby` is above the 1e-6 the claim choice itself uses, so dust is not ground to go to (the 20% run came from counting such cells).
+
+**Not verified.** How it feels in the game with real levels and the user's saves, and whether `huntDrift` 20 m and `huntClaimSpacing` 10 m suit the real map sizes (the test arena is 65 m across, so a full-radius hunt saturates it: the looked count reaches about 2500 of about 2600 cells).
+
+**Follow-up 2 (2026-12-05).**
+- *A searcher walked away from somebody it was making out.* A hunter that saw the crouched player 6 m in front kept walking to its claim with its back to him; the meter fell back and it identified him 19 s later from 28 m (`stealth_lost_target_respot_red_half` failed 2 of 3). Now a searcher (not a watcher) whose Mind is making somebody out (`NpcMind::MakingOut`, which now also gives the subject) stops, faces him (Entity) and looks at him until it is sure or he is gone. After: identified in 1.4 s, 10 of 10.
+- *The look-around never turned the body.* `body.headYawLimit` (70) clamps the head, and since the facing rework (25.19) nothing turned the body for a look beyond it, so a look to an open direction behind a guard stopped at 70 degrees (`social_search_looks_around` failed about 1 in 8: 2 of 12 sectors). Now at a stop, a look the head cannot reach turns the body to it (Position facing, only then); a look the head reaches leaves the body. After: 30 of 30, at least 3 sectors.
+- *Test reading corrected:* `social_search_gaze` counted look-around frames (which by design point at the look directions) against the frontier gaze; with the body now reaching those directions it fell to 67-69%. It now counts only frames on the move, where the gaze is the frontier's; the look-around is checked by `social_search_looks_around`. Result 74% or more, 30 of 30.
+- *Share scenarios and the user's 7 m radius.* The `combat_share_*` scenarios placed their guards for a 15 m radius and failed at the user's 7 m. Laid out as parts of the radius, five of six still could not run at 7 m: the aitest map has no ground that near a spotter that the player's start cannot see, and the wall guard got a line too early. User decision (2026-12-05): the share scenarios run at their own 15 m (`AtShareRadius`, through the test-only `NpcSituationTuning::ForTests()`, not in DISTRIBUTION builds) and put the data back after; the game keeps 7 m. Their placement is now written as parts of the radius, which at 15 m gives the old distances.
+- Full suite (`-Runs 3`): 630 passed, 0 failed.
 
 ## 26. Open items and risks
 

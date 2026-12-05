@@ -108,9 +108,8 @@ void NpcMelee::Update(NpcBase& npc, BodyIntent& intent, double now)
 	if (phase != MeleePhase::Windup)
 		stats.yawDriftAfterCommit = std::max(stats.yawDriftAfterCommit, std::abs(AngleDifference(commitYaw, yaw)));
 
-	// No walking while a blow is on; it turns at the wind-up rate until the commit, and not at all after.
+	// No walking while a blow is on; it keeps the facing its skill chose, turning at the wind-up rate until the commit and not at all after.
 	intent.move = false;
-	intent.facing = BodyFacing::Point;
 	intent.guard = false;
 
 	if (phase == MeleePhase::Windup)

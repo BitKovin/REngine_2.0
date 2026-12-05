@@ -807,7 +807,7 @@ namespace AiTest
 		}
 
 		// A guard identifies the player 6 to 14 m away (red full), who steps behind cover and is gone: it fights, loses him and goes
-		// into the search. Returns once its meter has dropped to yellow full; false (with the reason said) when something fails.
+		// into the search. Returns once its meter has dropped to yellow full (when the status is Hunting); false (with the reason said) when something fails.
 		bool LoseTheTarget(Ctx& ctx, LostTarget& lost)
 		{
 			const float yellowFull = NpcPerceptionTuning::Get().meter.suspect;
@@ -841,14 +841,15 @@ namespace AiTest
 
 			ctx.puppet.TeleportTo(hidden);
 			ctx.puppet.Hold(Posture::Still);
-			ctx.Wait(0.4f);
+			ctx.Wait(Kit::HideTime());
 			ctx.puppet.Park(hidden + Kit::FarAway);
 
 			const bool search = ctx.WaitUntil([&] { return Searching(lost); }, situations.combat.liveTime + 40.0f);
 			ctx.Check(search, "the guard loses him and goes into the search");
 			if (search == false) return false;
 
-			const bool dropped = ctx.WaitUntil([&] { return std::abs(MeterOfGuard(lost) - yellowFull) < 0.001f; }, 3.0f);
+			// The fight is held (Combat, detection full) for `combatHold` after it loses him; Hunting starts the detection at yellow full.
+			const bool dropped = ctx.WaitUntil([&] { return std::abs(MeterOfGuard(lost) - yellowFull) < 0.001f; }, situations.status.combatHold + 3.0f);
 			ctx.Check(dropped, "its meter for him drops to exactly yellow full, %.2f (%.3f)", yellowFull, MeterOfGuard(lost));
 			return dropped;
 		}

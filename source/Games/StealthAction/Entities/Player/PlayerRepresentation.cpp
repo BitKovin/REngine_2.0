@@ -40,6 +40,8 @@ void PlayerRepresentation::LoadAssets()
     weaponL->GravityAlignedRotation = true;
     weaponR->CastDetailShadows = true;
     weaponL->CastDetailShadows = true;
+    weaponR->AlwaysCastDetailShadows = true;
+    weaponL->AlwaysCastDetailShadows = true;
 
     // Weapon animation clip — kept in Drawables for lifetime management only;
     // it is never submitted to the renderer directly.
@@ -53,6 +55,7 @@ void PlayerRepresentation::LoadAssets()
     mesh->DepthPrePath = false;
     mesh->Masked = true;
     mesh->CastDetailShadows = true;
+    mesh->AlwaysCastDetailShadows = true;
     mesh->PreloadAssets();
     mesh->TwoSided = true;
     mesh->PlayAnimation("rest");

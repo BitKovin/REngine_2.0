@@ -1,5 +1,6 @@
 #include "PlayerHudView.h"
 
+#include "UiNpcAwareness.h"
 #include "../../Entities/Player/Player.hpp"
 #include "../../Entities/Player/Weapons/WeaponFirearm.h"
 #include "../../Entities/Player/Weapons/WeaponThrowableBase.h"
@@ -12,7 +13,9 @@
 #include <UI/Menus/UiInputPrompts.h>
 #include <Input.h>
 #include <FileSystem/FileSystem.h>
+#include <Localization/Localisation.h>
 #include <Logger.hpp>
+#include <Time.hpp>
 
 #include <algorithm>
 #include <cstdio>
@@ -78,6 +81,8 @@ PlayerHudView::PlayerHudView()
 	minor = FindElem("minor");
 	use = FindElem("use");
 	useBar = FindElem("useBar");
+	status = FindElem("status");
+	statusBar = FindElem("statusBar");
 	bodyBase = FindElem("bodyBase");
 	bodyBlood = FindElem("bodyBlood");
 	bodyRed = FindElem("bodyRed");
@@ -158,6 +163,7 @@ void PlayerHudView::Refresh(Player* player)
 	RefreshVitals(player);
 	RefreshAmmo(player);
 	RefreshUse(player);
+	RefreshStatus(player);
 }
 
 // ── weapon grid ──────────────────────────────────────────────────────────────
@@ -509,5 +515,37 @@ void PlayerHudView::RefreshUse(Player* player)
 		std::snprintf(value, sizeof(value), "%.2f", progress);
 		useBar->SetAttribute("value", value);
 		lastUseProgress = progress;
+	}
+}
+
+// The hunt for this player: a banner and the timer of the phase (the same reading the tests probe).
+void PlayerHudView::RefreshStatus(Player* player)
+{
+	const StatusBanner banner = NpcStatusBanner::Read(player->Id, Time::GameTime);
+
+	const int phase = banner.visible ? static_cast<int>(banner.phase) : -1;
+	if (phase != lastStatusPhase)
+	{
+		lastStatusPhase = phase;
+
+		if (status != nullptr)
+			status->SetAttribute("visible", banner.visible ? "true" : "false");
+
+		if (banner.visible)
+		{
+			SetVar("statusText", Localisation::GetString(banner.key));
+
+			if (status != nullptr)
+				status->SetClass("combat", banner.phase == TargetPhase::Combat);
+		}
+	}
+
+	const float timer = std::round(banner.timer * 100.0f) / 100.0f;
+	if (banner.visible && timer != lastStatusTimer && statusBar != nullptr)
+	{
+		char value[16];
+		std::snprintf(value, sizeof(value), "%.2f", timer);
+		statusBar->SetAttribute("value", value);
+		lastStatusTimer = timer;
 	}
 }

@@ -42,12 +42,30 @@ void NpcSituation::Leave(const std::string& npcId)
 		[&](const SituationMember& member) { return member.npcId == npcId; }), members.end());
 }
 
+void NpcSituation::Absorb(const NpcSituation& other)
+{
+	for (const SituationMember& incoming : other.members)
+	{
+		if (FindMember(incoming.npcId) != nullptr) continue;
+
+		SituationMember member;
+		member.npcId = incoming.npcId;
+		member.alarmPosition = incoming.alarmPosition;
+
+		const NpcRole role = incoming.order.role;
+		const bool taken = std::any_of(members.begin(), members.end(), [&](const SituationMember& m) { return m.order.role == role; });
+		member.order.role = taken ? NpcRole::None : role;
+		members.push_back(std::move(member));
+	}
+}
+
 json NpcSituation::Serialize(double now) const
 {
 	json data;
 	data["kind"] = kind;
 	data["subject"] = subject;
 	data["id"] = id;
+	data["statusId"] = statusId;
 
 	json list = json::array();
 	for (const SituationMember& member : members)
@@ -67,6 +85,7 @@ json NpcSituation::Serialize(double now) const
 void NpcSituation::Deserialize(const json& data, double now)
 {
 	members.clear();
+	statusId = data.value("statusId", 0);
 
 	for (const json& item : data.value("members", json::array()))
 	{

@@ -10,6 +10,7 @@ void ChaseSkill::Reset()
 {
 	phase = Phase::Run;
 	reported = false;
+	look.Reset();
 }
 
 float ChaseSkill::Want(const NpcContext& context) const
@@ -54,20 +55,16 @@ void ChaseSkill::Update(NpcContext& context)
 		{
 			phase = Phase::Look;
 			lookStartedAt = context.now;
-
-			const vec3 forward = MathHelper::XZ(MathHelper::GetForwardVector(npc.mesh->Rotation));
-			lookBase = glm::length(forward) > 0.01f ? glm::normalize(forward) : vec3(0.0f, 0.0f, 1.0f);
+			look.Begin(context, nullptr, tuning.chaseLookTime);
 		}
 		return;
 	}
 
 	// Nothing here: a look round, then the situation hears about it.
-	const float progress = static_cast<float>((context.now - lookStartedAt) / tuning.chaseLookTime);
-
 	intent.hasGaze = true;
-	intent.gazePoint = SweepGazePoint(context.body, lookBase, std::sin(progress * glm::two_pi<float>()) * tuning.chaseLookYaw);
+	intent.gazePoint = look.Gaze(context);
 
-	if (progress >= 1.0f && reported == false)
+	if (look.Done(context.now) && reported == false)
 	{
 		reported = true;
 		context.mind.Request(NpcRequestType::Progress, SituationKind::Search, subject, NpcProgress::ChaseArrived);
@@ -81,7 +78,6 @@ json ChaseSkill::Serialize(double now) const
 	data["phase"] = static_cast<int>(phase);
 	data["lookAge"] = now - lookStartedAt;
 	data["reported"] = reported;
-	data["lookBase"] = lookBase;
 	return data;
 }
 
@@ -90,7 +86,11 @@ void ChaseSkill::Deserialize(const json& data, double now)
 	phase = static_cast<Phase>(data.value("phase", 0));
 	lookStartedAt = now - data.value("lookAge", 0.0);
 	reported = data.value("reported", false);
-	lookBase = data.value("lookBase", vec3(0.0f, 0.0f, 1.0f));
+
+	// A look that was going on starts over with the directions chosen again.
+	look.Reset();
+	if (phase == Phase::Look)
+		phase = Phase::Run;
 }
 
 std::string ChaseSkill::Describe(double now) const

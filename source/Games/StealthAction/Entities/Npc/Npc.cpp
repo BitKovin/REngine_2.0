@@ -5,7 +5,6 @@
 
 #include <imgui/imgui.h>
 
-#include <tracy/tracy/Tracy.hpp>
 
 #include "../Player/Player.hpp"
 
@@ -14,6 +13,7 @@
 #include "Brain/SkillConfront.h"
 #include "Brain/SkillFight.h"
 #include "Brain/NpcSounds.h"
+#include "NpcPerf.h"
 #include <Entities/Player/Weapons/Projectiles/ThrownProjectileBase.h>
 #include "Director/NpcDirector.h"
 
@@ -181,7 +181,6 @@ void Npc::Start()
 
 	desiredDirection = MathHelper::XZ(MathHelper::GetForwardVector(Rotation));
 	movingDirection = desiredDirection;
-	desiredLookVector = movingDirection;
 
 	VoiceSoundPlayer = SoundPlayer::Create();
 	VoiceSoundPlayer->SetSound(FmodEventInstance::Create("event:/Character/Dialogue"));
@@ -216,8 +215,6 @@ void Npc::Start()
 	mesh->UpdateHitboxes();
 
 	pathFollow.allowPartialPath = true;
-
-	body.Start();
 
 	context = std::make_unique<NpcContext>(NpcContext{ *this, mind, body, *profile });
 	CreateSkills();
@@ -409,7 +406,7 @@ void Npc::SyncSituations(double now)
 				// goes on while its situation does; the ones it has no job for are let go to the chase (17.7), and when it is over
 				// the search takes what is left.
 				const bool fresh = mind.Sees(concern.subject) || now - mind.LastSeen(concern.subject) <= combat.joinWindow;
-				const NpcSituation* situation = director->FindSituation(SituationKind::Combat, concern.subject);
+				const NpcSituation* situation = director->FindSituationOf(Id, SituationKind::Combat, concern.subject);
 				const CombatSituation* fight = dynamic_cast<const CombatSituation*>(situation);
 				const bool member = fight != nullptr && fight->FindMember(Id) != nullptr;
 
@@ -440,7 +437,7 @@ void Npc::SyncSituations(double now)
 
 		const NpcRecord* danger = profile->morale.panics ? mind.Danger(now) : nullptr;
 		if (danger != nullptr)
-			wanted.emplace_back(SituationKind::Panic, danger->subject);
+			wanted.emplace_back(SituationKind::Panic, NpcMind::DangerSubject(*danger));
 	}
 
 	// A VIP is in its own escort, a bodyguard in the escort of the VIP it knows of (14.3).
@@ -528,7 +525,7 @@ void Npc::ChooseSkill(double now)
 
 void Npc::UpdateBrain()
 {
-	ZoneScopedN("Npc::UpdateBrain");
+	NpcPerf::Scope brainCost(NpcPerf::Layer::Brain);
 
 	const double now = Time::GameTime;
 	const float dt = Time::DeltaTimeF;
@@ -585,7 +582,7 @@ void Npc::UpdateBrain()
 	UpdateScheduledTask();
 
 	{
-		ZoneScopedN("Mind");
+		NpcPerf::Scope cost(NpcPerf::Layer::Mind);
 
 		mind.ProcessInbox(now);
 		mind.Update(*observer, dt, now);
@@ -598,7 +595,14 @@ void Npc::UpdateBrain()
 		}
 		mind.ClearEvents();
 
+		// What it is making out keeps the head: a glance that runs out while it still looks at somebody it is not sure of would turn the head away
+		// from him with the awareness half full.
+		vec3 makingOut;
+		if (mind.MakingOut(makingOut))
+			body.Glance(makingOut, now);
+
 		SyncSituations(now);
+		panicking = mind.Panicking();
 	}
 
 	// A reaction to a hit (a reflex, §4.1 rule 5) holds the body: the skills wait until it is over.
@@ -611,11 +615,10 @@ void Npc::UpdateBrain()
 
 		context->intent.action = "stun";
 		context->intent.weapon = NpcWeaponState::Held;
-		context->intent.facing = BodyFacing::Path;
 	}
 	else if (isStunned() == false)
 	{
-		ZoneScopedN("Skill");
+		NpcPerf::Scope cost(NpcPerf::Layer::Skill);
 
 		ChooseSkill(now);
 
@@ -623,15 +626,28 @@ void Npc::UpdateBrain()
 			currentSkill->Update(*context);
 	}
 
-	body.Apply(context->intent, dt, now);
+	// Facing an entity is allowed only while the Mind sees it (4.1 rule 2): the body is given the place the Mind holds for it, never the entity
+	// itself. A skill that asks for an entity it does not see gets Movement.
+	BodyIntent& intent = context->intent;
+	if (intent.facing == BodyFacing::Entity)
+	{
+		const NpcRecord* seen = mind.Sees(intent.facingEntity) ? mind.memory.Find(intent.facingEntity, NpcRecordKind::Person) : nullptr;
+
+		if (seen != nullptr)
+			intent.FacePosition(seen->position);
+		else
+			intent.facing = BodyFacing::Movement;
+	}
+
+	body.Apply(intent, dt, now);
 
 	body.UpdateObserver(*observer, mind.VisionRangeScale());
 	observer->traceHead = mind.alert == NpcAlert::Combat;
 }
 
-bool Npc::ComputeFacingLock(vec3& lockLookVector)
+vec3 Npc::ComputeFacing(const vec3& moveDirection, float dt)
 {
-	return body.FacingLock(lockLookVector);
+	return body.Facing(moveDirection, dt);
 }
 
 // The gun and the head follow the body's intent (§9); the aim pose turns the spine by what the spine can take and the
@@ -684,6 +700,8 @@ void Npc::QueueThrow(const vec3& from, const vec3& velocity, float fuse)
 
 void Npc::LateUpdate()
 {
+	NpcPerf::Scope cost(NpcPerf::Layer::Late);
+
 	NpcBase::LateUpdate();
 
 	// The shots of the last update are heard (once a frame at most: the next shot is a few frames away).
@@ -888,6 +906,16 @@ void Npc::UpdateUnconscious(double now)
 	stunnedRagdollDelay.AddDelay(1.0);
 }
 
+// A hitbox of the mesh by bone name, kept between frames (the list of bodies is short; a name search every frame is not free at
+// hundreds of NPCs). Gone when the hitboxes are cleared, found again when they are rebuilt.
+const Body* Npc::SampleHitbox(Body*& cached, const char* bone) const
+{
+	const std::vector<Body*>& bodies = mesh->hitboxBodies;
+	if (cached == nullptr || std::find(bodies.begin(), bodies.end(), cached) == bodies.end())
+		cached = mesh->FindHitboxByName(bone);
+	return cached;
+}
+
 // The observation target of a body is what the others find: the pelvis, with its state as tags, as hard to see as the light
 // makes it, and not there at all in a hiding spot. A living NPC is a target as before, with its squad on it.
 void Npc::UpdateObservationTarget()
@@ -912,6 +940,19 @@ void Npc::UpdateObservationTarget()
 		observationTarget->moving = moving;
 		observationTarget->sampleLight = true;
 
+		// Where sight rays and aimed shots go: the chest and the head as the body is posed now (a crouch or a cower moves them),
+		// the capsule's own proportions (the player's convention) when the model has no such hitbox.
+		const Body* chest = SampleHitbox(chestHitbox, "spine_02");
+		const Body* head = SampleHitbox(headHitbox, "neck_01");
+		if (controller != nullptr || chest != nullptr)
+		{
+			const vec3 center = controller != nullptr ? controller->GetSmoothPosition() : Position;
+			const float halfHeight = controller != nullptr ? controller->height * 0.5f : profile->height * 0.5f;
+			observationTarget->chestPoint = chest != nullptr ? FromPhysics(chest->GetPosition()) : center + vec3(0.0f, halfHeight * 0.25f, 0.0f);
+			observationTarget->headPoint = head != nullptr ? FromPhysics(head->GetPosition()) : center + vec3(0.0f, halfHeight - 0.15f, 0.0f);
+			observationTarget->hasSamplePoints = true;
+		}
+
 		if (crouched)
 			observationTarget->motion = moving ? TargetMotion::CrouchWalk : TargetMotion::CrouchStill;
 		else if (flatSpeed > profile->walkSpeed * 1.5f)
@@ -922,6 +963,8 @@ void Npc::UpdateObservationTarget()
 		// A drawn weapon is seen from afar, and the aura of a hunter feels what is inside a possessed body (16.4).
 		observationTarget->noticeMaxDistanceMultiplier = body.Weapon() != NpcWeaponState::Holstered
 			? std::max(profile->noticeMultiplier, NpcPerceptionTuning::Get().vision.armedMultiplier) : baseNoticeMultiplier;
+		if (panicking)
+			observationTarget->noticeMaxDistanceMultiplier = std::max(observationTarget->noticeMaxDistanceMultiplier, NpcPerceptionTuning::Get().vision.panicMultiplier);
 
 		if (IsPossessed())
 			observationTarget->tags.insert("possessed");
@@ -934,6 +977,10 @@ void Npc::UpdateObservationTarget()
 			observationTarget->tags.insert("authority");
 		if (profile->vip)
 			observationTarget->tags.insert("vip");
+
+		// Panic is seen: the others who look at it catch it, and run the way it runs (14.1).
+		if (panicking)
+			observationTarget->tags.insert("panicking");
 		return;
 	}
 
@@ -945,6 +992,7 @@ void Npc::UpdateObservationTarget()
 	if (Body* pelvis = mesh->FindHitboxByName("pelvis"))
 		observationTarget->position = FromPhysics(pelvis->GetPosition()) + vec3(0.0f, 0.5f, 0.0f);
 
+	observationTarget->hasSamplePoints = false;
 	observationTarget->active = true;
 	observationTarget->visibility = info.hidden ? 0.0f : 1.0f;
 	observationTarget->moving = false;

@@ -23,6 +23,8 @@
         {"key": "WEAPON_PAIR", "value": "{name} у парі", "description": "Weapon grid / HUD"},
         {"key": "CHARACTER_DEFAULT", "value": "Чужинець", "description": "Weapon grid / HUD"},
         {"key": "CHARACTER_DUELIST", "value": "Дуелянт", "description": "Weapon grid / HUD"},
-        {"key": "PLAYER_HUD_USE", "value": "<icon=action:interact,valign=middle> Використати", "description": "Use prompt under the crosshair (rich text)"}
+        {"key": "PLAYER_HUD_USE", "value": "<icon=action:interact,valign=middle> Використати", "description": "Use prompt under the crosshair (rich text)"},
+        {"key": "PLAYER_HUD_STATUS_COMBAT", "value": "Бій", "description": "Status banner: the player is being fought"},
+        {"key": "PLAYER_HUD_STATUS_HUNTED", "value": "На тебе полюють", "description": "Status banner: the hunt for the player goes on"}
     ]
 }

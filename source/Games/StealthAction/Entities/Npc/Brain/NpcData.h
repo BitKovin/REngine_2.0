@@ -49,6 +49,9 @@ struct NpcVisionTuning
 	// An NPC with a weapon out is made out from at least this much of the sight range (an armed man is not in plain clothes).
 	float armedMultiplier = 1.0f;
 
+	// An NPC in a panic (running, screaming) is made out from at least this much of the sight range: the others catch it from far off (25.15).
+	float panicMultiplier = 1.0f;
+
 	// Range multiplier per alert level (Calm, Wary, Alarmed, Combat): the focus range is 25 m calm and 40 m in combat.
 	std::array<float, 4> rangeScale = { 1.0f, 1.0f, 1.2f, 1.6f };
 
@@ -58,7 +61,7 @@ struct NpcVisionTuning
 
 	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcVisionTuning, focusRange, focusHalfAngle, focusWideRange, focusWideHalfAngle,
 		peripheralRange, peripheralHalfAngle, peripheralFactor, nearRange, nearFactor, hysteresis, closeDistance, farFactor,
-		darkFactor, litLevel, uniformMultiplier, armedMultiplier, rangeScale)
+		darkFactor, litLevel, uniformMultiplier, armedMultiplier, panicMultiplier, rangeScale)
 };
 
 struct NpcMeterTuning
@@ -249,19 +252,25 @@ struct NpcInvestigateTuning
 		giveUpAfter, arriveRadius, speed, retargetDistance, backupExtraDistance, lookReach)
 };
 
-// How one NPC moves and looks while it chases and searches (NPC_AI_DESIGN.md 11.3 to 11.5).
+// How one NPC moves and looks while it chases and searches (NPC_AI_DESIGN.md 11.3 to 11.5, 12).
 struct NpcPursuitTuning
 {
 	float chaseSpeed = 4.5f;     // running to where the chase flood points
 	float chaseLookTime = 2.0f;  // the look-around on arrival without contact
-	float chaseLookYaw = 70.0f;
-	float searchSpeed = 2.6f;    // walking to a claimed cell, a post or the original spot
-	float searchLookYaw = 50.0f; // sweep of the head round the frontier gaze while standing
-	float searchLookPeriod = 3.0f;
+	float searchSpeed = 3.4f;    // the brisk gait of a search: between the walk and the run, to a claimed cell, a post or the original spot
+	float searchLookPeriod = 2.4f; // the look-around at a stop of the search
 	float arriveRadius = 1.5f;
 
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcPursuitTuning, chaseSpeed, chaseLookTime, chaseLookYaw, searchSpeed, searchLookYaw,
-		searchLookPeriod, arriveRadius)
+	// The look-around at a stop (12): the head goes through `lookDirections` directions that are open and not searched yet, never a wall.
+	int lookDirections = 3;
+	float lookMinOpen = 3.0f;    // a direction with less clear ground than this is a wall: never looked at
+	float lookRange = 15.0f;     // the unsearched cells of the search map count within this reach
+	std::array<float, 2> glanceInterval = { 2.0f, 4.0f };  // a searcher on the move glances to a side that is open this often...
+	float glanceOpen = 4.0f;     // ...when it has this much clear ground beside it (a doorway, a room entrance)
+	float glanceTime = 0.8f;
+
+	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcPursuitTuning, chaseSpeed, chaseLookTime, searchSpeed, searchLookPeriod, arriveRadius,
+		lookDirections, lookMinOpen, lookRange, glanceInterval, glanceOpen, glanceTime)
 };
 
 // Going to the help of a friend whose gunfire was heard (17.7): the post it takes is near the shots, with a view of the place.
@@ -340,7 +349,7 @@ struct NpcSearchTuning
 	float timeout = 90.0f;           // ... or after this long
 	float claimInterval = 1.0f;      // seconds between claims being checked
 	float claimSpacing = 5.0f;       // searchers claim cells at least this far apart
-	float claimDwell = 1.5f;         // a searcher that has stood at its claim this long has looked there
+	float claimDwell = 2.4f;         // a searcher that has stood at its claim this long has looked there (the time of its look-around)
 	int maxWatchers = 2;
 	int chokeWidth = 3;              // a doorway or a narrow passage is a way through that is no more than this many cells across
 	float watchRadius = 8.0f;        // a choke is worth watching for the probability within this reach of it
@@ -457,6 +466,21 @@ struct NpcCombatTuning
 	float reachInterval = 1.0f;         // seconds between looks at whether it can be reached
 	float throwMaxTime = 15.0f;         // a throw that has not happened by now is given up
 
+	// Losing sight of the target (17.7): the NPC that saw it keeps its place for `knowWindow` seconds, then it is the last known place,
+	// unconfirmed for `unconfirmedTime` (a sight or a sound of it confirms it again); then it is lost.
+	float knowWindow = 1.5f;
+	float unconfirmedTime = 5.0f;
+	int regainers = 1;                  // members that move to a post with a view of the last known place
+	std::array<float, 2> regainBand = { 3.0f, 12.0f };
+	std::array<float, 2> checkBand = { 0.8f, 1.3f };         // the band from the place that the post of a checker after a line to a target in view is in
+	float checkAfter = 1.5f;            // the place was not confirmed for this long: a member goes to it itself
+	float checkMoveDistance = 5.0f;     // a sound or a message puts it this much from where it was seen: it moved, a member goes at once
+	float checkLook = 1.0f;             // the checker looks at the place this long before it says it is empty
+	float checkMaxTime = 20.0f;         // a check that has not ended by now is given up
+	float checkBlockedWindow = 12.0f;   // a second blocked shot within this long (after another post) sends the shooter round the cover to a post with a line
+	float checkStandoffAfter = 20.0f;   // a target in view for this long that has not gone down (the shots do not land): the nearest shooter goes round to a post with a line to it
+	float npcFightMinTime = 15.0f;      // a fight against an NPC target (no status) lets its members go only once it is this old, so a duel that loses sight on the way in stays a duel
+
 	float pairOrganisation = 0.5f;      // factions at least this organised cover each other's backs (17.6)
 	float pairRadius = 6.0f;
 
@@ -468,8 +492,8 @@ struct NpcCombatTuning
 	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcCombatTuning, accurateShooters, tokenStealAfter, joinWindow, hiddenAfter, releaseAfter,
 		liveTime, damagePerSecond, postInterval, postsPerFrame, postSpacing, flankers, flankMinMembers, flankOrganisation, flankMinAngle,
 		flankAfter, flankCooldown, flankMaxTime, flankArrive, approachers, approachMinMembers, approachAggression, approachAfter,
-		approachBand, meleeAttackers, attackGap, officerDownTime, unreachableHeight, unreachableAfter, reachInterval, throwMaxTime, pairOrganisation,
-		pairRadius, openPost, approach)
+		approachBand, meleeAttackers, attackGap, officerDownTime, unreachableHeight, unreachableAfter, reachInterval, throwMaxTime, knowWindow, unconfirmedTime,
+		regainers, regainBand, checkBand, checkAfter, checkMoveDistance, checkLook, checkMaxTime, checkBlockedWindow, checkStandoffAfter, npcFightMinTime, pairOrganisation, pairRadius, openPost, approach)
 };
 
 // The Escort situation (14.3): a VIP's bodyguards and what they do when there is a threat.
@@ -499,10 +523,69 @@ struct NpcEscortTuning
 // The Panic situation (14.1): the flight of the civilians of one danger is shared, so they do not all run to the same place.
 struct NpcPanicTuning
 {
-	float spacing = 3.0f;              // the places two of them run to are at least this far apart
-	float replanDistance = 4.0f;       // a place is chosen again when the danger has moved this far from where it was chosen against
+	// One flee field per Panic situation (the Dijkstra over the NavGrid that every fleeing civilian of it follows downhill), from target points
+	// calculated on the grid: cells far from the danger by path distance (`targetMin` to `targetMax` metres), out of its sight, one per direction
+	// (`targetCount` sectors round it); and, as the last resort, any cell out of its sight (a refuge, `refugePenalty` worse than a real target).
+	float rebuildDistance = 6.0f;      // the field is built again when the danger has moved this far from where it was built against
+	float maxRadius = 70.0f;           // the field covers the cells within this path distance of the danger
+	float sightRadius = 45.0f;         // cells within this of the danger are checked for its line of sight
+	float blockRadius = 3.5f;          // no way leads through the cells this near the danger...
+	float blockedCost = 400.0f;        // ...each of them costs this (metres of walking)
+	float nearRadius = 12.0f;          // within this of the danger every cell costs more, the nearer the more (up to `nearCost` times)
+	float nearCost = 3.0f;
+	float exposedCost = 4.0f;          // a step in the danger's line of sight costs this many times the walk
+	float targetMin = 18.0f;
+	float targetMax = 45.0f;
+	int targetCount = 8;
+	float refugeSpacing = 4.0f;        // refuge cells are one to a square of this many metres
+	float refugeMin = 5.0f;            // ...and at least this far from the danger
+	float refugePenalty = 150.0f;      // a refuge is this much worse than a target (so one is taken only when no target can be reached)
+	float cornerCost = 300.0f;         // a cell whose cost to the nearest target or refuge is more than this has no way out: it cowers
+	float settleCost = 3.0f;           // within this cost of its target a civilian has arrived and hides
+	int chokeLinks = 3;                // a cell with this many links or fewer is a doorway or a narrow passage...
+	float congestion = 1.2f;           // ...and each civilian on the way to one makes it cost this many times more (a crowd takes another way)
+	float congestionLookAhead = 8.0f;  // cells of its way ahead that count as taken by a civilian
+	float loadKeep = 0.5f;             // the load of the last solve that stays in the next (the crowd does not swing between two ways)
+	float resolveInterval = 0.5f;      // seconds between solves with the crowd's load
+	int raysPerFrame = 300;            // line-of-sight rays a frame, in all
+	int cellsPerFrame = 2500;          // cells of the flood a frame, in all
+	float separationRadius = 1.1f;     // fleeing civilians closer than this push each other apart
+	float separationWeight = 1.0f;
+	float stuckTime = 1.5f;            // a civilian that has made less than `stuckSpeed` for this long hides where it stands
+	float stuckSpeed = 0.4f;
 
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcPanicTuning, spacing, replanDistance)
+	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcPanicTuning, rebuildDistance, maxRadius, sightRadius, blockRadius, blockedCost, nearRadius, nearCost,
+		exposedCost, targetMin, targetMax, targetCount, refugeSpacing, refugeMin, refugePenalty, cornerCost, settleCost, chokeLinks, congestion,
+		congestionLookAhead, loadKeep, resolveInterval, raysPerFrame, cellsPerFrame, separationRadius, separationWeight, stuckTime, stuckSpeed)
+};
+
+// The status a player has with the NPCs that fight him (4.1, 10): Combat (held for `combatHold` after the target is lost), then Hunting,
+// then Rest. The numbers are seconds unless said otherwise.
+struct NpcStatusTuning
+{
+	float combatHold = 15.0f;         // Combat: the fight stays Combat this long after the target is lost, then Hunting (a sign of him ends the count)
+	float huntTime = 60.0f;           // Hunting: this long without a sign of the target, then Rest
+	float huntBias = 4.0f;            // the search leans toward the target by at most this (a part of a cell's worth, 0 = no lean)...
+	float huntBiasRange = 20.0f;      // ...fading to nothing this far (metres) beyond `huntNoCloserThan`...
+	float huntNoCloserThan = 8.0f;    // ...and nobody is sent to a cell this near (metres) to where the target really is
+	float huntRadius = 30.0f;         // a hunt looks over what the target could have walked to, at most this far (metres) from the last news
+	float huntDrift = 20.0f;          // each time the hunt looks over a wider map its centre moves toward where the target really is by at most this (metres)
+	float huntWalkScale = 40.0f;      // a hunting searcher weighs a walk of this length (metres) as halving the worth of a place
+	float huntClaimSpacing = 10.0f;   // hunting searchers claim places at least this far (metres) apart
+	float huntStuckTime = 2.5f;       // a hunting searcher that has come no nearer its claim for this long gives the claim up (it cannot get there)
+
+	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcStatusTuning, combatHold, huntTime, huntBias, huntBiasRange, huntNoCloserThan, huntRadius, huntDrift, huntWalkScale, huntClaimSpacing, huntStuckTime)
+};
+
+// What a fight tells the ones round it (7, 10.1, 25.20): an NPC that has been in Combat with a target for more than `combatAfter` seconds
+// passes the target to the friendly fighters within `radius` of it that it has a line of sight to, `interval` seconds apart.
+struct NpcShareTuning
+{
+	float radius = 15.0f;       // metres between the two NPCs (eye to eye)
+	float combatAfter = 1.0f;   // seconds in Combat with the target before it is shared (a meter that is still rising shares nothing)
+	float interval = 0.5f;      // seconds between two shares of one NPC
+
+	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcShareTuning, radius, combatAfter, interval)
 };
 
 struct NpcSituationTuning
@@ -517,12 +600,19 @@ struct NpcSituationTuning
 	NpcCombatTuning combat;
 	NpcEscortTuning escort;
 	NpcPanicTuning panic;
+	NpcStatusTuning status;
+	NpcShareTuning share;
 
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcSituationTuning, messages, investigate, chase, search, bodySearch, floors, alarm, combat, escort, panic)
+	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcSituationTuning, messages, investigate, chase, search, bodySearch, floors, alarm, combat, escort, panic, status, share)
 
 	// Loads the file once (later calls do nothing); defaults when it is missing.
 	static void Load();
 	static const NpcSituationTuning& Get();
+
+#ifndef DISTRIBUTION
+	// The AI tests only: the loaded values to change for one scenario that is laid out against fixed numbers (it puts them back after).
+	static NpcSituationTuning& ForTests();
+#endif
 };
 
 // What a task point does when something else wants the NPC's body (GameData/ai/tasks.json, NPC_AI_DESIGN.md 25.12). A skill that takes
@@ -565,8 +655,11 @@ struct NpcBodyTuning
 	float headSpeed = 420.0f;      // degrees per second
 	float turnRateStand = 240.0f;  // body turn, standing
 	float turnRateWalk = 120.0f;   // body turn, walking
+	float turnRateRun = 240.0f;    // body turn, running (it must keep up with the way it runs)
+	float runPace = 3.0f;          // m/s: from this pace on the legs run, and the body faces where it goes (§9.2)
+	float slideOutTime = 0.5f;     // seconds after a dodge or a blow that its momentum runs out (nothing is asked of the facing then)
 
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcBodyTuning, headYawLimit, headPitchLimit, headSpeed, turnRateStand, turnRateWalk)
+	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcBodyTuning, headYawLimit, headPitchLimit, headSpeed, turnRateStand, turnRateWalk, turnRateRun, runPace, slideOutTime)
 };
 
 // What a bullet and a magazine are like (shared by every shooter).
@@ -596,6 +689,7 @@ struct NpcThrowTuning
 	float windup = 1.0f;               // seconds between the bark (fuse lit) and the throw
 	float fuse = 3.0f;                 // seconds the stick burns once it leaves the hand
 	float handHeight = 0.5f;           // above the body centre
+	float lobRadius = 0.1f;            // the stick's size: a lob must clear the world by this much
 	int stock = 2;                     // sticks it carries
 	float allyMargin = 2.0f;           // no throw when an ally would be this close to the blast
 	float selfMargin = 3.0f;           // nor when the blast reaches this close to the thrower (on top of the blast radius)
@@ -603,7 +697,7 @@ struct NpcThrowTuning
 	float campAfter = 4.0f;            // a target that has been hiding this long is flushed out
 	float cooldown = 12.0f;            // one throw per this long for the squad (17.4)
 
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcThrowTuning, enabled, minRange, maxRange, speed, windup, fuse, handHeight, stock, allyMargin,
+	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcThrowTuning, enabled, minRange, maxRange, speed, windup, fuse, handHeight, lobRadius, stock, allyMargin,
 		selfMargin, blastRadius, campAfter, cooldown)
 };
 
@@ -639,6 +733,7 @@ struct NpcFightTuning
 	float sprintDistance = 5.0f;       // a post farther than this is sprinted to, gun at the chest
 	float postSpeed = 2.8f;            // pace nearer than that (below `maxFireSpeed`: it shoots on the way)
 	float maxFireSpeed = 3.3f;         // faster than this it does not shoot
+	float fireFacingAngle = 20.0f;     // degrees the body may face away from the aim point when a bullet or a throw leaves: it waits for the turn
 	float arriveRadius = 0.8f;
 
 	std::array<float, 2> exposedLimit = { 2.5f, 6.0f };   // seconds in the open at one post before it moves (by aggression)
@@ -660,10 +755,9 @@ struct NpcFightTuning
 	float offscreenAngle = 60.0f;      // outside this angle of the player's view a shot misses on purpose (17.5)
 	float suppressInterval = 0.45f;    // a near miss at where the target was, while it hides
 	float suppressMaxBlock = 2.5f;     // ... held back when the world stops it this far short of the place
-	float blockedAfter = 1.5f;         // a gun with no line to the target (a wall at the muzzle, the eyes see over it) asks for another post after this long
+	float blockedAfter = 1.5f;         // a gun with no line to the target (a wall at the muzzle, the eyes see over it) tells the fight so after this long: another post, then a walk up on it
 	float lineRadius = 0.15f;          // the width of a gun line: a wall that a bullet of this width would catch is in the way
 	float lineTolerance = 0.25f;       // ... unless it stops it this close to the target or less (cover at its feet)
-	int walkUpAfterPosts = 1;          // ... and when that many other posts did not give it a line either, a shooter with no squad job walks up on the target
 	std::array<float, 2> glanceInterval = { 2.0f, 4.0f };  // a back-covering NPC looks behind its partner this often (17.6)
 	float glanceTime = 0.9f;
 
@@ -674,9 +768,9 @@ struct NpcFightTuning
 	NpcDodgeTuning dodge;
 
 	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcFightTuning, shoots, minRange, maxRange, reactTime, backOffDistance, shoveDistance,
-		backOffStep, backOffSpeed, sprintDistance, postSpeed, maxFireSpeed, arriveRadius, exposedLimit, flankedAngle, blindLimit,
+		backOffStep, backOffSpeed, sprintDistance, postSpeed, maxFireSpeed, fireFacingAngle, arriveRadius, exposedLimit, flankedAngle, blindLimit,
 		reacquireAfter, aimUp, peekAimUp, shotInterval, burstShots, burstPause, accuracy, walkingFactor, runningFactor,
-		falloffNear, falloffFar, falloffMin, offscreenAngle, suppressInterval, suppressMaxBlock, blockedAfter, lineRadius, lineTolerance, walkUpAfterPosts, glanceInterval, glanceTime,
+		falloffNear, falloffFar, falloffMin, offscreenAngle, suppressInterval, suppressMaxBlock, blockedAfter, lineRadius, lineTolerance, glanceInterval, glanceTime,
 		shakenAccuracy, gun, throwing, dodge)
 };
 
@@ -896,7 +990,39 @@ struct NpcWitnessTuning
 	float guardMemory = 120.0f;        // a guard seen this long ago is still known of
 	float arriveRadius = 1.8f;         // it stops this near the guard to talk (within the report's reach)
 
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcWitnessTuning, guardMemory, arriveRadius)
+	// It never moves toward the danger to report (14.2): it goes to a guard once it is safe (this far from the danger, and out of its sight for
+	// `safeSightTime`), when a guard stands within `guardComes` of it, or when a guard is within `routeReach` on the way it is running anyway
+	// (not nearer the danger than it is, and the straight way to it keeps `routeAvoid` clear of the danger).
+	float safeDistance = 12.0f;
+	float safeSightTime = 3.0f;
+	float guardComes = 6.0f;
+	float routeReach = 15.0f;
+	float routeAvoid = 6.0f;
+
+	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcWitnessTuning, guardMemory, arriveRadius, safeDistance, safeSightTime, guardComes, routeReach, routeAvoid)
+};
+
+// How long a reaction takes and what it makes of what happened (14.1): the profile's `react` block. A reaction to an event (a shot, a blast, violence
+// seen, a scream) comes `delayBase + delayPerMetre x distance + random(delaySpread)` seconds after it, and the NPC turns to the event first, so a room
+// reacts as a wave. Then it is classified by the threat to this NPC (what it sees, how far it is). The defaults are for a role with no delay
+// (a guard); the civilian's numbers are in roles/civilian.json.
+struct NpcReactTuning
+{
+	float delayBase = 0.0f;
+	float delayPerMetre = 0.0f;
+	float delaySpread = 0.0f;
+	float seenWindow = 2.0f;           // the source counts as seen when it was in view this recently
+	float nearGunfire = 0.0f;          // a shot it only heard from this near is panic, not unease (0 = never)
+	float blastReach = 0.0f;           // a blast this near, times the margin, is a flight; farther it only looks, scared (0 = never a flight)
+	float blastMargin = 1.0f;
+	float explosionRange = 60.0f;      // a blast heard from within this frightens
+	float freezeTime = 0.0f;           // after a shot it did not see or a far blast: down on one knee, looking at it, this long
+	float contagion = 0.0f;            // fear per second for each panicking person in view...
+	float contagionMax = 0.0f;         // ...up to this (0 = it does not catch it)
+	float herdMemory = 2.0f;           // a panicking person is followed for this long after it was last in view
+
+	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcReactTuning, delayBase, delayPerMetre, delaySpread, seenWindow, nearGunfire, blastReach, blastMargin,
+		explosionRange, freezeTime, contagion, contagionMax, herdMemory)
 };
 
 // How an uneasy or scared NPC gives ground: it backs away from what it fears, facing it (14.1).
@@ -999,6 +1125,7 @@ struct NpcProfile
 	NpcMeleeTuning melee;
 	NpcPainTuning pain;
 	NpcFearRules fear;
+	NpcReactTuning react;
 	NpcMoraleTuning morale;
 	NpcHazardTuning hazard;
 	NpcWitnessTuning report;
@@ -1009,7 +1136,7 @@ struct NpcProfile
 	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcProfile, id, model, faction, voice, skills, acuity, walkSpeed,
 		runSpeed, glanceTime, eyeHeight, noticeMultiplier, armed, radio, reports, alarmRunner, officer, staff, witness, vip, bodyguard, height, radius, animator,
 		smell, aura, ward, holyWater, character, body, investigate,
-		pursuit, support, tend, fight, melee, pain, fear, morale, hazard, report, afraid, confront, calm)
+		pursuit, support, tend, fight, melee, pain, fear, react, morale, hazard, report, afraid, confront, calm)
 
 	// The profile of a role id, loaded on first use (a default profile when the file is missing).
 	static const NpcProfile& Get(const std::string& id);

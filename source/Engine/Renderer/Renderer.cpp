@@ -8,6 +8,9 @@
 
 #include "Abstractions/ViewIdManager.h"
 
+#include <algorithm>
+#include <numeric>
+#include <utility>
 #include <bgfx/bgfx.h>
 #include <BgfxStateManager.h>
 #include <Profiling/ResourceStatistics.hpp>
@@ -231,16 +234,59 @@ static bool ShadowColorsSimilar(const vec3& a, const vec3& b)
         std::abs(a.b - b.b) <= kShadowGroupMaxColorDist;
 }
 
+struct ShadowCandidate
+{
+    IDrawCommand* command;
+    vec3          shadowColor;
+    BoundingBox   bounds;
+};
+
+// A mesh that cast last frame keeps casting this far past the distance limit, and this many places past the count limit (stencil shadows can't fade).
+constexpr float kDetailShadowDistanceMargin = 1.0f;
+constexpr int   kDetailShadowCountSlack     = 4;
+
+// Keeps only the candidates of meshes inside the budget - within maxDistance of the camera and among the maxCount nearest (0 = no limit) -
+// plus every AlwaysCastDetailShadow one. Whole meshes are kept or dropped. `casting` holds the meshes that were kept last frame and gets this frame's.
+static void ApplyDetailShadowBudget(std::vector<ShadowCandidate>& candidates, float maxDistance, int maxCount, std::unordered_set<const void*>& casting)
+{
+    std::vector<std::pair<float, const void*>> owners;
+    std::unordered_set<const void*> seen;
+
+    for (const ShadowCandidate& candidate : candidates)
+    {
+        if (!candidate.command->AlwaysCastDetailShadow && seen.insert(candidate.command->Owner).second)
+            owners.emplace_back(candidate.command->SortDistance, candidate.command->Owner);
+    }
+
+    std::sort(owners.begin(), owners.end());
+
+    std::unordered_set<const void*> kept;
+    int rank = 0; // among the owners inside the distance limit, nearest first
+
+    for (const auto& [distance, owner] : owners)
+    {
+        const bool castBefore = casting.count(owner) > 0;
+
+        if (maxDistance > 0.0f && distance > maxDistance + (castBefore ? kDetailShadowDistanceMargin : 0.0f))
+            continue;
+
+        if (maxCount <= 0 || rank < maxCount + (castBefore ? kDetailShadowCountSlack : 0))
+            kept.insert(owner);
+
+        ++rank;
+    }
+
+    candidates.erase(std::remove_if(candidates.begin(), candidates.end(), [&](const ShadowCandidate& candidate)
+        {
+            return !candidate.command->AlwaysCastDetailShadow && kept.count(candidate.command->Owner) == 0;
+        }), candidates.end());
+
+    casting.swap(kept);
+}
+
 // No more dynamic_cast<StaticMesh*> - anything that doesn't cast a detail shadow reports GetShadowColorMult()==vec3(1) and gets filtered below.
 void Renderer::DrawDetailShadows(const std::vector<IDrawCommand*>& allVisibleCommands)
 {
-    struct ShadowCandidate
-    {
-        IDrawCommand* command;
-        vec3          shadowColor;
-        BoundingBox   bounds;
-    };
-
     std::vector<ShadowCandidate> candidates;
     candidates.reserve(allVisibleCommands.size());
 
@@ -255,39 +301,66 @@ void Renderer::DrawDetailShadows(const std::vector<IDrawCommand*>& allVisibleCom
         candidates.push_back({ cmd, shadowColor, cmd->WorldBounds });
     }
 
-    std::vector<bool> used(candidates.size(), false);
+    if (DetailShadowMaxDistance > 0.0f || DetailShadowMaxCount > 0)
+        ApplyDetailShadowBudget(candidates, DetailShadowMaxDistance, DetailShadowMaxCount, detailShadowCasters);
 
-    for (size_t i = 0; i < candidates.size(); ++i)
+    // A group is a connected set of candidates, linked when two are color-similar and their bounds touch. Sweeping the candidates
+    // sorted by bounds.Min.x only tests pairs that overlap on x, and a union-find merges the links, instead of testing every pair.
+    const size_t count = candidates.size();
+
+    std::vector<size_t> byMinX(count);
+    std::iota(byMinX.begin(), byMinX.end(), size_t(0));
+    std::sort(byMinX.begin(), byMinX.end(), [&](size_t a, size_t b) { return candidates[a].bounds.Min.x < candidates[b].bounds.Min.x; });
+
+    std::vector<size_t> parent(count);
+    std::iota(parent.begin(), parent.end(), size_t(0));
+
+    auto findRoot = [&](size_t i)
     {
-        if (used[i]) continue;
-
-        std::vector<size_t> group{ i };
-        used[i] = true;
-
-        // Greedily pull in any remaining candidate that's color-similar to,
-        // and bounds-touching, anything already in the group.
-        bool grew = true;
-        while (grew)
+        while (parent[i] != i)
         {
-            grew = false;
-            for (size_t j = 0; j < candidates.size(); ++j)
-            {
-                if (used[j]) continue;
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        return i;
+    };
 
-                for (size_t gi : group)
-                {
-                    if (ShadowColorsSimilar(candidates[gi].shadowColor, candidates[j].shadowColor) &&
-                        candidates[gi].bounds.Intersects(candidates[j].bounds))
-                    {
-                        group.push_back(j);
-                        used[j] = true;
-                        grew = true;
-                        break;
-                    }
-                }
+    for (size_t a = 0; a < count; ++a)
+    {
+        const ShadowCandidate& first = candidates[byMinX[a]];
+
+        for (size_t b = a + 1; b < count && candidates[byMinX[b]].bounds.Min.x <= first.bounds.Max.x; ++b)
+        {
+            const ShadowCandidate& second = candidates[byMinX[b]];
+
+            if (ShadowColorsSimilar(first.shadowColor, second.shadowColor) && first.bounds.Intersects(second.bounds))
+            {
+                const size_t rootA = findRoot(byMinX[a]);
+                const size_t rootB = findRoot(byMinX[b]);
+                parent[rootA] = rootB;
             }
         }
+    }
 
+    // Groups in order of their lowest candidate index, members in index order.
+    std::vector<std::vector<size_t>> groups;
+    std::vector<size_t> groupOfRoot(count, count);
+
+    for (size_t i = 0; i < count; ++i)
+    {
+        size_t& groupIndex = groupOfRoot[findRoot(i)];
+
+        if (groupIndex == count)
+        {
+            groupIndex = groups.size();
+            groups.emplace_back();
+        }
+
+        groups[groupIndex].push_back(i);
+    }
+
+    for (const std::vector<size_t>& group : groups)
+    {
         // Render the whole group as a single stencil-fill / darken / clear cycle.
         auto savedState = BgfxStateManager::GetState();
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "NpcLookAround.h"
 #include "NpcSkill.h"
 
 // Looks for a hostile that is out of sight (NPC_AI_DESIGN.md §11.4, §11.5, §12). The roles of a search situation say
@@ -27,6 +28,7 @@ private:
 	NpcRole role = NpcRole::None;   // what it is doing now (for the panel and the checker's look)
 	double standingSince = -1.0;    // since when it has been at its destination
 	bool reported = false;          // the checker has told the situation it looked
+	NpcLookAround look;             // the look-around at the stop, and the glances on the way
 
 	void Reset();
 };

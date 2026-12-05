@@ -30,11 +30,12 @@ enum class NpcWeaponState
 	Sword    // the blade drawn (sword_idle, sword_walk)
 };
 
-// Where the body points.
+// What the body turns to (§9.2).
 enum class BodyFacing
 {
-	Path,    // the way it walks; standing still keeps the last facing
-	Point    // keeps `facingPoint` in front, turning at the body's turn rate
+	Movement,
+	Entity,
+	Position
 };
 
 struct BodyIntent
@@ -46,9 +47,36 @@ struct BodyIntent
 	NpcGait gait = NpcGait::Walk;
 	float speed = 0.0f;                  // m/s; 0 = the gait's pace from the profile
 
-	// Facing and gaze
-	BodyFacing facing = BodyFacing::Path;
+	// Straight along a flat direction at the gait's pace, with no path (a crowd that follows a flow field); wins over `move`.
+	bool steer = false;
+	vec3 steerDirection = vec3();
+
+	// Facing (§9.2): the skill chooses one of three, and the body turns to it at its one turn rate.
+	//   Movement: the way the body moves (standing still keeps the last facing). The default.
+	//   Entity:   the entity `facingEntity`, only while the NPC sees it: NpcBody never reads the entity, Npc turns the id into the place its Mind holds
+	//             and falls back to Movement when the Mind does not see it.
+	//   Position: a fixed point `facingPoint`, only where facing a place is the point of the action.
+	BodyFacing facing = BodyFacing::Movement;
+	std::string facingEntity;
 	vec3 facingPoint = vec3();
+
+	void FaceEntity(const std::string& id)
+	{
+		facing = BodyFacing::Entity;
+		facingEntity = id;
+	}
+
+	void FacePosition(const vec3& point)
+	{
+		facing = BodyFacing::Position;
+		facingPoint = point;
+	}
+
+	// A throw is due (wind-up and release): the gaze and the body stay on the facing, as they do while the gun is Aimed.
+	bool throwing = false;
+
+	// Gaze: where the head looks, and whether a noticed stimulus may take it for a moment. While the gun is Aimed (or a throw is due) the head
+	// is on what the body faces and neither of these counts.
 	bool hasGaze = false;                // otherwise the head looks where the body faces
 	vec3 gazePoint = vec3();
 	bool glanceAllowed = true;           // a noticed stimulus may take the gaze for a moment (§9.2)
@@ -83,9 +111,6 @@ public:
 		melee.Setup(newProfile);
 	}
 
-	// Call once the mesh stands in the world.
-	void Start();
-
 	// The head turns to a noticed point for the profile's glance time.
 	void Glance(const vec3& point, double now);
 
@@ -101,14 +126,34 @@ public:
 	vec3 GazeDirection() const;
 	vec3 EyePosition() const;
 
-	// NpcBase's facing hook: true while the body keeps facing a point; `lookVector` is the way.
-	bool FacingLock(vec3& lookVector) const;
+	// Asked by NpcBase once a frame: where the body faces after this frame's turn toward what the skill chose (Movement, or a point).
+	// `moveDirection` is the flat way the NPC is going (zero when it is not). The turn is at the body's turn rate and is the only smoothing
+	// the facing gets.
+	vec3 Facing(const vec3& moveDirection, float dt) const;
 
 	// The last destination was reached (never true in the first frames after a new destination).
 	bool Arrived() const { return moving && settleFrames == 0 && reachedNow; }
 	bool IsMoving() const { return moving; }
 
 	bool Glancing(double now) const { return now < glanceUntil; }
+
+	// The point the head aims at this frame (a glance, or the intent's gaze); false when it looks where the body faces.
+	bool GazeTargetPoint(vec3& point) const
+	{
+		if (hasGazeTarget == false) return false;
+		point = gazeTarget;
+		return true;
+	}
+
+	// Degrees between where the body faces and `point` (flat), 0 to 180.
+	float FacingError(const vec3& point) const;
+
+	// The body is walking a path or steering this frame.
+	bool Travelling() const { return moving || steering; }
+
+	// A blow, a kick or a dodge is on, or just over (the skill faces what it fights while the body slides or steps, and the slide's momentum
+	// runs out): what the run-facing test leaves alone.
+	bool Committed() const { return committed; }
 
 	NpcWeaponState Weapon() const { return weapon; }
 	bool Scared() const { return scared; }
@@ -122,13 +167,18 @@ private:
 	const NpcProfile* profile = nullptr;
 
 	bool moving = false;
+	bool steering = false;
+	bool committed = false;
+	double committedUntil = 0.0;
 	bool reachedNow = false;
 	int settleFrames = 0;           // path results of the frame a destination was set are not trusted (the tree did the same)
 	vec3 destination = vec3();
 
-	bool facingLocked = false;
-	vec3 facingDirection = vec3(0.0f, 0.0f, 1.0f); // flat; turns at the body's turn rate
-	vec3 lockedLook = vec3();
+	// What the facing rule decided this frame (Apply), turned into a direction by Facing.
+	enum class FacingMode { Keep, Move, Point };
+	FacingMode facingMode = FacingMode::Keep;
+	vec3 facingPoint = vec3();
+	float facingRate = 0.0f;
 
 	float gazeYaw = 0.0f;
 	float gazePitch = 0.0f;
@@ -136,10 +186,9 @@ private:
 	vec3 glancePoint = vec3();
 	double glanceUntil = -1.0;
 
-	// What the head aims at this frame (a glance, else the intent's gaze) and whether it is beyond what the head can reach.
+	// What the head aims at this frame (a glance, else the intent's gaze).
 	bool hasGazeTarget = false;
 	vec3 gazeTarget = vec3();
-	bool gazeBeyondHead = false;
 
 	NpcWeaponState weapon = NpcWeaponState::Holstered;
 
@@ -149,6 +198,6 @@ private:
 
 	float PaceFor(const BodyIntent& intent) const;
 	void ApplyMovement(const BodyIntent& intent);
-	void ApplyFacing(const BodyIntent& intent, float dt);
+	void ApplyFacing(const BodyIntent& intent);
 	void ApplyGaze(const BodyIntent& intent, float dt, double now);
 };

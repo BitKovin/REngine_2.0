@@ -104,6 +104,10 @@ public:
 	vec3 desiredDirection = vec3();
 	vec3 movingDirection = vec3();
 
+	// Walking straight along a flat direction instead of along a navmesh path (a crowd that follows a flow field has no path of its own); zero
+	// when the NPC follows its path. The brain sets it every frame it wants it (NpcBody).
+	vec3 steerDirection = vec3();
+
 	float Height = 1.8f;
 
 	// The task point (Ai/TaskPoint.h) the NPC has, and how the brain stands to it (NPC_AI_DESIGN.md 25.12): the routine skill has the body
@@ -119,8 +123,6 @@ public:
 	TaskState taskState;
 	EntityHandle taskPoint;
 	bool taskArrived = false; // the walk to the point's target is over (the brain says so, the main thread tells the point)
-
-	vec3 desiredLookVector = vec3(1);
 
 	PathFollowQuery pathFollow;
 
@@ -167,6 +169,7 @@ public:
 	void LateUpdate();
 
 	void UpdateDoorUpdate();
+	void OpenDoorsAlong(const std::vector<vec3>& path);
 
 	vec3 GetControllerVelocity() const { return controller ? controller->GetVelocity() : vec3(0); }
 	bool IsCrouched() const { return controller && controller->isCrouched; }
@@ -178,6 +181,9 @@ public:
 
 	// Where a bullet leaves the gun.
 	vec3 MuzzlePosition() const { return weaponMesh->Position; }
+
+	// How high the muzzle is over the floor the NPC stands on.
+	float MuzzleHeight() const { return weaponMesh->Position.y - (Position.y - controller->height * 0.5f); }
 
 	// Fires one bullet at aimPoint with the fire animation.
 	void FireShot(const vec3& aimPoint, float damage, float speed);
@@ -216,6 +222,9 @@ public:
 	// Whether the NPC is on duty: alive, awake and itself (not possessed or mesmerized). Off duty it holds no task point.
 	virtual bool CanAct() const = 0;
 
+	// In a fight: what blows and shots test against is posed every frame, on screen or not.
+	virtual bool InFight() const = 0;
+
 protected:
 
 	void UpdateAnimations(bool forceFullUpdate = false);
@@ -225,8 +234,8 @@ protected:
 	// Perception, decisions and the orders for this frame's movement (runs while alive).
 	virtual void UpdateBrain() = 0;
 
-	// Whether the body keeps facing a point instead of its walking direction; `lockLookVector` is the way.
-	virtual bool ComputeFacingLock(vec3& lockLookVector) = 0;
+	// Where the body faces after this frame's turn; `moveDirection` is the flat way it goes (zero when it stands). The brain's one facing rule.
+	virtual vec3 ComputeFacing(const vec3& moveDirection, float dt) = 0;
 
 	// The animator's weapon and scared flags (and the gaze), set before the pose is built.
 	virtual void UpdateWeaponPosture() = 0;

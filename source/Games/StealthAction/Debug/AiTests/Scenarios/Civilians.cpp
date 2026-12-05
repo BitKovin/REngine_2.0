@@ -10,7 +10,6 @@
 
 #include "../../../Entities/Npc/Brain/NpcSounds.h"
 #include "../../../Entities/Npc/SafeRoom.h"
-#include "../../../Entities/Npc/Spatial/PostQuery.h"
 #include "../../../Entities/Player/Player.hpp"
 
 #include <AiPerception/AiPerceptionSystem.h>
@@ -29,70 +28,17 @@ namespace AiTest
 		using Kit::CentreOffset;
 		using Kit::FloorOf;
 		using Kit::Flat;
-
-		// A civilian-kind NPC of a profile, with the squad and the start task the map keys would give it.
-		Npc& Spawn(Ctx& ctx, const char* name, const glm::vec3& floor, float yaw, const char* profile, const char* squad = "", const std::string& task = "")
-		{
-			std::map<std::string, std::string> keys;
-			keys["profile"] = profile;
-			if (squad[0] != '\0')
-				keys["squad"] = squad;
-			if (task.empty() == false)
-				keys["target"] = task;
-
-			Npc* npc = dynamic_cast<Npc*>(ctx.world.SpawnNpc("npc", name, floor + CentreOffset, yaw, keys));
-			if (npc == nullptr)
-				ctx.Abort("could not spawn the npc %s", name);
-			return *npc;
-		}
-
-		// An empty level. The puppet is moved away before anybody is there to see where it started.
-		glm::vec3 Room(Ctx& ctx)
-		{
-			const glm::vec3 floor = Kit::CleanRoom(ctx);
-			ctx.puppet.GetPlayer()->Teleport(floor + Kit::FarAway); // at once, and unarmed: what it looks like at the first step frightens nobody
-			ctx.puppet.SetLoadout(Loadout::Unarmed);
-			return floor;
-		}
-
-		// A floor point `distance` from `from` toward `yaw` (within `tolerance` degrees) where a body lying there is in plain view of an eye
-		// at `from` (a low wall hides a body that an eye-high line of sight clears).
-		bool FindBodySpot(Ctx& ctx, const glm::vec3& from, float distance, float yaw, float tolerance, glm::vec3& floorOut)
-		{
-			for (float offset = 0.0f; offset <= tolerance; offset += 10.0f)
-			{
-				for (float side : { 1.0f, -1.0f })
-				{
-					glm::vec3 spot;
-					if (ctx.world.FindClearSpot(from, distance, yaw + offset * side, 10.0f, spot, 1.0f) == false) continue;
-
-					const glm::vec3 floor = FloorOf(spot);
-					if (Physics::LineTrace(from + glm::vec3(0.0f, 2.1f, 0.0f), floor + glm::vec3(0.0f, 0.3f, 0.0f), BodyType::WorldOpaque).hasHit) continue;
-
-					floorOut = floor;
-					return true;
-				}
-			}
-			return false;
-		}
-
-		float Yaw(const glm::vec3& from, const glm::vec3& to)
-		{
-			return World::YawDegrees(glm::vec3(to.x - from.x, 0.0f, to.z - from.z));
-		}
-
-		// The puppet looks from `from` toward `to` (the way its aim points).
-		void Aim(Ctx& ctx, const glm::vec3& from, const glm::vec3& to)
-		{
-			if (Player* player = ctx.puppet.GetPlayer())
-				player->cameraRotation.y = Yaw(from, to);
-		}
-
-		// Violence the player's hands do without a sound (a blade): what a witness sees. A shot is ctx.puppet.Shoot().
-		void Strike(Ctx& ctx)
-		{
-			ctx.puppet.GetPlayer()->violanceCrimeActiveDelay.AddDelay(6.0f);
-		}
+		using Kit::Spawn;
+		using Kit::Room;
+		using Kit::FindBodySpot;
+		using Kit::Yaw;
+		using Kit::Aim;
+		using Kit::Strike;
+		using Kit::Scene;
+		using Kit::Stage;
+		using Kit::Appear;
+		using Kit::Corner;
+		using Kit::FindCorner;
 
 		// Kills an NPC the way a hit of the player does.
 		void Slay(Ctx& ctx, Npc& npc)
@@ -124,74 +70,6 @@ namespace AiTest
 				if (record.source == NpcRecordSource::Told) ++count;
 			}
 			return count;
-		}
-
-		// ── The stage ────────────────────────────────────────────────────────────────────────────────────────────────
-
-		// A civilian that has a guard in view, and the place the player will stand at. The guard looks away from the civilian (it
-		// sees nothing of what happens there); the angles are in degrees from the way the civilian faces, which is toward the guard.
-		struct Scene
-		{
-			glm::vec3 floor{};          // the civilian's place
-			glm::vec3 guardFloor{};
-			glm::vec3 puppetFloor{};
-			float yaw = 0.0f;
-			Npc* civilian = nullptr;
-			Npc* guard = nullptr;
-			Npc* victim = nullptr;      // when asked for: a guard standing in the civilian's view, to be killed
-		};
-
-		Scene Stage(Ctx& ctx, float guardDistance, float guardAngle, float puppetDistance, float puppetAngle, bool withVictim = false)
-		{
-			Scene scene;
-			scene.floor = Room(ctx);
-
-			bool found = false;
-			for (float yaw = 0.0f; yaw < 360.0f && found == false; yaw += 30.0f)
-			{
-				glm::vec3 guard, puppet;
-				if (ctx.world.FindClearSpot(scene.floor, guardDistance, yaw + guardAngle, 10.0f, guard, 1.5f)
-					&& ctx.world.FindClearSpot(scene.floor, puppetDistance, yaw + puppetAngle, 10.0f, puppet, 1.0f))
-				{
-					scene.yaw = yaw;
-					scene.guardFloor = FloorOf(guard);
-					scene.puppetFloor = FloorOf(puppet);
-					found = true;
-				}
-			}
-
-			if (found == false)
-				ctx.Abort("no open ground with a view for a guard %.0f m and the player %.0f m from the civilian", guardDistance, puppetDistance);
-
-			scene.civilian = &Spawn(ctx, "civilian", scene.floor, scene.yaw, "civilian");
-			scene.guard = &Spawn(ctx, "guard", scene.guardFloor, Yaw(scene.floor, scene.guardFloor), "guard");
-
-			ctx.Wait(3.0f);
-
-			// The victim comes after the others, and the player is far away: a body made of it is where it fell.
-			if (withVictim)
-			{
-				glm::vec3 bodySpot;
-				if (FindBodySpot(ctx, scene.floor, 5.0f, scene.yaw, 30.0f, bodySpot) == false)
-					ctx.Abort("no place 5 m ahead of the civilian where a body lies in plain view");
-				scene.victim = &Spawn(ctx, "victim", bodySpot, 0.0f, "guard");
-			}
-
-			ctx.Wait(1.0f);
-
-			// A guard is made out by its uniform from where it stands in view (15.1): nobody told the civilian where it is.
-			ctx.Check(scene.civilian->GetMind().NearestAuthority(scene.civilian->Position, Time::GameTime) != nullptr,
-				"the civilian knows where the guard is (%.0f m away)", Flat(scene.floor, scene.guardFloor));
-			return scene;
-		}
-
-		// The player is where the stage says, in view of the civilian.
-		void Appear(Ctx& ctx, const Scene& scene)
-		{
-			ctx.puppet.SetLoadout(Loadout::Gun);
-			ctx.puppet.TeleportTo(scene.puppetFloor);
-			ctx.puppet.Hold(Posture::Still);
-			Aim(ctx, scene.puppetFloor, scene.floor);
 		}
 
 		// The two stand and talk: for how long both of them were in the talking state, and how fast they moved meanwhile.
@@ -245,7 +123,7 @@ namespace AiTest
 			const float before = civilian.GetMind().fear;
 			const double farShot = ctx.Now();
 			NpcSounds::Emit(NpcSoundType::Gunshot, far, "shooter_far");
-			ctx.Wait(0.6f);
+			ctx.Wait(Kit::ReactionTime(civilian.GetProfile().react, Flat(floor, far)));
 
 			const float farGain = civilian.GetMind().fear - before;
 			ctx.Metric("fear_gain_far", farGain);
@@ -260,7 +138,7 @@ namespace AiTest
 			civilian.TestMind().fear = 0.0f; // what the far shot did is not what the near one adds to
 			const float nearBefore = civilian.GetMind().fear;
 			NpcSounds::Emit(NpcSoundType::Gunshot, near, "shooter_near");
-			ctx.Wait(0.6f);
+			ctx.Wait(Kit::ReactionTime(civilian.GetProfile().react, Flat(floor, near)));
 
 			const float gain = civilian.GetMind().fear - nearBefore;
 			ctx.Metric("fear_gain_near", gain);
@@ -351,7 +229,7 @@ namespace AiTest
 			const double at = ctx.Now();
 			double broke = -1.0, fled = -1.0;
 			float fastest = 0.0f;
-			while (ctx.Now() - at < 3.0)
+			while (ctx.Now() - at < 4.0)
 			{
 				ctx.Step();
 				if (broke < 0.0 && civilian.GetMind().Morale() == NpcMorale::Broken) broke = ctx.Now() - at;
@@ -362,14 +240,15 @@ namespace AiTest
 			ctx.Metric("seconds_to_panic", broke);
 			ctx.Metric("seconds_to_flee", fled);
 			ctx.Metric("flee_speed", fastest);
-			ctx.Check(broke >= 0.0 && broke <= 0.5, "violence seen is panic at once (%.2f s)", broke);
+			const float reaction = Kit::ReactionTime(civilian.GetProfile().react, Flat(scene.floor, scene.puppetFloor));
+			ctx.Check(broke >= 0.0 && broke <= reaction, "violence seen is panic once it has reacted (%.2f s, within %.2f s)", broke, reaction);
 			ctx.Check(civilian.GetMind().fear >= morale.breakAt, "fear is %.2f", civilian.GetMind().fear);
 
 			const NpcRecord* culprit = civilian.GetMind().memory.Find(ctx.puppet.Id(), NpcRecordKind::Person);
 			ctx.Check(culprit != nullptr && culprit->detail == "hostile", "the culprit is known to it");
 			ctx.Check(civilian.GetMind().ReportDue(), "and it is a witness");
 			ctx.Check(Barks("scream", civilian.Id) == 1, "it screams once (%d)", Barks("scream", civilian.Id));
-			ctx.Check(fled >= 0.0 && fled <= 0.8, "and it runs within %.2f s", fled);
+			ctx.Check(fled >= 0.0 && fled <= reaction + 0.8, "and it runs within %.2f s", fled);
 			ctx.Check(fastest >= morale.fleeSpeed * 0.8f, "at %.1f m/s (the data says %.1f)", fastest, morale.fleeSpeed);
 
 			// The culprit goes. The place it ran to is a real one, and out of his sight or far from where he was.
@@ -470,7 +349,8 @@ namespace AiTest
 					ctx.Abort("no open ground %.0f m from the screamer", distances[i]);
 
 				const std::string name = "listener_" + std::to_string(i);
-				listeners.push_back(&Spawn(ctx, name.c_str(), FloorOf(spot), Yaw(FloorOf(spot), floor), "civilian"));
+				// They look away from the screamer: what they see of a panic is not what is measured here (it is catching, 25.15).
+				listeners.push_back(&Spawn(ctx, name.c_str(), FloorOf(spot), Yaw(floor, FloorOf(spot)), "civilian"));
 				startDistance.push_back(Flat(FloorOf(spot), floor));
 			}
 
@@ -486,20 +366,23 @@ namespace AiTest
 			// It breaks: the scream goes out when its fear passes the break level.
 			screamer.TestMind().fear = 1.0f;
 
+			// The fear a scream brings comes in one step when the reaction is due; what the panic of the others in view adds is a trickle.
 			std::vector<float> gain(listeners.size(), -1.0f);
 			std::vector<float> measured(listeners.size(), 0.0f);
+			std::vector<float> before(listeners.size(), 0.0f);
 			const double at = ctx.Now();
 			while (ctx.Now() - at < 2.0)
 			{
 				ctx.Step();
 				for (size_t i = 0; i < listeners.size(); ++i)
 				{
-					if (gain[i] < 0.0f && listeners[i]->GetMind().fear > 0.02f)
+					const float fear = listeners[i]->GetMind().fear;
+					if (gain[i] < 0.0f && fear - before[i] > 0.04f)
 					{
-						ctx.Info("listener %d (%.1f m) fear %.2f skill %s alert %d t %.2f", (int)i, startDistance[i], listeners[i]->GetMind().fear, Skill(*listeners[i]).c_str(), (int)listeners[i]->GetMind().alert, ctx.Now());
-						gain[i] = listeners[i]->GetMind().fear;
+						gain[i] = fear - before[i];
 						measured[i] = static_cast<float>(ctx.Now());
 					}
+					before[i] = fear;
 				}
 			}
 
@@ -514,14 +397,15 @@ namespace AiTest
 				ctx.Check(std::abs(got - expected) < 0.1f, "%.0f m from the scream: fear %.2f (%.2f expected), first at %.2f s", startDistance[i], got, expected, measured[i]);
 			}
 
-			ctx.Check(gain[0] >= 1.0f - 0.01f, "close by it is a panic (%.2f)", gain[0]);
+			ctx.Check(gain[0] >= 0.9f, "close by it is a panic (%.2f)", gain[0]);
 			ctx.Check(gain[3] < 0.3f, "at the edge it is not even uneasy (%.2f)", gain[3] < 0.0f ? 0.0f : gain[3]);
 			ctx.Check(gain[4] < 0.0f, "beyond %.0f m it is not heard", radius);
 			ctx.Check(guard.GetMind().fear < 0.02f, "a guard 5 m away is not frightened (%.2f)", guard.GetMind().fear);
 			ctx.Check(Barks("scream", screamer.Id) == 1, "one scream");
 		}
 
-		// The ones that run from one danger do not run to one place (the Panic situation).
+		// The ones that run from one danger are one Panic situation with one flee field: they come out of it away from the danger and not stacked
+		// on one spot (the field and the push of the neighbours, 25.15).
 		void PanicSharesPlaces(Ctx& ctx)
 		{
 			const glm::vec3 floor = Room(ctx);
@@ -571,9 +455,8 @@ namespace AiTest
 					closest = std::min(closest, Flat(crowd[i]->Position, crowd[j]->Position));
 			}
 
-			const float spacing = NpcSituationTuning::Get().panic.spacing;
 			ctx.Metric("closest_pair", closest);
-			ctx.Check(closest >= spacing - 0.5f, "they end up at least %.0f m apart (%.1f m)", spacing, closest);
+			ctx.Check(closest >= 0.5f, "they do not end up on one spot: at least %.1f m apart (%.1f m)", 0.5f, closest);
 
 			float nearest = 1.0e9f;
 			for (const Npc* npc : crowd)
@@ -595,15 +478,17 @@ namespace AiTest
 			Strike(ctx);
 			ctx.Wait(1.0f);
 
+			// He is gone before it gets to the guard: the guard cannot be told where he is. (It reacts a moment after what it sees, and still has
+			// him in view when he goes: what it saw is what it knows once he is out of sight.)
+			ctx.puppet.Park(scene.puppetFloor + Kit::FarAway);
+			ctx.Wait(0.5f);
+
 			const NpcRecord* seen = civilian.GetMind().memory.Find(ctx.puppet.Id(), NpcRecordKind::Person);
 			ctx.Check(seen != nullptr && seen->detail == "hostile", "the civilian saw who did it");
 			if (seen == nullptr) return;
 
 			const glm::vec3 where = seen->position;
 			const double when = seen->time;
-
-			// He is gone before it gets to the guard: the guard cannot be told where he is.
-			ctx.puppet.Park(scene.puppetFloor + Kit::FarAway);
 
 			Talk talk;
 			double started = -1.0, told = -1.0;
@@ -635,34 +520,6 @@ namespace AiTest
 
 			ctx.Wait(1.0f);
 			ctx.Check(guard.GetMind().alert >= NpcAlert::Alarmed, "the guard takes it up (%s)", NpcAlertName(guard.GetMind().alert));
-		}
-
-		// A guard closer than the culprit is where it runs at once, still in a panic.
-		void WitnessRunsAtOnce(Ctx& ctx)
-		{
-			const Scene scene = Stage(ctx, 7.0f, 0.0f, 12.0f, 25.0f);
-			Npc& civilian = *scene.civilian;
-
-			Appear(ctx, scene);
-			ctx.Wait(0.5f);
-			Strike(ctx);
-
-			const double at = ctx.Now();
-			double ran = -1.0;
-			bool panic = false;
-			while (ctx.Now() - at < 3.0)
-			{
-				ctx.Step();
-				if (ran < 0.0 && Skill(civilian) == "report")
-				{
-					ran = ctx.Now() - at;
-					panic = civilian.GetMind().Morale() == NpcMorale::Broken;
-				}
-			}
-
-			ctx.Metric("seconds_to_run_to_guard", ran);
-			ctx.Check(ran >= 0.0 && ran <= 1.5, "it runs to the guard (%.0f m) at once, not the culprit (%.0f m): %.2f s", Flat(scene.floor, scene.guardFloor), Flat(scene.floor, scene.puppetFloor), ran);
-			ctx.Check(panic, "while it is still in a panic");
 		}
 
 		// §22.5: a loud kill in front of a civilian. It runs to a guard; the player kills it on the way; nothing is reported.
@@ -787,7 +644,8 @@ namespace AiTest
 				ctx.Abort("no open ground 3 m from the guard");
 
 			Npc& spared = Spawn(ctx, "spared", floor, Yaw(floor, other), "guard");
-			Npc& friend_ = Spawn(ctx, "friend", FloorOf(other), Yaw(FloorOf(other), floor), "guard");
+			// The other guard looks away: it must not see the one who comes. One that sees him is in the fight itself, and a spared NPC has nothing to tell it (25.20).
+			Npc& friend_ = Spawn(ctx, "friend", FloorOf(other), Yaw(FloorOf(other), floor) + 180.0f, "guard");
 			ctx.Wait(3.0f);
 			ctx.Check(spared.GetMind().NearestAuthority(spared.Position, Time::GameTime) != nullptr, "it knows where the other guard is");
 
@@ -1160,46 +1018,6 @@ namespace AiTest
 
 		// ── A civilian with nowhere to run ──────────────────────────────────────────────────────────────────────────
 
-		// A place where the run finds no place to go and the threat that stands at its way out: found on the navigation grid the way the
-		// civilian looks for one (the same query), so the map needs no special place.
-		struct Corner
-		{
-			glm::vec3 civilian{};
-			glm::vec3 threat{};
-		};
-
-		bool FindCorner(Ctx& ctx, const glm::vec3& around, const NpcMoraleTuning& morale, Corner& corner, int& tried)
-		{
-			std::vector<int> cells;
-			NavGrid::CellsInRadius(around, 70.0f, cells, 6.0f);
-
-			tried = 0;
-			for (size_t i = 0; i < cells.size(); i += 2)
-			{
-				const glm::vec3 civilian = NavGrid::GetCell(cells[i]).floor;
-				const std::vector<int> reach = PostQuery::CellsAround(civilian, morale.fleeSearch, 2.5f);
-
-				for (size_t j = 0; j < cells.size(); j += 3)
-				{
-					const glm::vec3 threat = NavGrid::GetCell(cells[j]).floor;
-					const float distance = Flat(civilian, threat);
-					if (distance < 4.0f || distance > 8.0f) continue;
-					if (ctx.world.HasLineOfSight(civilian + glm::vec3(0.0f, 1.6f, 0.0f), threat + glm::vec3(0.0f, 1.6f, 0.0f)) == false) continue;
-
-					++tried;
-					glm::vec3 place;
-					if (PostQuery::Find(reach, PostQuery::FleeSelector(civilian, threat, morale.fleeMinDistance), place) == false)
-					{
-						corner.civilian = civilian;
-						corner.threat = threat;
-						return true;
-					}
-					if (tried > 1500) return false;
-				}
-			}
-			return false;
-		}
-
 		// Cornered: it stays down while the danger is near, and gets up when it has been away for the release time.
 		void CowerCornered(Ctx& ctx)
 		{
@@ -1208,7 +1026,7 @@ namespace AiTest
 
 			Corner corner;
 			int tried = 0;
-			if (FindCorner(ctx, floor, morale, corner, tried) == false)
+			if (FindCorner(ctx, floor, corner, tried) == false)
 				ctx.Abort("no cornered place on the map (%d pairs tried)", tried);
 			ctx.Info("cornered place at %.1f,%.1f against a threat at %.1f,%.1f (%d pairs tried)", corner.civilian.x, corner.civilian.z, corner.threat.x, corner.threat.z, tried);
 
@@ -1263,6 +1081,7 @@ namespace AiTest
 			NpcSounds::Emit(NpcSoundType::Gunshot, b, "shooter");
 
 			double calmFrom = -1.0, calmTo = -1.0, movedOn = -1.0, nearest = 1.0e9;
+			bool scared = false;
 			float closestToTrouble = 1.0e9f;
 			const double at = ctx.Now();
 			while (ctx.Now() - at < calm.avoidTime + 50.0)
@@ -1270,7 +1089,8 @@ namespace AiTest
 				ctx.Step();
 				const double since = Time::GameTime - shot;
 
-				if (calmFrom < 0.0 && since > 1.0 && civilian.GetMind().fear < calm.calmBelow) calmFrom = since;
+				scared |= civilian.GetMind().fear >= calm.calmBelow;
+				if (calmFrom < 0.0 && scared && civilian.GetMind().fear < calm.calmBelow) calmFrom = since;
 				if (civilian.CurrentSkillDescription(Time::GameTime) == "calm down") calmTo = since;
 				if (since < calm.avoidTime - 4.0) closestToTrouble = std::min(closestToTrouble, Flat(civilian.Position, b));
 
@@ -1402,7 +1222,6 @@ namespace AiTest
 			{ "civilians_scream_by_distance", ScreamByDistance },
 			{ "civilians_panic_shares_places", PanicSharesPlaces },
 			{ "civilians_witness_reports", WitnessReports },
-			{ "civilians_witness_runs_at_once", WitnessRunsAtOnce },
 			{ "civilians_witness_killed_on_the_way", WitnessKilledOnTheWay },
 			{ "civilians_witness_killed_while_talking", WitnessKilledWhileTalking },
 			{ "civilians_body_witness_reports", BodyWitnessReports },

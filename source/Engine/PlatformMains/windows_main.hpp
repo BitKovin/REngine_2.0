@@ -64,6 +64,8 @@ void InitImGui() {
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+    if (g_Headless)
+        io.IniFilename = nullptr;   // an automated run must not rewrite the user's window layout
     if (kImGuiMultiViewport) {
         io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
         // io.ConfigViewportsNoTaskBarIcon = true;            // optional: no task bar button per floating window

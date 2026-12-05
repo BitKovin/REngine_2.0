@@ -10,7 +10,11 @@
 #include <LoadingScreen/LoadingScreenSystem.h>
 #include "UI/LoadingScreen/UiDefaultLoadingScreen.h"
 #include <EngineMain.h>
+#include <FileSystem/FileSystem.h>
+#include <Helpers/StringHelper.h>
+#include <Logger.hpp>
 #include "Debug/AiTests/AiTest.h"
+#include "Debug/AiTests/PerfCrowd.h"
 
 #include <UI/Kit/KitPages.h>
 #include <UI/Kit/Settings/InputIconLibrary.h>
@@ -38,6 +42,24 @@
 #include <Network/RelayTransport.h>
 
 std::unique_ptr<INetworkTransport> transport;
+
+// GameData/render.json holds this game's values for the engine's render settings; a missing file or key leaves the engine default.
+static void ApplyRenderSettings()
+{
+    const nlohmann::json settings = nlohmann::json::parse(FileSystemEngine::ReadFile("GameData/render.json"), nullptr, false);
+
+    if (settings.is_discarded())
+    {
+        Logger::Error("GameData/render.json is missing or not valid JSON");
+        return;
+    }
+
+    Renderer* renderer = EngineMain::MainInstance->MainRenderer;
+    const nlohmann::json detailShadows = settings.value("detailShadows", nlohmann::json::object());
+
+    renderer->DetailShadowMaxDistance = detailShadows.value("maxDistance", renderer->DetailShadowMaxDistance);
+    renderer->DetailShadowMaxCount = detailShadows.value("maxCount", renderer->DetailShadowMaxCount);
+}
 
 
 #ifdef __EMSCRIPTEN__
@@ -103,7 +125,7 @@ public:
         // Automated test runs (-ui_test) stay off the network: no connect, no host socket. The manager still runs as a lone server
         // (the player spawns through it) on a transport that has no socket, so nothing is sent or received.
         const bool testRun = EngineMain::MainInstance != nullptr && EngineMain::MainInstance->Arguments.count("ui_test") > 0
-            || EngineMain::MainInstance->Arguments.count("ai_test") > 0;
+            || EngineMain::MainInstance->Arguments.count("ai_test") > 0 || EngineMain::MainInstance->Arguments.count("perf_crowd") > 0;
         
         if (testRun)
         {
@@ -145,6 +167,7 @@ public:
 
 #ifndef DISTRIBUTION
         AiTest::InitFromArguments(); // -ai_test: automated AI scenarios (Debug/AiTests)
+        AiTest::InitPerfCrowdFromArguments(); // -perf_crowd: the crowd benchmark (Debug/AiTests/PerfCrowd.h)
 #endif
 
         NetworkManager::BeginLevelLoad(Level::Current);
@@ -188,6 +211,7 @@ public:
 
         KitSettings::Instance().LoadFromFile();
         KitSettings::Instance().ApplyAll();
+        ApplyRenderSettings();
 
         startedGame = true;
 

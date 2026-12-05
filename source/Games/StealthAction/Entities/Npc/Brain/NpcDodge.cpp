@@ -90,10 +90,8 @@ bool NpcDodge::Update(NpcContext& context, const std::string& subject, bool sees
 		++dodges;
 	}
 
-	// Facing the player all through, like the fight does.
-	intent.facing = BodyFacing::Point;
-	if (const Entity* player = Level::Current->FindEntityWithId(subject))
-		intent.facingPoint = player->Position;
+	// Facing the player (it sees him: it dodges only in view) all through, like the fight does: the step does not turn the body to where it slides.
+	intent.FaceEntity(subject);
 	intent.weapon = NpcWeaponState::Ready;
 	intent.glanceAllowed = false;
 

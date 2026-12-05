@@ -14,7 +14,8 @@ enum class NpcMessageKind : int
 	Shout,   // a call: carries as far as a sound, walls muffle it
 	Report,  // face to face: only the ones standing close
 	Radio,   // the squad: everyone of the sender's faction in reach, walls do not matter
-	Alarm    // a bell: everybody in the area of its alarm point (§17.11)
+	Alarm,   // a bell: everybody in the area of its alarm point (§17.11)
+	Share    // a fight: the friendly fighters in sight of the sender within its share radius take the target over, in Combat and at full detection (§7, §25.20)
 };
 
 inline const char* NpcMessageKindName(NpcMessageKind kind)
@@ -24,6 +25,7 @@ inline const char* NpcMessageKindName(NpcMessageKind kind)
 	case NpcMessageKind::Shout: return "shout";
 	case NpcMessageKind::Report: return "report";
 	case NpcMessageKind::Radio: return "radio";
+	case NpcMessageKind::Share: return "share";
 	default: return "alarm";
 	}
 }
@@ -81,6 +83,7 @@ enum class NpcRole : int
 	Shooter,       // an AccurateShot token: the only kind of shooter that aims to hit (§17.4)
 	Flanker,       // goes round by a route outside the combat vector (§17.7)
 	Approacher,    // pushes forward to a post nearer the target
+	Regainer,      // moves to a post with a view of the last known place of a target that was lost (17.7)
 	MeleeAttacker, // a MeleeAttack token: the one that may swing (17.8)
 	Thrower,       // lobs a stick of dynamite at the place the target hides on or cannot be reached on (17.7)
 	Released,      // has no job in a fight that has lost its target: it goes with the chase (the search situation orders it)
@@ -98,6 +101,7 @@ inline const char* NpcRoleName(NpcRole role)
 	case NpcRole::Backup: return "backup";
 	case NpcRole::Chaser: return "chaser";
 	case NpcRole::Checker: return "checker";
+	case NpcRole::Regainer: return "regainer";
 	case NpcRole::Searcher: return "searcher";
 	case NpcRole::Watcher: return "watcher";
 	case NpcRole::AlarmRunner: return "alarm runner";
@@ -122,6 +126,7 @@ enum class NpcProgress : int
 	ChaseArrived,   // got where the chase led and looked round without finding anything
 	Checked,        // looked at the original spot (or tended the body)
 	Reposition,     // a fighter was hit: its post is no good (combat)
+	Blocked,        // a shot was blocked long enough: another post, then the walk up (the check role, 17.7)
 	Threw           // the thrower let go of its dynamite (combat)
 };
 

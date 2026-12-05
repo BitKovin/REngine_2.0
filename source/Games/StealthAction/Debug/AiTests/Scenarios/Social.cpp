@@ -10,6 +10,8 @@
 #ifndef DISTRIBUTION
 
 #include <AiPerception/AiPerceptionSystem.h>
+#include <MathHelper.hpp>
+#include <Physics.h>
 
 #include <algorithm>
 #include <cmath>
@@ -433,6 +435,8 @@ namespace AiTest
 			int gazeOnTarget = 0;
 			float gazeWorst = 0.0f;
 			float floodError = -1.0f;   // metres between where the chase flood started and what the guards last knew
+			glm::vec3 lastPosition{};
+			bool hasLast = false;
 		};
 
 		void Watch(Ctx& ctx, Npc& guard, const std::string& subject, SearchWatch& watch)
@@ -460,8 +464,13 @@ namespace AiTest
 			watch.searchSkill |= skill == "search";
 			watch.highest = std::max(watch.highest, guard.GetMind().alert);
 
-			// The gaze of a searcher is on the edge of what is not yet known.
-			if (skill == "search")
+			// The gaze of a searcher on the move is on the edge of what is not yet known. At a stop the head (and, past its reach, the body)
+			// goes through the look-around directions instead: social_search_looks_around checks those.
+			const bool moving = watch.hasLast && Kit::Flat(guard.Position, watch.lastPosition) >= 0.01f;
+			watch.lastPosition = guard.Position;
+			watch.hasLast = true;
+
+			if (skill == "search" && moving)
 			{
 				NpcOrder order;
 				std::string orderSubject;
@@ -512,7 +521,7 @@ namespace AiTest
 			ctx.WaitUntil([&] { return ctx.puppet.Moving() == false; }, 5.0f);
 			ctx.puppet.TeleportTo(hidden);
 			ctx.puppet.Hold(Posture::Still);
-			ctx.Wait(0.4f);
+			ctx.Wait(Kit::HideTime());
 			ctx.puppet.Park(hidden + Kit::FarAway);
 
 			const double lostAt = Time::GameTime;
@@ -542,6 +551,76 @@ namespace AiTest
 			const bool home = ctx.WaitUntil([&] { return Kit::Flat(guard.Position, floor) < 1.2f && std::string(guard.CurrentSkillId()) == "routine"; }, 60.0f);
 			ctx.Check(home, "it goes back to its post and its routine (%.1f m off, %s)", Kit::Flat(guard.Position, floor), guard.CurrentSkillId());
 			ctx.Check(NpcDirector::Get()->Situations().empty(), "and no situation is left open");
+		}
+
+		// A search looks around where it stops (NPC_AI_DESIGN.md 12, 19): the head is never turned to a wall at a stop, and over a search it
+		// goes to more than one direction.
+		void SearchLooksAround(Ctx& ctx)
+		{
+			const glm::vec3 floor = Kit::CleanRoom(ctx);
+
+			glm::vec3 seen, hidden;
+			Npc& probe = Kit::SpawnGuard(ctx, "probe", floor, 0.0f);
+			ctx.Wait(1.0f);
+			if (ctx.world.FindEdgeSpot(probe.observer->position, 8.0f, 12.0f, 2.0f, seen, hidden) == false)
+				ctx.Abort("no spot 8 to 12 m from the guard with cover a step away");
+			ctx.world.RemoveNpcs();
+
+			Kit::SpawnTaskPoint(ctx, "post", floor);
+			Npc& guard = Kit::SpawnGuard(ctx, "guard", floor, World::YawDegrees(seen - floor), "post");
+			ctx.Wait(3.0f);
+
+			ctx.puppet.TeleportTo(seen);
+			ctx.puppet.Hold(Posture::Still);
+			const bool identified = ctx.WaitUntil([&] { return guard.GetMind().SeesHostile(); }, 15.0f);
+			ctx.Check(identified, "the guard identifies the armed player in the open");
+			if (identified == false) return;
+
+			ctx.puppet.TeleportTo(hidden);
+			ctx.puppet.Hold(Posture::Still);
+			ctx.Wait(Kit::HideTime());
+			ctx.puppet.Park(hidden + Kit::FarAway);
+
+			const std::string subject = ctx.puppet.Id();
+			glm::vec3 last = guard.Position;
+			int stopped = 0, atWall = 0;
+			std::vector<int> bins(12, 0);
+
+			const double until = ctx.Now() + 60.0;
+			while (ctx.Now() < until && NpcDirector::Get()->FindSituation(SituationKind::Search, subject) == nullptr)
+				ctx.Step();
+
+			while (ctx.Now() < until && NpcDirector::Get()->FindSituation(SituationKind::Search, subject) != nullptr)
+			{
+				ctx.Step();
+
+				const bool still = Kit::Flat(guard.Position, last) < 0.01f;
+				last = guard.Position;
+				if (still == false || std::string(guard.CurrentSkillId()) != "search") continue;
+
+				const glm::vec3 forward = MathHelper::XZ(MathHelper::GetForwardVector(guard.mesh->Rotation));
+				if (glm::length(forward) < 0.01f) continue;
+
+				const glm::vec3 eye = guard.observer->position;
+				const auto hit = Physics::LineTrace(eye, eye + glm::normalize(forward) * 1.8f, BodyType::World);
+
+				++stopped;
+				atWall += hit.hasHit ? 1 : 0;
+
+				float yaw = glm::degrees(std::atan2(forward.x, forward.z));
+				if (yaw < 0.0f) yaw += 360.0f;
+				bins[static_cast<int>(yaw / 30.0f) % 12] = 1;
+			}
+
+			int directions = 0;
+			for (int bin : bins) directions += bin;
+
+			ctx.Metric("stopped_frames", stopped);
+			ctx.Metric("directions_looked_at", directions);
+			ctx.Check(stopped > 30, "the guard stops to search (%d frames standing still in the search)", stopped);
+			// The body turns from one look to the next, so a few frames on the way point at a wall; a look that stays there does not.
+			ctx.Check(atWall * 5 <= stopped, "and at a stop it hardly ever faces a wall (%d of %d frames)", atWall, stopped);
+			ctx.Check(directions >= 3, "it looks in more than one direction over the search (%d of 12 sectors)", directions);
 		}
 
 		// An alarm out of sight: one guard walks to look, then searches the map; wherever it looks, it looks at the edge of what
@@ -581,7 +660,8 @@ namespace AiTest
 
 			const float onTarget = watch.gazeFrames > 0 ? static_cast<float>(watch.gazeOnTarget) / static_cast<float>(watch.gazeFrames) : 0.0f;
 			ctx.Metric("gaze_on_frontier", onTarget);
-			ctx.Check(onTarget >= 0.8f, "its gaze is on the frontier at least 80%% of the time (%.0f%% of %d frames, worst %.0f degrees)", onTarget * 100.0f, watch.gazeFrames, watch.gazeWorst);
+			// The look-around (12.1) turns the head to the open directions at a stop, and the side glances on the way go to the sides: the rest is the frontier.
+			ctx.Check(onTarget >= 0.7f, "its gaze is on the frontier at least 70%% of the time (%.0f%% of %d frames, worst %.0f degrees)", onTarget * 100.0f, watch.gazeFrames, watch.gazeWorst);
 		}
 
 		// While the puppet is out of sight, wherever it really is, the search is built from what the guard knew: its record of the
@@ -699,6 +779,10 @@ namespace AiTest
 
 		scenario.name = "social_lost_target_chase_search";
 		scenario.run = LostTargetChaseSearch;
+		Register(scenario);
+
+		scenario.name = "social_search_looks_around";
+		scenario.run = SearchLooksAround;
 		Register(scenario);
 
 		scenario.name = "social_search_gaze";

@@ -11,6 +11,8 @@
 
 #include <Entities/Player/Weapons/Projectiles/ThrownProjectileBase.h>
 
+#include <RandomHelper.h>
+
 #include <algorithm>
 
 namespace
@@ -26,6 +28,7 @@ namespace
 	const hashed_string TagCarrying("carrying_body");
 	const hashed_string TagClimbing("climbing");
 	const hashed_string TagPossessed("possessed");
+	const hashed_string TagPanicking("panicking");
 
 	float Flat(const vec3& a, const vec3& b)
 	{
@@ -214,7 +217,7 @@ const NpcRecord* NpcMind::Danger(double now) const
 		const bool armed = record.kind == NpcRecordKind::Person && record.detail == "armed" && now - record.lastSeen <= NpcPerceptionTuning::Get().fear.safeAfter;
 
 		const bool dangerous = armed || (record.kind == NpcRecordKind::Body && NpcBodyInfo::StateOfDetail(record.detail) != NpcBodyState::Alive)
-			|| (record.kind == NpcRecordKind::Event && NpcPerceptionTuning::Get().SoundFor(record.detail).concern == "alarm");
+			|| (record.kind == NpcRecordKind::Event && record.detail != "scream" && NpcPerceptionTuning::Get().SoundFor(record.detail).concern == "alarm");
 
 		if (dangerous && (other == nullptr || record.time > other->time))
 			other = &record;
@@ -260,6 +263,22 @@ std::vector<std::string> NpcMind::NewsSubjects(double now) const
 	}
 
 	return subjects;
+}
+
+const NpcRecord* NpcMind::ReportDanger(double now) const
+{
+	const NpcRecord* danger = Danger(now);
+	if (danger != nullptr && danger->kind != NpcRecordKind::Body) return danger;
+
+	const NpcRecord* culprit = nullptr;
+	for (const std::string& subject : NewsSubjects(now))
+	{
+		const NpcRecord* record = memory.Find(subject, NpcRecordKind::Person);
+		if (record != nullptr && (culprit == nullptr || record->lastSeen > culprit->lastSeen))
+			culprit = record;
+	}
+
+	return culprit;
 }
 
 bool NpcMind::HasNews(double now) const
@@ -358,6 +377,22 @@ bool NpcMind::Sees(const std::string& subject) const
 	return false;
 }
 
+bool NpcMind::MakingOut(vec3& point, std::string* subject) const
+{
+	const NpcMeterTuning& tuning = NpcPerceptionTuning::Get().meter;
+
+	for (const NpcMeter& meter : meters)
+	{
+		if (meter.kind != NpcRecordKind::Person || meter.sensed == false || meter.source != NpcRecordSource::Saw) continue;
+		if (meter.value < tuning.notice || meter.value >= tuning.identify || meter.value <= meter.previous) continue;
+
+		point = meter.position;
+		if (subject != nullptr) *subject = meter.subject;
+		return true;
+	}
+	return false;
+}
+
 bool NpcMind::InView(const std::string& subject) const
 {
 	return std::find(inView.begin(), inView.end(), subject) != inView.end();
@@ -381,6 +416,26 @@ double NpcMind::LastSeen(const std::string& subject) const
 {
 	const NpcRecord* record = memory.Find(subject, NpcRecordKind::Person);
 	return record ? record->lastSeen : -1.0e9;
+}
+
+// The record of a target and what the NPC knows of who he really is (a false face, a possessed body, 16.4): what a call or a share carries.
+std::vector<NpcRecord> NpcMind::TargetRecords(const NpcMeter& meter, double now) const
+{
+	std::vector<NpcRecord> records;
+
+	const NpcRecord* seen = memory.Find(meter.subject, NpcRecordKind::Person);
+	if (seen == nullptr) return records;
+	records.push_back(*seen);
+
+	const NpcDirector* director = NpcDirector::Get();
+	const std::string face = director != nullptr ? director->ApparentOf(meter.subject) : meter.subject;
+	for (const std::string& id : { meter.persona, meter.subject, face })
+	{
+		const NpcRecord* identity = memory.Find(id, NpcRecordKind::Identity);
+		if (identity != nullptr && IsNews(*identity, now))
+			records.push_back(*identity);
+	}
+	return records;
 }
 
 // A call: the part of what the sender knew that is about somebody hostile or about a body, to the others as a record they
@@ -522,6 +577,9 @@ void NpcMind::Receive(const NpcMessage& message, double now)
 
 	for (NpcRecord record : message.records)
 	{
+		// What is told about the NPC itself is no news to it (a shout of an enemy names the one who hears it as the hostile).
+		if (record.subject == selfId) continue;
+
 		// Only what is newer than what it knows is news: the same thing told twice changes nothing.
 		const NpcRecord* have = memory.Find(record.subject, record.kind);
 		if (have != nullptr && record.time <= have->time) continue;
@@ -557,7 +615,7 @@ void NpcMind::Receive(const NpcMessage& message, double now)
 	if (message.scream && profile->fear.scream > 0.0f)
 	{
 		const float radius = NpcSituationTuning::Get().messages.shout.radius;
-		fear = std::min(1.0f, fear + profile->fear.scream * std::max(0.0f, 1.0f - Flat(position, message.origin) / radius));
+		React(ReactionKind::Scream, message.origin, message.senderId, profile->fear.scream * std::max(0.0f, 1.0f - Flat(position, message.origin) / radius), now);
 
 		NpcRecord event;
 		event.subject = "scream:" + message.senderId;
@@ -567,6 +625,31 @@ void NpcMind::Receive(const NpcMessage& message, double now)
 		event.source = NpcRecordSource::Heard;
 		event.detail = "scream";
 		memory.Remember(event);
+	}
+}
+
+// A fight that a friend passed on (7, 25.20): the target is taken over as the sender has him, the record as it is (position, velocity, time, source,
+// certainty), and the NPC is in Combat with him at full detection. What the meter held before is not asked about: no progress is shared, only the fight.
+void NpcMind::ReceiveShare(const NpcMessage& message, double now)
+{
+	if (CanFight() == false) return;
+
+	const float identify = NpcPerceptionTuning::Get().meter.identify;
+
+	for (const NpcRecord& record : message.records)
+	{
+		if (record.subject == selfId) continue;
+
+		memory.Remember(record);
+
+		if (record.kind != NpcRecordKind::Person || record.detail != "hostile") continue;
+
+		NpcMeter& meter = MeterOf(record.subject);
+		meter.value = std::max(meter.value, identify);
+		meter.lastStimulus = now;
+
+		AddConcern(NpcConcernType::Threat, record.subject, now);
+		lastHostileTime = now;
 	}
 }
 
@@ -582,7 +665,12 @@ void NpcMind::ProcessInbox(double now)
 	witnessed.swap(inbox.witnessed);
 
 	for (const NpcMessage& message : messages)
-		Receive(message, now);
+	{
+		if (message.kind == NpcMessageKind::Share)
+			ReceiveShare(message, now);
+		else
+			Receive(message, now);
+	}
 
 	// It was looking at the culprit when it did it: the crime is its own sight, and the culprit a hostile (15.4).
 	for (const NpcWitnessed& crime : witnessed)
@@ -595,7 +683,7 @@ void NpcMind::ProcessInbox(double now)
 		}
 
 		RecordCrime(crime.crime, crime.identity, crime.where, now);
-		fear = std::max(fear, profile->fear.violence);
+		FearViolence(crime.culprit, crime.where, now);
 		Escalate(crime.culprit);
 	}
 
@@ -704,6 +792,7 @@ void NpcMind::Update(const Observer& observer, float dt, double now)
 	aimedAt = false;
 	armedSeenBefore = armedSeen;
 	armedSeen = false;
+	panickersSeen = 0;
 	position = observer.position;
 
 	for (NpcMeter& meter : meters)
@@ -733,10 +822,21 @@ void NpcMind::Update(const Observer& observer, float dt, double now)
 	SenseScent(now);
 	SenseTouch(observer, now);
 	HearSounds(observer, now, tuning);
+	TrackKnown(now, tuning);
 	DecayMeters(dt, now, tuning);
+	PinCombat(tuning);
+	ResolveReactions(now);
+
+	// Panic is catching: the ones it sees run frighten it, a little (weaker than what happened, up to the limit of the profile).
+	const NpcReactTuning& react = profile->react;
+	if (panickersSeen > 0 && fear < react.contagionMax)
+		fear = std::min(react.contagionMax, fear + react.contagion * static_cast<float>(panickersSeen) * dt);
 
 	for (NpcMeter& meter : meters)
 		Evaluate(meter, now, tuning);
+
+	UpdateCombatClock(now, tuning);
+	UpdateShare(now);
 
 	meters.erase(std::remove_if(meters.begin(), meters.end(),
 		[](const NpcMeter& meter) { return meter.value <= 0.0f && meter.stimulated == false; }), meters.end());
@@ -1220,7 +1320,7 @@ void NpcMind::SenseStranger(const SightResult& result, NpcMeter& meter, const Ar
 	// It saw who did it: the culprit is known at once.
 	if (rules.violence > 0.0f && target.HasTag(TagViolence) && violenceAllowed == false)
 	{
-		fear = std::max(fear, rules.violence);
+		FearViolence(target.ownerId, target.position, now);
 		meter.value = std::max(meter.value, tuning.meter.identify);
 	}
 
@@ -1325,8 +1425,10 @@ void NpcMind::HearSounds(const Observer& observer, double now, const NpcPercepti
 			AddConcern(NpcConcernType::Alarm, subject, now);
 			Bark(heard.severity == static_cast<int>(NpcSoundType::Gunshot) ? "heard_shot" : "heard_noise");
 
-			if (Flat(where, position) <= profile->fear.alarmRange)
-				fear = std::min(1.0f, fear + profile->fear.alarmSound);
+			// A blast is heard from far, a shot from within the alarm range; what it makes of it is for when the reaction is due (14.1).
+			const bool blast = heard.severity == static_cast<int>(NpcSoundType::Explosion);
+			if (blast ? Flat(where, position) <= profile->react.explosionRange : Flat(where, position) <= profile->fear.alarmRange)
+				React(blast ? ReactionKind::Blast : ReactionKind::Gunshot, where, subject, 0.0f, now);
 
 			continue;
 		}
@@ -1356,6 +1458,100 @@ void NpcMind::HearSounds(const Observer& observer, double now, const NpcPercepti
 			meter.position = where;
 			meter.source = NpcRecordSource::Heard;
 		}
+	}
+}
+
+// The one exception to "only what it perceives" in losing sight of a target (NPC_AI_DESIGN.md 4.1, 17.7): the NPC that saw the target keeps
+// its true place for `knowWindow` seconds after it lost it to view, the moment it took to see where it went. After that the place is frozen
+// in its memory as the last known one. The place is read from the target, and nothing else of it is.
+void NpcMind::TrackKnown(double now, const NpcPerceptionTuning& tuning)
+{
+	const float window = NpcSituationTuning::Get().combat.knowWindow;
+
+	// Only the ones that fight keep it: a witness tells what it saw, not where he went.
+	const auto has = [&](const char* skill) { return std::find(profile->skills.begin(), profile->skills.end(), skill) != profile->skills.end(); };
+	if (has("fight") == false && has("melee") == false) return;
+	if (surrendered || reportDue || morale == NpcMorale::Broken) return; // one that gave up or ran watches no more
+	if (profile->smell > 0.0f) return; // a dog follows the trail, it does not watch him go
+
+	for (NpcMeter& meter : meters)
+	{
+		if (meter.kind != NpcRecordKind::Person || meter.stimulated || meter.value < tuning.meter.identify || now - meter.lastSight > window) continue;
+
+		const std::shared_ptr<ObservationTarget> target = AiPerceptionSystem::GetObserverFromEntityId(meter.subject);
+		if (target == nullptr) continue;
+
+		meter.position = target->SightPoint();
+		meter.source = NpcRecordSource::Saw;
+		meter.stimulated = true;
+	}
+}
+
+bool NpcMind::CanFight() const
+{
+	const auto has = [&](const char* skill) { return std::find(profile->skills.begin(), profile->skills.end(), skill) != profile->skills.end(); };
+	return (has("fight") || has("melee")) && morale != NpcMorale::Broken && surrendered == false;
+}
+
+// In Combat with a subject: the alert is Combat, his meter is full, the NPC knows him to be a hostile and has a threat concern about him (25.20).
+// The clock says since when, for the share.
+void NpcMind::UpdateCombatClock(double now, const NpcPerceptionTuning& tuning)
+{
+	for (NpcMeter& meter : meters)
+	{
+		const bool inCombat = alert == NpcAlert::Combat && meter.kind == NpcRecordKind::Person && meter.value >= tuning.meter.identify && IsHostile(meter.subject)
+			&& std::any_of(concerns.begin(), concerns.end(), [&](const NpcConcern& concern) { return concern.type == NpcConcernType::Threat && concern.subject == meter.subject; });
+
+		if (inCombat == false)
+			meter.combatSince = -1.0;
+		else if (meter.combatSince < 0.0)
+			meter.combatSince = now;
+	}
+}
+
+// A fighter that has been in Combat with a target for more than `share.combatAfter` seconds passes him on: what it knows of him goes out as a message
+// every `share.interval` seconds, and the director gives it to the friendly fighters in sight of it within `share.radius` (NpcDirector::Deliver). Only news
+// that somebody saw lately is passed (the join window of a fight): the ones that pass a fight back and forth do not keep it going once he is gone.
+void NpcMind::UpdateShare(double now)
+{
+	const NpcShareTuning& share = NpcSituationTuning::Get().share;
+	const double window = NpcSituationTuning::Get().combat.joinWindow;
+
+	if (CanFight() == false) return;
+
+	for (NpcMeter& meter : meters)
+	{
+		if (meter.combatSince < 0.0 || now - meter.combatSince <= share.combatAfter || now < meter.shareAt) continue;
+
+		const NpcRecord* record = memory.Find(meter.subject, NpcRecordKind::Person);
+		if (record == nullptr || now - record->lastSeen > window) continue;
+
+		meter.shareAt = now + share.interval;
+
+		NpcMessage message;
+		message.kind = NpcMessageKind::Share;
+		message.records = TargetRecords(meter, now);
+		outbox.messages.push_back(std::move(message));
+	}
+}
+
+// Shared combat is full detection (decision 8, 10.1): an NPC that is after a player in a hunt that is still Combat has identified him, as
+// far as the group's contact goes. Only the meter; what it knows of where he is stays what it saw or was told. The director says who.
+void NpcMind::PinCombat(const NpcPerceptionTuning& tuning)
+{
+	const NpcDirector* director = NpcDirector::Get();
+	if (director == nullptr) return;
+
+	// One who gave up (or was spared and has to tell) is out of the fight: what it knows of him fades like any other's.
+	if (surrendered || reportDue) return;
+
+	std::vector<std::string> subjects;
+	director->CombatSubjectsOf(selfId, subjects);
+
+	for (const std::string& subject : subjects)
+	{
+		NpcMeter& meter = MeterOf(subject);
+		meter.value = std::max(meter.value, tuning.meter.identify);
 	}
 }
 
@@ -1475,20 +1671,10 @@ void NpcMind::Evaluate(NpcMeter& meter, double now, const NpcPerceptionTuning& t
 	// Seeing the hostile for sure: call it out so the others know (a record they are told, not a look at the truth).
 	if (meter.previous < meterTuning.identify && identified)
 	{
-		if (const NpcRecord* seen = memory.Find(meter.subject, NpcRecordKind::Person))
-		{
-			// What it knows of who the hostile really is goes with the call: a false face, a possessed body (16.4).
-			std::vector<NpcRecord> told{ *seen };
-			const NpcDirector* director = NpcDirector::Get();
-			const std::string face = director != nullptr ? director->ApparentOf(meter.subject) : meter.subject;
-			for (const std::string& id : { meter.persona, meter.subject, face })
-			{
-				const NpcRecord* identity = memory.Find(id, NpcRecordKind::Identity);
-				if (identity != nullptr && IsNews(*identity, now))
-					told.push_back(*identity);
-			}
+		// What it knows of who the hostile really is goes with the call: a false face, a possessed body (16.4).
+		std::vector<NpcRecord> told = TargetRecords(meter, now);
+		if (told.empty() == false)
 			Call(std::move(told), now);
-		}
 	}
 
 	if (identified && meter.sensed)
@@ -1534,6 +1720,159 @@ void NpcMind::UpdateAlert(const vec3& where, float dt, double now, const NpcPerc
 		fear = std::max(0.0f, fear - tuning.fear.safetyDecay * dt);
 }
 
+// ── Reaction ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+// An event it will react to: at once for a role with no delay (a guard), else after `delayBase + delayPerMetre x distance + random(delaySpread)`
+// seconds, during which it stands startled and turns to the place (14.1).
+void NpcMind::React(ReactionKind kind, const vec3& origin, const std::string& subject, float amount, double now)
+{
+	const NpcReactTuning& react = profile->react;
+
+	Reaction reaction;
+	reaction.kind = kind;
+	reaction.origin = origin;
+	reaction.subject = subject;
+	reaction.amount = amount;
+
+	const double delay = react.delayBase + react.delayPerMetre * Flat(position, origin) + RandomHelper::RandomFloat() * react.delaySpread;
+	reaction.due = now + delay;
+
+	if (delay <= 0.0)
+	{
+		ApplyReaction(reaction, now);
+		return;
+	}
+
+	if (now >= startledUntil)
+		startlePoint = origin;
+	startledUntil = std::max(startledUntil, reaction.due);
+
+	reactions.push_back(std::move(reaction));
+}
+
+// Violence seen (or told of by a witness) frightens as much as the profile says; once is enough until it has happened.
+void NpcMind::FearViolence(const std::string& culprit, const vec3& where, double now)
+{
+	if (fear >= profile->fear.violence) return;
+
+	for (const Reaction& reaction : reactions)
+	{
+		if (reaction.kind == ReactionKind::Violence) return;
+	}
+
+	React(ReactionKind::Violence, where, culprit, 0.0f, now);
+}
+
+void NpcMind::ResolveReactions(double now)
+{
+	if (reactions.empty()) return;
+
+	std::vector<Reaction> due;
+	for (size_t i = 0; i < reactions.size();)
+	{
+		if (reactions[i].due <= now)
+		{
+			due.push_back(std::move(reactions[i]));
+			reactions.erase(reactions.begin() + static_cast<std::ptrdiff_t>(i));
+		}
+		else
+		{
+			++i;
+		}
+	}
+
+	for (const Reaction& reaction : due)
+		ApplyReaction(reaction, now);
+}
+
+// What it makes of what happened, by the threat to itself (14.1): the shooter in view, a shot from close by or a blast near it is a panic; a shot or a
+// blast that it only heard from farther away is a scare, and it freezes and looks at the place for a moment.
+void NpcMind::ApplyReaction(const Reaction& reaction, double now)
+{
+	const NpcFearRules& rules = profile->fear;
+	const NpcReactTuning& react = profile->react;
+	const float distance = Flat(position, reaction.origin);
+
+	switch (reaction.kind)
+	{
+	case ReactionKind::Violence:
+		fear = std::max(fear, rules.violence);
+		break;
+
+	case ReactionKind::Scream:
+		fear = std::min(1.0f, fear + reaction.amount);
+		break;
+
+	case ReactionKind::Gunshot:
+	{
+		const NpcRecord* shooter = reaction.subject.empty() ? nullptr : memory.Find(reaction.subject, NpcRecordKind::Person);
+		const bool seen = shooter != nullptr && now - shooter->lastSeen <= react.seenWindow;
+
+		if (seen || (react.nearGunfire > 0.0f && distance <= react.nearGunfire))
+		{
+			fear = std::max(fear, rules.violence);
+		}
+		else if (distance <= rules.alarmRange)
+		{
+			fear = std::min(1.0f, fear + rules.alarmSound);
+			frozenUntil = now + react.freezeTime;
+			freezePoint = reaction.origin;
+		}
+		break;
+	}
+
+	case ReactionKind::Blast:
+		if (react.blastReach > 0.0f && distance <= react.blastReach * react.blastMargin)
+		{
+			fear = std::max(fear, rules.violence);
+		}
+		else
+		{
+			fear = std::min(1.0f, fear + rules.alarmSound);
+			frozenUntil = now + react.freezeTime;
+			freezePoint = reaction.origin;
+		}
+		break;
+	}
+}
+
+bool NpcMind::Startled(double now, vec3& at) const
+{
+	at = startlePoint;
+	return now < startledUntil;
+}
+
+bool NpcMind::Frozen(double now, vec3& at) const
+{
+	at = freezePoint;
+	return now < frozenUntil;
+}
+
+bool NpcMind::HerdDirection(double now, vec3& direction) const
+{
+	vec3 sum = vec3(0.0f);
+
+	for (const Panicker& panicker : panickers)
+	{
+		if (now - panicker.seen <= profile->react.herdMemory && glm::length(panicker.heading) > 0.8f)
+			sum += glm::normalize(panicker.heading);
+	}
+
+	if (glm::length(sum) < 0.01f) return false;
+
+	direction = glm::normalize(sum);
+	return true;
+}
+
+// The hostile is its own subject; a sound is the one who made it ("sound:gunshot:<who>"), so what is heard and what is seen of one danger meet.
+std::string NpcMind::DangerSubject(const NpcRecord& record)
+{
+	if (record.kind != NpcRecordKind::Event || record.subject.rfind("sound:", 0) != 0) return record.subject;
+
+	const size_t colon = record.subject.find(':', 6);
+	return colon == std::string::npos ? record.subject : record.subject.substr(colon + 1);
+}
+
 // ── Morale ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
 // More hostiles in view than friends frighten, an officer close by steadies (6.5); fear that passes the break level breaks the
@@ -1575,6 +1914,12 @@ void NpcMind::UpdateMorale(float dt, double now)
 		{
 			hasAvoid = true;
 			avoidPlace = danger->position;
+			avoidAt = now;
+		}
+		else if (panickersSeen > 0)
+		{
+			hasAvoid = true;
+			avoidPlace = panickerAt;
 			avoidAt = now;
 		}
 	}
@@ -1795,6 +2140,37 @@ void NpcMind::SenseCompany(const SightResult& result, float dt, double now, cons
 	if (NpcDirector::RelationOf(faction, FactionOf(target.ownerId)) != NpcRelation::Friend) return;
 
 	++alliesSeen;
+
+	if (target.HasTag(TagPanicking))
+	{
+		++panickersSeen;
+		panickerAt = target.position;
+
+		Panicker* panicker = nullptr;
+		for (Panicker& candidate : panickers)
+		{
+			if (candidate.id == target.ownerId)
+				panicker = &candidate;
+		}
+
+		if (panicker == nullptr)
+		{
+			panickers.emplace_back();
+			panicker = &panickers.back();
+			panicker->id = target.ownerId;
+			panicker->position = target.position;
+			panicker->sampledAt = now;
+		}
+		else if (now - panicker->sampledAt >= 0.25)
+		{
+			panicker->heading = MathHelper::XZ(target.position - panicker->position) / static_cast<float>(now - panicker->sampledAt);
+			panicker->position = target.position;
+			panicker->sampledAt = now;
+		}
+
+		panicker->seen = now;
+	}
+
 	if (target.HasTag(TagOfficer) && result.distance <= profile->morale.officerRadius)
 		officerNear = true;
 

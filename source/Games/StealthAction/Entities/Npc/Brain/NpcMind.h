@@ -93,6 +93,11 @@ struct NpcMeter
 	bool searching = false;          // lost, and being searched for: held at yellow full for as long as the search lasts (§6.2)
 	bool asked = false;              // an acquaintance that took it for somebody else, asked what was wrong, and is waiting for the answer (16.3)
 
+	// Not saved (they start again after a load): when the NPC's Combat with this subject began (-1: it is not in Combat with him, 25.20), and
+	// when it may share the subject next.
+	double combatSince = -1.0;
+	double shareAt = -1.0e9;
+
 	// Per update, not saved: where and how the subject was perceived this update. The place the NPC remembers is the
 	// Person record in its memory.
 	float previous = 0.0f;           // value when the update began (threshold crossings)
@@ -193,6 +198,19 @@ public:
 	// The person is in sight this update, whatever it is to the NPC (a friend too, which Sees does not say: it is about the meter).
 	bool InView(const std::string& subject) const;
 
+	// A fighter that has not given up or broken: the ones a shared fight (25.20) is for.
+	bool CanFight() const;
+
+	// In Combat with this subject (25.20): alert Combat on him, his meter full, a hostile record of him and a threat concern about him.
+	bool InCombatWith(const std::string& subject) const
+	{
+		for (const NpcMeter& meter : meters)
+		{
+			if (meter.subject == subject && meter.combatSince >= 0.0) return true;
+		}
+		return false;
+	}
+
 	// It knows this one to be a hostile.
 	bool IsHostile(const std::string& subject) const
 	{
@@ -213,14 +231,40 @@ public:
 	// A hostile is being seen right now.
 	bool SeesHostile() const { return hostileSensed; }
 
+	// A person in sight whose awareness is going up and is not full yet: it is being made out, and the head stays on it (9.2). Where it is seen.
+	bool MakingOut(vec3& point, std::string* subject = nullptr) const;
+
 	// When a hostile was last in sight.
 	double LastHostileTime() const { return lastHostileTime; }
 
 	NpcMorale Morale() const { return morale; }
 
-	// What it is afraid of (14.1): the freshest hostile it knows of, else the freshest body, scream or alarm sound it knows of. Null
-	// when it knows of nothing to be afraid of.
+	// ── Reaction (14.1, 25.15) ──────────────────────────────────────────────────────────────────────────────────────
+
+	// It has heard or seen something and has not reacted to it yet: it stands and turns to `at` (the delay of a reaction grows with the distance,
+	// so a room reacts as a wave).
+	bool Startled(double now, vec3& at) const;
+
+	// A moment after a shot it did not see or a far blast: down on one knee, looking at `at`, before it calmly goes away or hides.
+	bool Frozen(double now, vec3& at) const;
+
+	// The way the panicking people it has seen lately run (unit, flat); false when none is known. A civilian with no danger to run from follows it.
+	bool HerdDirection(double now, vec3& direction) const;
+
+	// Who a danger is, for the Panic situation that groups its witnesses: the hostile itself, and for a sound the one who made it.
+	static std::string DangerSubject(const NpcRecord& record);
+
+	// It is panicking (broken). The mind belongs to the worker thread, the others read this through the tag of its observation target.
+	bool Panicking() const { return morale == NpcMorale::Broken; }
+
+	// What it is afraid of (14.1): the freshest hostile it knows of, else the freshest body, armed stranger or alarm sound (a shot, a blast) it
+	// knows of. A scream is no danger of its own: it frightens, and the ones who hear it run the way the others run. Null when it knows of
+	// nothing to be afraid of.
 	const NpcRecord* Danger(double now) const;
+
+	// What it keeps away from while it carries news (14.2, 25.15): the danger it knows of that can hurt it (not a body), else the culprit of what it
+	// witnessed as it last saw him. Null when there is none.
+	const NpcRecord* ReportDanger(double now) const;
 
 	// Whether a gun is aimed at it right now (the player's aim cone, close by), as the rules of its profile have it.
 	bool AimedAt() const { return aimedAt; }
@@ -252,6 +296,7 @@ public:
 
 	// Where it was afraid (the place of the danger), for the gaze while it calms down.
 	const vec3& AvoidPlace() const { return avoidPlace; }
+	bool HasAvoidPlace() const { return hasAvoid; }
 
 	// The routine must not take it to this place (near where the trouble was, not long ago).
 	bool Avoids(const vec3& place, double now) const;
@@ -348,6 +393,17 @@ private:
 	// Whether a subject is a player, asked once per subject: tags change every frame.
 	std::map<std::string, bool> playerCache;
 
+	// A reaction to an event comes later (14.1): it is classified by what the NPC makes of it when it is due.
+	enum class ReactionKind { Violence, Gunshot, Blast, Scream };
+	struct Reaction
+	{
+		ReactionKind kind = ReactionKind::Gunshot;
+		double due = 0.0;
+		vec3 origin = vec3();
+		std::string subject;
+		float amount = 0.0f;    // a scream: the fear it brings
+	};
+
 	std::vector<NpcMeter> meters;
 	std::vector<NpcConcern> concerns;
 	std::vector<NpcMindEvent> events;
@@ -379,6 +435,24 @@ private:
 	std::vector<std::string> escalations;     // subjects that are hostile from the next update on
 	std::map<std::string, double> lastCrime;  // per "crime:subject", when this NPC last made a record of it
 	double scaredAt = -1.0e9;                 // when its fear was last at or over the calm level
+	std::vector<Reaction> reactions;          // events that it has not reacted to yet
+	double startledUntil = -1.0e9;
+	vec3 startlePoint = vec3();
+	double frozenUntil = -1.0e9;
+	vec3 freezePoint = vec3();
+
+	// The panicking people it saw (the tag of their observation target): where, and the way they were going between two sightings.
+	struct Panicker
+	{
+		std::string id;
+		vec3 position = vec3();
+		vec3 heading = vec3();   // m/s, flat
+		double seen = 0.0;
+		double sampledAt = 0.0;
+	};
+	std::vector<Panicker> panickers;
+	int panickersSeen = 0;                    // this update
+	vec3 panickerAt = vec3();                 // where one of them was (the place it looks at while it is afraid of what it saw)
 	bool hasAvoid = false;
 	vec3 avoidPlace = vec3();
 	double avoidAt = -1.0e9;
@@ -462,9 +536,15 @@ private:
 	void SenseTouch(const Observer& observer, double now);
 	void HearSounds(const Observer& observer, double now, const NpcPerceptionTuning& tuning);
 	void DecayMeters(float dt, double now, const NpcPerceptionTuning& tuning);
+	void TrackKnown(double now, const NpcPerceptionTuning& tuning);
+	void PinCombat(const NpcPerceptionTuning& tuning);
 	void Evaluate(NpcMeter& meter, double now, const NpcPerceptionTuning& tuning);
 	void UpdateAlert(const vec3& where, float dt, double now, const NpcPerceptionTuning& tuning);
 	void UpdateMorale(float dt, double now);
+	void React(ReactionKind kind, const vec3& origin, const std::string& subject, float amount, double now);
+	void FearViolence(const std::string& culprit, const vec3& where, double now);
+	void ResolveReactions(double now);
+	void ApplyReaction(const Reaction& reaction, double now);
 	void SenseHazard(const SightResult& result, double now);
 	void OnBodyIdentified(const NpcMeter& meter, double now);
 	void Report(const std::string& listener, bool authority, const vec3& at, double now);
@@ -478,6 +558,10 @@ private:
 	void Call(const NpcRecord& record, double now); // a shout, and on the radio when the NPC has one
 	void Call(std::vector<NpcRecord> records, double now);
 	void Receive(const NpcMessage& message, double now);
+	void ReceiveShare(const NpcMessage& message, double now);
+	void UpdateCombatClock(double now, const NpcPerceptionTuning& tuning);
+	void UpdateShare(double now);
+	std::vector<NpcRecord> TargetRecords(const NpcMeter& meter, double now) const;
 	void Emit(NpcMindEventType type, const std::string& subject, const vec3& position);
 
 	bool IsPlayer(const std::string& subject);

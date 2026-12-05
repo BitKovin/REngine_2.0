@@ -61,8 +61,8 @@ void BellRinging::Tick(NpcContext& context, const vec3& bell, const std::string&
 	if (context.now - startedAt < 1.2f)
 		context.mind.Bark("alarm_raise");
 
-	context.intent.facing = BodyFacing::Point;
-	context.intent.facingPoint = bell;
+	// At the bell: facing it is the point of the ring.
+	context.intent.FacePosition(bell);
 
 	if (rung || context.now - startedAt < alarm.ringTime) return;
 

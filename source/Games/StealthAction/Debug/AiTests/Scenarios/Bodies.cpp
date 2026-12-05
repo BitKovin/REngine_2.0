@@ -453,7 +453,7 @@ namespace AiTest
 			}
 			if (found == false)
 				ctx.Abort("no hidden spot inside the bell's area");
-			if (ctx.world.FindSpotHiddenFromAll(eyes, setup.floor, radius + 15.0f, 90.0f, outsideSpot) == false || Kit::Flat(outsideSpot, setup.bell->Position) <= radius + 2.0f)
+			if (ctx.world.FindSpotHiddenFromAll(eyes, setup.floor, radius + 30.0f, 120.0f, outsideSpot) == false || Kit::Flat(outsideSpot, setup.bell->Position) <= radius + 2.0f)
 				ctx.Abort("no hidden spot beyond the bell's area");
 
 			inside = &Kit::SpawnGuard(ctx, "inside", FloorOf(insideSpot), 0.0f);

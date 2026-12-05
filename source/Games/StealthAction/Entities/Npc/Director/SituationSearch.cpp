@@ -8,6 +8,7 @@
 #include "../Npc.h"
 #include "../Spatial/PostQuery.h"
 
+#include <Level.hpp>
 #include <MathHelper.hpp>
 #include <Physics.h>
 
@@ -64,7 +65,7 @@ void SearchSituation::Open(NpcDirector& director, double now)
 	}
 
 	// It was lost a moment ago, or the fight against it was on until now (the place it was last seen is where it was lost).
-	if (now - latest.lastSeen <= NpcSituationTuning::Get().chase.chaseWindow || director.FindSituation(SituationKind::Combat, subject) != nullptr)
+	if (now - latest.lastSeen <= NpcSituationTuning::Get().chase.chaseWindow || director.FindSituation(SituationKind::Combat, subject, statusId) != nullptr)
 	{
 		EnterChase(latest, now);
 	}
@@ -91,6 +92,10 @@ void SearchSituation::StartFlood(const NpcRecord& news, double now)
 	floodTime = news.time;
 	++floodRuns;
 
+	looked.clear();
+	huntCenter = news.position;
+	huntNewsTime = news.time;
+
 	map.Seed(news.position, news.certainty, static_cast<float>(now - news.time), NpcSituationTuning::Get().search);
 }
 
@@ -109,6 +114,12 @@ void SearchSituation::EnterSearch(NpcDirector& director, const NpcRecord& news, 
 	searchSince = now;
 	nextClaims = now;
 	clearCursor = 0;
+
+	if (fromChase == false && looked.empty())
+	{
+		huntCenter = news.position;
+		huntNewsTime = news.time;
+	}
 
 	// The chasers have looked at the place it was lost; an alarm has not been looked at yet.
 	checked = fromChase;
@@ -193,14 +204,10 @@ void SearchSituation::StepSearch(NpcDirector& director, double now, float dt)
 {
 	const NpcSearchTuning& search = NpcSituationTuning::Get().search;
 
-	map.Spread(dt, now);
+	map.Spread(dt, now, hunting ? &looked : nullptr);
 	ClearSeen(director, now);
-
-	if (map.RemainingFraction() < search.endMass || now - searchSince > search.timeout)
-	{
-		finished = true;
-		return;
-	}
+	UpdateHunt(director, now);
+	if (finished) return;
 
 	AssignSearchRoles(director, now);
 
@@ -211,6 +218,132 @@ void SearchSituation::StepSearch(NpcDirector& director, double now, float dt)
 	}
 
 	UpdateLooks(director, now);
+}
+
+// The end of a search. Without a status it is the map cleared or the clock (as it always was); under one it is the status: the search goes
+// on over a wider map when this one is done, and ends when the hunt is over (Rest). While the hunt is on, the claims lean toward the player.
+void SearchSituation::UpdateHunt(NpcDirector& director, double now)
+{
+	const NpcSearchTuning& search = NpcSituationTuning::Get().search;
+
+	const TargetStatus* status = nullptr;
+	for (const SituationMember& member : members)
+	{
+		status = director.StatusFor(member.npcId, subject);
+		if (status != nullptr) break;
+	}
+
+	const bool wasHunting = hunting;
+	hunting = false;
+
+	if (status != nullptr)
+		hadStatus = true;
+
+	exhausted |= map.RemainingFraction() < search.endMass || now - searchSince > search.timeout;
+
+	if (hadStatus == false)
+	{
+		finished = exhausted;
+		return;
+	}
+
+	if (status == nullptr)
+	{
+		finished = true;
+		return;
+	}
+
+	if (status->phase == TargetPhase::Combat) return;
+
+	// The bounded cheat (4.1): where the player really is, for the lean of the claims and for keeping the searchers off him; never
+	// remembered, never looked at.
+	if (const Entity* target = Level::Current != nullptr ? Level::Current->FindEntityWithId(subject) : nullptr)
+	{
+		hunting = true;
+		huntTruth = target->Position;
+	}
+
+	// The hunt begins: a sweep of its own, the claims of the fight's search are made again with the hunt's spacing.
+	if (hunting && wasHunting == false)
+	{
+		nextClaims = now;
+		for (SituationMember& member : members)
+		{
+			member.claim = -1;
+			member.arrivedAt = -1.0;
+		}
+	}
+
+	if (exhausted && status->phase == TargetPhase::Hunting)
+		WidenSearch(director, now);
+}
+
+// The map has been looked over and the player is still out there: what he could have walked to since the last news, wider, all unsearched.
+void SearchSituation::WidenSearch(NpcDirector& director, double now)
+{
+	const NpcSearchTuning& search = NpcSituationTuning::Get().search;
+	const NpcRecord* news = director.Freshest(*this);
+	if (news == nullptr) return;
+
+	const NpcStatusTuning& status = NpcSituationTuning::Get().status;
+
+	// News about him that the record does not belong to starts the hunt over (as today); a loaded hunt takes the news it has.
+	if (huntNewsTime < -1.0e17)
+	{
+		huntNewsTime = news->time;
+		huntCenter = news->position;
+	}
+	else if (news->time > huntNewsTime + 0.5)
+	{
+		looked.clear();
+		huntCenter = news->position;
+		huntNewsTime = news->time;
+	}
+
+	// Where the sweep is centred: from where he was last known toward where he really is, `huntDrift` metres at most per map, never closer
+	// than `huntNoCloserThan` to him. The centre is a cell of the map that ran out (so it is on the grid and walkable); he is never remembered.
+	if (hunting)
+	{
+		const glm::vec3 toward = MathHelper::XZ(huntTruth - huntCenter);
+		const float distance = glm::length(toward);
+		const float step = std::min(status.huntDrift, distance - status.huntNoCloserThan);
+
+		if (step > 0.1f)
+		{
+			const int cell = map.Nearest(huntCenter + toward / distance * step);
+			if (cell >= 0 && Flat(map.Floor(cell), huntTruth) >= status.huntNoCloserThan)
+				huntCenter = map.Floor(cell);
+		}
+	}
+
+	const float walked = search.spreadSpeed * static_cast<float>(now - news->time);
+	const float radius = std::clamp(walked, search.uncertaintyRadius, status.huntRadius);
+
+	// A hunter on its way keeps its claim through a wider map (it is spent when it is reached or looked at). The map numbers its cells anew, so the
+	// claim is carried over by its NavGrid cell; everybody else (and a search without the hunt) starts over.
+	std::vector<int> keep(members.size(), -1);
+	if (hunting)
+	{
+		for (size_t i = 0; i < members.size(); ++i)
+		{
+			if (members[i].order.role == NpcRole::Searcher && members[i].claim >= 0 && members[i].claim < map.Count())
+				keep[i] = map.GridIndex(members[i].claim);
+		}
+	}
+
+	if (map.SeedRadius(huntCenter, radius, search, &looked, now) == false) return;
+
+	exhausted = false;
+	searchSince = now;
+	clearCursor = 0;
+	nextClaims = now;
+
+	for (size_t i = 0; i < members.size(); ++i)
+	{
+		members[i].claim = keep[i] >= 0 ? map.FindGrid(keep[i]) : -1;
+		if (members[i].claim < 0)
+			members[i].arrivedAt = -1.0;
+	}
 }
 
 void SearchSituation::OnProgress(NpcDirector& director, const std::string& npcId, NpcProgress progress, double now)
@@ -261,7 +394,7 @@ void SearchSituation::ClearSeen(NpcDirector& director, double now)
 			++rays;
 			if (Physics::LineTrace(eye->position, point, BodyType::WorldOpaque).hasHit == false)
 			{
-				map.MarkSeen(cell, now);
+				Look(cell, now);
 				break;
 			}
 		}
@@ -371,8 +504,69 @@ void SearchSituation::PlanCheck(NpcDirector& director, SituationMember& member) 
 		member.order.destination = post;
 }
 
+void SearchSituation::Look(int cell, double now)
+{
+	map.MarkSeen(cell, now);
+	looked[map.GridIndex(cell)] = now;
+}
+
+// The claim of a hunting searcher (25.21): the unlooked ground with the most probability round it, leaning toward where he really is, a long
+// walk counting little. Only when nothing unlooked is in reach is it the cell that was looked at longest ago.
+int SearchSituation::ChooseHuntClaim(const glm::vec3& from, const std::vector<glm::vec3>& taken, double now) const
+{
+	const NpcStatusTuning& status = NpcSituationTuning::Get().status;
+	const std::vector<float> masses = map.AreaMasses(status.huntClaimSpacing);
+
+	int best = -1;
+	float bestScore = 0.0f;
+	int oldest = -1;
+	double oldestAt = 1.0e18;
+	float oldestWalk = 0.0f;
+
+	for (int i = 0; i < map.Count(); ++i)
+	{
+		if (map.IsSeen(i, now)) continue;
+
+		const glm::vec3& floor = map.Floor(i);
+		const float away = Flat(floor, huntTruth) - status.huntNoCloserThan;
+		if (away < 0.0f) continue;
+
+		bool crowded = false;
+		for (const glm::vec3& other : taken)
+			crowded |= Flat(floor, other) < status.huntClaimSpacing;
+		if (crowded) continue;
+
+		const float walk = glm::distance(from, floor);
+		const auto found = looked.find(map.GridIndex(i));
+
+		if (found == looked.end())
+		{
+			if (map.Nearby(i) <= 1.0e-6f) continue;
+
+			const float lean = 1.0f + status.huntBias * std::clamp(1.0f - away / status.huntBiasRange, 0.0f, 1.0f);
+			const float score = lean * masses[i] / (1.0f + walk / status.huntWalkScale);
+			if (score > bestScore)
+			{
+				bestScore = score;
+				best = i;
+			}
+		}
+		else if (found->second < oldestAt - 1.0 || (found->second < oldestAt + 1.0 && walk < oldestWalk))
+		{
+			oldestAt = found->second;
+			oldestWalk = walk;
+			oldest = i;
+		}
+	}
+
+	return best >= 0 ? best : oldest;
+}
+
 int SearchSituation::ChooseClaim(const glm::vec3& from, const std::vector<glm::vec3>& taken, double now) const
 {
+	if (hunting)
+		return ChooseHuntClaim(from, taken, now);
+
 	const NpcSearchTuning& search = NpcSituationTuning::Get().search;
 
 	int best = -1;
@@ -487,7 +681,14 @@ void SearchSituation::UpdateClaims(NpcDirector& director, double now)
 		const Npc* npc = director.FindActing(member.npcId);
 		if (npc == nullptr) continue;
 
-		bool valid = member.claim >= 0 && member.claim < map.Count() && map.IsSeen(member.claim, now) == false && map.Nearby(member.claim) > 1.0e-6f;
+		bool valid = member.claim >= 0 && member.claim < map.Count() && map.IsSeen(member.claim, now) == false && (hunting || map.Nearby(member.claim) > 1.0e-6f);
+
+		// A hunter keeps its claim until it has been there or somebody has looked at the cell: a nearer cell turning up is no reason to turn round.
+		if (valid && hunting)
+		{
+			const auto found = looked.find(map.GridIndex(member.claim));
+			valid = found == looked.end() || found->second < member.claimedAt;
+		}
 
 		if (valid)
 		{
@@ -497,13 +698,31 @@ void SearchSituation::UpdateClaims(NpcDirector& director, double now)
 
 				if (now - member.arrivedAt >= search.claimDwell)
 				{
-					map.MarkSeen(member.claim, now);
+					Look(member.claim, now);
 					valid = false;
 				}
 			}
 			else
 			{
 				member.arrivedAt = -1.0;
+
+				// A claim a hunter cannot get to (the path ends short of it, or the cell is shut in) is given up, not waited for: it is looked on as done.
+				if (hunting)
+				{
+					const NpcStatusTuning& status = NpcSituationTuning::Get().status;
+					const float distance = Flat(npc->Position, map.Floor(member.claim));
+
+					if (member.progressAt < 0.0 || member.progressAt < member.claimedAt || distance < member.progressDistance - 0.5f)
+					{
+						member.progressAt = now;
+						member.progressDistance = distance;
+					}
+					else if (now - member.progressAt >= status.huntStuckTime)
+					{
+						Look(member.claim, now);
+						valid = false;
+					}
+				}
 			}
 		}
 
@@ -520,6 +739,7 @@ void SearchSituation::UpdateClaims(NpcDirector& director, double now)
 		member->claim = ChooseClaim(npc->Position, taken, now);
 		member->claimedAt = now;
 		member->arrivedAt = -1.0;
+		member->progressAt = -1.0;
 
 		if (member->claim >= 0)
 			taken.push_back(map.Floor(member->claim));
@@ -625,6 +845,24 @@ json SearchSituation::Serialize(double now) const
 	if (phase == Phase::Search)
 		data["map"] = map.Serialize(NpcSituationTuning::Get().search.saveRelative);
 
+	// What the hunt has looked at, as how long ago, and the news it belongs to.
+	if (looked.empty() == false)
+	{
+		// In cell order, so that a save of a load is the same file.
+		std::vector<std::pair<int, double>> entries(looked.begin(), looked.end());
+		std::sort(entries.begin(), entries.end());
+
+		json list = json::array();
+		for (const auto& entry : entries)
+			list.push_back(json::array({ entry.first, now - entry.second }));
+		data["looked"] = std::move(list);
+	}
+	if (huntNewsTime > -1.0e17)
+	{
+		data["huntCenter"] = huntCenter;
+		data["huntNewsAge"] = now - huntNewsTime;
+	}
+
 	return data;
 }
 
@@ -642,6 +880,16 @@ void SearchSituation::Deserialize(const json& data, double now)
 	nextClaims = now;
 	floodRuns = 0;
 	chaseArrived = false;
+
+	looked.clear();
+	for (const json& item : data.value("looked", json::array()))
+		looked[item[0].get<int>()] = now - item[1].get<double>();
+
+	if (data.contains("huntNewsAge"))
+	{
+		huntCenter = data.value("huntCenter", glm::vec3(0.0f));
+		huntNewsTime = now - data["huntNewsAge"].get<double>();
+	}
 
 	if (phase == Phase::Search && (data.contains("map") == false || map.Deserialize(data["map"], NpcSituationTuning::Get().search) == false))
 		finished = true;

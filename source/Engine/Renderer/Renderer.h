@@ -13,6 +13,8 @@
 
 #include <bgfx/bgfx.h>
 
+#include <unordered_set>
+
 class Renderer
 {
 public:
@@ -41,6 +43,11 @@ public:
 
 	bool DynamicShadows = true;
 
+	// Detail (stencil) shadows can't fade, so a budget decides which meshes cast: only those within DetailShadowMaxDistance of the camera,
+	// and at most the DetailShadowMaxCount nearest. 0 = no limit. All submeshes of a mesh cast or none; commands with AlwaysCastDetailShadow are never limited.
+	float DetailShadowMaxDistance = 0.0f;
+	int DetailShadowMaxCount = 0;
+
 	float ResolutionScale = 1.0f;
 
 	Shader* fullscreenShader = nullptr;
@@ -61,6 +68,9 @@ private:
 
 	void InitFrameBuffers();
 	void InitResolveFrameBuffers();
+
+	// Owners that cast a detail shadow last frame - they keep casting a little past the limits so one at the edge doesn't flicker.
+	std::unordered_set<const void*> detailShadowCasters;
 
 	bgfx::VertexLayout m_fullscreenLayout;
 	bgfx::VertexBufferHandle m_fullscreenVB;

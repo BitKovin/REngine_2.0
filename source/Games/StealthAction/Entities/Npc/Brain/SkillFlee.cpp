@@ -138,21 +138,15 @@ void FleeSkill::Update(NpcContext& context)
 		}
 	}
 
-	// The place the Panic situation gave it, so that the ones who run from the same danger do not all run to one place.
-	NpcOrder shared;
-	std::string sharedSubject;
-	if (NpcDirector::FindOrder(npc.Id, SituationKind::Panic, shared, sharedSubject) && shared.hasDestination)
+	if (tuning.panics)
 	{
-		hasPlace = true;
-		atBell = false;
-		place = shared.destination;
+		RunFromDanger(context, threat, from);
+		return;
 	}
-	else
-	{
-		const bool lost = hasPlace && atBell == false && context.now - plannedAt > 1.5 && Flat(npc.Position, place) > 1.0f && Flat(place, from) < tuning.fleeMinDistance * 0.5f;
-		if ((hasPlace == false && context.now - plannedAt > 1.0) || lost)
-			hasPlace = Plan(context, from);
-	}
+
+	const bool lost = hasPlace && atBell == false && context.now - plannedAt > 1.5 && Flat(npc.Position, place) > 1.0f && Flat(place, from) < tuning.fleeMinDistance * 0.5f;
+	if ((hasPlace == false && context.now - plannedAt > 1.0) || lost)
+		hasPlace = Plan(context, from);
 
 	// Nowhere to run: a panicked civilian cowers, a gunman with the hostile about gives up, with nobody about it keeps its head down.
 	if (hasPlace == false)
@@ -204,6 +198,97 @@ void FleeSkill::Update(NpcContext& context)
 	}
 }
 
+// A civilian's flight (14.1, 25.15): the way the flee field of its Panic situation says (one field for the whole crowd, down to a target
+// calculated far from the danger and out of its sight, never past it), then crouched out of sight where it arrives, down where there is no way
+// out or where it cannot get on, beyond the reach of the field (far from it all) crouched where it stands, and, with no field yet, straight
+// away from the danger. With no danger known (it caught the panic of the others) it runs the way they run.
+void FleeSkill::RunFromDanger(NpcContext& context, const NpcRecord* threat, const vec3& from)
+{
+	const NpcMoraleTuning& tuning = context.profile.morale;
+	const NpcPanicTuning& panic = NpcSituationTuning::Get().panic;
+	NpcBase& npc = context.npc;
+	BodyIntent& intent = context.intent;
+
+	NpcOrder shared;
+	std::string sharedSubject;
+	const bool member = NpcDirector::FindOrder(npc.Id, SituationKind::Panic, shared, sharedSubject);
+	const FleeStep::State state = member ? shared.flee.state : FleeStep::State::None;
+
+	intent.weapon = NpcWeaponState::Held;
+	intent.glanceAllowed = false;
+
+	if (state == FleeStep::State::Cornered)
+	{
+		cowering = true;
+		farSince = -1.0;
+		intent.crouch = true;
+		mode = "cower";
+		return;
+	}
+
+	if (state == FleeStep::State::Arrived || state == FleeStep::State::Outside)
+	{
+		stuckAt = -1.0;
+		intent.crouch = true;
+		intent.hasGaze = threat != nullptr;
+		intent.gazePoint = from;
+		mode = "hide";
+		return;
+	}
+
+	vec3 way = vec3(0.0f);
+
+	if (state == FleeStep::State::Flow)
+	{
+		way = shared.flee.direction;
+
+		// Not getting anywhere (a crowd in a doorway, a prop in the way): it hides where it stands.
+		if (stuckAt < 0.0 || Flat(npc.Position, stuckFrom) > panic.stuckSpeed * panic.stuckTime)
+		{
+			stuckAt = context.now;
+			stuckFrom = npc.Position;
+		}
+		else if (context.now - stuckAt >= panic.stuckTime)
+		{
+			stuckAt = -1.0;
+			cowering = true;
+			farSince = -1.0;
+			intent.crouch = true;
+			mode = "cower";
+			return;
+		}
+
+		mode = "run";
+	}
+	else if (threat != nullptr && Flat(npc.Position, from) < panic.maxRadius)
+	{
+		stuckAt = -1.0;
+		way = MathHelper::XZ(npc.Position - from);
+		mode = "run away";
+	}
+	else if (threat == nullptr && context.mind.HerdDirection(context.now, way))
+	{
+		// It knows of nothing to run from, only that the others run: it runs with them.
+		stuckAt = -1.0;
+		mode = "follow the crowd";
+	}
+
+	if (glm::length(way) < 0.01f)
+	{
+		stuckAt = -1.0;
+		intent.crouch = true;
+		mode = "hide";
+		return;
+	}
+
+	intent.steer = true;
+	intent.steerDirection = glm::normalize(way);
+	intent.gait = NpcGait::Run;
+	intent.speed = tuning.fleeSpeed;
+	intent.hasGaze = true;
+	intent.gazePoint = npc.Position + intent.steerDirection * 6.0f;
+}
+
 float SurrenderSkill::Want(const NpcContext& context) const
 {
 	return context.mind.Morale() == NpcMorale::Broken && context.mind.Surrendered() ? 90.0f : 0.0f;
@@ -227,8 +312,8 @@ void SurrenderSkill::Update(NpcContext& context)
 
 	if (threat != nullptr)
 	{
-		intent.facing = BodyFacing::Point;
-		intent.facingPoint = threat->position;
+		if (context.mind.Sees(threat->subject))
+			intent.FaceEntity(threat->subject);
 		intent.hasGaze = true;
 		intent.gazePoint = threat->position;
 	}

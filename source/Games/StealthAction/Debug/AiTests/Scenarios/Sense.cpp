@@ -611,31 +611,30 @@ namespace AiTest
 			ctx.Check(hiddenWhileRising == 0 && wrongColour == 0, "fully shown and in the colour of its half every frame (%d hidden, %d wrong)", hiddenWhileRising, wrongColour);
 			ctx.Check(shownAtFull == 0 && read(guard, markers).alpha == 0.0f, "no marker at red full");
 
-			// In combat nothing is shown, whatever the meter does: the guard keeps its alert for a while after the target is gone.
+			// In combat nothing is shown: the guard is under the Combat status, so its meter stays full (shared combat is full detection, 10.1)
+			// and there is no rise to show.
 			ctx.puppet.Park(spot + glm::vec3(300.0f, 100.0f, 300.0f));
 			ctx.Wait(4.0f);
 
 			ctx.puppet.TeleportTo(spot);
 			ctx.puppet.Hold(Posture::Still);
 
-			int risingInCombat = 0, shownInCombat = 0;
-			last = MeterOf(ctx);
-			for (int i = 0; i < 90 && MeterOf(ctx) < meter.identify; ++i)
+			int framesInCombat = 0, notFullInCombat = 0, shownInCombat = 0;
+			for (int i = 0; i < 90; ++i)
 			{
 				ctx.Step();
 				const AwarenessMarker marker = read(guard, markers);
-				const float value = marker.value;
 
-				if (value > last + 0.0001f && guard.GetAlert() == NpcAlert::Combat)
-				{
-					++risingInCombat;
-					if (marker.alpha > 0.0f) ++shownInCombat;
-				}
-				last = value;
+				if (guard.GetAlert() != NpcAlert::Combat) continue;
+
+				++framesInCombat;
+				if (marker.value < meter.identify) ++notFullInCombat;
+				if (marker.alpha > 0.0f) ++shownInCombat;
 			}
 
-			ctx.Check(risingInCombat > 2, "the meter rose again while the guard was still in combat (%d frames)", risingInCombat);
-			ctx.Check(shownInCombat == 0, "and a guard in combat shows no marker (%d frames)", shownInCombat);
+			ctx.Check(framesInCombat > 60, "the guard was still in combat (%d frames)", framesInCombat);
+			ctx.Check(notFullInCombat == 0, "and its meter stayed full through the Combat status (%d frames below)", notFullInCombat);
+			ctx.Check(shownInCombat == 0, "so a guard in combat shows no marker (%d frames)", shownInCombat);
 
 			// Holding and falling: the marker fades out over the fade time and stays out.
 			const Placement second = PlaceGuard(ctx, NpcClass, start);

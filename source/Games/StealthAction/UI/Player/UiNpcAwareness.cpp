@@ -69,6 +69,36 @@ void NpcAwarenessMarkers::EndFrame(double now)
 		it = it->second.stamp == now ? std::next(it) : tracks.erase(it);
 }
 
+StatusBanner NpcStatusBanner::Read(const std::string& subject, double now)
+{
+	StatusBanner banner;
+
+	const NpcDirector* director = NpcDirector::Get();
+	const TargetStatus* status = director != nullptr ? director->StatusOfSubject(subject) : nullptr;
+	if (status == nullptr) return banner;
+
+	const NpcStatusTuning& tuning = NpcSituationTuning::Get().status;
+
+	banner.visible = true;
+	banner.phase = status->phase;
+
+	switch (status->phase)
+	{
+	case TargetPhase::Combat:
+		banner.timer = status->lostSince < 0.0 ? 1.0f : 1.0f - static_cast<float>(now - status->lostSince) / std::max(tuning.combatHold, 0.001f);
+		banner.key = "PLAYER_HUD_STATUS_COMBAT";
+		break;
+
+	case TargetPhase::Hunting:
+		banner.timer = 1.0f - static_cast<float>(now - std::max(status->since, status->newsAt)) / std::max(tuning.huntTime, 0.001f);
+		banner.key = "PLAYER_HUD_STATUS_HUNTED";
+		break;
+	}
+
+	banner.timer = std::clamp(banner.timer, 0.0f, 1.0f);
+	return banner;
+}
+
 void UiNpcAwareness::Refresh(Player* player)
 {
 	ClearChildren();

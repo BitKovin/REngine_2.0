@@ -106,6 +106,14 @@ const NpcSituationTuning& NpcSituationTuning::Get()
 	return situations;
 }
 
+#ifndef DISTRIBUTION
+NpcSituationTuning& NpcSituationTuning::ForTests()
+{
+	Load();
+	return situations;
+}
+#endif
+
 void NpcTaskTuning::Load()
 {
 	std::lock_guard<std::mutex> lock(dataMutex);

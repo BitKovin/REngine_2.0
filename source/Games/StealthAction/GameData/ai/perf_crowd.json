@@ -1,0 +1,17 @@
+{
+  "map": "test3.bsp",
+  "count": 500,
+  "civilianShare": 0.6,
+  "guardMix": { "guard": 11, "swordsman": 4, "watchman": 2, "officer": 1, "thrower": 2 },
+  "spacing": 1.6,
+  "maxRadius": 250.0,
+  "routeSteps": 10,
+  "waitMin": 2.0,
+  "waitMax": 8.0,
+  "settleSeconds": 3.0,
+  "calmSeconds": 20.0,
+  "hostileSeconds": 25.0,
+  "searchSeconds": 20.0,
+  "shotInterval": 0.35,
+  "sampleInterval": 1.0
+}

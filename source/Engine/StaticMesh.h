@@ -141,6 +141,9 @@ public:
 	bool CastHiddenShadows = false;
 	bool CastDetailShadows = false;
 
+	// Exempts this mesh from Renderer's detail-shadow distance/count budget.
+	bool AlwaysCastDetailShadows = false;
+
 	float ViewmodelScaleFactor = 1.0f;
 
 	bool TwoSided = false;

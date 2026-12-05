@@ -9,6 +9,7 @@
 #include "../Brain/NpcMessage.h"
 #include "../Spatial/ApproachMap.h"
 #include "../Spatial/ChaseFlood.h"
+#include "../Spatial/FleeField.h"
 #include "../Spatial/SearchMap.h"
 
 #include <glm.h>
@@ -36,6 +37,13 @@ struct NpcOrder
 	// Combat: the post is behind low cover (the NPC ducks there between bursts), and the one who covers this NPC back (17.6).
 	bool cover = false;
 	std::string partner;
+
+	// Combat, the check (17.7): the checker walks up on a target in view until it is within kicking distance, not only until the gun has a line.
+	bool closeIn = false;
+
+	// Panic: what the flee field says to this member (None: it has no field to follow, the skill runs straight away from the danger), with the
+	// push of its neighbours already in the direction.
+	FleeStep flee;
 };
 
 struct SituationMember
@@ -50,6 +58,8 @@ struct SituationMember
 	int claim = -1;                 // search map cell a searcher walks to
 	double claimedAt = 0.0;
 	double arrivedAt = -1.0;        // since when the searcher has stood at its claim
+	double progressAt = -1.0;       // a hunting searcher's last time of coming nearer its claim (runtime only)
+	float progressDistance = 0.0f;  // ...and how far it was then
 	double lookChosenAt = -1.0e9;   // when the look point was last picked
 
 	// Combat planning (not saved: the next steps plan it again)
@@ -71,6 +81,11 @@ struct SituationMember
 	glm::vec3 ringCentre = glm::vec3(0.0f);
 	float ringAngle = 0.0f;
 	double throwStarted = 0.0;
+
+	// The check (17.7): one member walks to the last known place, or round the cover its shot is blocked by
+	double blockedAt = -1.0e9;               // when a blocked shot was last reported (a second one soon after sends it to walk up)
+	bool blockedCheck = false;               // the check is a walk up on a target in view that the gun has no line to
+	double checkStarted = 0.0;
 };
 
 class NpcSituation
@@ -84,6 +99,11 @@ public:
 	const std::string& Subject() const { return subject; }
 	int Id() const { return id; }
 	bool Finished() const { return finished; }
+
+	// The status of the hunt this situation belongs to (10.1): a Combat or Search situation for a player is one per status, so groups that never
+	// spoke keep their own beliefs and roles. 0: none (a noise, a body, an NPC subject, a plain search).
+	int StatusId() const { return statusId; }
+	void SetStatusId(int newStatusId) { statusId = newStatusId; }
 
 	const std::vector<SituationMember>& Members() const { return members; }
 	std::vector<SituationMember>& Members() { return members; }
@@ -103,6 +123,10 @@ public:
 	// Once a frame, after the members that cannot act have left.
 	virtual void Step(NpcDirector& director, double now, float dt) = 0;
 
+	// Two groups were linked: this situation takes over the members of `other` (10.1). A role that this one already has a holder of goes back to
+	// None for the newcomer, the next step hands it out again; the plans that were made on `other`'s map are dropped.
+	virtual void Absorb(const NpcSituation& other);
+
 	// A role holder reports.
 	virtual void OnProgress(NpcDirector& director, const std::string& npcId, NpcProgress progress, double now) {}
 
@@ -117,6 +141,7 @@ protected:
 	SituationKind kind;
 	std::string subject;
 	int id = 0;
+	int statusId = 0;
 	bool finished = false;
 	std::vector<SituationMember> members;
 };
@@ -172,6 +197,36 @@ public:
 	const ChaseFlood& GetFlood() const { return flood; }
 	const SearchMap& GetMap() const { return map; }
 
+	// The hunt is on (a status covers the search and it is in Hunting), and whether the ground at a floor point (the map cell nearest to it) was
+	// looked at by this hunt (25.21).
+	bool Hunting() const { return hunting; }
+	const glm::vec3& HuntCenter() const { return huntCenter; }
+	int LookedCount() const { return static_cast<int>(looked.size()); }
+
+	// How many cells still hold probability, are not looked at, are at least `radius` from `avoid` and at least `spacing` from each of `taken`
+	// (what a hunting searcher could still be sent to).
+	int UnlookedCells(const glm::vec3& avoid, float radius, const std::vector<glm::vec3>& taken, float spacing) const
+	{
+		int count = 0;
+		for (int i = 0; i < map.Count(); ++i)
+		{
+			const glm::vec3& floor = map.Floor(i);
+			if (map.Probability(i) <= 0.0f || map.Nearby(i) <= 1.0e-6f || looked.count(map.GridIndex(i)) > 0) continue;   // (dust is not ground to go to)
+			if (glm::length(glm::vec2(floor.x - avoid.x, floor.z - avoid.z)) < radius) continue;
+
+			bool crowded = false;
+			for (const glm::vec3& other : taken)
+				crowded |= glm::length(glm::vec2(floor.x - other.x, floor.z - other.z)) < spacing;
+			if (crowded == false) ++count;
+		}
+		return count;
+	}
+	bool IsLooked(const glm::vec3& floor) const
+	{
+		const int cell = map.Nearest(floor);
+		return cell >= 0 && looked.count(map.GridIndex(cell)) > 0;
+	}
+
 private:
 
 	Phase phase = Phase::Search;
@@ -192,6 +247,19 @@ private:
 	double nextClaims = 0.0;
 	int clearCursor = 0;
 
+	// The hunt (10.1): while a status covers the search it does not end on the map or the clock but on the status; a map that has run
+	// out is made again wide. The bounded cheat of 4.1 leans the claims toward where the player really is, and never next to him.
+	bool exhausted = false;
+	bool hadStatus = false;
+	bool hunting = false;
+	glm::vec3 huntTruth = glm::vec3(0.0f);
+
+	// What this hunt has looked at, and where its map is centred (25.21): the record survives a wider map, new news about the target starts it
+	// over. The centre moves from the last news toward where he really is, a little per wider map.
+	LookedAt looked;
+	glm::vec3 huntCenter = glm::vec3(0.0f);
+	double huntNewsTime = -1.0e18;      // the time of the news the record and the centre belong to (-1e18: the next look adopts the news)
+
 	void EnterChase(const NpcRecord& news, double now);
 	void StartFlood(const NpcRecord& news, double now);
 	void EnterSearch(NpcDirector& director, const NpcRecord& news, bool fromChase, double now);
@@ -200,12 +268,16 @@ private:
 	void StepSearch(NpcDirector& director, double now, float dt);
 
 	void ClearSeen(NpcDirector& director, double now);
+	void UpdateHunt(NpcDirector& director, double now);
+	void WidenSearch(NpcDirector& director, double now);
 	void AssignSearchRoles(NpcDirector& director, double now);
 	void UpdateClaims(NpcDirector& director, double now);
 	void UpdateWatchers(NpcDirector& director, double now, NpcRole from);
 	void UpdateLooks(NpcDirector& director, double now);
 
 	int ChooseClaim(const glm::vec3& from, const std::vector<glm::vec3>& taken, double now) const;
+	int ChooseHuntClaim(const glm::vec3& from, const std::vector<glm::vec3>& taken, double now) const;
+	void Look(int cell, double now);
 	std::unordered_map<int, float> ChokeMasses() const;
 	bool FindWatchPost(const glm::vec3& from, const std::vector<glm::vec3>& taken, const std::unordered_map<int, float>& masses,
 		int& choke, glm::vec3& post, glm::vec3& look) const;
@@ -230,6 +302,8 @@ public:
 	void Step(NpcDirector& director, double now, float dt) override;
 	void OnProgress(NpcDirector& director, const std::string& npcId, NpcProgress progress, double now) override;
 
+	void Absorb(const NpcSituation& other) override;
+
 	json Serialize(double now) const override;
 	void Deserialize(const json& data, double now) override;
 
@@ -240,6 +314,15 @@ public:
 
 	// Nobody sees the target (and no one is holding the fight from behind cover): it is hiding.
 	bool Hidden() const { return hidden; }
+
+	// Nobody has seen the target for `unconfirmedTime`, or the last known place was looked at and was empty: the fight has lost it (17.7).
+	bool Lost() const { return lost; }
+
+	// When the last known place was found empty by the member that went to look.
+	double EmptyAt() const { return emptyAt; }
+
+	// How long the fight has been on.
+	double Age(double now) const { return now - openedAt; }
 
 	// The target is somewhere nobody can walk to (off the navigation grid, or without a path): a roof, a ledge, the air (17.7).
 	bool Unreachable() const { return unreachable; }
@@ -277,7 +360,19 @@ private:
 	std::string officerId;           // the officer of the fight, while there is one
 	double individualsUntil = -1.0;
 
+	bool lost = false;
+	double newsAt = 0.0;             // the time of the newest news of the target among the members
+	double emptyAt = -1.0e9;         // the check found the last known place empty at this time
+	bool hasSeenAt = false;
+	double seenSince = -1.0;         // the target has been in view since (continuously, give or take `hiddenAfter`)
+	double standoffAt = 0.0;         // no stand-off walk up before this
+	glm::vec3 seenAt = glm::vec3(0.0f);  // where the target was when a member last saw it
+
 	void UpdateAlarmRunner(NpcDirector& director, double now, bool seen);
+	void AssignRegain(NpcDirector& director, double now);
+	void AssignCheck(NpcDirector& director, double now, bool seen, bool moved);
+	void AssignStandoff(NpcDirector& director, double now, bool seen);
+	void StepChecker(NpcDirector& director, double now, bool seen);
 	void UpdateApproachMap(NpcDirector& director, double now);
 	void AssignTokens(NpcDirector& director, double now);
 	void AssignFlank(NpcDirector& director, double now);
@@ -297,9 +392,10 @@ private:
 	bool PostStillGood(const NpcDirector& director, const SituationMember& member, double now) const;
 };
 
-// The civilians that run from one danger (§14.1): the Panic situation plans where each of them runs to, so that no two run to the same
-// place. It holds no roles. The danger is what each member knows of it (its own memory); a place is kept while the danger stays
-// where the place was chosen against, and the members' skills run there (FleeSkill) or cower when there is no place.
+// The civilians that run from one danger (§14.1, §25.15): the Panic situation keeps ONE flee field for all of them (Dijkstra over the NavGrid
+// from calculated target points, heavy in the danger's line of fire and near it) and tells each member which way is downhill, with the push of
+// its neighbours. It holds no roles. The danger is what the members know of it (the freshest of their own memories); the field is built again
+// only when it has moved far, and the building is time-sliced. The members' skills run that way (FleeSkill), hide at the target, or cower.
 class PanicSituation : public NpcSituation
 {
 public:
@@ -310,6 +406,18 @@ public:
 	void Step(NpcDirector& director, double now, float dt) override;
 
 	std::string Describe(double now) const override;
+
+	const FleeField& Field() const { return field; }
+
+	// What the last Step cost in milliseconds (the field work and the members): the debug line and the budget test.
+	double LastStepMs() const { return stepMs; }
+
+private:
+
+	FleeField field;
+	bool begun = false;
+	double resolvedAt = -1.0e9;
+	double stepMs = 0.0;
 };
 
 class SafeRoom;

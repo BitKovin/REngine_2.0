@@ -1,5 +1,6 @@
 #pragma once
 
+#include "NpcLookAround.h"
 #include "NpcSkill.h"
 
 // Runs to where the chase flood points (NPC_AI_DESIGN.md §11.3). Works for the role Chaser of a search situation: the
@@ -33,7 +34,7 @@ private:
 	Phase phase = Phase::Run;
 	double lookStartedAt = 0.0;
 	bool reported = false;
-	vec3 lookBase = vec3(0.0f, 0.0f, 1.0f);
+	NpcLookAround look;   // the sweep at the end of the run: the open directions, never a wall
 
 	void Reset();
 };

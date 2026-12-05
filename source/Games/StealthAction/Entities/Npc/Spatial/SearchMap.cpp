@@ -81,7 +81,7 @@ bool SearchMap::Seed(const glm::vec3& place, float certainty, float age, const N
 	return SeedRadius(place, (1.0f - std::clamp(certainty, 0.0f, 1.0f)) * newTuning.uncertaintyRadius + newTuning.spreadSpeed * std::max(age, 0.0f), newTuning);
 }
 
-bool SearchMap::SeedRadius(const glm::vec3& place, float radius, const NpcSearchTuning& newTuning)
+bool SearchMap::SeedRadius(const glm::vec3& place, float radius, const NpcSearchTuning& newTuning, const LookedAt* looked, double now)
 {
 	if (Build(place, newTuning) == false) return false;
 
@@ -95,8 +95,32 @@ bool SearchMap::SeedRadius(const glm::vec3& place, float radius, const NpcSearch
 	if (spread.empty())
 		spread.push_back(0);
 
-	for (const int i : spread)
-		cells[i].probability = 1.0f / static_cast<float>(spread.size());
+	// A hunt: ground that was looked at holds nothing while there is other ground in the radius; when all of it was looked at, what was looked at
+	// longest ago is the likeliest.
+	std::vector<float> weight(spread.size(), 1.0f);
+	if (looked != nullptr)
+	{
+		bool fresh = false;
+		for (size_t k = 0; k < spread.size(); ++k)
+		{
+			const auto found = looked->find(cells[spread[k]].grid);
+			weight[k] = found == looked->end() ? 1.0f : 1.0f + static_cast<float>(now - found->second);
+			fresh |= found == looked->end();
+		}
+
+		if (fresh)
+		{
+			for (size_t k = 0; k < spread.size(); ++k)
+				weight[k] = looked->count(cells[spread[k]].grid) > 0 ? 0.0f : 1.0f;
+		}
+	}
+
+	float total = 0.0f;
+	for (const float one : weight)
+		total += one;
+
+	for (size_t k = 0; k < spread.size(); ++k)
+		cells[spread[k]].probability = weight[k] / total;
 
 	RecountMass();
 	startMass = mass;
@@ -124,7 +148,7 @@ void SearchMap::MarkSeen(int cell, double now)
 	target.seenUntil = now + tuning.visibleHold;
 }
 
-void SearchMap::Spread(float dt, double now)
+void SearchMap::Spread(float dt, double now, const LookedAt* looked)
 {
 	lastSpread += dt;
 	if (lastSpread < tuning.spreadInterval) return;
@@ -144,7 +168,7 @@ void SearchMap::Spread(float dt, double now)
 		int count = 0;
 		for (const int neighbour : cells[i].link)
 		{
-			if (neighbour >= 0 && IsSeen(neighbour, now) == false)
+			if (neighbour >= 0 && IsSeen(neighbour, now) == false && (looked == nullptr || looked->count(cells[neighbour].grid) == 0))
 				open[count++] = neighbour;
 		}
 
@@ -175,6 +199,43 @@ float SearchMap::Nearby(int cell) const
 			total += cells[neighbour].probability;
 	}
 	return total;
+}
+
+std::vector<float> SearchMap::AreaMasses(float radius) const
+{
+	// Squares as wide as the radius: everything within it is in the square of the cell or the eight round it.
+	const float size = std::max(radius, 1.0f);
+	const auto key = [](int x, int z) { return (static_cast<long long>(x) << 32) ^ static_cast<unsigned int>(z); };
+
+	std::unordered_map<long long, std::vector<int>> squares;
+	for (int i = 0; i < Count(); ++i)
+	{
+		if (cells[i].probability > 0.0f)
+			squares[key(static_cast<int>(std::floor(cells[i].floor.x / size)), static_cast<int>(std::floor(cells[i].floor.z / size)))].push_back(i);
+	}
+
+	std::vector<float> masses(cells.size(), 0.0f);
+	for (int i = 0; i < Count(); ++i)
+	{
+		const int x = static_cast<int>(std::floor(cells[i].floor.x / size));
+		const int z = static_cast<int>(std::floor(cells[i].floor.z / size));
+
+		for (int dx = -1; dx <= 1; ++dx)
+		{
+			for (int dz = -1; dz <= 1; ++dz)
+			{
+				const auto found = squares.find(key(x + dx, z + dz));
+				if (found == squares.end()) continue;
+
+				for (const int j : found->second)
+				{
+					if (glm::length(MathHelper::XZ(cells[j].floor - cells[i].floor)) <= radius)
+						masses[i] += cells[j].probability;
+				}
+			}
+		}
+	}
+	return masses;
 }
 
 int SearchMap::Nearest(const glm::vec3& position) const

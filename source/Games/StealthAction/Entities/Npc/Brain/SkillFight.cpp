@@ -71,8 +71,7 @@ void FightSkill::Stop(NpcContext& context)
 	stats.reloading = false;
 	stats.backingOff = false;
 	stats.sprinting = false;
-	stats.walkingUp = false;
-	blockedPosts = 0;
+	checkArrivedAt = -1.0;
 	mode = "idle";
 }
 
@@ -87,8 +86,6 @@ void FightSkill::NewAcquisition(const NpcContext& context)
 	burstPauseUntil = context.now;
 	reactUntil = context.now + context.profile.fight.reactTime;
 	stats.acquiredAt = context.now;
-	stats.walkingUp = false;
-	blockedPosts = 0;
 }
 
 // The hostile is on top of the gunman: it kicks when it is close enough and gives ground otherwise, slow to bring the gun
@@ -111,8 +108,7 @@ bool FightSkill::GiveGround(NpcContext& context, const std::string& subject, con
 	{
 		intent.attack = "kick";
 		intent.attackTarget = subject;
-		intent.facing = BodyFacing::Point;
-		intent.facingPoint = threat;
+		intent.FaceEntity(subject);
 		++stats.shoves;
 		acquired = false;
 		aimStartedAt = -1.0;
@@ -181,17 +177,10 @@ float FightSkill::HitChance(const NpcContext& context, const std::string& subjec
 
 // Whether the world is between the gun and `aimPoint`: a bullet's width of it stops it more than `lineTolerance` short of the point
 // (the target's own cover at its feet is no block, a wall top that the line only just clears is one: the shots scatter).
-bool FightSkill::LineBlocked(const NpcContext& context, const vec3& aimPoint)
+bool FightSkill::LineBlocked(const NpcFightTuning& fight, const vec3& muzzle, const vec3& aimPoint)
 {
-	const NpcFightTuning& fight = context.profile.fight;
-	const auto block = Physics::SphereTrace(context.npc.MuzzlePosition(), aimPoint, fight.lineRadius, BodyType::World);
+	const auto block = Physics::SphereTrace(muzzle, aimPoint, fight.lineRadius, BodyType::World);
 	return block.hasHit && glm::distance(block.position, aimPoint) > fight.lineTolerance;
-}
-
-// A shooter no squad job moves: the post and the walk up are its own to decide.
-bool FightSkill::FreeToWalkUp(const NpcOrder& order)
-{
-	return order.role == NpcRole::None || order.role == NpcRole::Shooter;
 }
 
 // One shot of a burst at a target in view. Returns whether it was fired.
@@ -216,36 +205,32 @@ bool FightSkill::Shoot(NpcContext& context, const NpcOrder& order, const std::st
 
 	if (now < nextShotAt) return false;
 
-	// A wall between the gun and the target is no line of fire, whatever the eyes see over it: no shot, another post when it stays so,
-	// and when another post does not help either (and no squad job moves it) it walks up on the target (Update).
+	// A wall between the gun and the target is no line of fire, whatever the eyes see over it: no shot, and the situation hears of it when
+	// it stays so (another post, then a check: the shooter walks up on the target, 17.7). The walk up is the check role's (Update).
 	const vec3 aimPoint = context.npc.AimPointAt(*target, fight.gun.bulletSpeed);
 
-	if (LineBlocked(context, aimPoint))
+	// The gun fires only with the body turned to the aim point (9.2): a shot that is held waits for the turn and is no shot.
+	if (context.body.FacingError(aimPoint) > fight.fireFacingAngle)
 	{
-		if (stats.walkingUp) return false;
+		++stats.shotsHeldForTurn;
+		return false;
+	}
+
+	if (LineBlocked(fight, context.npc.MuzzlePosition(), aimPoint))
+	{
+		if (order.role == NpcRole::Checker) return false;
 
 		if (shotBlockedSince < 0.0) shotBlockedSince = now;
 		if (now - shotBlockedSince > fight.blockedAfter)
 		{
 			shotBlockedSince = -1.0;
-
-			if (FreeToWalkUp(order) && blockedPosts >= fight.walkUpAfterPosts)
-			{
-				stats.walkingUp = true;
-				++stats.walkUps;
-				stats.walkUpStartedAt = now;
-			}
-			else
-			{
-				++blockedPosts;
-				context.mind.Request(NpcRequestType::Progress, SituationKind::Combat, subject, NpcProgress::Reposition);
-			}
+			++stats.blockedReports;
+			context.mind.Request(NpcRequestType::Progress, SituationKind::Combat, subject, NpcProgress::Blocked);
 		}
 		return false;
 	}
 
 	shotBlockedSince = -1.0;
-	blockedPosts = 0;
 
 	// The fairness rules are the player's (17.5): only a token holder aims to hit him, the rest pressure with near misses, and all of them
 	// together do only so much damage a second. Another person that fights back is shot at as well as it can be, with no ration.
@@ -322,6 +307,7 @@ bool FightSkill::Shoot(NpcContext& context, const NpcOrder& order, const std::st
 // One bullet: the gun fires it and the shot is heard (the sound is queued for the main thread, where sounds are emitted).
 void FightSkill::Fire(NpcContext& context, const vec3& aimPoint, bool hit)
 {
+	stats.worstShotFacing = std::max(stats.worstShotFacing, context.body.FacingError(aimPoint));
 	gun.Fire(context.npc, context.profile.fight.gun, aimPoint, hit);
 	static_cast<Npc&>(context.npc).QueueGunshot();
 }
@@ -354,7 +340,7 @@ bool FightSkill::SolveLob(const NpcThrowTuning& tuning, const vec3& from, const 
 		for (float time = 0.1f; time < flight * 0.9f && clear; time += 0.1f)
 		{
 			const vec3 point = from + velocity * time - vec3(0.0f, 0.5f * gravity * time * time, 0.0f);
-			clear = Physics::LineTrace(previous, point, BodyType::World).hasHit == false;
+			clear = Physics::SphereTrace(previous, point, tuning.lobRadius, BodyType::World).hasHit == false;
 			previous = point;
 		}
 
@@ -406,20 +392,28 @@ bool FightSkill::Throw(NpcContext& context, const std::string& subject, const ve
 	}
 
 	mode = "throw";
+	intent.throwing = true;
 	intent.weapon = NpcWeaponState::Ready;
-	intent.facing = BodyFacing::Point;
-	intent.facingPoint = believed;
+	intent.FacePosition(believed); // a lob at a place
 	intent.hasGaze = true;
 	intent.gazePoint = believed;
 	intent.glanceAllowed = false;
 
 	if (now < throwEndsAt) return true;
 
+	// The stick leaves only with the body turned to the place (9.2): a throw that is due waits for the turn.
+	if (context.body.FacingError(believed) > context.profile.fight.fireFacingAngle)
+	{
+		++stats.shotsHeldForTurn;
+		return true;
+	}
+
 	stats.throwing = false;
 
 	// Let go: the same lob, worked out again from where the hand is now.
 	if (SolveLob(tuning, hand, believed, velocity))
 	{
+		stats.worstShotFacing = std::max(stats.worstShotFacing, context.body.FacingError(believed));
 		static_cast<Npc&>(npc).QueueThrow(hand, velocity, tuning.fuse);
 		--stats.throwStock;
 		++stats.throws;
@@ -437,6 +431,13 @@ void FightSkill::Suppress(NpcContext& context, const vec3& place)
 	const NpcFightTuning& fight = context.profile.fight;
 
 	if (context.now < nextSuppressAt) return;
+
+	// Held for the turn as well (9.2).
+	if (context.body.FacingError(place) > fight.fireFacingAngle)
+	{
+		++stats.shotsHeldForTurn;
+		return;
+	}
 
 	const auto block = Physics::LineTrace(context.body.EyePosition(), place, BodyType::World);
 	if (block.hasHit && glm::distance(block.position, place) > fight.suppressMaxBlock) return;
@@ -496,12 +497,14 @@ void FightSkill::Update(NpcContext& context)
 	{
 		if (order.role == NpcRole::Flanker)
 			mind.Bark("flank");
+
+		look.Reset();
+		checkArrivedAt = -1.0;
+		checkReported = false;
 		lastRole = order.role;
 	}
 
-	// A squad job (push, flank, throw) is the way to move then: the walk up is for a shooter with none.
-	if (FreeToWalkUp(order) == false)
-		stats.walkingUp = false;
+	const bool checking = order.role == NpcRole::Checker;
 
 	// A new sighting, or the same one going on.
 	if (sees)
@@ -538,9 +541,10 @@ void FightSkill::Update(NpcContext& context)
 	stats.aimingUp = false;
 	stats.backingOff = false;
 
-	// The body faces where the target is believed to be, and the head is on it: the fight has no glances.
-	intent.facing = BodyFacing::Point;
-	intent.facingPoint = believed;
+	// The body faces the target while it sees it (and stands or walks: a run faces its way, below); the head is on where it is believed to be, the
+	// fight has no glances.
+	if (sees)
+		intent.FaceEntity(subject);
 	intent.hasGaze = true;
 	intent.gazePoint = believed;
 	intent.glanceAllowed = false;
@@ -548,8 +552,8 @@ void FightSkill::Update(NpcContext& context)
 
 	mode = "hold";
 
-	// Caught up close: kick it, or give ground. A shooter that is walking up on its target has come for the kick.
-	if (sees && distance < (stats.walkingUp ? fight.shoveDistance : fight.backOffDistance))
+	// Caught up close: kick it, or give ground. The checker walking up on its target has come for the kick.
+	if (sees && distance < (checking ? fight.shoveDistance : fight.backOffDistance))
 	{
 		if (GiveGround(context, subject, believed, distance, wasBackingOff))
 		{
@@ -572,13 +576,23 @@ void FightSkill::Update(NpcContext& context)
 		hasDestination = true;
 	}
 
-	// Walking up: toward the target for as long as the gun has no line to it, and on the spot once it has (it shoots from there).
-	if (stats.walkingUp && sees)
+	// The check (17.7): to the post the situation chose (a clear line to the target's place, round its cover); with none, to the place itself,
+	// and up on a target in view for as long as the gun has no line to it.
+	if (checking && (ordered == false || order.hasDestination == false))
 	{
-		Entity* target = Level::Current->FindEntityWithId(subject);
 		destination = believed;
-		accept = fight.shoveDistance;
-		hasDestination = target != nullptr && LineBlocked(context, npc.AimPointAt(*target, fight.gun.bulletSpeed));
+
+		if (sees)
+		{
+			Entity* target = Level::Current->FindEntityWithId(subject);
+			accept = fight.shoveDistance;
+			hasDestination = target != nullptr && (order.closeIn ? distance > fight.shoveDistance : LineBlocked(fight, npc.MuzzlePosition(), npc.AimPointAt(*target, fight.gun.bulletSpeed)));
+		}
+		else
+		{
+			accept = fight.arriveRadius;
+			hasDestination = true;
+		}
 	}
 
 	const float toDestination = Flat(npc.Position, destination);
@@ -586,7 +600,7 @@ void FightSkill::Update(NpcContext& context)
 
 	if (atPost == false)
 	{
-		const bool sprint = order.role == NpcRole::Flanker || toDestination > fight.sprintDistance;
+		const bool sprint = order.role == NpcRole::Flanker || checking || toDestination > fight.sprintDistance;
 
 		intent.move = true;
 		intent.destination = destination;
@@ -595,8 +609,17 @@ void FightSkill::Update(NpcContext& context)
 		intent.speed = sprint ? 0.0f : fight.postSpeed;
 
 		stats.sprinting = sprint;
-		mode = stats.walkingUp && sees ? "walk up" : (sprint ? "sprint to post" : "walk to post");
+
+		mode = checking ? (sees ? "walk up" : "check") : (sprint ? "sprint to post" : "walk to post");
 	}
+
+	// Running, or still at a run's pace after the sprint ended: the legs go on forward, so the body faces its way (and the gun stays down).
+	const bool running = stats.sprinting || speed >= context.profile.body.runPace;
+
+	if (running)
+		intent.facing = BodyFacing::Movement;
+	else if (intent.move == false && sees == false)
+		intent.FacePosition(believed); // standing with the target out of view (a post held, the look of a check): facing the place is the point
 
 	if (gun.Reloading())
 	{
@@ -608,7 +631,7 @@ void FightSkill::Update(NpcContext& context)
 		intent.crouch = true;
 		mode = "duck";
 	}
-	else if (sees && now >= reactUntil && speed <= fight.maxFireSpeed && gun.CanFire())
+	else if (sees && running == false && now >= reactUntil && speed <= fight.maxFireSpeed && gun.CanFire())
 	{
 		intent.weapon = NpcWeaponState::Aimed;
 
@@ -634,15 +657,51 @@ void FightSkill::Update(NpcContext& context)
 
 		// Out of view: a near miss at where it was, for as long as the fight keeps the place (17.7).
 		const bool recent = now - record->lastSeen <= combat.releaseAfter;
-		if (ordered && order.role != NpcRole::Released && recent && speed <= fight.maxFireSpeed && gun.CanFire())
+		if (ordered && order.role != NpcRole::Released && checking == false && recent && running == false && speed <= fight.maxFireSpeed && gun.CanFire())
 		{
 			intent.weapon = NpcWeaponState::Aimed;
+			intent.FacePosition(believed); // a shot at a place
 			Suppress(context, believed);
 			mode = "suppress";
 		}
 		else if (atPost && order.cover)
 		{
 			intent.crouch = true;
+		}
+	}
+
+	// The checker has its line to a target in view, or has looked at the place and found it empty: it tells the situation.
+	if (checking && checkReported == false)
+	{
+		bool done = false;
+
+		if (sees)
+		{
+			// With its line it stays and fights from where it stands until the situation lets it go (closeIn): the way back to a post is the situation's.
+			Entity* target = Level::Current->FindEntityWithId(subject);
+			done = order.closeIn == false && atPost && target != nullptr && LineBlocked(fight, npc.MuzzlePosition(), npc.AimPointAt(*target, fight.gun.bulletSpeed)) == false;
+		}
+		else if (atPost)
+		{
+			if (checkArrivedAt < 0.0)
+			{
+				checkArrivedAt = now;
+				look.Begin(context, nullptr, combat.checkLook);
+			}
+
+			intent.gazePoint = look.Gaze(context);
+			mode = "check";
+			done = look.Done(now);
+		}
+		else
+		{
+			checkArrivedAt = -1.0;
+		}
+
+		if (done)
+		{
+			checkReported = true;
+			mind.Request(NpcRequestType::Progress, SituationKind::Combat, subject, NpcProgress::Checked);
 		}
 	}
 

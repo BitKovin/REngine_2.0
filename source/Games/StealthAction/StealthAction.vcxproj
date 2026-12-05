@@ -439,6 +439,7 @@
     <ClCompile Include="Debug\AiTests\Scenarios\Factions.cpp" />
     <ClCompile Include="Debug\AiTests\Scenarios\Powers.cpp" />
     <ClCompile Include="Debug\AiTests\Scenarios\Infighting.cpp" />
+    <ClCompile Include="Debug\AiTests\Scenarios\Panic.cpp" />
     <ClCompile Include="Debug\AiTests\Scenarios\Tasks.cpp" />
     <ClCompile Include="Entities\Npc\Brain\SkillTendBody.cpp" />
     <ClCompile Include="Entities\Npc\Brain\SkillRaiseAlarm.cpp" />
@@ -457,6 +458,7 @@
     <ClCompile Include="Entities\Npc\Director\SituationCombat.cpp" />
     <ClCompile Include="Entities\Npc\Spatial\PostQuery.cpp" />
     <ClCompile Include="Entities\Npc\Spatial\ChaseFlood.cpp" />
+    <ClCompile Include="Entities\Npc\Spatial\FleeField.cpp" />
     <ClCompile Include="Entities\Npc\Spatial\SearchMap.cpp" />
     <ClCompile Include="Debug\AiTests\Scenarios\Stealth.cpp" />
     <ClCompile Include="Debug\AiTests\Scenarios\Social.cpp" />
@@ -542,6 +544,7 @@
     <ClCompile Include="Debug\AiTests\AiTestRunner.cpp" />
     <ClCompile Include="Debug\AiTests\AiTestWorld.cpp" />
     <ClCompile Include="Debug\AiTests\AiTestProbe.cpp" />
+    <ClCompile Include="Debug\AiTests\PerfCrowd.cpp" />
     <ClCompile Include="Debug\AiTests\Scenarios\ScenarioList.cpp" />
     <ClCompile Include="Debug\AiTests\Scenarios\Sense.cpp" />
     <ClCompile Include="ItemsDataBase.cpp" />
@@ -568,6 +571,8 @@
   <ItemGroup>
     <ClInclude Include="Ai\NpcTasks\TaskState.h" />
     <ClInclude Include="Debug\AiTests\AiTest.h" />
+    <ClInclude Include="Debug\AiTests\PerfCrowd.h" />
+    <ClInclude Include="Entities\Npc\NpcPerf.h" />
     <ClInclude Include="Debug\AiTests\Scenarios\ScenarioKit.h" />
     <ClInclude Include="Entities\Enemy\Debuff.h" />
     <ClInclude Include="Entities\Enemy\DebuffFactory.h" />
@@ -625,6 +630,7 @@
     <ClInclude Include="Entities\Npc\Director\NpcSituation.h" />
     <ClInclude Include="Entities\Npc\Spatial\PostQuery.h" />
     <ClInclude Include="Entities\Npc\Spatial\ChaseFlood.h" />
+    <ClInclude Include="Entities\Npc\Spatial\FleeField.h" />
     <ClInclude Include="Entities\Npc\Spatial\SearchMap.h" />
     <ClInclude Include="UI\Player\UiNpcAwareness.h" />
     <ClInclude Include="Gore\GoreComponent.h" />

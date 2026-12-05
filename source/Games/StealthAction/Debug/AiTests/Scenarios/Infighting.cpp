@@ -139,6 +139,12 @@ namespace AiTest
 			ctx.Metric("seconds_to_combat", combatAt - start);
 			ctx.Metric("seconds_to_first_hit", hurtAt - start);
 			ctx.Metric("seconds_to_down", Time::GameTime - start);
+			ctx.Metric("shots_of_a", duel.a->GetFightStats()->shots);
+			ctx.Metric("shots_of_b", duel.b->GetFightStats()->shots);
+			ctx.Metric("kicks_of_a", duel.a->GetFightStats()->shoves);
+			ctx.Metric("kicks_of_b", duel.b->GetFightStats()->shoves);
+			ctx.Metric("health_of_a", duel.a->Health);
+			ctx.Metric("health_of_b", duel.b->Health);
 
 			ctx.Check(combatAt >= 0.0, "the enemies fight (%.1f s after they were in view)", combatAt - start);
 			ctx.Check(meterAt >= 0.0 && meterAt <= combatAt, "each noticed the other through its awareness meter first (%.1f s before the fight)", combatAt - meterAt);
@@ -150,6 +156,12 @@ namespace AiTest
 			const Npc& winner = Down(*duel.a) ? *duel.b : *duel.a;
 			const Npc& loser = Down(*duel.a) ? *duel.a : *duel.b;
 			ctx.Wait(20.0f);
+
+			// The last bullets of two guns can be in the air together: both go down, and nobody is left to be out of the fight.
+			const bool traded = Down(*duel.a) && Down(*duel.b);
+			ctx.Metric("traded_kill", traded ? 1.0 : 0.0);
+			if (traded) return;
+
 			ctx.Check(winner.CanAct() && FightsOver(loser.Id) == false, "the fight is over for the one that is left (%s)", winner.CurrentSkillId());
 			ctx.Check(winner.GetMind().alert < NpcAlert::Combat, "and it is out of combat (%s: the area keeps its own alert for a while)", NpcAlertName(winner.GetMind().alert));
 		}

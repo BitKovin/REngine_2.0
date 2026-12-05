@@ -77,8 +77,7 @@ void TendBodySkill::Update(NpcContext& context)
 	}
 
 	intent.crouch = phase == Phase::Tend;
-	intent.facing = BodyFacing::Point;
-	intent.facingPoint = place;
+	intent.FacePosition(place);
 
 	if (phase != Phase::Tend) return;
 

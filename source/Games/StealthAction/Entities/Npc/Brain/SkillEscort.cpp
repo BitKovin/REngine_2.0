@@ -59,6 +59,9 @@ void EscortSkill::Update(NpcContext& context)
 	}
 
 	// Every so often a holding bodyguard looks round for its VIP, where it saw it last; that is how it finds the VIP gone or dead.
+	bool checkingVip = false;
+	vec3 vipPlace = vec3();
+
 	if (order.role == NpcRole::Escort)
 	{
 		const NpcRecord* vip = context.mind.memory.Find(subject, NpcRecordKind::Ally);
@@ -73,6 +76,8 @@ void EscortSkill::Update(NpcContext& context)
 			intent.gazePoint = vip->position + vec3(0.0f, 0.5f, 0.0f);
 			intent.glanceAllowed = false;
 			mode = "check on the VIP";
+			checkingVip = true;
+			vipPlace = vip->position;
 		}
 	}
 
@@ -81,6 +86,19 @@ void EscortSkill::Update(NpcContext& context)
 	if (distance <= tuning.arriveRadius)
 	{
 		mode = "hold";
+
+		// Standing at its slot the bodyguard faces its sector (the head sweeps across it), and turns to where its VIP was for a look round: facing
+		// the place is the point of both.
+		if (checkingVip)
+		{
+			intent.FacePosition(vipPlace);
+		}
+		else if (order.hasLook)
+		{
+			const vec3 outward = MathHelper::XZ(order.look - npc.Position);
+			intent.FacePosition(glm::length(outward) > 0.01f ? npc.Position + glm::normalize(outward) * 6.0f : order.look);
+		}
+
 		return;
 	}
 

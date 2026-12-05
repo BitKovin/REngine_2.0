@@ -856,6 +856,7 @@ void Level::FinalizeFrame()
 					for (IDrawCommand* cmd : meshCommands)
 					{
 						cmd->SortDistance = distance;
+						cmd->Owner = mesh;
 						cmd->SortKey = cmd->GetSortKey();
 
 						VisibleDrawCommands.All.push_back(cmd);

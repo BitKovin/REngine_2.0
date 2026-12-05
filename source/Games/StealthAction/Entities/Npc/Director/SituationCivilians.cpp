@@ -13,8 +13,12 @@
 #include <Navigation/NavGrid.h>
 
 #include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <limits>
+#include <unordered_map>
 
 namespace
 {
@@ -46,49 +50,113 @@ namespace
 
 void PanicSituation::Step(NpcDirector& director, double now, float dt)
 {
+	const auto started = std::chrono::steady_clock::now();
 	const NpcPanicTuning& tuning = NpcSituationTuning::Get().panic;
+
+	struct Runner
+	{
+		SituationMember* member;
+		glm::vec3 position;
+	};
+
+	std::vector<Runner> runners;
+	const NpcRecord* freshest = nullptr;
 
 	for (SituationMember& member : members)
 	{
 		const Npc* npc = director.FindActing(member.npcId);
 		if (npc == nullptr) continue;
 
+		runners.push_back({ &member, npc->Position });
+
+		// Where the danger is: the freshest record of it that any member holds.
 		const NpcRecord* danger = npc->GetMind().Danger(now);
-		if (danger == nullptr) continue;
+		if (danger != nullptr && (freshest == nullptr || danger->time > freshest->time))
+			freshest = danger;
+	}
 
-		// A place is kept while the danger stays where it was chosen against; one that could not be found is looked for again in a second.
-		const bool kept = member.hasPost ? Flat(member.postThreat, danger->position) <= tuning.replanDistance : now - member.postedAt < 1.0;
-		if (kept) continue;
-
-		std::vector<glm::vec3> taken;
-		for (const SituationMember& other : members)
+	if (freshest != nullptr)
+	{
+		if (begun == false || Flat(freshest->position, field.BuildingFor()) > tuning.rebuildDistance)
 		{
-			if (&other != &member && other.hasPost)
-				taken.push_back(other.post);
+			field.Begin(freshest->position, tuning);
+			begun = true;
 		}
 
-		const NpcMoraleTuning& morale = npc->GetProfile().morale;
+		field.Advance();
 
-		PostSelector selector = PostQuery::FleeSelector(npc->Position, danger->position, morale.fleeMinDistance);
-		selector.push_back(PostQuery::NotClaimed(taken, tuning.spacing));
+		// The load of the crowd on the narrow ways, so that the next solve sends part of it another way.
+		if (field.Ready() && field.Busy() == false && now - resolvedAt >= tuning.resolveInterval)
+		{
+			std::vector<glm::vec3> crowd;
+			crowd.reserve(runners.size());
+			for (const Runner& runner : runners)
+				crowd.push_back(runner.position);
 
-		member.postedAt = now;
-		member.postThreat = danger->position;
-		member.hasPost = PostQuery::Find(PostQuery::CellsAround(npc->Position, morale.fleeSearch, 2.5f), selector, member.post);
-
-		member.order.hasDestination = member.hasPost;
-		member.order.destination = member.post;
+			field.Resolve(crowd);
+			resolvedAt = now;
+		}
 	}
+
+	// Neighbours push each other apart: the field says where, this keeps them from running through one another.
+	std::unordered_map<int64_t, std::vector<int>> grid;
+	const float square = std::max(0.1f, tuning.separationRadius);
+	const auto key = [square](const glm::vec3& position)
+	{
+		return (static_cast<int64_t>(std::floor(position.x / square)) << 32) ^ static_cast<int64_t>(static_cast<uint32_t>(static_cast<int>(std::floor(position.z / square))));
+	};
+
+	for (size_t i = 0; i < runners.size(); ++i)
+		grid[key(runners[i].position)].push_back(static_cast<int>(i));
+
+	for (size_t i = 0; i < runners.size(); ++i)
+	{
+		SituationMember& member = *runners[i].member;
+		const glm::vec3& position = runners[i].position;
+
+		member.order.flee = freshest != nullptr ? field.Step(position) : FleeStep();
+		if (member.order.flee.state != FleeStep::State::Flow) continue;
+
+		glm::vec3 push = glm::vec3(0.0f);
+		const int cx = static_cast<int>(std::floor(position.x / square));
+		const int cz = static_cast<int>(std::floor(position.z / square));
+
+		for (int dx = -1; dx <= 1; ++dx)
+		{
+			for (int dz = -1; dz <= 1; ++dz)
+			{
+				const auto found = grid.find((static_cast<int64_t>(cx + dx) << 32) ^ static_cast<int64_t>(static_cast<uint32_t>(cz + dz)));
+				if (found == grid.end()) continue;
+
+				for (const int other : found->second)
+				{
+					if (other == static_cast<int>(i)) continue;
+
+					const glm::vec3 away = MathHelper::XZ(position - runners[other].position);
+					const float distance = glm::length(away);
+					if (distance < tuning.separationRadius)
+						push += (distance > 0.01f ? away / distance : glm::vec3(1.0f, 0.0f, 0.0f)) * (1.0f - distance / tuning.separationRadius);
+				}
+			}
+		}
+
+		const glm::vec3 direction = member.order.flee.direction + push * tuning.separationWeight;
+		if (glm::length(direction) > 0.01f)
+			member.order.flee.direction = glm::normalize(direction);
+	}
+
+	stepMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
 }
 
 std::string PanicSituation::Describe(double now) const
 {
-	int placed = 0;
+	int flowing = 0;
 	for (const SituationMember& member : members)
-		placed += member.hasPost ? 1 : 0;
+		flowing += member.order.flee.state == FleeStep::State::Flow ? 1 : 0;
 
-	char text[96];
-	snprintf(text, sizeof(text), "%d running, %d with a place", static_cast<int>(members.size()), placed);
+	char text[128];
+	snprintf(text, sizeof(text), "%d running, %d on the field (%d targets, %d refuges), %.2f ms", static_cast<int>(members.size()), flowing,
+		field.Targets(), field.Refuges(), stepMs);
 	return text;
 }
 

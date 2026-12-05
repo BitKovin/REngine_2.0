@@ -25,6 +25,12 @@ public:
 	float SortDistance = 0;
 	uint64_t SortKey = 0;   // GetSortKey(), taken once per frame (the sort compares it O(n log n) times)
 
+	// The mesh this command came from, set by Level::FinalizeFrame(). Only compared, never dereferenced: Renderer::DrawDetailShadows selects whole owners, not single submeshes.
+	const void* Owner = nullptr;
+
+	// Exempts the owner from the detail-shadow budget (Renderer::DetailShadowMaxDistance / MaxCount), for the local player's own shadow.
+	bool AlwaysCastDetailShadow = false;
+
 	virtual SurfaceType GetSurfaceType() const { return SurfaceType::Opaque; }
 
 	// Clusters commands sharing a shader/material during the opaque sort - doesn't need to be globally unique.

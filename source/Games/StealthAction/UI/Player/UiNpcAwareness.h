@@ -11,6 +11,8 @@
 #include <UI/UiImage.hpp>
 #include <UI/UiText.hpp>
 
+#include "../../Entities/Npc/Director/NpcDirector.h"
+
 #include <map>
 #include <string>
 
@@ -47,6 +49,24 @@ private:
 	};
 
 	std::map<std::string, Track> tracks;  // by NPC id
+};
+
+// The banner of the hunt for a player (NPC_AI_DESIGN.md 10.1, 18.1): Combat or Hunted, with the part of the phase's timer that
+// is left (it drains: in Combat 1 while he is fought or not yet lost, then the hold time since he was lost; in Hunting the hunt time since
+// the last sign of him). The status of the player is the director's.
+struct StatusBanner
+{
+	bool visible = false;
+	TargetPhase phase = TargetPhase::Combat;
+	float timer = 0.0f;           // 1 to 0
+	const char* key = "";         // localisation key of the text
+};
+
+class NpcStatusBanner
+{
+public:
+
+	static StatusBanner Read(const std::string& subject, double now);
 };
 
 class UiNpcAwareness : public UiCanvas

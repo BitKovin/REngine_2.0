@@ -2,6 +2,10 @@
 
 #include "../NpcBase.h"
 #include "../Spatial/PostQuery.h"
+#include "../Director/NpcDirector.h"
+#include "../Director/NpcSituation.h"
+
+#include <algorithm>
 
 namespace
 {
@@ -9,28 +13,69 @@ namespace
 	{
 		return glm::length(MathHelper::XZ(a - b));
 	}
+
+	// A searcher of a hunt keeps searching: what it knows is already in the situation, and hunters bunched round the place he was lost would
+	// otherwise stand telling each other for 2 s at a time, the pair of them, until every pair had spoken (25.21).
+	bool InHunt(const NpcContext& context)
+	{
+		NpcOrder order;
+		std::string subject;
+		if (NpcDirector::FindOrder(context.npc.Id, SituationKind::Search, order, subject) == false) return false;
+
+		const NpcDirector* director = NpcDirector::Get();
+		const SearchSituation* search = director != nullptr ? dynamic_cast<const SearchSituation*>(director->FindSituationOf(context.npc.Id, SituationKind::Search, subject)) : nullptr;
+		return search != nullptr && search->Hunting();
+	}
 }
 
 float ReportSkill::Want(const NpcContext& context) const
 {
 	const NpcMind& mind = context.mind;
 
+	if (InHunt(context)) return 0.0f;
+
 	// Both stand still while a report is told (7); in a fight nobody does.
-	if (mind.Talking(context.now) && mind.SeesHostile() == false) return 85.0f;
+	// A frightened one that has got to a guard stays to tell it: what it has to tell is what it ran for.
+	if (mind.Talking(context.now) && mind.SeesHostile() == false)
+	{
+		const NpcRecord* guard = mind.NearestAuthority(context.npc.Position, context.now);
+		const bool withGuard = guard != nullptr && Flat(context.npc.Position, guard->position) <= context.profile.report.arriveRadius * 2.0f;
+		return withGuard && mind.Morale() == NpcMorale::Broken ? 91.0f : 85.0f;
+	}
 
 	if (mind.ReportDue() == false || mind.HasNews(context.now) == false) return 0.0f;
 
 	const NpcRecord* guard = mind.NearestAuthority(context.npc.Position, context.now);
 	if (guard == nullptr) return 0.0f;
 
-	if (mind.Morale() != NpcMorale::Broken) return 55.0f;
+	if (SafeToReport(context, *guard) == false) return 0.0f;
 
-	// In a panic it runs for safety first; a guard closer than what it fears, and not past it, is safety.
-	const NpcRecord* danger = mind.Danger(context.now);
-	const bool safer = danger != nullptr && Flat(context.npc.Position, guard->position) < Flat(context.npc.Position, danger->position)
-		&& PostQuery::AvoidsPoint(context.npc.Position, danger->position, 4.0f).score(PostCandidate{ -1, guard->position }) > 0.0f;
+	return mind.Morale() != NpcMorale::Broken ? 55.0f : 91.0f;
+}
 
-	return safer ? 91.0f : 0.0f;
+// It never goes toward the danger to report (14.2, 25.15). It goes once it is safe (far from the danger and out of its sight for a while), when a
+// guard is close enough to come to it, or when the guard is on the way it runs anyway (not nearer the danger, and the straight way to it keeps
+// clear of it). What it keeps away from is the danger it knows of, or the culprit of what it saw; a body does not hurt anybody.
+bool ReportSkill::SafeToReport(const NpcContext& context, const NpcRecord& guard)
+{
+	const NpcRecord* danger = context.mind.ReportDanger(context.now);
+	if (danger == nullptr) return true;
+
+	const NpcWitnessTuning& tuning = context.profile.report;
+	const vec3& position = context.npc.Position;
+
+	const float fromDanger = Flat(position, danger->position);
+	const float guardFromDanger = Flat(guard.position, danger->position);
+	const float toGuard = Flat(position, guard.position);
+
+	if (toGuard <= tuning.guardComes) return true;
+
+	const bool awayFromIt = guardFromDanger >= std::min(fromDanger, tuning.safeDistance);
+	const bool safe = fromDanger >= tuning.safeDistance && context.now - danger->lastSeen >= tuning.safeSightTime;
+	const bool onTheWay = toGuard <= tuning.routeReach && guardFromDanger >= fromDanger
+		&& PostQuery::AvoidsPoint(position, danger->position, tuning.routeAvoid).score(PostCandidate{ -1, guard.position }) > 0.0f;
+
+	return awayFromIt && (safe || onTheWay);
 }
 
 void ReportSkill::Start(NpcContext& context)
@@ -49,8 +94,7 @@ void ReportSkill::Update(NpcContext& context)
 
 	if (mind.Talking(context.now) && mind.SeesHostile() == false)
 	{
-		intent.facing = BodyFacing::Point;
-		intent.facingPoint = mind.TalkPoint();
+		intent.FacePosition(mind.TalkPoint());
 		intent.hasGaze = true;
 		intent.gazePoint = mind.TalkPoint();
 		intent.weapon = mind.alert >= NpcAlert::Wary ? NpcWeaponState::Held : NpcWeaponState::Holstered;
@@ -86,7 +130,6 @@ void ReportSkill::Update(NpcContext& context)
 		return;
 	}
 
-	intent.facing = BodyFacing::Point;
-	intent.facingPoint = place;
+	intent.FacePosition(place);
 	mode = "wait to be heard";
 }

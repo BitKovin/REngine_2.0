@@ -23,6 +23,8 @@
         {"key": "WEAPON_PAIR", "value": "Twin {name}", "description": "Weapon grid / HUD"},
         {"key": "CHARACTER_DEFAULT", "value": "Stranger", "description": "Weapon grid / HUD"},
         {"key": "CHARACTER_DUELIST", "value": "Duelist", "description": "Weapon grid / HUD"},
-        {"key": "PLAYER_HUD_USE", "value": "<icon=action:interact,valign=middle> Use", "description": "Use prompt under the crosshair (rich text)"}
+        {"key": "PLAYER_HUD_USE", "value": "<icon=action:interact,valign=middle> Use", "description": "Use prompt under the crosshair (rich text)"},
+        {"key": "PLAYER_HUD_STATUS_COMBAT", "value": "Combat", "description": "Status banner: the player is being fought"},
+        {"key": "PLAYER_HUD_STATUS_HUNTED", "value": "Hunted", "description": "Status banner: the hunt for the player goes on"}
     ]
 }

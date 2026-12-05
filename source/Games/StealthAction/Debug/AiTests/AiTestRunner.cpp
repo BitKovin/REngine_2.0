@@ -22,6 +22,7 @@
 #include <set>
 
 #include "../../Entities/Npc/Npc.h"
+#include "../../Entities/Npc/Director/NpcDirector.h"
 #include "../../Entities/Player/Player.hpp"
 
 namespace AiTest
@@ -46,6 +47,13 @@ namespace AiTest
 
 		// "No knowledge without perception" (NPC_AI_DESIGN.md 4.1 rule 2): how many leaks a scenario reports.
 		constexpr int KnowledgeReports = 3;
+
+		// How many breaks of a body invariant a scenario reports, and how far a running body may face from its velocity (degrees).
+		constexpr int BodyReports = 4;
+		constexpr float RunFacingLimit = 30.0f;
+
+		// A turn takes time (a start from a standstill, a turn about): a run that faces away for longer than this is running sideways or backwards.
+		constexpr double RunFacingGrace = 0.6;
 	}
 
 	const char* PostureName(Posture posture)
@@ -72,6 +80,9 @@ namespace AiTest
 		lastPerceivedGame = -1.0;
 		watchKnowledge = watch;
 		npcLeaks = 0;
+		bodyFailures = 0;
+		reportedShotFacing.clear();
+		runningOffSince.clear();
 		failures = 0;
 		log.clear();
 		metrics.clear();
@@ -114,13 +125,100 @@ namespace AiTest
 		ReportPuppetProblem();
 		if (watchKnowledge)
 			CheckNpcKnowledge();
+
+		CheckNpcBodies();
+	}
+
+	// What every body must do in every scenario, read from the NPCs themselves (NPC_AI_DESIGN.md 9.2, 25.19):
+	//  - an NPC travelling at a run faces within RunFacingLimit degrees of its velocity (the legs run forward, never backwards or sideways);
+	//  - no bullet and no throw leaves while the body faces more than the profile's `fireFacingAngle` away from the aim point;
+	//  - while the gun is up (Aimed) the head is on the place the fight aims at: no glance, no look elsewhere.
+	void Ctx::CheckNpcBodies()
+	{
+		for (const Npc* npc : world.Npcs())
+		{
+			if (npc->CanAct() == false) continue;
+
+			const NpcBody& body = npc->GetBody();
+			const NpcProfile& profile = npc->GetProfile();
+
+			// 1. Running
+			const glm::vec3 velocity = npc->GetControllerVelocity();
+			const glm::vec3 flat(velocity.x, 0.0f, velocity.z);
+
+			bool facesAway = false;
+
+			if (body.Travelling() && body.Committed() == false && npc->mesh != nullptr && npc->mesh->InRagdoll == false && glm::length(flat) > profile.body.runPace + 0.5f)
+			{
+				const glm::vec3 facing = glm::vec3(MathHelper::GetForwardVector(npc->mesh->Rotation));
+				const float yawFacing = glm::degrees(std::atan2(facing.x, facing.z));
+				const float yawVelocity = glm::degrees(std::atan2(flat.x, flat.z));
+				float difference = std::fmod(yawVelocity - yawFacing, 360.0f);
+				if (difference > 180.0f) difference -= 360.0f;
+				if (difference < -180.0f) difference += 360.0f;
+
+				facesAway = std::abs(difference) > RunFacingLimit;
+
+				if (facesAway)
+				{
+					const auto since = runningOffSince.emplace(npc->Id, now).first;
+
+					if (now - since->second > RunFacingGrace)
+					{
+						since->second = now + 1.0e6; // said once per run
+						++bodyFailures;
+						if (bodyFailures <= BodyReports)
+							Check(false, "%s runs at %.1f m/s facing %.0f degrees off its way for over %.1f s (skill %s)", npc->Name.c_str(), glm::length(flat), std::abs(difference), RunFacingGrace, npc->CurrentSkillId());
+					}
+				}
+			}
+
+			if (facesAway == false)
+				runningOffSince.erase(npc->Id);
+
+			// 2. Shots and throws
+			if (const NpcFightStats* stats = npc->GetFightStats())
+			{
+				const float limit = profile.fight.fireFacingAngle + 1.0f;
+				float& reported = reportedShotFacing[npc->Id];
+
+				if (stats->worstShotFacing > limit && stats->worstShotFacing > reported + 1.0f)
+				{
+					reported = stats->worstShotFacing;
+					++bodyFailures;
+					if (bodyFailures <= BodyReports)
+						Check(false, "%s fired with its body %.0f degrees off the aim point (at most %.0f)", npc->Name.c_str(), stats->worstShotFacing, profile.fight.fireFacingAngle);
+				}
+			}
+
+			// 3. The gun is up: the head is on the aim point
+			if (body.Weapon() == NpcWeaponState::Aimed && std::string(npc->CurrentSkillId()) == "fight")
+			{
+				NpcOrder order;
+				std::string subject;
+				glm::vec3 gaze;
+
+				if (NpcDirector::FindOrder(npc->Id, SituationKind::Combat, order, subject))
+				{
+					const NpcRecord* record = npc->GetMind().memory.Find(subject, NpcRecordKind::Person);
+
+					if (record != nullptr && (body.GazeTargetPoint(gaze) == false || glm::distance(gaze, record->position) > 0.5f))
+					{
+						++bodyFailures;
+						if (bodyFailures <= BodyReports)
+							Check(false, "%s has the gun up and looks %.1f m from where it aims", npc->Name.c_str(), body.GazeTargetPoint(gaze) ? glm::distance(gaze, record->position) : -1.0f);
+					}
+				}
+			}
+		}
 	}
 
 	// Read from the memories themselves: nobody may hold a record about the puppet that is newer than the last time anybody
-	// perceived it (a little slack: the senses run every fourth frame).
+	// perceived it (a little slack: the senses run every fourth frame). The one exception is the know window (NPC_AI_DESIGN.md 4.1, 17.7): an
+	// NPC that saw the player keeps his true place for `knowWindow` seconds after it lost sight, so a record is allowed that much more.
 	void Ctx::CheckNpcKnowledge()
 	{
-		constexpr double slack = 0.3;
+		const double slack = 0.3 + NpcSituationTuning::Get().combat.knowWindow;
 		const std::string playerId = puppet.Id();
 
 		std::set<std::string> npcIds;

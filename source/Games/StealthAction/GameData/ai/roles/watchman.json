@@ -35,7 +35,10 @@
     "headPitchLimit": 45.0,
     "headSpeed": 420.0,
     "turnRateStand": 240.0,
-    "turnRateWalk": 120.0
+    "turnRateWalk": 120.0,
+    "turnRateRun": 240.0,
+    "runPace": 3.0,
+    "slideOutTime": 0.5
   },
   "investigate": {
     "reactionTime": 0.3,
@@ -60,10 +63,8 @@
   "pursuit": {
     "chaseSpeed": 4.5,
     "chaseLookTime": 2.0,
-    "chaseLookYaw": 70.0,
-    "searchSpeed": 2.6,
-    "searchLookYaw": 50.0,
-    "searchLookPeriod": 3.0,
+    "searchSpeed": 3.4,
+    "searchLookPeriod": 2.4,
     "arriveRadius": 1.5
   },
   "fight": {
@@ -78,6 +79,7 @@
     "sprintDistance": 5.0,
     "postSpeed": 2.8,
     "maxFireSpeed": 3.3,
+    "fireFacingAngle": 20.0,
     "arriveRadius": 0.8,
     "exposedLimit": [
       2.5,
@@ -115,7 +117,6 @@
     "blockedAfter": 1.5,
     "lineRadius": 0.15,
     "lineTolerance": 0.25,
-    "walkUpAfterPosts": 1,
     "glanceInterval": [
       2.0,
       4.0
@@ -151,6 +152,7 @@
       "windup": 1.0,
       "fuse": 3.0,
       "handHeight": 0.5,
+      "lobRadius": 0.1,
       "stock": 2,
       "allyMargin": 2.0,
       "selfMargin": 3.0,

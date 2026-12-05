@@ -18,6 +18,8 @@
 
 #include <tracy/tracy/Tracy.hpp>
 
+#include "NpcPerf.h"
+
 #include "../../Gore/GoreSkeletalMesh.h"
 #include "../../Gore/StealthGoreAdapter.h"
 
@@ -348,6 +350,7 @@ void NpcBase::Update()
 void NpcBase::AsyncUpdate()
 {
 	ZoneScopedN("NpcBase::AsyncUpdate");
+	NpcPerf::Scope asyncCost(NpcPerf::Layer::Async);
 
 	if (controller)
 	{
@@ -415,13 +418,6 @@ void NpcBase::AsyncUpdate()
 
 	VoiceSoundPlayer->Velocity = controller->GetVelocity();
 
-	// What the NPC keeps looking at instead of its walking direction.
-	vec3 lockLookVector = vec3();
-	bool lockAtTarget = ComputeFacingLock(lockLookVector);
-
-	if (DoingTask)
-		lockAtTarget = false;
-
 	if (isStunned() || mesh->InRagdoll)
 	{
 		ZoneScopedN("Stunned/Ragdoll");
@@ -439,7 +435,12 @@ void NpcBase::AsyncUpdate()
 
 		desiredDirection = vec3(0);
 
-		if (pathFollow.reachedTarget == false || pathFollow.CalculatedPath == false)
+		// The flat way it goes this frame (zero when it stands): the body's facing rule reads it.
+		vec3 moveDirection = vec3();
+
+		const bool steering = glm::length(steerDirection) > 0.01f;
+
+		if (steering == false && (pathFollow.reachedTarget == false || pathFollow.CalculatedPath == false))
 		{
 			ZoneScopedN("PathFollow Request");
 
@@ -447,7 +448,7 @@ void NpcBase::AsyncUpdate()
 			pathFollow.TryPerform();
 		}
 
-		if (pathFollow.reachedTarget == false && pathFollow.CalculatedPath)
+		if (steering || (pathFollow.reachedTarget == false && pathFollow.CalculatedPath))
 		{
 			ZoneScopedN("PathFollow Move");
 
@@ -456,7 +457,7 @@ void NpcBase::AsyncUpdate()
 				UpdateDoorUpdate();
 			}
 
-			vec3 dir = MathHelper::XZ(pathFollow.CalculatedTargetLocation - Position);
+			vec3 dir = steering ? steerDirection : MathHelper::XZ(pathFollow.CalculatedTargetLocation - Position);
 
 			if (length(dir) > 0.001f)
 			{
@@ -471,12 +472,7 @@ void NpcBase::AsyncUpdate()
 					5.0f
 				);
 
-				if (lockAtTarget == false)
-				{
-					movingDirection += desiredDirection * Time::DeltaTimeF * 3.0f;
-				}
-
-				desiredLookVector = movingDirection;
+				moveDirection = length(desiredDirection) > 0.5f ? normalize(desiredDirection) : normalize(dir);
 			}
 		}
 		else
@@ -491,44 +487,13 @@ void NpcBase::AsyncUpdate()
 				Time::DeltaTimeF,
 				8.0f
 			);
-
-			if (lockAtTarget == false)
-			{
-				movingDirection = MathHelper::Interp(
-					movingDirection,
-					desiredLookVector,
-					Time::DeltaTimeF,
-					2
-				);
-			}
-		}
-
-		if (lockAtTarget)
-		{
-			ZoneScopedN("LockAtTarget");
-
-			desiredLookVector = lockLookVector;
-
-			movingDirection = MathHelper::Interp(
-				movingDirection,
-				desiredLookVector,
-				Time::DeltaTimeF,
-				4.0f
-			);
 		}
 
 		{
-			ZoneScopedN("Normalize MovementDirection");
+			ZoneScopedN("Facing");
 
-			if (length(movingDirection) > 1.0f)
-			{
-				movingDirection = normalize(movingDirection);
-			}
-
-			if (length(movingDirection) < 0.5f && length(movingDirection) > 0.01f)
-			{
-				movingDirection = normalize(movingDirection) * 0.3f;
-			}
+			// The body's one facing rule and its one turn rate (NPC_AI_DESIGN.md 9.2): the path and the task points both end up here.
+			movingDirection = ComputeFacing(moveDirection, Time::DeltaTimeF);
 		}
 
 		{
@@ -545,6 +510,7 @@ void NpcBase::AsyncUpdate()
 
 	{
 		ZoneScopedN("UpdateAnimations");
+		NpcPerf::Scope cost(NpcPerf::Layer::Animation);
 		UpdateAnimations();
 	}
 
@@ -567,8 +533,9 @@ void NpcBase::AsyncUpdate()
 
 	{
 		ZoneScopedN("UpdateHitboxes");
+		NpcPerf::Scope cost(NpcPerf::Layer::Hitboxes);
 
-		if (mesh->WasRended)
+		if (mesh->WasRended || InFight())
 		{
 			mesh->UpdateHitboxes();
 		}
@@ -640,9 +607,16 @@ void NpcBase::UpdateDoorUpdate()
 	if (observer->id % 3 != (EngineMain::MainInstance->frame + 1) % 3) return;
 
 
-	auto trimmedPath = MathHelper::GetPathWithLength(Position, pathFollow.CurrentPath, 3.0f);
+	// A steering NPC has no path: the way ahead is a straight line along where it goes.
+	if (glm::length(steerDirection) > 0.01f)
+		OpenDoorsAlong({ Position, Position + glm::normalize(steerDirection) * 3.0f });
+	else
+		OpenDoorsAlong(MathHelper::GetPathWithLength(Position, pathFollow.CurrentPath, 3.0f));
+}
 
-
+// The doors on the first metres of a path are opened for the NPC.
+void NpcBase::OpenDoorsAlong(const std::vector<vec3>& trimmedPath)
+{
 	bool first = true;
 
 	vec3 prevPoint = vec3();
@@ -702,7 +676,10 @@ void NpcBase::UpdateScheduledTask()
 
 vec3 NpcBase::AimPointAt(Entity& target, float bulletSpeed) const
 {
+	// Another NPC is aimed at where it publishes its chest (the chest hitbox as it is posed, which follows a crouch), not at the capsule's centre.
 	vec3 predictedTargetPosition = target.Position;
+	if (NpcBase* npcRef = dynamic_cast<NpcBase*>(&target))
+		predictedTargetPosition = npcRef->observationTarget->SightPoint();
 
 	if (Player* playerRef = dynamic_cast<Player*>(&target))
 	{
@@ -769,6 +746,10 @@ void NpcBase::ApplyStance()
 {
 	if (dead || !controller) return;
 	if (isStunned() || mesh->InRagdoll) return;
+
+	// The controller keeps a player's camera where it was when the shape changes in the air, which puts the feet of a body that stands up in the
+	// frame after it crouched (not grounded yet) through the floor: an NPC changes stance on the ground only.
+	if (controller->onGround == false) return;
 
 	if (crouchRequested)
 		controller->Crouch();
@@ -863,7 +844,6 @@ void NpcBase::Serialize(json& target)
 	SERIALIZE_FIELD(target, Rotation);
 	SERIALIZE_FIELD(target, desiredDirection);
 	SERIALIZE_FIELD(target, movingDirection);
-	SERIALIZE_FIELD(target, desiredLookVector);
 	SERIALIZE_FIELD(target, speed);
 	SERIALIZE_FIELD(target, dead);
 	SERIALIZE_FIELD(target, animationStateSaveData);
@@ -917,7 +897,6 @@ void NpcBase::Deserialize(json& source)
 	DESERIALIZE_FIELD(source, Rotation);
 	DESERIALIZE_FIELD(source, desiredDirection);
 	DESERIALIZE_FIELD(source, movingDirection);
-	DESERIALIZE_FIELD(source, desiredLookVector);
 	DESERIALIZE_FIELD(source, speed);
 	DESERIALIZE_FIELD(source, dead);
 	DESERIALIZE_FIELD(source, animationStateSaveData);

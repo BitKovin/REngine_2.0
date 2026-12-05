@@ -8,6 +8,12 @@
 
 #include "../../../Entities/Npc/Npc.h"
 #include "../../../Entities/Npc/Director/NpcDirector.h"
+#include "../../../Entities/Npc/Spatial/FleeField.h"
+
+#include "../../../Entities/Player/Player.hpp"
+
+#include <Navigation/NavGrid.h>
+#include <Physics.h>
 
 #include <Time.hpp>
 
@@ -41,6 +47,10 @@ namespace AiTest::Kit
 
 	inline const glm::vec3 FarAway(300.0f, 100.0f, 300.0f);
 
+	// How long the puppet stays where he hid before the test takes him away: an NPC that saw him follows where he is for the know window
+	// (NPC_AI_DESIGN.md 4.1), and a teleport is not a thing he can do.
+	inline float HideTime() { return NpcSituationTuning::Get().combat.knowWindow + 0.5f; }
+
 	// A guard of the new class standing on the floor at `floor`, turned to `yaw`; `task` is the task point it starts on
 	// (its post). The caller lets it settle.
 	inline Npc& SpawnGuard(Ctx& ctx, const char* name, const glm::vec3& floor, float yaw, const std::string& task = "", const char* profile = "guard")
@@ -57,15 +67,21 @@ namespace AiTest::Kit
 	}
 
 	// A task point (class "nav_point": walk there, wait, then go to `next`; a post when there is no next).
-	inline void SpawnTaskPoint(Ctx& ctx, const char* name, const glm::vec3& floor, const std::string& next = "", float waitTime = 0.0f)
+	inline void SpawnTaskPoint(Ctx& ctx, const char* name, const glm::vec3& floor, const std::string& next = "", float waitTime = 0.0f, float yawDegrees = 0.0f)
 	{
 		std::map<std::string, std::string> keys;
 		keys["waitTime"] = std::to_string(waitTime);
 		if (next.empty() == false)
 			keys["target"] = next;
 
-		if (ctx.world.SpawnEntity("nav_point", name, floor + glm::vec3(0.0f, 0.1f, 0.0f), 0.0f, keys) == nullptr)
+		if (ctx.world.SpawnEntity("nav_point", name, floor + glm::vec3(0.0f, 0.1f, 0.0f), yawDegrees, keys) == nullptr)
 			ctx.Abort("could not spawn the task point %s", name);
+	}
+
+	// The longest a civilian takes to react to something `distance` away (its profile's delay, with the spread and a frame or two).
+	inline float ReactionTime(const NpcReactTuning& react, float distance)
+	{
+		return react.delayBase + react.delayPerMetre * distance + react.delaySpread + 0.1f;
 	}
 
 	// The body centre of an NPC is this far above the floor (the helpers of the world hand out centre points).
@@ -76,14 +92,20 @@ namespace AiTest::Kit
 		return centre - CentreOffset;
 	}
 
-	// `count` floor points round `centre` (a floor point), `distance` away with a view of it, one every 360 / count degrees.
-	inline bool Ring(Ctx& ctx, const glm::vec3& centre, int count, float distance, float firstYaw, std::vector<glm::vec3>& floors)
+	// `count` floor points round `centre` (a floor point), `distance` away with a view of it, one every 360 / count degrees. With `maxGap` the
+	// ring is closed no further than that between neighbours (a group that stands within earshot: a shout reaches the next, and the hunt of
+	// the player is one status, 10.1).
+	inline bool Ring(Ctx& ctx, const glm::vec3& centre, int count, float distance, float firstYaw, std::vector<glm::vec3>& floors, float maxGap = 0.0f)
 	{
+		float step = 360.0f / static_cast<float>(count);
+		if (maxGap > 0.0f)
+			step = std::min(step, glm::degrees(2.0f * std::asin(std::min(1.0f, maxGap / (2.0f * distance)))));
+
 		floors.clear();
 		for (int i = 0; i < count; ++i)
 		{
 			glm::vec3 spot;
-			if (ctx.world.FindClearSpot(centre, distance, firstYaw + 360.0f * static_cast<float>(i) / static_cast<float>(count), 30.0f, spot, 1.5f) == false)
+			if (ctx.world.FindClearSpot(centre, distance, firstYaw + step * static_cast<float>(i), 30.0f, spot, 1.5f) == false)
 				return false;
 			floors.push_back(FloorOf(spot));
 		}
@@ -105,6 +127,189 @@ namespace AiTest::Kit
 		return floor;
 	}
 
+	inline float Flat(const glm::vec3& a, const glm::vec3& b)
+	{
+		return glm::length(glm::vec2(a.x - b.x, a.z - b.z));
+	}
+
+	// ── The stage of the civilian scenarios ─────────────────────────────────────────────────────────────────────────
+
+	// A civilian-kind NPC of a profile, with the squad and the start task the map keys would give it.
+	inline Npc& Spawn(Ctx& ctx, const char* name, const glm::vec3& floor, float yaw, const char* profile, const char* squad = "", const std::string& task = "")
+	{
+		std::map<std::string, std::string> keys;
+		keys["profile"] = profile;
+		if (squad[0] != '\0')
+			keys["squad"] = squad;
+		if (task.empty() == false)
+			keys["target"] = task;
+
+		Npc* npc = dynamic_cast<Npc*>(ctx.world.SpawnNpc("npc", name, floor + CentreOffset, yaw, keys));
+		if (npc == nullptr)
+			ctx.Abort("could not spawn the npc %s", name);
+		return *npc;
+	}
+
+	// An empty level. The puppet is moved away before anybody is there to see where it started.
+	inline glm::vec3 Room(Ctx& ctx)
+	{
+		const glm::vec3 floor = CleanRoom(ctx);
+		ctx.puppet.GetPlayer()->Teleport(floor + FarAway); // at once, and unarmed: what it looks like at the first step frightens nobody
+		ctx.puppet.SetLoadout(Loadout::Unarmed);
+		return floor;
+	}
+
+	// A floor point `distance` from `from` toward `yaw` (within `tolerance` degrees) where a body lying there is in plain view of an eye
+	// at `from` (a low wall hides a body that an eye-high line of sight clears).
+	inline bool FindBodySpot(Ctx& ctx, const glm::vec3& from, float distance, float yaw, float tolerance, glm::vec3& floorOut)
+	{
+		for (float offset = 0.0f; offset <= tolerance; offset += 10.0f)
+		{
+			for (float side : { 1.0f, -1.0f })
+			{
+				glm::vec3 spot;
+				if (ctx.world.FindClearSpot(from, distance, yaw + offset * side, 10.0f, spot, 1.0f) == false) continue;
+
+				const glm::vec3 floor = FloorOf(spot);
+				if (Physics::LineTrace(from + glm::vec3(0.0f, 2.1f, 0.0f), floor + glm::vec3(0.0f, 0.3f, 0.0f), BodyType::WorldOpaque).hasHit) continue;
+
+				floorOut = floor;
+				return true;
+			}
+		}
+		return false;
+	}
+
+	inline float Yaw(const glm::vec3& from, const glm::vec3& to)
+	{
+		return World::YawDegrees(glm::vec3(to.x - from.x, 0.0f, to.z - from.z));
+	}
+
+	// The puppet looks from `from` toward `to` (the way its aim points).
+	inline void Aim(Ctx& ctx, const glm::vec3& from, const glm::vec3& to)
+	{
+		if (Player* player = ctx.puppet.GetPlayer())
+			player->cameraRotation.y = Yaw(from, to);
+	}
+
+	// Violence the player's hands do without a sound (a blade): what a witness sees. A shot is ctx.puppet.Shoot().
+	inline void Strike(Ctx& ctx)
+	{
+		ctx.puppet.GetPlayer()->violanceCrimeActiveDelay.AddDelay(6.0f);
+	}
+
+	// ── The stage ────────────────────────────────────────────────────────────────────────────────────────────────
+
+	// A civilian that has a guard in view, and the place the player will stand at. The guard looks away from the civilian (it
+	// sees nothing of what happens there); the angles are in degrees from the way the civilian faces, which is toward the guard.
+	struct Scene
+	{
+		glm::vec3 floor{};          // the civilian's place
+		glm::vec3 guardFloor{};
+		glm::vec3 puppetFloor{};
+		float yaw = 0.0f;
+		Npc* civilian = nullptr;
+		Npc* guard = nullptr;
+		Npc* victim = nullptr;      // when asked for: a guard standing in the civilian's view, to be killed
+	};
+
+	inline Scene Stage(Ctx& ctx, float guardDistance, float guardAngle, float puppetDistance, float puppetAngle, bool withVictim = false)
+	{
+		Scene scene;
+		scene.floor = Room(ctx);
+
+		bool found = false;
+		for (float yaw = 0.0f; yaw < 360.0f && found == false; yaw += 30.0f)
+		{
+			glm::vec3 guard, puppet;
+			if (ctx.world.FindClearSpot(scene.floor, guardDistance, yaw + guardAngle, 10.0f, guard, 1.5f)
+				&& ctx.world.FindClearSpot(scene.floor, puppetDistance, yaw + puppetAngle, 10.0f, puppet, 1.0f))
+			{
+				scene.yaw = yaw;
+				scene.guardFloor = FloorOf(guard);
+				scene.puppetFloor = FloorOf(puppet);
+				found = true;
+			}
+		}
+
+		if (found == false)
+			ctx.Abort("no open ground with a view for a guard %.0f m and the player %.0f m from the civilian", guardDistance, puppetDistance);
+
+		scene.civilian = &Spawn(ctx, "civilian", scene.floor, scene.yaw, "civilian");
+		scene.guard = &Spawn(ctx, "guard", scene.guardFloor, Yaw(scene.floor, scene.guardFloor), "guard");
+
+		ctx.Wait(3.0f);
+
+		// The victim comes after the others, and the player is far away: a body made of it is where it fell.
+		if (withVictim)
+		{
+			glm::vec3 bodySpot;
+			if (FindBodySpot(ctx, scene.floor, 5.0f, scene.yaw, 30.0f, bodySpot) == false)
+				ctx.Abort("no place 5 m ahead of the civilian where a body lies in plain view");
+			scene.victim = &Spawn(ctx, "victim", bodySpot, 0.0f, "guard");
+		}
+
+		ctx.Wait(1.0f);
+
+		// A guard is made out by its uniform from where it stands in view (15.1): nobody told the civilian where it is.
+		ctx.Check(scene.civilian->GetMind().NearestAuthority(scene.civilian->Position, Time::GameTime) != nullptr,
+			"the civilian knows where the guard is (%.0f m away)", Flat(scene.floor, scene.guardFloor));
+		return scene;
+	}
+
+	// The player is where the stage says, in view of the civilian.
+	inline void Appear(Ctx& ctx, const Scene& scene)
+	{
+		ctx.puppet.SetLoadout(Loadout::Gun);
+		ctx.puppet.TeleportTo(scene.puppetFloor);
+		ctx.puppet.Hold(Posture::Still);
+		Aim(ctx, scene.puppetFloor, scene.floor);
+	}
+
+	// A place where the flee field finds no way out (every way to a target or a refuge passes the danger) and the danger in view of it: found
+	// on the navigation grid with the field the Panic situation would build, so the map needs no special place.
+	struct Corner
+	{
+		glm::vec3 civilian{};
+		glm::vec3 threat{};
+	};
+
+	inline bool FindCorner(Ctx& ctx, const glm::vec3& around, Corner& corner, int& tried)
+	{
+		std::vector<int> cells;
+		NavGrid::CellsInRadius(around, 70.0f, cells, 6.0f);
+
+		tried = 0;
+		for (size_t j = 0; j < cells.size(); j += 7)
+		{
+			const glm::vec3 threat = NavGrid::GetCell(cells[j]).floor;
+
+			FleeField field;
+			field.Begin(threat, NpcSituationTuning::Get().panic);
+			for (int frame = 0; frame < 200 && (field.Busy() || field.Ready() == false); ++frame)
+				field.Advance();
+			if (field.Ready() == false) continue;
+
+			for (size_t i = 0; i < cells.size(); ++i)
+			{
+				const glm::vec3 civilian = NavGrid::GetCell(cells[i]).floor;
+				const float distance = Flat(civilian, threat);
+				if (distance < 4.0f || distance > 8.0f) continue;
+				if (ctx.world.HasLineOfSight(civilian + glm::vec3(0.0f, 1.6f, 0.0f), threat + glm::vec3(0.0f, 1.6f, 0.0f)) == false) continue;
+
+				++tried;
+				if (field.Step(civilian).state == FleeStep::State::Cornered)
+				{
+					corner.civilian = civilian;
+					corner.threat = threat;
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+
 	// The first time (game time) an NPC said a bark, -1 when it never did; `npcId` "" for anybody.
 	inline double BarkTime(const std::string& bark, const std::string& npcId = "", int nth = 0)
 	{
@@ -120,11 +325,6 @@ namespace AiTest::Kit
 	inline bool FightsOver(const std::string& subject)
 	{
 		return NpcDirector::Get()->FindSituation(SituationKind::Combat, subject) != nullptr;
-	}
-
-	inline float Flat(const glm::vec3& a, const glm::vec3& b)
-	{
-		return glm::length(glm::vec2(a.x - b.x, a.z - b.z));
 	}
 
 	// The angle in degrees between where an NPC's eyes point and the direction to a point.

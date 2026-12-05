@@ -76,7 +76,26 @@
   },
   "report": {
     "guardMemory": 120.0,
-    "arriveRadius": 1.8
+    "arriveRadius": 1.8,
+    "safeDistance": 12.0,
+    "safeSightTime": 3.0,
+    "guardComes": 6.0,
+    "routeReach": 15.0,
+    "routeAvoid": 6.0
+  },
+  "react": {
+    "delayBase": 0.25,
+    "delayPerMetre": 0.03,
+    "delaySpread": 0.35,
+    "seenWindow": 2.0,
+    "nearGunfire": 8.0,
+    "blastReach": 4.0,
+    "blastMargin": 4.0,
+    "explosionRange": 60.0,
+    "freezeTime": 1.5,
+    "contagion": 0.13,
+    "contagionMax": 0.97,
+    "herdMemory": 2.0
   },
   "afraid": {
     "step": 2.5,

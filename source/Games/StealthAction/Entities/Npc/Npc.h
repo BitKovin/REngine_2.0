@@ -46,6 +46,7 @@ public:
 
 	// Whether the NPC takes part in anything: it perceives, sends, holds roles. A dead, unconscious or destroyed one does not
 	// (§4.1 rule 4).
+	bool InFight() const override { return hudAlert == NpcAlert::Combat; }
 	bool CanAct() const override { return dead == false && Destroyed == false && unconscious == false && IsOff() == false; }
 
 	// ── Identity (§16.1) ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -182,7 +183,7 @@ protected:
 	void LoadAssets();
 	void UpdateBrain() override;
 	bool KnocksDown(const std::string& bone, float damage) const override { return hitPain == NpcPainLevel::Knockdown; }
-	bool ComputeFacingLock(vec3& lockLookVector) override;
+	vec3 ComputeFacing(const vec3& moveDirection, float dt) override;
 	void UpdateWeaponPosture() override;
 
 private:
@@ -255,6 +256,12 @@ private:
 	NpcBodyCause deathCause = NpcBodyCause::Unknown;
 	NpcBodyCause lastDamageCause = NpcBodyCause::Unknown;
 	std::string killerId;                    // the player whose hit (or deed) last hurt it, "" when none did: a death by it is a crime (15.4)
+
+	// The body's chest and head hitboxes, found once; their positions are what the observation target publishes (main thread).
+	std::atomic<bool> panicking{ false };   // the mind is broken: set by the brain, read for the observation target on the main thread
+	Body* chestHitbox = nullptr;
+	Body* headHitbox = nullptr;
+	const Body* SampleHitbox(Body*& cached, const char* bone) const;
 
 	std::vector<HudMeter> hudMeters;
 	std::vector<std::string> hudWitness;

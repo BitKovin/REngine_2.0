@@ -108,8 +108,8 @@ void MeleeSkill::Update(NpcContext& context)
 	const float distance = Flat(npc.Position, believed);
 
 	intent.weapon = NpcWeaponState::Sword;
-	intent.facing = BodyFacing::Point;
-	intent.facingPoint = believed;
+	if (sees)
+		intent.FaceEntity(subject);
 	intent.hasGaze = true;
 	intent.gazePoint = believed;
 	intent.glanceAllowed = false;

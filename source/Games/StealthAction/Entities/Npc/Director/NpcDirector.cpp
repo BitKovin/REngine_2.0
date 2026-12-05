@@ -3,6 +3,7 @@
 #include "../AlarmPoint.h"
 #include "../AreaZone.h"
 #include "../Npc.h"
+#include "../NpcPerf.h"
 #include "../../Player/Player.hpp"
 
 #include <AiPerception/AiPerceptionSystem.h>
@@ -178,8 +179,7 @@ void NpcDirector::MembershipsOf(const std::string& npcId, std::vector<std::pair<
 
 bool NpcDirector::IsMember(const std::string& npcId, SituationKind kind, const std::string& subject) const
 {
-	const NpcSituation* situation = FindSituation(kind, subject);
-	return situation != nullptr && situation->FindMember(npcId) != nullptr;
+	return FindSituationOf(npcId, kind, subject) != nullptr;
 }
 
 const NpcSituation* NpcDirector::FindSituation(SituationKind kind, const std::string& subject) const
@@ -192,9 +192,34 @@ const NpcSituation* NpcDirector::FindSituation(SituationKind kind, const std::st
 	return nullptr;
 }
 
-NpcSituation* NpcDirector::FindSituationMutable(SituationKind kind, const std::string& subject)
+const NpcSituation* NpcDirector::FindSituation(SituationKind kind, const std::string& subject, int statusId) const
 {
-	return const_cast<NpcSituation*>(FindSituation(kind, subject));
+	for (const auto& situation : situations)
+	{
+		if (situation->Kind() == kind && situation->Subject() == subject && situation->StatusId() == statusId)
+			return situation.get();
+	}
+	return nullptr;
+}
+
+const NpcSituation* NpcDirector::FindSituationOf(const std::string& npcId, SituationKind kind, const std::string& subject) const
+{
+	for (const auto& situation : situations)
+	{
+		if (situation->Kind() == kind && situation->Subject() == subject && situation->FindMember(npcId) != nullptr)
+			return situation.get();
+	}
+	return nullptr;
+}
+
+NpcSituation* NpcDirector::FindSituationMutable(SituationKind kind, const std::string& subject, int statusId)
+{
+	return const_cast<NpcSituation*>(FindSituation(kind, subject, statusId));
+}
+
+NpcSituation* NpcDirector::FindSituationOfMutable(const std::string& npcId, SituationKind kind, const std::string& subject)
+{
+	return const_cast<NpcSituation*>(FindSituationOf(npcId, kind, subject));
 }
 
 const NpcRecord* NpcDirector::Freshest(const NpcSituation& situation) const
@@ -224,10 +249,13 @@ const NpcRecord* NpcDirector::Freshest(const NpcSituation& situation) const
 
 void NpcDirector::Step(double now, float dt)
 {
+	NpcPerf::Scope cost(NpcPerf::Layer::Director);
+
 	LayScent(now);
 	CollectFromNpcs(now);
 	DeliverMessages(now);
 	StepSituations(now, dt);
+	StepStatuses(now);
 	ArbitrateBarks(now);
 
 	// A floor that has run out and leaves nothing behind is gone.
@@ -235,9 +263,10 @@ void NpcDirector::Step(double now, float dt)
 		[&](const AreaFloor& floor) { return floor.until >= 0.0 && now >= floor.until && floor.then == NpcAlert::Calm; }), floors.end());
 }
 
-NpcSituation& NpcDirector::OpenSituation(SituationKind kind, const std::string& subject)
+NpcSituation& NpcDirector::OpenSituation(SituationKind kind, const std::string& subject, int statusId)
 {
 	situations.push_back(MakeSituation(kind, subject, nextSituationId++));
+	situations.back()->SetStatusId(statusId);
 
 	return *situations.back();
 }
@@ -276,8 +305,10 @@ void NpcDirector::CollectFromNpcs(double now)
 			if (message.kind == NpcMessageKind::Radio && npc->GetProfile().radio == false) continue;
 			if (message.kind == NpcMessageKind::Alarm) continue;
 
+			// A shared fight (25.20) is not spoken: it is there at once, and its reach is the share radius.
+			static const NpcMessageKindTuning instant{ 0.0f, 0.0f };
 			const NpcMessageKindTuning& kind = message.kind == NpcMessageKind::Shout ? tuning.shout
-				: (message.kind == NpcMessageKind::Report ? tuning.report : tuning.radio);
+				: (message.kind == NpcMessageKind::Report ? tuning.report : (message.kind == NpcMessageKind::Share ? instant : tuning.radio));
 
 			message.senderId = npc->Id;
 			message.origin = npc->Position;
@@ -309,15 +340,16 @@ void NpcDirector::CollectFromNpcs(double now)
 
 void NpcDirector::HandleRequest(Npc& npc, const NpcRequest& request, double now)
 {
-	NpcSituation* situation = FindSituationMutable(request.kind, request.subject);
-
 	switch (request.type)
 	{
 	case NpcRequestType::Join:
 	{
+		const int statusId = StatusIdForJoin(npc, request.kind, request.subject, now);
+		NpcSituation* situation = FindSituationMutable(request.kind, request.subject, statusId);
+
 		const bool opening = situation == nullptr;
 		if (opening)
-			situation = &OpenSituation(request.kind, request.subject);
+			situation = &OpenSituation(request.kind, request.subject, statusId);
 
 		if (situation->FindMember(npc.Id) == nullptr)
 			situation->Join(npc.Id);
@@ -328,12 +360,12 @@ void NpcDirector::HandleRequest(Npc& npc, const NpcRequest& request, double now)
 	}
 
 	case NpcRequestType::Leave:
-		if (situation)
+		if (NpcSituation* situation = FindSituationOfMutable(npc.Id, request.kind, request.subject))
 			situation->Leave(npc.Id);
 		break;
 
 	case NpcRequestType::Progress:
-		if (situation && situation->FindMember(npc.Id))
+		if (NpcSituation* situation = FindSituationOfMutable(npc.Id, request.kind, request.subject))
 			situation->OnProgress(*this, npc.Id, request.progress, now);
 		break;
 
@@ -732,11 +764,267 @@ void NpcDirector::Deliver(const NpcMessage& message)
 		case NpcMessageKind::Alarm:
 			heard = glm::distance(message.origin, ear) <= message.radius || (message.bell.empty() == false && receiver->ReserveOf() == message.bell);
 			break;
+
+		case NpcMessageKind::Share:
+			heard = ShareReaches(message, *sender, *receiver);
+			break;
 		}
 
 		if (heard)
+		{
 			receiver->mind.inbox.messages.push_back(message);
+			LinkStatuses(message, *receiver);
+		}
 	}
+}
+
+// A fight that `sender` passes on (25.20) reaches `receiver` when: they are within the share radius (eye to eye), the receiver can fight (a skill of
+// the fight, not broken or given up), the two factions are friends of each other (a faction is its own friend; neutral and hostile ones are not), the
+// receiver is not in Combat with that target already, and nothing of the world stands between the two pairs of eyes. The checks run from the cheapest
+// to the line trace, so the trace is made only for the few receivers that would take the fight over.
+bool NpcDirector::ShareReaches(const NpcMessage& message, const Npc& sender, const Npc& receiver) const
+{
+	if (sender.observer == nullptr) return false;
+
+	const NpcShareTuning& tuning = NpcSituationTuning::Get().share;
+	const glm::vec3 from = sender.observer->position;
+	const glm::vec3 to = receiver.observer->position;
+
+	if (glm::dot(from - to, from - to) > tuning.radius * tuning.radius) return false;
+
+	const NpcMind& mind = receiver.GetMind();
+	if (mind.CanFight() == false) return false;
+
+	const std::string& a = sender.GetFractionTag();
+	const std::string& b = receiver.GetFractionTag();
+	if (RelationOf(a, b) != NpcRelation::Friend || RelationOf(b, a) != NpcRelation::Friend) return false;
+
+	for (const NpcRecord& record : message.records)
+	{
+		if (record.kind != NpcRecordKind::Person) continue;
+		if (record.subject == receiver.Id || mind.InCombatWith(record.subject)) return false;
+	}
+
+	return Physics::LineTrace(from, to, BodyType::WorldOpaque).hasHit == false;
+}
+
+// ── The hunt for a player (10.1) ────────────────────────────────────────────────────────────────────────────────
+
+const TargetStatus* NpcDirector::StatusFor(const std::string& npcId, const std::string& subject) const
+{
+	for (const TargetStatus& status : statuses)
+	{
+		if (status.subject == subject && status.Has(npcId))
+			return &status;
+	}
+	return nullptr;
+}
+
+TargetStatus* NpcDirector::MutableStatusFor(const std::string& npcId, const std::string& subject)
+{
+	return const_cast<TargetStatus*>(StatusFor(npcId, subject));
+}
+
+const TargetStatus* NpcDirector::StatusOfSubject(const std::string& subject) const
+{
+	const TargetStatus* best = nullptr;
+	for (const TargetStatus& status : statuses)
+	{
+		if (status.subject == subject && (best == nullptr || status.phase < best->phase))
+			best = &status;
+	}
+	return best;
+}
+
+// The status a Combat or Search situation of this NPC belongs to when it is after a player (10.1). A fighter with none starts its own; a plain
+// search (an alarm, no fight yet) and every other subject have none.
+int NpcDirector::StatusIdForJoin(const Npc& npc, SituationKind kind, const std::string& subject, double now)
+{
+	if ((kind != SituationKind::Combat && kind != SituationKind::Search) || dynamic_cast<const Player*>(Level::Current->FindEntityWithId(subject)) == nullptr)
+		return 0;
+
+	if (const TargetStatus* status = StatusFor(npc.Id, subject))
+		return status->id;
+
+	if (kind == SituationKind::Search) return 0;
+
+	TargetStatus status;
+	status.id = nextStatusId++;
+	status.subject = subject;
+	status.since = status.newsAt = now;
+	status.members.push_back(npc.Id);
+	statuses.push_back(std::move(status));
+	return statuses.back().id;
+}
+
+bool NpcDirector::Engaged(const std::string& npcId, const std::string& subject) const
+{
+	return IsMember(npcId, SituationKind::Combat, subject) || IsMember(npcId, SituationKind::Search, subject);
+}
+
+void NpcDirector::CombatSubjectsOf(const std::string& npcId, std::vector<std::string>& out) const
+{
+	out.clear();
+
+	for (const TargetStatus& status : statuses)
+	{
+		if (status.phase == TargetPhase::Combat && status.Has(npcId) && Engaged(npcId, status.subject))
+			out.push_back(status.subject);
+	}
+}
+
+// Contact: news of a hostile player that one NPC gave another (a shout, a report, the radio, the bell) puts them under one status.
+// A sender that is not after the player (a civilian's scream) links nothing.
+void NpcDirector::LinkStatuses(const NpcMessage& message, const Npc& receiver)
+{
+	std::string subject;
+	for (const NpcRecord& record : message.records)
+	{
+		if (record.kind == NpcRecordKind::Person && record.detail == "hostile" && dynamic_cast<const Player*>(Level::Current->FindEntityWithId(record.subject)) != nullptr)
+		{
+			subject = record.subject;
+			break;
+		}
+	}
+	if (subject.empty()) return;
+
+	TargetStatus* from = MutableStatusFor(message.senderId, subject);
+	if (from == nullptr) return;
+
+	TargetStatus* to = MutableStatusFor(receiver.Id, subject);
+	if (to == from) return;
+
+	if (to == nullptr)
+	{
+		from->members.push_back(receiver.Id);
+		return;
+	}
+
+	// Two statuses that were apart are one: the more urgent phase, the older fight, the newer news.
+	if (to->phase < from->phase)
+	{
+		from->phase = to->phase;
+		from->since = to->since;
+	}
+
+	if (from->phase == TargetPhase::Combat)
+		from->lostSince = from->lostSince < 0.0 || to->lostSince < 0.0 ? -1.0 : std::min(from->lostSince, to->lostSince);
+	from->newsAt = std::max(from->newsAt, to->newsAt);
+
+	for (const std::string& member : to->members)
+	{
+		if (from->Has(member) == false)
+			from->members.push_back(member);
+	}
+
+	const int gone = to->id;
+	MergeSituations(gone, from->id);
+	statuses.erase(std::remove_if(statuses.begin(), statuses.end(), [&](const TargetStatus& status) { return status.id == gone; }), statuses.end());
+}
+
+// The situations of a status that was joined into another become the other's: where both have one of a kind, the one with the fresher belief
+// takes the members of the other (their roles kept where the role is free, 10.1); where only the gone one has it, it changes owner.
+void NpcDirector::MergeSituations(int gone, int kept)
+{
+	for (const auto& situation : situations)
+	{
+		if (situation->StatusId() != gone) continue;
+
+		NpcSituation* same = FindSituationMutable(situation->Kind(), situation->Subject(), kept);
+		if (same == nullptr)
+		{
+			situation->SetStatusId(kept);
+			continue;
+		}
+
+		const NpcRecord* theirs = Freshest(*situation);
+		const NpcRecord* ours = Freshest(*same);
+
+		NpcSituation* keep = same;
+		NpcSituation* drop = situation.get();
+		if (theirs != nullptr && (ours == nullptr || theirs->time > ours->time))
+			std::swap(keep, drop);
+
+		keep->Absorb(*drop);
+		keep->SetStatusId(kept);
+		drop->Members().clear();
+	}
+}
+
+// Combat, while the target is in view or not lost, and for `combatHold` after he is lost; Hunting after that; Rest (the status ends) after
+// `huntTime` without a sign. A sight of the player starts the fight again (a sound or report of him ends the hold: he is not lost).
+void NpcDirector::StepStatuses(double now)
+{
+	const NpcStatusTuning& tuning = NpcSituationTuning::Get().status;
+	const NpcCombatTuning& combat = NpcSituationTuning::Get().combat;
+	const float identify = NpcPerceptionTuning::Get().meter.identify;
+
+	for (TargetStatus& status : statuses)
+	{
+		status.members.erase(std::remove_if(status.members.begin(), status.members.end(),
+			[&](const std::string& npcId) { return FindActing(npcId) == nullptr; }), status.members.end());
+
+		// Who is after the player decides what the hunt is; the ones that were only told count when they take it up.
+		bool engaged = false;
+		bool seen = false;
+		double news = -1.0e9;
+
+		for (const std::string& npcId : status.members)
+		{
+			const Npc* npc = FindActing(npcId);
+			if (npc == nullptr || Engaged(npcId, status.subject) == false) continue;
+
+			engaged = true;
+			// Once it is lost, a glimpse is not the fight again: it has to be made out (the red half of the meter).
+			seen |= npc->GetMind().Sees(status.subject) && (status.phase == TargetPhase::Combat || npc->GetMind().MeterValue(status.subject) >= identify);
+
+			if (const NpcRecord* record = npc->GetMind().memory.Find(status.subject, NpcRecordKind::Person))
+				news = std::max(news, record->time);
+		}
+
+		if (engaged == false)
+		{
+			status.members.clear();
+			continue;
+		}
+
+		status.newsAt = std::max(status.newsAt, news);
+
+		const CombatSituation* fight = dynamic_cast<const CombatSituation*>(FindSituation(SituationKind::Combat, status.subject, status.id));
+		const double emptyAt = fight != nullptr ? fight->EmptyAt() : -1.0e9;
+
+		status.seen = seen;
+		status.lost = seen == false && (now - status.newsAt >= combat.unconfirmedTime || emptyAt >= status.newsAt);
+
+		if (seen && status.phase != TargetPhase::Combat)
+		{
+			status.phase = TargetPhase::Combat;
+			status.since = now;
+		}
+
+		switch (status.phase)
+		{
+		case TargetPhase::Combat:
+			if (status.lost == false)
+				status.lostSince = -1.0;
+			else if (status.lostSince < 0.0)
+				status.lostSince = now;
+
+			if (status.lostSince >= 0.0 && now - status.lostSince >= tuning.combatHold)
+			{
+				status.phase = TargetPhase::Hunting;
+				status.since = now;
+			}
+			break;
+
+		case TargetPhase::Hunting:
+			if (now - std::max(status.since, status.newsAt) >= tuning.huntTime)
+				status.members.clear();
+			break;
+		}
+	}
+
+	statuses.erase(std::remove_if(statuses.begin(), statuses.end(), [](const TargetStatus& status) { return status.members.empty(); }), statuses.end());
 }
 
 void NpcDirector::StepSituations(double now, float dt)
@@ -868,6 +1156,22 @@ void NpcDirector::Serialize(json& target)
 
 	json data;
 	data["nextSituationId"] = nextSituationId;
+	data["nextStatusId"] = nextStatusId;
+
+	json statusList = json::array();
+	for (const TargetStatus& status : statuses)
+	{
+		json item;
+		item["id"] = status.id;
+		item["subject"] = status.subject;
+		item["phase"] = static_cast<int>(status.phase);
+		item["sinceAge"] = now - status.since;
+		item["lostAge"] = status.lostSince < 0.0 ? -1.0 : now - status.lostSince;
+		item["newsAge"] = now - status.newsAt;
+		item["members"] = status.members;
+		statusList.push_back(std::move(item));
+	}
+	data["statuses"] = std::move(statusList);
 
 	json situationList = json::array();
 	for (const auto& situation : situations)
@@ -920,6 +1224,7 @@ void NpcDirector::Deserialize(json& source)
 	Entity::Deserialize(source);
 
 	situations.clear();
+	statuses.clear();
 	pending.clear();
 	floors.clear();
 	barkQueue.clear();
@@ -939,6 +1244,7 @@ void NpcDirector::Deserialize(json& source)
 	const double now = Time::GameTime;
 
 	nextSituationId = data.value("nextSituationId", 1);
+	nextStatusId = data.value("nextStatusId", 1);
 	alarmsRung = data.value("alarmsRung", 0);
 	barkUses = data.value("barkUses", std::map<std::string, int>());
 	relations = data.value("relations", std::map<std::string, std::string>());
@@ -977,6 +1283,20 @@ void NpcDirector::Deserialize(json& source)
 		situations.push_back(std::move(situation));
 	}
 
+	for (const json& item : data.value("statuses", json::array()))
+	{
+		TargetStatus status;
+		status.id = item.value("id", 0);
+		status.subject = item.value("subject", std::string());
+		status.phase = item.value("phase", 0) == 0 ? TargetPhase::Combat : TargetPhase::Hunting;
+		status.since = now - item.value("sinceAge", 0.0);
+		const double lostAge = item.value("lostAge", -1.0);
+		status.lostSince = lostAge < 0.0 ? -1.0 : now - lostAge;
+		status.newsAt = now - item.value("newsAge", 0.0);
+		status.members = item.value("members", std::vector<std::string>());
+		statuses.push_back(std::move(status));
+	}
+
 	for (const json& item : data.value("pending", json::array()))
 	{
 		NpcMessage message = item.get<NpcMessage>();
@@ -991,7 +1311,7 @@ void NpcDirector::Deserialize(json& source)
 
 void NpcDirector::UpdateDebugUI()
 {
-	if (situations.empty() && pending.empty() && floors.empty() && barkLog.empty()) return;
+	if (situations.empty() && statuses.empty() && pending.empty() && floors.empty() && barkLog.empty()) return;
 
 	const double now = Time::GameTime;
 
@@ -1010,6 +1330,13 @@ void NpcDirector::UpdateDebugUI()
 	{
 		const BarkEntry& last = barkLog.back();
 		ImGui::Text("last bark: %s (%s, t%d) %.1f s ago", last.bark.c_str(), last.npcId.c_str(), last.tier, now - last.time);
+	}
+
+	static const char* const phaseNames[] = { "combat", "hunting" };
+	for (const TargetStatus& status : statuses)
+	{
+		ImGui::Text("status of %s: %s for %.0f s (lost for %.0f s, news %.0f s old%s), %d NPCs", status.subject.c_str(), phaseNames[static_cast<int>(status.phase)],
+			now - status.since, status.lostSince < 0.0 ? 0.0 : now - status.lostSince, now - status.newsAt, status.lost ? ", lost" : "", static_cast<int>(status.members.size()));
 	}
 
 	for (const auto& situation : situations)

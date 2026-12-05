@@ -3,6 +3,7 @@
 #include "NpcDodge.h"
 #include "NpcFightStats.h"
 #include "NpcGun.h"
+#include "NpcLookAround.h"
 #include "NpcSkill.h"
 
 struct NpcOrder;
@@ -22,6 +23,10 @@ public:
 	// Whether a shooter at `shooter` is outside the view of the player `target` (more than `halfAngle` degrees off the camera).
 	// What the fairness rule of 17.5 reads, and what the situation gives its tokens by.
 	static bool OutsideView(const Entity& target, const vec3& shooter, float halfAngle);
+
+	// Whether the world is between a gun at `muzzle` and `aimPoint` (a wall, or the cover that the shots would scatter on). What the shooter
+	// reports as a blocked shot, and what the check looks for in a post (17.7).
+	static bool LineBlocked(const NpcFightTuning& fight, const vec3& muzzle, const vec3& aimPoint);
 
 	float Want(const NpcContext& context) const override;
 	void Update(NpcContext& context) override;
@@ -71,7 +76,11 @@ private:
 
 	// Shooting
 	double shotBlockedSince = -1.0;  // the world has been between the gun and the target since then
-	int blockedPosts = 0;            // other posts asked for since the last clear line
+
+	// The check (17.7): the walk to the last known place, or up on a target the gun has no line to
+	NpcLookAround look;
+	double checkArrivedAt = -1.0;
+	bool checkReported = false;
 
 	double lastHurtHandled = -1.0e9;
 	NpcRole lastRole = NpcRole::None;
@@ -81,8 +90,6 @@ private:
 	bool Throw(NpcContext& context, const std::string& subject, const vec3& believed);
 	void Fire(NpcContext& context, const vec3& aimPoint, bool hit);
 	bool Shoot(NpcContext& context, const NpcOrder& order, const std::string& subject, float distance);
-	static bool LineBlocked(const NpcContext& context, const vec3& aimPoint);
-	static bool FreeToWalkUp(const NpcOrder& order);
 	void Suppress(NpcContext& context, const vec3& place);
 	static bool SolveLob(const NpcThrowTuning& tuning, const vec3& from, const vec3& target, vec3& velocity);
 	float HitChance(const NpcContext& context, const std::string& subject, float distance, bool& offscreen) const;

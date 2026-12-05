@@ -40,6 +40,8 @@ void InitImGui() {
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+    if (g_Headless)
+        io.IniFilename = nullptr;   // an automated run must not rewrite the user's window layout
     ImGui::StyleColorsDark();
 
     // bgfx + SDL2 backend (nullptr context because we no longer use OpenGL)

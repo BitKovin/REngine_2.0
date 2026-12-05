@@ -87,7 +87,13 @@ namespace
 
 	bool IsFighterRole(NpcRole role)
 	{
-		return role == NpcRole::None || role == NpcRole::Shooter || role == NpcRole::Approacher || role == NpcRole::Thrower;
+		return role == NpcRole::None || role == NpcRole::Shooter || role == NpcRole::Approacher || role == NpcRole::Thrower || role == NpcRole::Regainer;
+	}
+
+	// The check of a target that is in view and cannot be hit from where the gun stands: it is sent to a post with a clear line, round the cover (17.7).
+	bool ChecksFromPost(const SituationMember& member)
+	{
+		return member.order.role == NpcRole::Checker && member.blockedCheck;
 	}
 
 	// A blade fighter takes its place on the ring and waits for its swing; a gunman with a sword out is one too.
@@ -152,9 +158,28 @@ void CombatSituation::Step(NpcDirector& director, double now, float dt)
 	if (seen || holding)
 		lastSeen = now;
 
+	if (seen)
+	{
+		hasSeenAt = true;
+		seenAt = belief;
+		if (seenSince < 0.0) seenSince = now;
+	}
+	else if (now - lastSeen > tuning.hiddenAfter)
+	{
+		seenSince = -1.0;
+	}
+
 	const double unseen = now - lastSeen;
 	unseenFor = unseen;
 	hidden = seen == false && holding == false && unseen > tuning.hiddenAfter;
+
+	// The place is as old as the newest news of it (a sight, or a sound, or a word of it, each one confirms it again); not confirmed
+	// for `unconfirmedTime`, or looked at and found empty, the target is lost (17.7).
+	newsAt = freshest->time;
+	lost = seen == false && holding == false && (now - newsAt >= tuning.unconfirmedTime || emptyAt >= newsAt);
+
+	// A sound or a word that puts it far from where it was seen: it moved, somebody goes and looks at once.
+	const bool moved = hidden && lost == false && freshest->source != NpcRecordSource::Saw && hasSeenAt && Flat(belief, seenAt) >= tuning.checkMoveDistance;
 
 	UpdateAlarmRunner(director, now, seen);
 
@@ -196,6 +221,11 @@ void CombatSituation::Step(NpcDirector& director, double now, float dt)
 
 	StepFlankers(director, now);
 
+	AssignRegain(director, now);
+	AssignCheck(director, now, seen, moved);
+	AssignStandoff(director, now, seen);
+	StepChecker(director, now, seen);
+
 	if (hidden)
 		ReleaseOrHold(now);
 
@@ -213,6 +243,56 @@ void CombatSituation::OnProgress(NpcDirector& director, const std::string& npcId
 	if (progress == NpcProgress::Reposition)
 	{
 		member->replan = true;
+	}
+	else if (progress == NpcProgress::Blocked)
+	{
+		// Another post first; a second shot blocked soon after sends the shooter itself to walk up on the target (the check, 17.7).
+		const NpcCombatTuning& tuning = NpcSituationTuning::Get().combat;
+		const NpcRole role = member->order.role;
+
+		member->replan = true;
+
+		if (now - member->blockedAt <= tuning.checkBlockedWindow && (role == NpcRole::None || role == NpcRole::Shooter) && CountRole(members, NpcRole::Checker) == 0)
+		{
+			member->order = NpcOrder();
+			member->order.role = NpcRole::Checker;
+			member->hasPost = false;
+			member->replan = false;
+			member->blockedCheck = true;
+			member->checkStarted = now;
+			member->blockedAt = -1.0e9;
+			return;
+		}
+
+		member->blockedAt = now;
+	}
+	else if (progress == NpcProgress::Checked && member->order.role == NpcRole::Checker)
+	{
+		// A walk up that has its line stays where it is, and shoots from there; a look at the last known place that found nothing is
+		// the place found empty.
+		const Npc* npc = director.FindActing(npcId);
+		const bool walkedUp = member->blockedCheck;
+
+		member->order = NpcOrder();
+		member->blockedCheck = false;
+
+		if (walkedUp && npc != nullptr)
+		{
+			member->hasPost = true;
+			member->post = npc->Position;
+			member->postThreat = belief;
+			member->postedAt = now;
+			member->order.hasDestination = true;
+			member->order.destination = npc->Position;
+			member->order.hasLook = true;
+			member->order.look = belief;
+		}
+		else
+		{
+			member->hasPost = false;
+			member->replan = true;
+			emptyAt = now;
+		}
 	}
 	else if (progress == NpcProgress::Threw)
 	{
@@ -293,6 +373,161 @@ void CombatSituation::UpdateAlarmRunner(NpcDirector& director, double now, bool 
 }
 
 // ── Roles ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+// Losing sight (17.7): while the target is hidden and not yet lost, a member (`regainers`) moves to see the last known place, or round
+// its cover (a post in the open at the regain band with a view of it). Let go of when it is seen again or the fight has lost it.
+void CombatSituation::AssignRegain(NpcDirector& director, double now)
+{
+	const NpcCombatTuning& tuning = NpcSituationTuning::Get().combat;
+	const bool wanted = hidden && lost == false;
+
+	if (wanted == false)
+	{
+		for (SituationMember& member : members)
+		{
+			if (member.order.role != NpcRole::Regainer) continue;
+
+			member.order = NpcOrder();
+			member.hasPost = false;
+			member.replan = true;
+		}
+		return;
+	}
+
+	while (CountRole(members, NpcRole::Regainer) < tuning.regainers)
+	{
+		SituationMember* best = nullptr;
+		float nearest = 1.0e9f;
+
+		for (SituationMember& member : members)
+		{
+			const Npc* npc = director.FindActing(member.npcId);
+			if (npc == nullptr || member.order.role != NpcRole::None || npc->GetProfile().fight.shoots == false || IsBlade(*npc)) continue;
+
+			const float distance = Flat(npc->Position, belief);
+			if (distance < nearest)
+			{
+				nearest = distance;
+				best = &member;
+			}
+		}
+
+		if (best == nullptr) return;
+
+		best->order = NpcOrder();
+		best->order.role = NpcRole::Regainer;
+		best->hasPost = false;
+		best->replan = true;
+	}
+}
+
+// One member goes and looks (17.7): the target has not been confirmed for `checkAfter`, or a sound or word puts it far from where it was
+// seen. It is the nearest that has no job, one with a view-seeking role if it must. At most one at a time.
+void CombatSituation::AssignCheck(NpcDirector& director, double now, bool seen, bool moved)
+{
+	const NpcCombatTuning& tuning = NpcSituationTuning::Get().combat;
+
+	if (hidden == false || lost || seen) return;
+	if (moved == false && now - newsAt < tuning.checkAfter) return;
+	if (CountRole(members, NpcRole::Checker) > 0) return;
+
+	SituationMember* best = nullptr;
+	float nearest = 1.0e9f;
+
+	for (const NpcRole wanted : { NpcRole::None, NpcRole::Regainer })
+	{
+		for (SituationMember& member : members)
+		{
+			const Npc* npc = director.FindActing(member.npcId);
+			if (npc == nullptr || member.order.role != wanted || npc->GetProfile().fight.shoots == false) continue;
+
+			const float distance = Flat(npc->Position, belief);
+			if (distance < nearest)
+			{
+				nearest = distance;
+				best = &member;
+			}
+		}
+
+		if (best != nullptr) break;
+	}
+
+	if (best == nullptr) return;
+
+	best->order = NpcOrder();
+	best->order.role = NpcRole::Checker;
+	best->hasPost = false;
+	best->blockedCheck = false;
+	best->checkStarted = now;
+}
+
+// A target that has been in view a long time and has not gone down (its place is a stand-off: the shots do not land, whatever the reason):
+// the nearest shooter with no job goes round to a post that has a clear line to it, and fights from there (17.7).
+void CombatSituation::AssignStandoff(NpcDirector& director, double now, bool seen)
+{
+	const NpcCombatTuning& tuning = NpcSituationTuning::Get().combat;
+
+	if (seen == false || seenSince < 0.0 || now - seenSince < tuning.checkStandoffAfter || now < standoffAt) return;
+	if (CountRole(members, NpcRole::Checker) > 0) return;
+
+	SituationMember* best = nullptr;
+	float nearest = 1.0e9f;
+
+	for (SituationMember& member : members)
+	{
+		const Npc* npc = director.FindActing(member.npcId);
+		if (npc == nullptr || npc->GetProfile().fight.shoots == false || (member.order.role != NpcRole::None && member.order.role != NpcRole::Shooter)) continue;
+
+		const float distance = Flat(npc->Position, belief);
+		if (distance < nearest)
+		{
+			nearest = distance;
+			best = &member;
+		}
+	}
+
+	if (best == nullptr) return;
+
+	standoffAt = now + tuning.checkStandoffAfter;
+
+	best->order = NpcOrder();
+	best->order.role = NpcRole::Checker;
+	best->order.closeIn = true;
+	best->hasPost = false;
+	best->blockedCheck = true;
+	best->checkStarted = now;
+}
+
+// The checker goes to the believed place, which moves with the news (one that is after a line to a target in view goes to its post); it is let go
+// of when the target is in view again (the fight is on), or when it has been at it too long.
+void CombatSituation::StepChecker(NpcDirector& director, double now, bool seen)
+{
+	const NpcCombatTuning& tuning = NpcSituationTuning::Get().combat;
+
+	for (SituationMember& member : members)
+	{
+		if (member.order.role != NpcRole::Checker) continue;
+
+		if ((seen && member.blockedCheck == false) || now - member.checkStarted > tuning.checkMaxTime)
+		{
+			member.order = NpcOrder();
+			member.blockedCheck = false;
+			member.hasPost = false;
+			member.replan = true;
+			continue;
+		}
+
+		// The one that is after a line to a target in view goes to the post planned for it (PlanPosts); the one that looks at the place goes to the place.
+		if (member.blockedCheck == false)
+		{
+			member.order.hasDestination = true;
+			member.order.destination = belief;
+		}
+
+		member.order.hasLook = true;
+		member.order.look = belief;
+	}
+}
 
 // How the ground round the believed place is reached (the lanes a flank goes through), and the lane the squad itself fights
 // through: the one facing its centre. Only built when there are enough of them to send somebody round.
@@ -585,12 +820,13 @@ void CombatSituation::StepFlankers(NpcDirector& director, double now)
 	}
 }
 
-// Nobody sees the target: the tokens go, and when it has been so for long enough whoever has no job is let go of the fight to
-// follow the chase (the search situation orders it from there: a few hold the chokes, the rest run to where the flood points).
+// Nobody sees the target: the tokens go, and once it is lost whoever has no job is let go of the fight to follow the chase (the search
+// situation orders it from there: a few hold the chokes, the rest run to where the flood points). A player is let go at once (his status holds
+// Combat meanwhile, 10.1); an NPC target (no status) only when the fight is `npcFightMinTime` old, or two NPCs that lose sight of each other on the way
+// in turn the duel into a search.
 void CombatSituation::ReleaseOrHold(double now)
 {
-	const NpcCombatTuning& tuning = NpcSituationTuning::Get().combat;
-	const bool release = now - lastSeen >= tuning.releaseAfter;
+	const bool release = lost && (statusId != 0 || now - openedAt >= NpcSituationTuning::Get().combat.npcFightMinTime);
 
 	for (SituationMember& member : members)
 	{
@@ -625,11 +861,16 @@ bool CombatSituation::PostStillGood(const NpcDirector& director, const Situation
 	const NpcFactionTraits& traits = TraitsOf(*npc);
 
 	const bool throwing = member.order.role == NpcRole::Thrower;
-	const float minRange = member.order.role == NpcRole::Approacher ? tuning.approachBand[0] : (throwing ? fight.throwing.minRange : fight.minRange);
-	const float maxRange = member.order.role == NpcRole::Approacher ? tuning.approachBand[1] : (throwing ? fight.throwing.maxRange : fight.maxRange);
+	const bool checking = ChecksFromPost(member);
+	const bool regaining = member.order.role == NpcRole::Regainer || checking;
+	const float minRange = checking ? tuning.checkBand[0] : regaining ? tuning.regainBand[0] : (member.order.role == NpcRole::Approacher ? tuning.approachBand[0] : (throwing ? fight.throwing.minRange : fight.minRange));
+	const float maxRange = checking ? tuning.checkBand[1] : regaining ? tuning.regainBand[1] : (member.order.role == NpcRole::Approacher ? tuning.approachBand[1] : (throwing ? fight.throwing.maxRange : fight.maxRange));
 
 	const float distance = Flat(member.post, belief);
 	if (distance < minRange * 0.6f || distance > maxRange * 1.3f) return false;
+
+	// A regainer is after a view of a place nobody sees, a checker after a line to it: no cover to be flanked out of, no sight to lose.
+	if (regaining) return true;
 
 	// Behind cover the target has moved round: no cover any more.
 	if (member.order.cover)
@@ -666,9 +907,9 @@ void CombatSituation::PlanPosts(NpcDirector& director, double now)
 	for (int i = 0; i < count && budget > 0; ++i)
 	{
 		SituationMember& member = members[(postCursor + i) % count];
-		if (IsFighterRole(member.order.role) == false) continue;
+		if (IsFighterRole(member.order.role) == false && ChecksFromPost(member) == false) continue;
 
-		const bool planning = hidden == false || unseenFor < tuning.releaseAfter;
+		const bool planning = lost == false;
 		if (planning == false && member.order.role != NpcRole::Thrower) continue;
 
 		const Npc* blade = director.FindActing(member.npcId);
@@ -698,10 +939,12 @@ bool CombatSituation::PlanPost(NpcDirector& director, SituationMember& member, d
 	const NpcFightTuning& fight = npc->GetProfile().fight;
 	const NpcFactionTraits& traits = TraitsOf(*npc);
 
+	const bool checking = ChecksFromPost(member);
+	const bool regaining = member.order.role == NpcRole::Regainer || checking;
 	const bool pushing = member.order.role == NpcRole::Approacher;
 	const bool throwing = member.order.role == NpcRole::Thrower;
-	const float minRange = pushing ? tuning.approachBand[0] : (throwing ? fight.throwing.minRange : fight.minRange);
-	const float maxRange = pushing ? tuning.approachBand[1] : (throwing ? fight.throwing.maxRange : fight.maxRange);
+	const float minRange = checking ? tuning.checkBand[0] : regaining ? tuning.regainBand[0] : (pushing ? tuning.approachBand[0] : (throwing ? fight.throwing.minRange : fight.minRange));
+	const float maxRange = checking ? tuning.checkBand[1] : regaining ? tuning.regainBand[1] : (pushing ? tuning.approachBand[1] : (throwing ? fight.throwing.maxRange : fight.maxRange));
 
 	// A post that is asked to be replaced (a hit, no line of fire from it) is not the one to pick again.
 	std::vector<glm::vec3> claimed;
@@ -723,24 +966,44 @@ bool CombatSituation::PlanPost(NpcDirector& director, SituationMember& member, d
 	const std::vector<int> cells = PostQuery::CellsAround(belief, maxRange * 1.2f, 2.5f);
 	const glm::vec3 threatEye = belief + Up * 0.4f;
 
-	const float open = pushing ? 1.0f : (npc->GetMind().Morale() == NpcMorale::Shaken ? 0.0f : NpcByTrait(tuning.openPost, traits.aggression));
+	// The muzzle of this NPC over the floor of a cell, for the line a checker's post must have to the place. A post that never gave the gun a
+	// line (its eyes see over a corner its gun does not clear) is replaced by one that has it when there is one; with none the choice is as it was.
+	const float muzzleHeight = npc->MuzzleHeight();
+	const NpcFightStats* fightStats = npc->GetFightStats();
+	const bool postGaveNoLine = member.hasPost && member.replan && (fightStats == nullptr || fightStats->lastShotTime < member.postedAt);
+
+	const float open = (pushing || regaining) ? 1.0f : (npc->GetMind().Morale() == NpcMorale::Shaken ? 0.0f : NpcByTrait(tuning.openPost, traits.aggression));
 
 	glm::vec3 post;
 	bool found = false;
 
 	// Cover as the faction likes it first; in open ground (no cover anywhere) any post that has a view beats none.
-	for (const float openWorth : { open, std::max(open, 0.3f) })
+	for (const bool needLine : { checking || postGaveNoLine, false })
 	{
-		PostSelector selector;
-		selector.push_back(PostQuery::DistanceBand(belief, minRange, maxRange));
-		selector.push_back(PostQuery::NotClaimed(claimed, tuning.postSpacing));
-		selector.push_back(PostQuery::AvoidsPoint(npc->Position, belief, std::min(3.0f, minRange * 0.5f)));
-		selector.push_back(PostQuery::ClearOfAllies(allies, belief, 0.8f));
-		selector.push_back(PostQuery::Near(npc->Position, 15.0f));
-		selector.push_back(PostQuery::SightTo(belief));
-		selector.push_back(PostQuery::CoverFrom(threatEye, openWorth));
+		if (needLine == false && checking) break;
 
-		found = PostQuery::Find(cells, selector, post);
+		for (const float openWorth : { open, std::max(open, 0.3f) })
+		{
+			PostSelector selector;
+			selector.push_back(PostQuery::DistanceBand(belief, minRange, maxRange));
+			selector.push_back(PostQuery::NotClaimed(claimed, tuning.postSpacing));
+			selector.push_back(PostQuery::AvoidsPoint(npc->Position, belief, std::min(3.0f, minRange * 0.5f)));
+			selector.push_back(PostQuery::ClearOfAllies(allies, belief, 0.8f));
+			selector.push_back(PostQuery::Near(npc->Position, 15.0f));
+			selector.push_back(PostQuery::SightTo(belief));
+			if (needLine)
+			{
+				selector.push_back({ [&](const PostCandidate& candidate)
+				{
+					return FightSkill::LineBlocked(fight, candidate.floor + Up * muzzleHeight, belief) ? 0.0f : 1.0f;
+				}, true });
+			}
+			selector.push_back(PostQuery::CoverFrom(threatEye, openWorth));
+
+			found = PostQuery::Find(cells, selector, post);
+			if (found) break;
+		}
+
 		if (found) break;
 	}
 
@@ -756,7 +1019,7 @@ bool CombatSituation::PlanPost(NpcDirector& director, SituationMember& member, d
 	member.order.destination = post;
 	member.order.hasLook = true;
 	member.order.look = belief;
-	member.order.cover = PostQuery::HasLowCover(post, threatEye);
+	member.order.cover = checking == false && PostQuery::HasLowCover(post, threatEye);
 	return true;
 }
 
@@ -1197,6 +1460,23 @@ void CombatSituation::AssignThrower(NpcDirector& director, double now, bool seen
 	best->throwStarted = now;
 }
 
+// Two fights that were apart are one (10.1): the older fight, the newer sight. The belief is the freshest record among the pooled members at the next step.
+void CombatSituation::Absorb(const NpcSituation& other)
+{
+	NpcSituation::Absorb(other);
+
+	const CombatSituation& fight = static_cast<const CombatSituation&>(other);
+
+	if (fight.hasSeenAt && (hasSeenAt == false || fight.lastSeen > lastSeen))
+	{
+		hasSeenAt = true;
+		seenAt = fight.seenAt;
+	}
+
+	openedAt = std::min(openedAt, fight.openedAt);
+	lastSeen = std::max(lastSeen, fight.lastSeen);
+}
+
 // ── Save and load ───────────────────────────────────────────────────────────────────────────────────────────────
 
 json CombatSituation::Serialize(double now) const
@@ -1204,6 +1484,7 @@ json CombatSituation::Serialize(double now) const
 	json data = NpcSituation::Serialize(now);
 	data["openedAge"] = now - openedAt;
 	data["seenAge"] = now - lastSeen;
+	data["emptyAge"] = now - emptyAt;
 	return data;
 }
 
@@ -1214,6 +1495,7 @@ void CombatSituation::Deserialize(const json& data, double now)
 
 	openedAt = now - data.value("openedAge", 0.0);
 	lastSeen = now - data.value("seenAge", 0.0);
+	emptyAt = now - data.value("emptyAge", 1.0e9);
 	flankReadyAt = now;
 	live = true;
 	hidden = false;

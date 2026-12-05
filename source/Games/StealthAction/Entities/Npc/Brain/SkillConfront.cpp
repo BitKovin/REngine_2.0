@@ -220,8 +220,8 @@ void ConfrontSkill::Update(NpcContext& context)
 
 		stand = OnGrid(stand);
 
-		intent.facing = BodyFacing::Point;
-		intent.facingPoint = point;
+		if (sees)
+			intent.FaceEntity(subject);
 
 		if (FlatDistance(npc.Position, stand) > 0.8f)
 		{

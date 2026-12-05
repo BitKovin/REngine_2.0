@@ -271,6 +271,13 @@ namespace AiTest
 		bool watchKnowledge = false;
 		void CheckNpcKnowledge();
 		int npcLeaks = 0;
+
+		// The invariants of every scenario about how the bodies face (NPC_AI_DESIGN.md 9.2, 25.19): a running NPC faces where it runs, no shot or
+		// throw leaves with the body turned away from the aim point, and a gun that is up has the head on its aim point.
+		void CheckNpcBodies();
+		int bodyFailures = 0;
+		std::map<std::string, float> reportedShotFacing;
+		std::map<std::string, double> runningOffSince; // NPC id -> when its run began to face away from its way
 		void ReportPuppetProblem();
 		std::string log;
 		std::vector<std::pair<std::string, double>> metrics;

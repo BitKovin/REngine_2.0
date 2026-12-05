@@ -93,7 +93,6 @@ void RoutineSkill::Update(NpcContext& context)
 
 	if (task.HasToLookAtTarget)
 	{
-		intent.facing = BodyFacing::Point;
-		intent.facingPoint = npc.Position + MathHelper::GetForwardVector(task.TargetOrientation) * 3.0f;
+		intent.FacePosition(npc.Position + MathHelper::GetForwardVector(task.TargetOrientation) * 3.0f);
 	}
 }

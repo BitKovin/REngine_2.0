@@ -16,6 +16,7 @@ namespace AiTest
 	void RegisterPowerScenarios();
 	void RegisterInfightingScenarios();
 	void RegisterTaskScenarios();
+	void RegisterPanicScenarios();
 
 	void RegisterAllScenarios()
 	{
@@ -29,6 +30,7 @@ namespace AiTest
 		RegisterPowerScenarios();
 		RegisterInfightingScenarios();
 		RegisterTaskScenarios();
+		RegisterPanicScenarios();
 	}
 }
 

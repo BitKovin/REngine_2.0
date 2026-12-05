@@ -20,7 +20,7 @@ public:
 	float Want(const NpcContext& context) const override;
 	void Start(NpcContext& context) override;
 	void Update(NpcContext& context) override;
-	void Stop(NpcContext& context) override { ring.Reset(); hasPlace = false; cowering = false; }
+	void Stop(NpcContext& context) override { ring.Reset(); hasPlace = false; cowering = false; stuckAt = -1.0; }
 
 	json Serialize(double now) const override { return ring.Serialize(now); }
 	void Deserialize(const json& data, double now) override { ring.Deserialize(data, now); }
@@ -38,7 +38,11 @@ private:
 	std::string mode = "idle";
 	BellRinging ring;
 
+	double stuckAt = -1.0;
+	vec3 stuckFrom = vec3();
+
 	bool Plan(NpcContext& context, const vec3& threat);
+	void RunFromDanger(NpcContext& context, const NpcRecord* threat, const vec3& from);
 };
 
 // Hands up, weapon down (17.10): the NPC stands where it is, out of the fight, until the hostile has left it alone for long

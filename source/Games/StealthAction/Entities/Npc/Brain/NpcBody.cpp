@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <Time.hpp>
 
 namespace
 {
@@ -33,13 +35,6 @@ namespace
 	}
 }
 
-void NpcBody::Start()
-{
-	const vec3 forward = MathHelper::XZ(MathHelper::GetForwardVector(npc.mesh->Rotation));
-	if (glm::length(forward) > 0.01f)
-		facingDirection = glm::normalize(forward);
-}
-
 void NpcBody::Glance(const vec3& point, double now)
 {
 	glancePoint = point;
@@ -63,30 +58,34 @@ void NpcBody::UpdateObserver(Observer& observer, float visionRangeScale) const
 	observer.vision.rangeScale = visionRangeScale;
 }
 
-bool NpcBody::FacingLock(vec3& lookVector) const
+float NpcBody::FacingError(const vec3& point) const
 {
-	if (facingLocked == false) return false;
+	const vec3 facing = MathHelper::XZ(MathHelper::GetForwardVector(npc.mesh->Rotation));
+	const vec3 wanted = MathHelper::XZ(point - npc.Position);
 
-	lookVector = lockedLook;
-	return true;
+	if (glm::length(facing) < 0.01f || glm::length(wanted) < 0.05f) return 0.0f;
+
+	return std::abs(AngleDifference(YawOf(facing), YawOf(wanted)));
 }
 
+// What the intent asks for: its own speed, else the gait's pace from the profile.
 float NpcBody::PaceFor(const BodyIntent& intent) const
 {
 	if (intent.speed > 0.0f) return intent.speed;
-
-	switch (intent.gait)
-	{
-	case NpcGait::Stand: return 0.0f;
-	case NpcGait::Run: return profile->runSpeed;
-	default: return profile->walkSpeed;
-	}
+	if (intent.gait == NpcGait::Stand) return 0.0f;
+	return intent.gait == NpcGait::Run ? profile->runSpeed : profile->walkSpeed;
 }
+
+
 
 void NpcBody::Apply(const BodyIntent& requested, float dt, double now)
 {
 	BodyIntent intent = requested;
 	melee.Update(npc, intent, now);
+
+	if (intent.action.empty() == false || melee.Busy())
+		committedUntil = now + profile->body.slideOutTime;
+	committed = now < committedUntil;
 
 	// The clip of the intent (a flinch, a slide) plays over everything until the intent stops asking for it.
 	if (intent.action != action)
@@ -107,13 +106,31 @@ void NpcBody::Apply(const BodyIntent& requested, float dt, double now)
 	// The controller changes its shape on the main thread (NpcBase::ApplyStance), from this order.
 	npc.crouchRequested = intent.crouch;
 
-	ApplyGaze(intent, dt, now);
-	ApplyFacing(intent, dt);
 	ApplyMovement(intent);
+	ApplyGaze(intent, dt, now);
+	ApplyFacing(intent);
 }
 
 void NpcBody::ApplyMovement(const BodyIntent& intent)
 {
+	steering = intent.steer;
+
+	if (intent.steer)
+	{
+		if (moving)
+			npc.StopMovement();
+
+		moving = false;
+		reachedNow = false;
+		settleFrames = 0;
+
+		npc.steerDirection = MathHelper::XZ(intent.steerDirection);
+		npc.speed = PaceFor(intent);
+		return;
+	}
+
+	npc.steerDirection = vec3();
+
 	if (intent.move == false)
 	{
 		if (moving)
@@ -150,54 +167,62 @@ void NpcBody::ApplyMovement(const BodyIntent& intent)
 	moving = true;
 }
 
-void NpcBody::ApplyFacing(const BodyIntent& intent, float dt)
+// The facing (§9.2) is the skill's choice: Movement turns the body to its way, a point (an entity resolved by Npc, or a position) turns it to
+// the point. Nothing here decides it from the gait.
+void NpcBody::ApplyFacing(const BodyIntent& intent)
 {
-	const vec3 current = MathHelper::XZ(MathHelper::GetForwardVector(npc.mesh->Rotation));
+	const bool travelling = moving || steering;
+	const bool running = travelling && PaceFor(intent) >= profile->body.runPace;
 
-	// What the body should face: the intent's point, or, standing, a gaze the head cannot reach.
-	bool hasFacingPoint = false;
-	vec3 facingPoint = vec3();
+	facingRate = profile->body.turnRateStand;
+	if (travelling)
+		facingRate = running ? profile->body.turnRateRun : profile->body.turnRateWalk;
+	if (intent.turnRate >= 0.0f)
+		facingRate = intent.turnRate;
 
-	if (intent.facing == BodyFacing::Point)
+	if (intent.facing == BodyFacing::Position)
 	{
-		hasFacingPoint = true;
+		facingMode = FacingMode::Point;
 		facingPoint = intent.facingPoint;
 	}
-	else if (gazeBeyondHead && moving == false && hasGazeTarget)
+	else
 	{
-		hasFacingPoint = true;
-		facingPoint = gazeTarget;
+		facingMode = travelling ? FacingMode::Move : FacingMode::Keep;
 	}
+}
 
-	const vec3 wanted = MathHelper::XZ(facingPoint - npc.Position);
+vec3 NpcBody::Facing(const vec3& moveDirection, float dt) const
+{
+	const vec3 current = MathHelper::XZ(MathHelper::GetForwardVector(npc.mesh->Rotation));
+	const vec3 keep = glm::length(current) > 0.01f ? glm::normalize(current) : vec3(0.0f, 0.0f, 1.0f);
 
-	if (hasFacingPoint == false || glm::length(wanted) < 0.05f)
-	{
-		facingLocked = false;
-		if (glm::length(current) > 0.01f)
-			facingDirection = glm::normalize(current);
-		return;
-	}
+	vec3 wanted = vec3();
 
-	const float rate = intent.turnRate >= 0.0f ? intent.turnRate : (moving ? profile->body.turnRateWalk : profile->body.turnRateStand);
-	const float yaw = YawOf(facingDirection);
-	const float wantedYaw = YawOf(wanted);
+	if (facingMode == FacingMode::Move)
+		wanted = MathHelper::XZ(moveDirection);
+	else if (facingMode == FacingMode::Point)
+		wanted = MathHelper::XZ(facingPoint - npc.Position);
 
-	facingDirection = FlatDirection(yaw + std::clamp(AngleDifference(yaw, wantedYaw), -rate * dt, rate * dt));
+	if (facingMode == FacingMode::Keep || glm::length(wanted) < 0.05f)
+		return keep;
 
-	lockedLook = facingDirection;
-	facingLocked = true;
-
-	// Where the body settles when the lock is off (at a task point the task decides the facing).
-	npc.desiredLookVector = glm::normalize(wanted);
+	const float yaw = YawOf(keep);
+	return FlatDirection(yaw + std::clamp(AngleDifference(yaw, YawOf(wanted)), -facingRate * dt, facingRate * dt));
 }
 
 void NpcBody::ApplyGaze(const BodyIntent& intent, float dt, double now)
 {
 	hasGazeTarget = false;
-	gazeBeyondHead = false;
 
-	if (intent.glanceAllowed && now < glanceUntil)
+	// The gun is up, or a throw is due: the head stays on what it aims at, and nothing else takes the gaze (§9.2).
+	const bool aiming = intent.facing == BodyFacing::Position && (weapon == NpcWeaponState::Aimed || intent.throwing);
+
+	if (aiming)
+	{
+		hasGazeTarget = true;
+		gazeTarget = intent.facingPoint;
+	}
+	else if (intent.glanceAllowed && now < glanceUntil)
 	{
 		hasGazeTarget = true;
 		gazeTarget = glancePoint;
@@ -229,8 +254,6 @@ void NpcBody::ApplyGaze(const BodyIntent& intent, float dt, double now)
 	}
 
 	const NpcBodyTuning& tuning = profile->body;
-
-	gazeBeyondHead = std::abs(wantedYaw) > tuning.headYawLimit;
 
 	wantedYaw = std::clamp(wantedYaw, -tuning.headYawLimit, tuning.headYawLimit);
 	wantedPitch = std::clamp(wantedPitch, -tuning.headPitchLimit, tuning.headPitchLimit);

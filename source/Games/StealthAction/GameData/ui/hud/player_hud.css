@@ -95,6 +95,14 @@
             transform: scaleX(0.82); transform-origin: 0% 100%; }
 .magazine.low { color: #b86759; }
 
+/* ── the hunt for the player, top left under the messages ─── */
+.status { x: 30px; y: 64px; flow-children: down; gap: 6px; }
+.status-text { font-size: 26px; font-weight: bold; color: var(--hud-text); text-stroke: 2px var(--hud-edge); }
+.status-bar { width: 200px; height: 8px; border-radius: 3px; outline: 2px solid var(--hud-edge); background-color: rgba(185, 193, 204, 0.14); }
+.status-bar .fill { background-color: rgba(188, 196, 208, 0.9); }
+.status.combat .status-text { color: #c4584c; }
+.status.combat .status-bar .fill { background-color: rgba(196, 88, 76, 0.95); }
+
 /* ── use prompt, under the crosshair ──────────────────────── */
 .use { horizontal-align: center; vertical-align: center; y: 70px; flow-children: down; gap: 8px; }
 .use-text { horizontal-align: center; font-size: 26px; font-weight: bold; color: var(--hud-text); text-stroke: 2px var(--hud-edge); }

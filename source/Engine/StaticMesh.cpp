@@ -279,6 +279,7 @@ void StaticMesh::FinalizeFrameData()
 		cmd.IsViewmodel = IsViewmodel;
 		cmd.OnlyShadows = OnlyShadows;
 		cmd.ReceiveDetailShadows = ReceiveDetailShadows;
+		cmd.AlwaysCastDetailShadow = AlwaysCastDetailShadows;
 
 		cmd.DepthWrite = DepthWrite;
 		cmd.DepthPrePass = DepthPrePath;

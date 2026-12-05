@@ -24,6 +24,12 @@
     <Label id="minor" class="minor" text="{minorMessage}"/>
     <Label id="message" class="message" text="{message}"/>
 
+    <!-- the hunt for the player (NPC_AI_DESIGN.md 18.1): what the NPCs are doing about him, and a bar that drains with the timer of that -->
+    <Panel id="status" class="status">
+      <Label id="statusText" class="status-text" text="{statusText}"/>
+      <ProgressBar id="statusBar" class="status-bar" value="1"/>
+    </Panel>
+
     <Panel id="use" class="use">
       <Label class="use-text" html="true" text="${PLAYER_HUD_USE}"/>
       <ProgressBar id="useBar" class="use-bar" value="0"/>

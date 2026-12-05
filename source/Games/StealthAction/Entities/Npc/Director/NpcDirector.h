@@ -13,6 +13,7 @@
 #include "../Brain/NpcMessage.h"
 #include "../Brain/NpcMind.h"
 
+#include <algorithm>
 #include <deque>
 #include <map>
 #include <memory>
@@ -21,6 +22,31 @@
 
 class Npc;
 class AlarmPoint;
+
+// Where the hunt for a player is (NPC_AI_DESIGN.md 10.1): Combat while it is fought and for `combatHold` after he is lost, then Hunting,
+// then Rest (the status is gone). One per group of NPCs that is in contact: a shout, a
+// report, a radio call or an alarm about the player links the sender's status with the receiver's. Two groups that never spoke to each
+// other keep theirs apart.
+enum class TargetPhase : int
+{
+	Combat,
+	Hunting
+};
+
+struct TargetStatus
+{
+	int id = 0;
+	std::string subject;                 // the player
+	TargetPhase phase = TargetPhase::Combat;
+	double since = 0.0;                  // the phase began
+	double lostSince = -1.0;             // Combat: when the target was lost (what `combatHold` counts from), -1 while he is not
+	double newsAt = 0.0;                 // the newest news of the player among those who are after it
+	bool seen = false;                   // somebody sees the player
+	bool lost = false;                   // nobody has, and the place is not confirmed or was found empty (17.7)
+	std::vector<std::string> members;    // the NPCs it covers: those that are after the player, and those that were told
+
+	bool Has(const std::string& npcId) const { return std::find(members.begin(), members.end(), npcId) != members.end(); }
+};
 
 class NpcDirector : public Entity
 {
@@ -72,10 +98,33 @@ public:
 	bool IsMember(const std::string& npcId, SituationKind kind, const std::string& subject) const;
 
 	const std::vector<std::unique_ptr<NpcSituation>>& Situations() const { return situations; }
+
+	// A situation of this kind about `subject`, any one of them (a player's Combat and Search situations are one per status, 10.1).
 	const NpcSituation* FindSituation(SituationKind kind, const std::string& subject) const;
+
+	// The one of the status `statusId` (0: the one of no status).
+	const NpcSituation* FindSituation(SituationKind kind, const std::string& subject, int statusId) const;
+
+	// The one this NPC is part of, null when it is part of none.
+	const NpcSituation* FindSituationOf(const std::string& npcId, SituationKind kind, const std::string& subject) const;
 
 	// The newest Person record about a situation's subject among its members (rule 1: nothing else says where it is).
 	const NpcRecord* Freshest(const NpcSituation& situation) const;
+
+	// The status of the hunt for `subject` that this NPC is part of, null when it is part of none.
+	const TargetStatus* StatusFor(const std::string& npcId, const std::string& subject) const;
+
+	// The most urgent status of the hunt for `subject` (the HUD of that player), null when it is not hunted.
+	const TargetStatus* StatusOfSubject(const std::string& subject) const;
+
+	const std::vector<TargetStatus>& Statuses() const { return statuses; }
+
+	// The players that this NPC is after in a status that is still Combat: its detection of them is full (decision 8).
+	void CombatSubjectsOf(const std::string& npcId, std::vector<std::string>& out) const;
+
+	// Whether a shared fight (NpcMessageKind::Share, 25.20) from `sender` would reach `receiver` now: within the share radius, a fighter, friends of each
+	// other, not in Combat with the target already, a clear line between the eyes. Deliver asks it for every receiver; the tests ask it too.
+	bool ShareReaches(const NpcMessage& message, const Npc& sender, const Npc& receiver) const;
 
 	// Messages sent but not delivered yet (the tests look at them).
 	int PendingMessages() const { return static_cast<int>(pending.size()); }
@@ -203,20 +252,30 @@ private:
 	std::map<std::string, int> barkUses;      // per bark, how often it was said in this level (the tier)
 	std::vector<BarkEntry> barkLog;
 
+	std::vector<TargetStatus> statuses;
+	int nextStatusId = 1;
+
 	std::vector<Npc*> npcs;                                  // in the order they started
 	std::vector<std::unique_ptr<NpcSituation>> situations;
 	std::vector<NpcMessage> pending;                         // sent, due later
 	int nextSituationId = 1;
 	int alarmsRung = 0;
 
-	NpcSituation& OpenSituation(SituationKind kind, const std::string& subject);
-	NpcSituation* FindSituationMutable(SituationKind kind, const std::string& subject);
+	NpcSituation& OpenSituation(SituationKind kind, const std::string& subject, int statusId);
+	NpcSituation* FindSituationMutable(SituationKind kind, const std::string& subject, int statusId);
+	NpcSituation* FindSituationOfMutable(const std::string& npcId, SituationKind kind, const std::string& subject);
+	int StatusIdForJoin(const Npc& npc, SituationKind kind, const std::string& subject, double now);
+	void MergeSituations(int gone, int kept);
 
 	void CollectFromNpcs(double now);
 	void HandleRequest(Npc& npc, const NpcRequest& request, double now);
 	void DeliverMessages(double now);
 	void Deliver(const NpcMessage& message);
 	void StepSituations(double now, float dt);
+	void StepStatuses(double now);
+	void LinkStatuses(const NpcMessage& message, const Npc& receiver);
+	TargetStatus* MutableStatusFor(const std::string& npcId, const std::string& subject);
+	bool Engaged(const std::string& npcId, const std::string& subject) const;
 
 	void RaiseFloor(NpcAreaEvent type, const glm::vec3& position, float radius, const std::string& zone, double now);
 	void ApplyCrime(const std::string& faction, const std::string& culprit, const std::string& crime, double now);
