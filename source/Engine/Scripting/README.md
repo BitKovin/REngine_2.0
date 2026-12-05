@@ -14,7 +14,7 @@ Check the registry without the engine (GCC and MSVC `/std:c++20 /W4` both pass):
 - The registry, the macros, the API JSON dump with the events table, the C++ side of events (`rs::Event`).
 - `RS_CLASS(Entity, Entity)` with `Destroy`, `DestroyWithDelay` and `Teleport` registered in `Entity.h`.
 - `--dump-script-api[=file]` in `EngineMain::Init`: writes the JSON (default `script_api.json`) and exits.
-- `Entity.cpp` and `EngineMain.cpp` pass a syntax-only compile (`/Zs`) with the engine's flags. The full engine was not built or run.
+- Built with the engine's own CMake build and run: `StealthAction.exe --dump-script-api=api.json` writes the three Entity methods (checked 2026-12-05). The game itself was not played.
 
 ## Not done yet (needs the engine build and the rscript runtime inside the engine)
 - linking the engine library whole-archive so engine classes in unreferenced object files register;
