@@ -62,6 +62,7 @@ void TriggerBase::OnRPC(uint8_t rpcId, NetPacket& args)
 void TriggerBase::OnBodyEntered(Body* body, Entity* entity)
 {
 	if (CanBeTriggered(entity) == false)return;
+	OnEntered(entity);
 	if (entity->HasTag("player"))
 	{
 
@@ -75,6 +76,7 @@ void TriggerBase::OnBodyEntered(Body* body, Entity* entity)
 void TriggerBase::OnBodyExited(Body* body, Entity* entity)
 {
 	if (CanBeTriggered(entity) == false)return;
+	OnExited(entity);
 	if (entity->HasTag("player"))
 	{
 		NetPacket args;

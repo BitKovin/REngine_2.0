@@ -32,9 +32,9 @@ using namespace std;
 
 class Entity : public LevelObject
 {
-	RS_CLASS(Entity, Entity);
-
 public:
+
+	RS_CLASS(Entity, Entity);
 
 	vec3 Position = vec3();
 

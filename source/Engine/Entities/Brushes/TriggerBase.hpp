@@ -8,6 +8,12 @@ class TriggerBase : public NetworkedEntity
 {
 public:
 
+	RS_CLASS_AS(TriggerBase, Trigger, Entity);
+
+	// fired on every machine that sees the body enter or leave, before the player-only networked action
+	RS_EVENT(OnEntered, Entity* who);
+	RS_EVENT(OnExited, Entity* who);
+
 	enum class RPCIndex : uint8_t
 	{
 
