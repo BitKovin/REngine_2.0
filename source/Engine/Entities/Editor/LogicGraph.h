@@ -53,6 +53,19 @@ public:
 		instance = host.Instantiate(module, this, scriptPath);
 		if (!instance) { std::fprintf(stderr, "logic_graph '%s': could not create the instance\n", scriptPath.c_str()); return false; }
 
+		sourceLines.clear();
+		{
+			size_t from = 0;
+			while (from <= source.size())
+			{
+				size_t to = source.find('\n', from);
+				if (to == std::string::npos) to = source.size();
+				sourceLines.push_back(source.substr(from, to - from));
+				from = to + 1;
+			}
+		}
+		instance->SetFaultHandler([this](const rscript::Fault& f) { ReportFault(f); });
+
 		for (const auto& kv : variables) ApplyVariable(kv.first, kv.second);
 		if (instance->Find("OnScriptInitialized").Valid()) instance->Call("OnScriptInitialized");
 		const rscript::FunctionHandle start = instance->Find("OnStart");
@@ -63,6 +76,26 @@ public:
 			else instance->InvokeValues(start, nullptr, 0);
 		}
 		return true;
+	}
+
+	std::vector<std::string> sourceLines;
+	std::string lastFaultNode;   // guid of the graph node whose generated statement faulted (for the editor's debug view)
+
+	// Every generated statement ends with "// <node guid>", so a fault line names its node without a map file.
+	static std::string NodeOfLine(const std::string& line)
+	{
+		const size_t k = line.rfind("// ");
+		if (k == std::string::npos) return std::string();
+		std::string g = line.substr(k + 3);
+		while (!g.empty() && (g.back() == ' ' || g.back() == '\r')) g.pop_back();
+		return g.find(' ') == std::string::npos ? g : std::string();
+	}
+
+	void ReportFault(const rscript::Fault& f)
+	{
+		lastFaultNode = f.line >= 1 && f.line <= sourceLines.size() ? NodeOfLine(sourceLines[f.line - 1]) : std::string();
+		std::fprintf(stderr, "logic_graph '%s': script fault at line %u%s%s: %s\n", scriptPath.c_str(), f.line,
+			lastFaultNode.empty() ? "" : ", node ", lastFaultNode.c_str(), f.message.c_str());
 	}
 
 	void Update()
