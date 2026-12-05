@@ -52,7 +52,7 @@ bool SelfThunk(void (*)(), rscript::NativeCall& call, const rscript::Slot*, rscr
 // ---- event subscription ---------------------------------------------------------------------------------------------------------------
 struct EventBinding { const EventInfo* ev; bool once; };
 
-struct Subscription { rscript::Instance* inst; unsigned long long entity; const EventInfo* ev; int id; };
+struct Subscription { rscript::Instance* inst; unsigned long long entity; const EventInfo* ev; int id; rscript::TaskId op; };
 std::vector<Subscription>& Subscriptions() { static std::vector<Subscription> s; return s; }
 
 rscript::ScriptValue PayloadValue(const std::string& type, uint64_t bits) {
@@ -95,8 +95,46 @@ bool SubscribeThunk(void (*fn)(), rscript::NativeCall& call, const rscript::Slot
         }
     };
     const int sid = b->ev->subscribe(e, handler, b->once);
-    Subscriptions().push_back({inst, selfRaw, b->ev, sid});
+    Subscriptions().push_back({inst, selfRaw, b->ev, sid, 0});
     return true;
+}
+
+// `await door.OnOpen.Wait()`: completes the next time the event fires. Result: bool (no payload), Option<T> (one value) or Option<(A, B)>.
+// A wait on an entity that is destroyed first stays pending until its task is cancelled (the host does not see the destruction yet).
+rscript::NativeAsyncInfo MakeWaitInfo(const EventInfo* ev, uint32_t typeId) {
+    rscript::NativeAsyncInfo info;
+    info.operationTypeId = typeId;
+    info.policy = rscript::AsyncSavePolicy::RejectSave;
+    std::vector<std::string> types;
+    for (const ParamInfo& p : ev->params) types.push_back(p.type);
+    info.start = [ev, types](rscript::NativeAsyncCall& call) {
+        Entity* e = call.args.empty() ? nullptr : ScriptHost::Resolve(call.args[0].u);
+        if (!e) { call.Fail("the entity no longer exists"); return; }
+        rscript::Instance* inst = call.instance;
+        const rscript::TaskId op = call.op;
+        const int sid = ev->subscribe(e, [inst, op, types](const uint64_t* v) {
+            std::vector<rscript::ScriptValue> vals;
+            for (size_t i = 0; i < types.size(); ++i) vals.push_back(PayloadValue(types[i], v[i]));
+            rscript::ScriptValue r;
+            if (vals.empty()) r = rscript::ScriptValue::Bool(true);
+            else if (vals.size() == 1) r = rscript::ScriptValue::Some(vals[0]);
+            else r = rscript::ScriptValue::Some(rscript::ScriptValue::Tuple(vals));
+            auto& subs = Subscriptions();
+            for (size_t i = 0; i < subs.size(); ++i) if (subs[i].inst == inst && subs[i].op == op) { subs.erase(subs.begin() + static_cast<long>(i)); break; }
+            inst->CompleteNativeOp(op, r);
+        }, true);
+        Subscriptions().push_back({inst, call.args[0].u, ev, sid, op});
+    };
+    info.cancel = [ev](rscript::NativeAsyncCall& call) {
+        auto& subs = Subscriptions();
+        for (size_t i = 0; i < subs.size(); ++i) {
+            if (subs[i].inst != call.instance || subs[i].op != call.op) continue;
+            if (Entity* e = ScriptHost::Resolve(subs[i].entity)) ev->cancel(e, subs[i].id);
+            subs.erase(subs.begin() + static_cast<long>(i));
+            break;
+        }
+    };
+    return info;
 }
 
 } // namespace
@@ -122,7 +160,10 @@ Entity* ScriptHost::Resolve(unsigned long long raw) {
 
 ScriptHost::ScriptHost() : engine_(std::make_unique<rscript::Engine>()) {
     rscript::Engine& en = *engine_;
-    en.RegisterHandleFamily<ScriptEntity>("Entity");
+    rscript::HandleTypeInfo root;   // lets a handle live across an await and into a save. Placeholder id: the ECS id; stable level ids come with the logic_graph entity.
+    root.toStable = [](uint64_t raw, std::string& id) { id = std::to_string(raw); return true; };
+    root.fromStable = [](const std::string& id, uint64_t& raw) { raw = std::strtoull(id.c_str(), nullptr, 10); return !id.empty(); };
+    en.RegisterHandleFamily<ScriptEntity>("Entity", root);
     const auto& classes = Registry::Get().Classes();
     for (const auto& kv : classes) {   // Entity<Door> converts to its base; the family root is Entity
         if (kv.first == "Entity") continue;
@@ -164,6 +205,23 @@ ScriptHost::ScriptHost() : engine_(std::make_unique<rscript::Engine>()) {
                 en.RegisterRaw(self + "." + ev.name + (once ? ".SubscribeOnce" : ".Subscribe"), {self, "int32"}, "void", &SubscribeThunk,
                                reinterpret_cast<void (*)()>(&eventBindings.back()), rscript::NativeInfo(), decl, true);
             }
+        }
+    }
+    uint32_t waitTypeId = 0x57414954;   // 'WAIT'
+    for (const auto& kv : classes) {
+        for (const EventInfo& ev : kv.second.events) {
+            if (!ev.subscribe) continue;
+            const std::string self = TypeFor(kv.first);
+            std::string res = "bool";
+            if (ev.params.size() == 1) res = "Option<" + TypeFor(ev.params[0].type) + ">";
+            else if (ev.params.size() > 1) {
+                res = "Option<(";
+                for (size_t i = 0; i < ev.params.size(); ++i) res += (i ? ", " : "") + TypeFor(ev.params[i].type);
+                res += ")>";
+            }
+            rscript::NativeDecl decl;
+            decl.Doc("Waits until the event fires");
+            en.RegisterAsyncMethod(self, ev.name + ".Wait", {self}, res, MakeWaitInfo(&ev, waitTypeId++), rscript::NativeInfo(), decl);
         }
     }
     for (const MethodInfo& m : Registry::Get().Functions()) {
@@ -256,6 +314,23 @@ std::string ScriptHost::SelfTest() {
     ReleaseSubscriptions(inst2.get());
     g_selfTestHit(9.0f);
     if (inst2->GetGlobal<int32_t>("calls").Get() != 102) return "a released subscription still fired";
+    // Wait
+    auto m3 = host.Compile(
+        "global float waited = 0.0; global int32 done = 0;\n"
+        "coroutine void W(Entity<SelfTestDoor> d) { Option<float> r = await d.OnHit.Wait(); done += 1; waited = match (r) { None => -1.0, Some(x) => x }; }", &err);
+    if (!m3) return "wait script: compile failed: " + err;
+    auto inst3 = host.Instantiate(m3, e.get(), "selftest-wait");
+    if (!inst3) return "could not create the wait instance";
+    rscript::TaskId wt = 0;
+    if (!inst3->StartCoroutine(&wt, inst3->Find("W"), rscript::ScriptValue::Handle(HandleOf(e.get()))).Ok()) return "wait script: could not start";
+    inst3->UpdateCoroutines(0.016);
+    if (inst3->GetGlobal<int32_t>("done").Get() != 0) return "Wait completed before the event";
+    g_selfTestHit(6.5f);
+    inst3->UpdateCoroutines(0.016);
+    if (inst3->GetGlobal<int32_t>("done").Get() != 1 || inst3->GetGlobal<float>("waited").Get() != 6.5f) return "Wait did not deliver the payload";
+    g_selfTestHit(7.5f);
+    inst3->UpdateCoroutines(0.016);
+    if (inst3->GetGlobal<int32_t>("done").Get() != 1) return "Wait fired twice";
     return std::string();
 }
 
