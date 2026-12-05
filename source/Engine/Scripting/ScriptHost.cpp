@@ -49,9 +49,14 @@ bool Thunk(void (*fn)(), rscript::NativeCall& call, const rscript::Slot* args, r
         else if (k < 24) a[k++] = s[0].bits;
         first += p.type == "vec3" ? 3 : 1;
     }
-    uint64_t r = 0;
-    b->method->invoke(self, a, &r);
-    if (ret) *ret = rscript::Slot::FromU(r);
+    uint64_t r[4] = {};
+    b->method->invoke(self, a, r);
+    if (ret) {
+        const std::string& t = b->method->ret;
+        if (t == "vec3") { for (int j = 0; j < 3; ++j) ret[j] = rscript::Slot::FromU(r[j]); }
+        else if (t == "string") ret[0] = call.MakeStr(*reinterpret_cast<const std::string*>(r[0]));
+        else ret[0] = rscript::Slot::FromU(r[0]);
+    }
     return true;
 }
 
@@ -382,6 +387,14 @@ std::string ScriptHost::SelfTest() {
     auto instMv = host.Instantiate(mv, e.get(), "selftest-vec3");
     if (!instMv || !instMv->Call("Move").Ok()) return "vec3 script faulted";
     if (e->Position.x != 1.0f || e->Position.y != 2.0f || e->Position.z != 3.0f) return "Teleport did not receive the vec3";
+    {   // vec3 and string results
+        e->Name = "gate";
+        auto rv = host.Compile("global float py = 0.0; global int32 nlen = 0; void Read() { Entity s = Self(); vec3 p = s.GetPosition(); py = p.y; nlen = int32(s.GetName().Length); }", &err);
+        if (!rv) return "result script: compile failed: " + err;
+        auto instRv = host.Instantiate(rv, e.get(), "selftest-results");
+        if (!instRv || !instRv->Call("Read").Ok()) return "result script faulted";
+        if (instRv->GetGlobal<float>("py").Get() != 2.0f || instRv->GetGlobal<int32_t>("nlen").Get() != 4) return "vec3 / string results did not arrive";
+    }
 
     // events: a handler subscribed from a script runs when C++ fires the event
     auto m2 = host.Compile(

@@ -177,14 +177,25 @@ template <class... A, class F> decltype(auto) WithArgs(const uint64_t* a, F&& f)
     return std::apply(f, std::move(t));
 }
 
+// Writes a call's result into the result slots (up to four: a vec3 takes three). A string result stays valid until the next call on this thread.
+template <class T> void WriteResult(uint64_t*& w, const T& v) {
+    if constexpr (std::is_same_v<std::decay_t<T>, std::string>) {
+        static thread_local std::string keep;
+        keep = v;
+        *w++ = reinterpret_cast<uint64_t>(&keep);
+    } else {
+        Marshal<std::decay_t<T>>::Write(w, v);
+    }
+}
+
 template <class C, class R, class... A>
 Invoker MakeInvoker(R (C::*pmf)(A...)) {
-    if constexpr ((Marshal<std::decay_t<A>>::ok && ...) && (IsSlotValue<R> || std::is_void_v<R>))
+    if constexpr ((Marshal<std::decay_t<A>>::ok && ...) && (Marshal<std::decay_t<R>>::ok || std::is_void_v<R>))
         return [pmf](void* self, const uint64_t* a, uint64_t* r) {
             C* obj = static_cast<C*>(self);
             auto call = [&](auto&&... v) -> R { return (obj->*pmf)(std::forward<decltype(v)>(v)...); };
             if constexpr (std::is_void_v<R>) WithArgs<A...>(a, call);
-            else if (r) *r = ToSlot<R>(WithArgs<A...>(a, call));
+            else if (r) { uint64_t* w = r; WriteResult<std::decay_t<R>>(w, WithArgs<A...>(a, call)); }
             else WithArgs<A...>(a, call);
         };
     else return Invoker();
@@ -195,11 +206,11 @@ Invoker MakeInvoker(R (C::*pmf)(A...) const) {
 }
 template <class R, class... A>
 Invoker MakeInvoker(R (*fn)(A...)) {
-    if constexpr ((Marshal<std::decay_t<A>>::ok && ...) && (IsSlotValue<R> || std::is_void_v<R>))
+    if constexpr ((Marshal<std::decay_t<A>>::ok && ...) && (Marshal<std::decay_t<R>>::ok || std::is_void_v<R>))
         return [fn](void*, const uint64_t* a, uint64_t* r) {
             auto call = [&](auto&&... v) -> R { return fn(std::forward<decltype(v)>(v)...); };
             if constexpr (std::is_void_v<R>) WithArgs<A...>(a, call);
-            else if (r) *r = ToSlot<R>(WithArgs<A...>(a, call));
+            else if (r) { uint64_t* w = r; WriteResult<std::decay_t<R>>(w, WithArgs<A...>(a, call)); }
             else WithArgs<A...>(a, call);
         };
     else return Invoker();

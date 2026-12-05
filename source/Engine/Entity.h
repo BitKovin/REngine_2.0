@@ -188,6 +188,12 @@ public:
 	RS_METHOD(DestroyWithDelay, "delay", "Destroys the entity after a delay in seconds");
 	RS_METHOD(Teleport, "position", "Moves the entity to a position");
 
+	vec3 GetPosition() const { return Position; }
+	RS_PURE_METHOD(GetPosition, "", "The entity's position");
+
+	std::string GetName() const { return Name; }
+	RS_PURE_METHOD(GetName, "", "The entity's name (targetname in the level)");
+
 	//destroys entity here and now if dones't exists in level list.
 	virtual void DestroyOnPlace();
 
