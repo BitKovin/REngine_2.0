@@ -9,7 +9,12 @@
 class MovebleBrush : public NetworkedEntity
 {
 public:
-	
+
+	RS_CLASS_AS(MovebleBrush, Door, Entity);
+
+	RS_EVENT0(OnOpened);
+	RS_EVENT0(OnClosed);
+
 	vec3 targetLocation = vec3();
 
 	float time = 1;
@@ -165,30 +170,38 @@ public:
 
 	}
 
+	void Open()
+	{
+		if (open == false)
+		{
+			open = true;
+			updateSleepDelay.AddDelay(0.2);
+			OnOpened();
+		}
+	}
+	RS_METHOD(Open, "", "Opens the door");
+
+	void Close()
+	{
+		if (open == true)
+		{
+			open = false;
+			updateSleepDelay.AddDelay(0.2);
+			OnClosed();
+		}
+	}
+	RS_METHOD(Close, "", "Closes the door");
+
+	bool IsOpen() const { return open; }
+	RS_PURE_METHOD(IsOpen, "", "True while the door is open or opening");
+
 	void OnAction(string action) 
 	{
 
 		Logger::Log(action);
 
-		if (action == "open")
-		{
-			if (open == false)
-			{
-				open = true;
-				updateSleepDelay.AddDelay(0.2);
-			}
-
-		}
-		else if (action == "close")
-		{
-
-			if (open == true)
-			{
-				open = false;
-				updateSleepDelay.AddDelay(0.2);
-			}
-
-		}
+		if (action == "open") Open();
+		else if (action == "close") Close();
 
 	}
 

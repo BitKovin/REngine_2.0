@@ -374,6 +374,12 @@ inline bool RegisterEventInfo(const char* cls, EventInfo (*describe)()) {
     static const char* RsClassName() { return #Self; } \
     static inline const bool RS_CAT(rs_class_, Self) = ::rs::RegisterClass(#Self, #Base)
 
+// Same, with a script name different from the C++ class: RS_CLASS_AS(MovebleBrush, Door, Entity) is `Door` in scripts.
+#define RS_CLASS_AS(Self, ScriptName, Base) \
+    using RsSelf = Self; \
+    static const char* RsClassName() { return #ScriptName; } \
+    static inline const bool RS_CAT(rs_class_, ScriptName) = ::rs::RegisterClass(#ScriptName, #Base)
+
 // An event without payload. (RS_EVENT with an empty list breaks the traditional MSVC preprocessor, hence a separate name.)
 #define RS_EVENT_IMPL(Name, ParamText, Sig) \
     ::rs::Event<Sig> Name; \
