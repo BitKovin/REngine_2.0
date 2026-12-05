@@ -24,6 +24,7 @@
 #include <cstring>
 #include <functional>
 #include <map>
+#include <tuple>
 #include <string>
 #include <type_traits>
 #include <typeinfo>
@@ -154,18 +155,36 @@ template <class T> uint64_t ToSlot(T v) {
     else return static_cast<uint64_t>(static_cast<int64_t>(v));
 }
 
-template <class C, class R, class... A, size_t... I>
-void InvokeMember(R (C::*pmf)(A...), void* self, const uint64_t* a, uint64_t* r, std::index_sequence<I...>) {
-    C* obj = static_cast<C*>(self);
-    if constexpr (std::is_void_v<R>) (obj->*pmf)(FromSlot<std::decay_t<A>>(a[I])...);
-    else if (r) *r = ToSlot<R>((obj->*pmf)(FromSlot<std::decay_t<A>>(a[I])...));
-    else (obj->*pmf)(FromSlot<std::decay_t<A>>(a[I])...);
-    (void)a;
+// How a parameter type travels through the raw slot array of an Invoker. Specialize Marshal for engine value types (see RsEngineTypes.h).
+// Read advances the cursor by Slots; a string parameter arrives as the address of a std::string owned by the caller of the invoker.
+template <class T, class = void> struct Marshal { static constexpr bool ok = false; };
+template <class T> struct Marshal<T, std::enable_if_t<std::is_arithmetic_v<T>>> {
+    static constexpr bool ok = true;
+    static constexpr int Slots = 1;
+    static T Read(const uint64_t*& p) { return FromSlot<T>(*p++); }
+};
+template <> struct Marshal<std::string> {
+    static constexpr bool ok = true;
+    static constexpr int Slots = 1;
+    static std::string Read(const uint64_t*& p) { return *reinterpret_cast<const std::string*>(*p++); }
+};
+
+template <class... A, class F> decltype(auto) WithArgs(const uint64_t* a, F&& f) {
+    const uint64_t* p = a;
+    std::tuple<std::decay_t<A>...> t{Marshal<std::decay_t<A>>::Read(p)...};   // braced: read left to right
+    return std::apply(f, std::move(t));
 }
+
 template <class C, class R, class... A>
 Invoker MakeInvoker(R (C::*pmf)(A...)) {
-    if constexpr ((IsSlotValue<std::decay_t<A>> && ...) && (IsSlotValue<R> || std::is_void_v<R>))
-        return [pmf](void* self, const uint64_t* a, uint64_t* r) { InvokeMember(pmf, self, a, r, std::index_sequence_for<A...>{}); };
+    if constexpr ((Marshal<std::decay_t<A>>::ok && ...) && (IsSlotValue<R> || std::is_void_v<R>))
+        return [pmf](void* self, const uint64_t* a, uint64_t* r) {
+            C* obj = static_cast<C*>(self);
+            auto call = [&](auto&&... v) -> R { return (obj->*pmf)(std::forward<decltype(v)>(v)...); };
+            if constexpr (std::is_void_v<R>) WithArgs<A...>(a, call);
+            else if (r) *r = ToSlot<R>(WithArgs<A...>(a, call));
+            else WithArgs<A...>(a, call);
+        };
     else return Invoker();
 }
 template <class C, class R, class... A>
@@ -174,13 +193,12 @@ Invoker MakeInvoker(R (C::*pmf)(A...) const) {
 }
 template <class R, class... A>
 Invoker MakeInvoker(R (*fn)(A...)) {
-    if constexpr ((IsSlotValue<std::decay_t<A>> && ...) && (IsSlotValue<R> || std::is_void_v<R>))
+    if constexpr ((Marshal<std::decay_t<A>>::ok && ...) && (IsSlotValue<R> || std::is_void_v<R>))
         return [fn](void*, const uint64_t* a, uint64_t* r) {
-            [&]<size_t... I>(std::index_sequence<I...>) {
-                if constexpr (std::is_void_v<R>) fn(FromSlot<std::decay_t<A>>(a[I])...);
-                else if (r) *r = ToSlot<R>(fn(FromSlot<std::decay_t<A>>(a[I])...));
-                else fn(FromSlot<std::decay_t<A>>(a[I])...);
-            }(std::index_sequence_for<A...>{});
+            auto call = [&](auto&&... v) -> R { return fn(std::forward<decltype(v)>(v)...); };
+            if constexpr (std::is_void_v<R>) WithArgs<A...>(a, call);
+            else if (r) *r = ToSlot<R>(WithArgs<A...>(a, call));
+            else WithArgs<A...>(a, call);
         };
     else return Invoker();
 }

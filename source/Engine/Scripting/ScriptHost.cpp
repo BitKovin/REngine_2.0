@@ -14,7 +14,8 @@ namespace rs {
 
 namespace {
 
-struct ScriptEntity { uint64_t raw; };   // trivially copyable, 8 bytes: the rscript handle
+struct ScriptEntity { uint64_t raw; };
+struct ScriptVec3 { float x, y, z; };   // trivially copyable, 8 bytes: the rscript handle
 
 std::string TypeFor(const std::string& t) {   // registry type name -> script type name (classes become handle types)
     const auto& classes = Registry::Get().Classes();
@@ -35,9 +36,17 @@ bool Thunk(void (*fn)(), rscript::NativeCall& call, const rscript::Slot* args, r
         self = e;
         first = 1;
     }
-    uint64_t a[16] = {};
-    const size_t n = b->method->params.size();
-    for (size_t i = 0; i < n && i < 16; ++i) a[i] = args[first + i].bits;
+    // script slots -> invoker slots: a string argument becomes the address of a std::string, a vec3 is three consecutive float slots
+    uint64_t a[24] = {};
+    std::string strings[4];
+    size_t nStr = 0, k = 0;
+    for (const ParamInfo& p : b->method->params) {
+        const rscript::Slot* s = args + first;
+        if (p.type == "string" && nStr < 4) { strings[nStr] = std::string(call.Str(s[0])); a[k++] = reinterpret_cast<uint64_t>(&strings[nStr++]); }
+        else if (p.type == "vec3") { for (int j = 0; j < 3 && k < 24; ++j) a[k++] = s[j].bits; }
+        else if (k < 24) a[k++] = s[0].bits;
+        first += p.type == "vec3" ? 3 : 1;
+    }
     uint64_t r = 0;
     b->method->invoke(self, a, &r);
     if (ret) *ret = rscript::Slot::FromU(r);
@@ -164,6 +173,7 @@ ScriptHost::ScriptHost() : engine_(std::make_unique<rscript::Engine>()) {
     root.toStable = [](uint64_t raw, std::string& id) { id = std::to_string(raw); return true; };
     root.fromStable = [](const std::string& id, uint64_t& raw) { raw = std::strtoull(id.c_str(), nullptr, 10); return !id.empty(); };
     en.RegisterHandleFamily<ScriptEntity>("Entity", root);
+    en.RegisterStruct<ScriptVec3>("vec3", {rscript::Field("x", &ScriptVec3::x), rscript::Field("y", &ScriptVec3::y), rscript::Field("z", &ScriptVec3::z)});
     const auto& classes = Registry::Get().Classes();
     for (const auto& kv : classes) {   // Entity<Door> converts to its base; the family root is Entity
         if (kv.first == "Entity") continue;
@@ -295,6 +305,13 @@ std::string ScriptHost::SelfTest() {
     auto r = inst->Call("Run");
     if (!r.Ok()) return "the script faulted";
     if (e->destroyDelay.totalDuration != 1.5) return "DestroyWithDelay was not called on the entity (duration " + std::to_string(e->destroyDelay.totalDuration) + ")";
+
+    // vec3 argument
+    auto mv = host.Compile("void Move() { Entity e = Self(); e.Teleport(vec3(1.0, 2.0, 3.0)); }", &err);
+    if (!mv) return "vec3 script: compile failed: " + err;
+    auto instMv = host.Instantiate(mv, e.get(), "selftest-vec3");
+    if (!instMv || !instMv->Call("Move").Ok()) return "vec3 script faulted";
+    if (e->Position.x != 1.0f || e->Position.y != 2.0f || e->Position.z != 3.0f) return "Teleport did not receive the vec3";
 
     // events: a handler subscribed from a script runs when C++ fires the event
     auto m2 = host.Compile(
