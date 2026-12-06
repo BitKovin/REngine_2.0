@@ -397,6 +397,19 @@ std::string ScriptHost::SelfTest() {
         lg.Update();
     }
 
+    // files the editor reads: <script>.trace.json and <script>.faults.json land through the engine's file system
+    {
+        LogicGraph lg;
+        lg.scriptPath = "scripts/selftest_logic.g.rscript";
+        lg.variables["z"] = "0";
+        if (!lg.Run("global int32 z = 0;\nvoid OnStart()\n{\n    GraphTrace(\"nodeT\");   // nodeT\n    int32 q = 5 / z;   // nodeF\n}")) return "logic_graph files: could not run";
+        lg.FlushTrace(true);
+        const std::string trace = FileSystemEngine::ReadFile("scripts/selftest_logic.g.rscript.trace.json");
+        if (trace.find("\"nodeT\":1") == std::string::npos) return "trace file missing or wrong: '" + trace + "'";
+        const std::string faults = FileSystemEngine::ReadFile("scripts/selftest_logic.g.rscript.faults.json");
+        if (faults.find("\"node\":\"nodeF\"") == std::string::npos) return "faults file missing or wrong: '" + faults + "'";
+    }
+
     // vec3 argument
     auto mv = host.Compile("void Move() { Entity e = Self(); e.Teleport(vec3(1.0, 2.0, 3.0)); }", &err);
     if (!mv) return "vec3 script: compile failed: " + err;

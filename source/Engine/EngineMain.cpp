@@ -210,15 +210,6 @@ void EngineMain::Init(std::vector<std::string> args)
 
     Arguments = ParseCommands(args);
 
-#ifdef ENGINE_HAS_RSCRIPT
-    // --script-selftest: a script calls registered methods on a real Entity; exits 0 when it works.
-    if (Arguments.count("script-selftest"))
-    {
-        const std::string r = rs::ScriptHost::SelfTest();
-        std::printf("script selftest: %s\n", r.empty() ? "ok" : r.c_str());
-        std::exit(r.empty() ? 0 : 1);
-    }
-#endif
 
     // --dump-script-api[=file]: write the API the node editor loads (Load API...) and exit; no window, no level.
     if (Arguments.count("dump-script-api"))
@@ -236,6 +227,15 @@ void EngineMain::Init(std::vector<std::string> args)
     FileSystemEngine::AddFileSystem(std::make_shared<ZipVFS>(FileSystem.get()));
 
     LevelObjectFactory::instance().registerDefaults();
+#ifdef ENGINE_HAS_RSCRIPT
+    // --script-selftest: a script calls registered methods on a real Entity; exits 0 when it works.
+    if (Arguments.count("script-selftest"))
+    {
+        const std::string r = rs::ScriptHost::SelfTest();
+        std::printf("script selftest: %s\n", r.empty() ? "ok" : r.c_str());
+        std::exit(r.empty() ? 0 : 1);
+    }
+#endif
     BehaviorTree::RegisterTypes();
 
     UiElementRegistry::RegisterBuiltinTypes();
