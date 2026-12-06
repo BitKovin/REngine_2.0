@@ -410,6 +410,12 @@ std::string ScriptHost::SelfTest() {
         if (faults.find("\"node\":\"nodeF\"") == std::string::npos) return "faults file missing or wrong: '" + faults + "'";
     }
 
+    {   // level actions from a script
+        auto fa = host.Compile("void F() { Entity e = Self(); e.Fire(\"noop\"); e.FireTargets(\"nobody\", \"noop\"); }", &err);
+        if (!fa) return "Fire script: compile failed: " + err;
+        auto instFa = host.Instantiate(fa, e.get(), "selftest-fire");
+        if (!instFa || !instFa->Call("F").Ok()) return "Fire script faulted";
+    }
     // vec3 argument
     auto mv = host.Compile("void Move() { Entity e = Self(); e.Teleport(vec3(1.0, 2.0, 3.0)); }", &err);
     if (!mv) return "vec3 script: compile failed: " + err;

@@ -194,6 +194,12 @@ public:
 	std::string GetName() const { return Name; }
 	RS_PURE_METHOD(GetName, "", "The entity's name (targetname in the level)");
 
+	// The engine's own level I/O (Door "open", Spawner "spawn", ...): a script can send the same actions the level editor's targets send.
+	void Fire(std::string action) { OnAction(action); }
+	RS_METHOD(Fire, "action", "Sends a level action (like open or spawn) to this entity");
+	void FireTargets(std::string name, std::string action) { CallActionOnEveryEntityWithName(name, action); }
+	RS_METHOD(FireTargets, "name, action", "Sends a level action to every entity with this name");
+
 	//destroys entity here and now if dones't exists in level list.
 	virtual void DestroyOnPlace();
 
@@ -299,7 +305,7 @@ public:
 	static void CallActionOnEveryEntityWithName(std::string name, std::string action)
 	{
 
-		if (name == "") return;
+		if (name == "" || Level::Current == nullptr) return;
 
 		auto entities = Level::Current->FindAllEntitiesWithName(name);
 
