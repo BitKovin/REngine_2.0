@@ -236,6 +236,15 @@ void EngineMain::Init(std::vector<std::string> args)
         std::exit(r.empty() ? 0 : 1);
     }
 #endif
+
+#if defined(ENGINE_HAS_RSCRIPT) && !defined(DISTRIBUTION)
+    {   // The node editor reads GameData/script_api.json (the registered script API): written here when it is missing or outdated.
+        // A distribution build never does this: it ships no editor tooling and its game folder is read-only.
+        const std::string api = rs::Registry::Get().DumpApiJson();
+        if (FileSystemEngine::ReadFile("GameData/script_api.json") != api)
+            FileSystemEngine::WriteFile("GameData/script_api.json", api);
+    }
+#endif
     BehaviorTree::RegisterTypes();
 
     UiElementRegistry::RegisterBuiltinTypes();

@@ -1,7 +1,8 @@
 #pragma once
 
 // logic_graph: runs a script the node editor generated (<name>.g.rscript). Level keyvalues:
-//   script        path of the generated script inside the game data (".g.rscript")
+//   graph         path of the node editor's graph file (".rgraph.json") inside the game data; the script it compiles to sits beside it (".g.rscript")
+//   script        (older levels) path of the compiled script itself
 //   var_<symbol>  value of an exposed graph variable, set before OnScriptInitialized / OnStart run
 // Does nothing when the engine is built without rscript.
 
@@ -20,11 +21,22 @@ public:
 	std::string scriptPath = "";
 	std::map<std::string, std::string> variables;
 
+	// <dir>/<name>.rgraph.json -> <dir>/<name>.g.rscript (the node editor writes the compiled script beside the graph)
+	static std::string CompiledScriptOf(const std::string& graphPath)
+	{
+		const std::string suffix = ".rgraph.json";
+		if (graphPath.size() > suffix.size() && graphPath.compare(graphPath.size() - suffix.size(), suffix.size(), suffix) == 0)
+			return graphPath.substr(0, graphPath.size() - suffix.size()) + ".g.rscript";
+		return graphPath;
+	}
+
 	void FromData(EntityData data)
 	{
 		Entity::FromData(data);
 
 		scriptPath = data.GetPropertyString("script", scriptPath);
+		const std::string graph = data.GetPropertyString("graph", "");
+		if (!graph.empty()) scriptPath = CompiledScriptOf(graph);
 		for (const auto& kv : data.Properties)
 			if (kv.first.rfind("var_", 0) == 0) variables[kv.first.substr(4)] = kv.second;
 	}

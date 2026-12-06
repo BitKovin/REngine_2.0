@@ -397,6 +397,7 @@ std::string ScriptHost::SelfTest() {
         lg.Update();
     }
 
+    if (LogicGraph::CompiledScriptOf("scripts/level/test_graph.rgraph.json") != "scripts/level/test_graph.g.rscript") return "logic_graph: wrong compiled script path";
     // files the editor reads: <script>.trace.json and <script>.faults.json land through the engine's file system
     {
         LogicGraph lg;
