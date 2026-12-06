@@ -37,7 +37,14 @@ public:
 		Entity::Start();
 		if (scriptPath.empty()) return;
 
-		const std::string source = FileSystemEngine::ReadFile(scriptPath);
+		// the level editor's assets folder is the game's GameData folder: the entity names the script relative to it
+		std::string source = FileSystemEngine::ReadFile(scriptPath);
+		if (source.empty())
+		{
+			const std::string inGameData = "GameData/" + scriptPath;
+			source = FileSystemEngine::ReadFile(inGameData);
+			if (!source.empty()) scriptPath = inGameData;   // the faults and trace files land beside the script
+		}
 		if (source.empty()) { std::fprintf(stderr, "logic_graph: cannot read '%s'\n", scriptPath.c_str()); return; }
 
 		Run(source);
