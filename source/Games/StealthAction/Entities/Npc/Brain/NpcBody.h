@@ -80,6 +80,7 @@ struct BodyIntent
 	bool hasGaze = false;                // otherwise the head looks where the body faces
 	vec3 gazePoint = vec3();
 	bool glanceAllowed = true;           // a noticed stimulus may take the gaze for a moment (§9.2)
+	float headSpeed = -1.0f;             // degrees per second the head turns at; negative: the profile's `body.headSpeed`
 
 	NpcWeaponState weapon = NpcWeaponState::Holstered;
 

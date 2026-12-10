@@ -173,6 +173,7 @@ public:
 
 	vec3 GetControllerVelocity() const { return controller ? controller->GetVelocity() : vec3(0); }
 	bool IsCrouched() const { return controller && controller->isCrouched; }
+	bool CrouchRequested() const { return crouchRequested; }  // what the brain asked for this frame (the tests read it)
 	const std::string& GetFractionTag() const { return fractionTag; }
 	bool IsDead() const { return dead; }
 

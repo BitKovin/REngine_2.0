@@ -39,6 +39,18 @@ namespace
 		return point;
 	}
 
+	// How much of a danger a record is (14.1): the shooter in view or known, then an armed stranger, then a shot or a blast that was only heard, then a body.
+	int DangerRank(const NpcRecord& record)
+	{
+		if (record.kind == NpcRecordKind::Person) return record.detail == "hostile" ? 3 : 2;
+		return record.kind == NpcRecordKind::Event ? 1 : 0;
+	}
+
+	bool IsGunshot(const NpcRecord& record)
+	{
+		return record.kind == NpcRecordKind::Event && record.subject.rfind("sound:gunshot:", 0) == 0;
+	}
+
 	// Whether the straight way from `from` to `to` keeps `radius` clear of `point`.
 	bool WayIsClear(const glm::vec3& from, const glm::vec3& to, const glm::vec3& point, float radius)
 	{
@@ -69,18 +81,88 @@ void PanicSituation::Step(NpcDirector& director, double now, float dt)
 
 		runners.push_back({ &member, npc->Position });
 
-		// Where the danger is: the freshest record of it that any member holds.
+		// Where the danger is: the shooter (a hostile, then an armed stranger, then a shot heard, then a body), the freshest record of that kind that
+		// any member holds.
 		const NpcRecord* danger = npc->GetMind().Danger(now);
-		if (danger != nullptr && (freshest == nullptr || danger->time > freshest->time))
+		if (danger != nullptr && (freshest == nullptr || DangerRank(*danger) > DangerRank(*freshest)
+			|| (DangerRank(*danger) == DangerRank(*freshest) && danger->time > freshest->time)))
 			freshest = danger;
 	}
 
 	if (freshest != nullptr)
 	{
-		if (begun == false || Flat(freshest->position, field.BuildingFor()) > tuning.rebuildDistance)
+		const std::string subject = NpcMind::DangerSubject(*freshest);
+		const bool first = subject != dangerSubject;
+		dangerSubject = subject;
+
+		// Where it is: the newest that any member knows of that same danger, seen or only heard (a shot is where it was fired, blurred), so a shooter
+		// that walks on while it fires is followed.
+		const std::string sound = "sound:gunshot:" + subject;
+		glm::vec3 dangerAt = freshest->position;
+		double dangerTime = freshest->time;
+
+		for (const Runner& runner : runners)
 		{
-			field.Begin(freshest->position, tuning);
+			const Npc* npc = director.FindActing(runner.member->npcId);
+			if (npc == nullptr) continue;
+
+			for (const NpcRecord& record : npc->GetMind().memory.Records())
+			{
+				const bool same = (record.kind == NpcRecordKind::Person && record.subject == subject) || (IsGunshot(record) && record.subject == sound);
+				if (same && record.time > dangerTime)
+				{
+					dangerAt = record.position;
+					dangerTime = record.time;
+				}
+			}
+		}
+
+		if (begun == false || Flat(dangerAt, field.BuildingFor()) > tuning.rebuildDistance)
+		{
+			if (begun == false)
+			{
+				farEnough = tuning.farStart;
+				shotHandled = -1.0e9;
+			}
+
+			field.Begin(dangerAt, tuning, farEnough);
 			begun = true;
+		}
+
+		// The shooting goes on: every shot of the danger that a member hears after this moves "far enough" out, and the crowd on with it. The shots
+		// there already were when the danger was first known do not count (the start is `farStart`).
+
+		std::vector<double> shots;
+		for (const Runner& runner : runners)
+		{
+			const Npc* npc = director.FindActing(runner.member->npcId);
+			if (npc == nullptr) continue;
+
+			for (const NpcRecord& record : npc->GetMind().memory.Records())
+			{
+				if (IsGunshot(record) && NpcMind::DangerSubject(record) == subject && record.time > shotHandled + 0.01)
+					shots.push_back(record.time);
+			}
+		}
+
+		if (shots.empty() == false)
+		{
+			std::sort(shots.begin(), shots.end());
+
+			int fresh = 0;
+			double last = -1.0e9;
+			for (const double time : shots)
+			{
+				fresh += time - last > 0.05 ? 1 : 0;
+				last = time;
+			}
+
+			if (first == false)
+			{
+				farEnough = std::min(farEnough + tuning.farPerShot * static_cast<float>(fresh), tuning.maxRadius);
+				field.SetFar(farEnough);
+			}
+			shotHandled = shots.back();
 		}
 
 		field.Advance();
@@ -155,8 +237,8 @@ std::string PanicSituation::Describe(double now) const
 		flowing += member.order.flee.state == FleeStep::State::Flow ? 1 : 0;
 
 	char text[128];
-	snprintf(text, sizeof(text), "%d running, %d on the field (%d targets, %d refuges), %.2f ms", static_cast<int>(members.size()), flowing,
-		field.Targets(), field.Refuges(), stepMs);
+	snprintf(text, sizeof(text), "%d running, %d on the field (%d cells, far enough %.0f m), %.2f ms", static_cast<int>(members.size()), flowing,
+		field.Cells(), field.Far(), stepMs);
 	return text;
 }
 

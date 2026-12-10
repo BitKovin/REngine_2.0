@@ -266,8 +266,8 @@ namespace AiTest::Kit
 		Aim(ctx, scene.puppetFloor, scene.floor);
 	}
 
-	// A place where the flee field finds no way out (every way to a target or a refuge passes the danger) and the danger in view of it: found
-	// on the navigation grid with the field the Panic situation would build, so the map needs no special place.
+	// A place where the flee field finds no way out (every way on from it passes the danger, so it ends trapped near it) and the danger in view of
+	// it: found on the navigation grid with the field the Panic situation would build, so the map needs no special place.
 	struct Corner
 	{
 		glm::vec3 civilian{};
@@ -298,7 +298,7 @@ namespace AiTest::Kit
 				if (ctx.world.HasLineOfSight(civilian + glm::vec3(0.0f, 1.6f, 0.0f), threat + glm::vec3(0.0f, 1.6f, 0.0f)) == false) continue;
 
 				++tried;
-				if (field.Step(civilian).state == FleeStep::State::Cornered)
+				if (field.Step(civilian).state == FleeStep::State::Trapped)
 				{
 					corner.civilian = civilian;
 					corner.threat = threat;

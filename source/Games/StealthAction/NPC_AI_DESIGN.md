@@ -783,9 +783,10 @@ nearest guard it knows of. Unconscious body: no scream, Report. Drained body: as
 | A body seen | +0.8, and BodyFound |
 
 Reactions: **Uneasy** (glance, step away, mutter), **Scared** (back away facing the threat, hands up if
-aimed at), **Panic** (one scream, a 15 m shout; flee along the flee field, 14.1.2). **Cower**
-instead of fleeing when the field says there is no way out that does not pass the threat (Cornered) or the
-civilian is stuck; stays until the threat is 8 m away for 5 s. Same inputs always give the same reaction.
+aimed at), **Panic** (one scream, a 15 m shout; flee along the flee field, 14.1.2). **A civilian never crouches** (user,
+25.22): where the field says there is no way out that does not pass the threat (Trapped) it stands still facing him,
+out of his sight where it can be ("hiding"), and breaks out the way the ground leads when he sees it or comes near.
+Same inputs always give the same reaction.
 
 **14.1.1 Delayed reactions (Phase L).** A civilian does not react to a gunshot, a blast, a scream or a violence it
 sees on the frame it happens. The reaction is scheduled (`NpcMind::React`) for `delayBase + delayPerMetre x distance
@@ -798,7 +799,7 @@ What a civilian does with the event depends on the threat to it, from what it pe
 | Event | Civilian | Reaction |
 |---|---|---|
 | gunshot | saw the shooter in the last `seenWindow` s, or the shot is within `nearGunfire` | Panic |
-| gunshot | otherwise, within the alarm range | scared: `alarmSound` fear and a freeze (`freezeTime`, crouched, looking at the sound) |
+| gunshot | otherwise, within the alarm range | scared: `alarmSound` fear and a freeze (`freezeTime`, standing, looking at the sound; a civilian does not crouch) |
 | blast | within `blastReach x blastMargin` | Panic |
 | blast | farther, within `explosionRange` | scared: `alarmSound` fear and a freeze, no flight unless the fear builds |
 | violence / a power seen | the civilian sees it | fear at once to the Panic level |
@@ -807,28 +808,32 @@ What a civilian does with the event depends on the threat to it, from what it pe
 A scream carries the danger records, so a civilian told by a scream joins the Panic situation by told
 knowledge only. No civilian reads another's memory (4.1).
 
-**14.1.2 The flee field (Phase L).** One `FleeField` (`Entities/Npc/Spatial/FleeField.*`) per Panic situation,
-over the engine nav grid, no exit or refuge entities, no tags (decision 4). Built from the freshest danger
-position of the members' memories, rebuilt when the danger moved more than `rebuildDistance`:
-1. flood from the danger over the grid up to `maxRadius` (path distance);
-2. rays from the danger's eye to each cell (within `sightRadius`): the cells it sees are exposed;
-3. a cell costs 1 per metre, x `exposedCost` if exposed, plus a term that rises toward the danger inside
-   `nearRadius`, and `blockedCost` within `blockRadius` (no way leads past the shooter);
-4. sources: one target per direction round the danger (`targetCount` sectors): the nearest hidden cell with a
-   path between `targetMin` and `targetMax`; plus refuges, hidden cells one per `refugeSpacing` square at least
-   `refugeMin` away, which start at `refugePenalty` (so a target is always preferred, a refuge is what remains
-   in a closed room);
-5. a multi-source Dijkstra from the sources gives every cell its cost; a civilian descends it
-   (`FleeField::Step`: Flow, Arrived, Cornered when the cost is at least `cornerCost`, Outside beyond the field).
+**14.1.2 The flee field: a safety map (Phase L, rewritten in 25.22).** One `FleeField` (`Entities/Npc/Spatial/FleeField.*`) per Panic
+situation, over the engine nav grid, no exit or refuge entities, no tags (decision 4). It is a map of safety, not a list of targets;
+the crowd behaves like a panicking crowd (the user asked for that): it runs away from the danger as far as it can, it does not stop at the
+first cover, it does not run to the nearest guard, it does not crouch, and it runs on when the shooting goes on. Built from the freshest
+position of the danger that any member knows (seen, or a shot heard), rebuilt when it moved more than `rebuildDistance`:
+1. flood from the danger over the grid up to `maxRadius` (path distance D);
+2. rays from the danger's eye (`BodyType::WorldOpaque`) to each cell: the cells it sees are exposed;
+3. each cell has a seed value `S0 = -fleeWeight x min(D, farEnough) + exposedPenalty x exposed + nearPenalty x max(0, 1 - flat / nearRadius)`;
+   "far enough" starts at `farStart` and grows by `farPerShot` for every gunshot of that danger a member hears (never shrinks);
+4. relaxation (Dijkstra) `S(c) = min(S0(c), S(n) + step)`, where a step costs 1 per metre (x `exposedStep` when exposed, x `1 + congestion x load`
+   in a narrow place), at most `0.9 x fleeWeight`, so a hidden cell is worth going to only if it is far enough, and an exposed one only if it leads
+   on. Cells within `blockRadius` of the danger are not expanded: the way leads round him, not through him;
+5. a civilian descends it (`FleeField::Step`: Flow while a lower neighbour is within two cells, Arrived at a local minimum, Trapped when that is
+   less than `trappedBelow` metres of walking from the danger, Outside beyond the field).
 
-Congestion: a cell with at most `chokeLinks` links (a door, a narrow passage) costs `1 + congestion x load`,
-where the load is the number of civilians whose descent (traced `congestionLookAhead` cells) crosses it, smoothed
-by `loadKeep`; the field is re-solved with the load every `resolveInterval` s, so a crowd spreads over the
-doors there are. The build and each solve are time-sliced (`raysPerFrame`, `cellsPerFrame`) and double buffered,
-the field in use stays in use until the next is solved. A spatial-hash separation push (`separationRadius`,
-`separationWeight`) keeps civilians off each other; a civilian that moves slower than `stuckSpeed` for
-`stuckTime` cowers. The Detour crowd (`CrowdAgent`) was not used: no NPC uses it, the mover steers on the
-field directly (`BodyIntent.steer`), and it would be a second movement system.
+Congestion: a cell with at most `chokeLinks` links (a door, a narrow passage) costs `1 + congestion x load`, where the load is the number of
+civilians whose descent (traced `congestionLookAhead` cells) crosses it, smoothed by `loadKeep`; the field is re-solved with the load every
+`resolveInterval` s, so a crowd spreads over the doors there are. The build and each solve are time-sliced (`raysPerFrame`, `cellsPerFrame`)
+and double buffered. A spatial-hash separation push (`separationRadius`, `separationWeight`) keeps civilians off each other.
+
+What a civilian does with it (`FleeSkill`, mode names in the debug text): *run* along the field; *jog* (`pursuit.searchSpeed`) when out of the
+danger's sight and past 0.75 x far; *rest*: stands where the field ends facing the danger, looking at it now and then (`pursuit.glanceInterval`,
+`glanceTime`); *hiding*: the same where it is Trapped; *break out*: when it sees the shooter, the shooter is within `nearRadius`, or it has
+moved slower than `stuckSpeed` for `stuckTime`, it steers for `breakOutStep` metres of ground that leads away from him for `breakOutTime` s
+(`PostQuery::GroundAway`) and then asks the field again. The Detour crowd (`CrowdAgent`) was not used: no NPC uses it, the mover steers
+on the field directly (`BodyIntent.steer`), and it would be a second movement system.
 
 ### 14.2 Witnesses
 
@@ -837,7 +842,9 @@ It never moves toward the danger to report (Phase L). It runs to the nearest gua
 2 min, or a guard post) when it is safe (the danger is `safeDistance` away and has not seen it for `safeSightTime`),
 or when the guard is within `guardComes` of it, or when the guard is on its way anyway (within `routeReach` of
 it and `routeAvoid` or more from the danger), and in every case only when the guard is not nearer to the danger than it is
-(`SkillReport::SafeToReport`). The danger is `NpcMind::ReportDanger` (the hostile record, else the culprit of the news).
+(`SkillReport::SafeToReport`). **A witness whose nerve is broken (a civilian who panics, `morale.panics`) does not report at all** (user, 25.22):
+the Flee skill owns it until fear has fallen (it falls 0.05 per s after `safeAfter` with no hostile in sight, about 16 s), and then the
+report goes as above. The danger is `NpcMind::ReportDanger` (the hostile record, else the culprit of the news).
 It reports (2 s), and the guard gets its records:
 the place, the culprit's apparent identity, what happened. Silencing the witness on the way means
 nothing is reported. Calm again (fear < 0.2 for 30 s): back to routine, avoiding the area.
@@ -1042,6 +1049,10 @@ behind it). In Alarmed and Combat:
   when exposed too long, flanked (the player's angle to the cover's normal > 70°), hit, or token lost;
   sprint between posts (weapon at the chest).
 - Reload: weapon lowered, bark ("Reloading!"), a real window.
+- **A crouch is held** (user, 25.22): a fighter that goes down behind low cover stays down for a time drawn from `fight.duckTime` (3 to 5 s,
+  role data), not for the pause between two bursts. The hold starts when the burst is over and it stands at a post with low cover, it holds fire
+  while down (the pause is extended to the end of the hold), and ends early only when the cover is lost, it leaves the post, it reloads, is hurt,
+  dodges or gives ground. Every crouch is a hold: the out-of-sight crouch at a post is one too.
 - Player closes in (< 4 m): gunmen back off (walk_b) and shove under 1.5 m (sword_kick); watchmen draw
   swords; organised squads call a swordsman ("He's on me!"). Catching a gunman pays off.
 - Player hides in cover: holders watch, near-miss suppression 2–4 s, a flanker takes a route outside
@@ -2239,6 +2250,28 @@ The last row does not separate the two in this arena (it is small and the squad 
 - *Test reading corrected:* `social_search_gaze` counted look-around frames (which by design point at the look directions) against the frontier gaze; with the body now reaching those directions it fell to 67-69%. It now counts only frames on the move, where the gaze is the frontier's; the look-around is checked by `social_search_looks_around`. Result 74% or more, 30 of 30.
 - *Share scenarios and the user's 7 m radius.* The `combat_share_*` scenarios placed their guards for a 15 m radius and failed at the user's 7 m. Laid out as parts of the radius, five of six still could not run at 7 m: the aitest map has no ground that near a spotter that the player's start cannot see, and the wall guard got a line too early. User decision (2026-12-05): the share scenarios run at their own 15 m (`AtShareRadius`, through the test-only `NpcSituationTuning::ForTests()`, not in DISTRIBUTION builds) and put the data back after; the game keeps 7 m. Their placement is now written as parts of the radius, which at 15 m gives the old distances.
 - Full suite (`-Runs 3`): 630 passed, 0 failed.
+
+**Follow-up 3 (2026-12-05): calmer searching heads.** The user: "enemies turn their heads too fast or too agresively or too often when searching. Make it as parameter". The search skill set no head speed of its own, so its looks ran at `body.headSpeed` (420 deg/s) with a new look every 0.8 s (2.4 s split over 3 directions), and the body turned for a look at `turnRateStand` (240 deg/s). Now:
+- `BodyIntent.headSpeed` (negative: the profile's) lets a skill set the head's speed; the search skill sets `pursuit.searchHeadSpeed` (90 deg/s) for the look-around and the glances on the move. A person it is making out is faced at the body's own rates.
+- A look past the head's reach at a stop turns the body at `pursuit.searchTurnRate` (90 deg/s, through `BodyIntent.turnRate`).
+- Pacing defaults: `searchLookPeriod` 4.5 s (1.5 s per look), `glanceInterval` 3 to 6 s, `glanceTime` 1.5 s. All are written out in the role files' `pursuit` blocks (`lookDirections`, `glanceInterval`, `glanceTime`, `searchHeadSpeed`, `searchTurnRate`).
+- Full suite (`-Runs 1`): 210 passed, 0 failed.
+
+### 25.22 Fighters hold a crouch; civilians flee like a panicking crowd (user, 2026-12-10)
+
+**User.** "Civilian flee behavior is SHIT. They just run away to closest guard and just sit near them. They don't have sence of fear of active shooter. Also they love spamming crouch near points that are considered cover, but are not covering ahything. Civilians should not crouch. They should just run away from danger as far as possible while avoiding LOS. You basically need to rethink their run away behavior." And: "Enemies crouch mid combat for short durations. Make them crouch for minimal time of 3-5 seconds." And: "think more on fleeing behavior. Think from about how crowds usually behave in panic situations." Also: "While editing run only tests that are related to changes. Test all only in the end." (User choice: no exit markers.)
+
+**Part A: a crouch is held 3 to 5 s (17.7).** `fight.duckTime` (role data, all seven fighter roles, `[3.0, 5.0]`); `FightSkill::StartDuck` draws the hold, sets `duckUntil`, extends `burstPauseUntil` to it and zeroes the burst. The hold starts at a post with low cover when the burst is over; it ends early only when the cover or the post is lost, on a reload, when hurt, on a dodge or when it gives ground; the crouch at a post with no sight of the target is a hold too. It does not fire while down. Consequence to know: a covered fighter shoots less (about 1 to 1.5 s of fire per 3 to 5 s down); `duckTime` is the knob. Accuracy, damage and the combat share are untouched.
+
+**Part B: the crowd (14.1.2).** What was wrong: the field had target and refuge points (the nearest hidden cell), so a civilian stopped at the first cover (often a guard post, hence "sit near guards"), nothing scaled with the danger still shooting, a civilian crouched at cover points and cowered in dead ends. Panicking crowds run away from the source, keep running while it fires, bunch up at exits only when there are exits, and freeze only when they cannot go on. Rebuilt as a safety map (a Dijkstra descent of "far enough from the danger and hidden"): no targets, no refuges. "Far enough" is `farStart` and grows `farPerShot` for every shot heard. A civilian that cannot get farther stands and watches ("rest"), or "hiding" when the field says it is trapped; it breaks out when he sees it or comes near. It does not crouch at all, in any skill (`morale.panics` NPCs: the freeze in `SkillAfraid` stands now). A broken civilian does not report (`SkillReport::Want` is 0 for `morale.panics` NPCs while Broken; it reports after calming, about 16 s out of sight of a hostile, as fear decays then). Non-civilians whose morale breaks keep the old behaviour (they use the same field, but `SkillReport` and the crouch/cower rule for them are unchanged).
+
+**Final values.** `situations.json` `panic`: rebuildDistance 4, maxRadius 90, blockRadius 3.5, nearRadius 12, fleeWeight 2, exposedPenalty 25, exposedStep 1.5, nearPenalty 30, farStart 35, farPerShot 10, trappedBelow 20, chokeLinks 5, congestion 1.2, congestionLookAhead 8, loadKeep 0.5, resolveInterval 0.5, raysPerFrame 300, cellsPerFrame 2500, separationRadius 1.1, separationWeight 1, stuckTime 1.5, stuckSpeed 0.4, breakOutStep 8, breakOutTime 3. Removed keys: sightRadius, blockedCost, nearCost, exposedCost, targetMin/Max/Count, refuge*, cornerCost, settleCost, and `morale.cowerReleaseDistance/cowerReleaseTime`. Roles: `fight.duckTime` [3, 5].
+
+**Tests.** New: `combat_duck_holds` (no crouch under 3 s, no shot while down, at least two completed crouches; with the hold switched to 0.8 to 1.2 s it fails 3 of 3), `panic_flees_far_out_of_sight` (fails with `farStart` 12 at the cover check), `panic_scatters_outward` (fails with `fleeWeight` 0), `panic_keeps_running_while_shooting` (fails with `farPerShot` 0), `panic_trapped_hides_standing` (fails when the trapped mode is not "hiding"), `panic_ignores_guard_while_broken` (fails when `SkillReport` ignores the broken state), `panic_moving_shooter` (fails with `rebuildDistance` 1000). Replaced: `civilians_cower_cornered` is `civilians_cornered_stands_deepest`. A global check in `AiTestRunner.cpp` (`CheckNpcBodies`) fails any scenario in which a `morale.panics` NPC requests a crouch. Changed existing checks: `combat_hit_chance` runs with `duckTime` zeroed for its guard (the hold left too few hit rolls: failed about half of the runs); `panic_indoor_flight` uses `trappedBelow` instead of `targetMin`; `panic_blocked_by_the_shooter_hides` expects standing and no crouch; `panic_crowd_budget` counts "joined" at the peak (civilians who rest rally and leave the situation before the end) and calls a civilian safe when far or out of sight.
+
+**Results.** Related sets during work: all green after fixes (`combat_blast_from_thrower` failed 2 of about 50 runs, before and after the change, with the hold at 0 too: an older flake). Full suite `-Filter all -Runs 3`: 651 passed, 0 failed (217 scenarios). Crowd budget (120 civilians): situation 0.24 to 0.26 ms mean and 0.67 to 0.99 ms worst (before 0.122 and 0.474; limits 4 and 12), a frame with the panic 1.8 to 2.0 ms over idle (limit 8).
+
+**Not verified.** How it feels in the game; the 3 to 5 s hold lowers a covered fighter's fire, to be judged by the user.
 
 ## 26. Open items and risks
 

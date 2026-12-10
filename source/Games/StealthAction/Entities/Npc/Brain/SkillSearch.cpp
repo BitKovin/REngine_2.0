@@ -76,6 +76,9 @@ void SearchSkill::Update(NpcContext& context)
 		return;
 	}
 
+	// The look-around and the glances turn the head calmly (`pursuit.searchHeadSpeed`).
+	intent.headSpeed = pursuit.searchHeadSpeed;
+
 	bool standing = true;
 
 	if (order.hasDestination)
@@ -147,7 +150,10 @@ void SearchSkill::Update(NpcContext& context)
 	{
 		const float cosine = glm::dot(glm::normalize(forward), glm::normalize(toLook));
 		if (cosine < std::cos(glm::radians(context.profile.body.headYawLimit)))
+		{
 			intent.FacePosition(intent.gazePoint);
+			intent.turnRate = pursuit.searchTurnRate;
+		}
 	}
 
 	// The checker has looked once the sweep has been round.

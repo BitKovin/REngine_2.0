@@ -6,8 +6,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <set>
-#include <tuple>
 
 namespace
 {
@@ -28,9 +26,10 @@ namespace
 	}
 }
 
-void FleeField::Begin(const glm::vec3& position, const NpcPanicTuning& newTuning)
+void FleeField::Begin(const glm::vec3& position, const NpcPanicTuning& newTuning, float farEnough)
 {
 	tuning = newTuning;
+	far = std::min(farEnough > 0.0f ? farEnough : tuning.farStart, tuning.maxRadius);
 
 	const int dangerCell = NavGrid::FindCell(position, 3.0f);
 	if (dangerCell < 0)
@@ -47,8 +46,6 @@ void FleeField::Begin(const glm::vec3& position, const NpcPanicTuning& newTuning
 	pathFromDanger.assign(count, Infinite);
 	exposed.assign(count, 0);
 	region.clear();
-	sourceCell.clear();
-	sourceStart.clear();
 	sightNext = 0;
 
 	heap = Heap();
@@ -101,119 +98,70 @@ void FleeField::AdvanceFlood(int& cells)
 		stage = Stage::Sight;
 }
 
-// Which cells the danger can see (a ray from its eye to a standing body's chest), near it: the line of fire.
+// Which cells the danger can see: a ray from its eye to a standing body's chest, by the mask that perception uses (glass does not hide anybody).
 void FleeField::AdvanceSight(int& rays)
 {
 	while (sightNext < region.size() && rays > 0)
 	{
 		const int index = region[sightNext++];
 		const glm::vec3& floor = NavGrid::GetCell(index).floor;
-		if (Flat(floor, danger) > tuning.sightRadius) continue;
 
 		--rays;
-		exposed[index] = Physics::LineTrace(eye, floor + glm::vec3(0.0f, 1.0f, 0.0f), BodyType::World).hasHit ? 0 : 1;
+		exposed[index] = Physics::LineTrace(eye, floor + glm::vec3(0.0f, 1.0f, 0.0f), BodyType::WorldOpaque).hasHit ? 0 : 1;
 	}
 
 	if (sightNext >= region.size())
 	{
-		PickSources();
+		PrepareCells();
 		StartSolve();
 	}
 }
 
-// The cost of walking each cell, and the places to run to: a target in every direction round the danger, and the refuges.
-void FleeField::PickSources()
+// Which cells are narrow (a doorway or a narrow passage: the crowd's load counts there).
+void FleeField::PrepareCells()
 {
-	const int count = NavGrid::CellCount();
-	stepCost.assign(count, 1.0f);
-	narrow.assign(count, 0);
-	const int sectors = std::max(1, tuning.targetCount);
-	std::vector<int> best(sectors, -1);
-	std::vector<float> bestPath(sectors, Infinite);
+	narrow.assign(NavGrid::CellCount(), 0);
 
 	for (const int index : region)
-	{
-		const NavGrid::Cell& cell = NavGrid::GetCell(index);
-		const float away = Flat(cell.floor, danger);
+		narrow[index] = LinkCount(NavGrid::GetCell(index)) <= tuning.chokeLinks ? 1 : 0;
 
-		float cost = exposed[index] ? tuning.exposedCost : 1.0f;
-		if (away < tuning.nearRadius)
-			cost *= 1.0f + (tuning.nearCost - 1.0f) * (1.0f - away / tuning.nearRadius);
-		if (away < tuning.blockRadius)
-			cost = tuning.blockedCost;
-
-		stepCost[index] = cost;
-		narrow[index] = LinkCount(cell) <= tuning.chokeLinks ? 1 : 0;
-
-		// A target: hidden from the danger, far from it by the way walked, the nearest such cell in its direction.
-		const float path = pathFromDanger[index];
-		if (exposed[index] || away < tuning.blockRadius || path < tuning.targetMin || path > tuning.targetMax) continue;
-
-		const float angle = std::atan2(cell.floor.z - danger.z, cell.floor.x - danger.x);
-		const int sector = std::clamp(static_cast<int>((angle + glm::pi<float>()) / (2.0f * glm::pi<float>()) * static_cast<float>(sectors)), 0, sectors - 1);
-		if (path < bestPath[sector])
-		{
-			bestPath[sector] = path;
-			best[sector] = index;
-		}
-	}
-
-	std::vector<uint8_t> isSource(count, 0);
-	targetPoints.clear();
-
-	for (const int index : best)
-	{
-		if (index < 0) continue;
-
-		sourceCell.push_back(index);
-		sourceStart.push_back(0.0f);
-		isSource[index] = 1;
-		targetPoints.push_back(NavGrid::GetCell(index).floor);
-	}
-
-	buildTargets = static_cast<int>(sourceCell.size());
-
-	// The refuges: one hidden cell to every square of the grid of `refugeSpacing`, for a civilian that no target can be reached from.
-	std::set<std::tuple<int, int, int>> taken;
-	for (const int index : region)
-	{
-		const glm::vec3& floor = NavGrid::GetCell(index).floor;
-		if (exposed[index] || isSource[index] || Flat(floor, danger) < tuning.refugeMin) continue;
-
-		const std::tuple<int, int, int> key(static_cast<int>(std::floor(floor.x / tuning.refugeSpacing)),
-			static_cast<int>(std::floor(floor.z / tuning.refugeSpacing)), static_cast<int>(std::lround(floor.y / 2.5f)));
-		if (taken.insert(key).second == false) continue;
-
-		sourceCell.push_back(index);
-		sourceStart.push_back(tuning.refugePenalty);
-	}
-
-	buildRefuges = static_cast<int>(sourceCell.size()) - buildTargets;
 	buildRegion = static_cast<int>(region.size());
 }
 
+// Every cell of the field starts at its own value (far from the danger is good up to `far`, in its sight is bad, and so is near it), and the solve
+// lets each cell take a neighbour's value plus the cost of the step.
 void FleeField::StartSolve()
 {
 	const int count = NavGrid::CellCount();
 	working.cost.assign(count, Infinite);
-	working.source.assign(count, -1);
-	working.start = sourceStart;
+	working.away = pathFromDanger;
+	working.exposed = exposed;
+	working.far = far;
 
-	heap = Heap();
-	for (size_t i = 0; i < sourceCell.size(); ++i)
+	std::vector<Node> seeds;
+	seeds.reserve(region.size());
+
+	for (const int index : region)
 	{
-		const int cell = sourceCell[i];
-		working.cost[cell] = sourceStart[i];
-		working.source[cell] = static_cast<int>(i);
-		heap.push({ sourceStart[i], cell });
+		const float flat = Flat(NavGrid::GetCell(index).floor, danger);
+		const float value = -tuning.fleeWeight * std::min(pathFromDanger[index], far)
+			+ (exposed[index] ? tuning.exposedPenalty : 0.0f)
+			+ tuning.nearPenalty * std::max(0.0f, 1.0f - flat / tuning.nearRadius);
+
+		working.cost[index] = value;
+		seeds.push_back({ value, index });
 	}
 
+	heap = Heap(std::greater<Node>(), std::move(seeds));
 	stage = Stage::Solve;
 }
 
-// The cost of the way from every cell to the nearest source: stepping onto a cell costs the walk times what the cell costs.
+// A step onto a cell costs a metre, more in the danger's sight and on a narrow way the crowd is heading for, never as much as the distance gains
+// (`fleeWeight`): walking away always pays.
 void FleeField::AdvanceSolve(int& cells)
 {
+	const float most = 0.9f * tuning.fleeWeight;
+
 	while (heap.empty() == false && cells > 0)
 	{
 		const Node node = heap.top();
@@ -222,10 +170,16 @@ void FleeField::AdvanceSolve(int& cells)
 
 		--cells;
 
-		const float crowd = narrow[node.cell] && load.size() == working.cost.size() ? 1.0f + tuning.congestion * load[node.cell] : 1.0f;
-		const float perMetre = stepCost[node.cell] * crowd;
-
 		const NavGrid::Cell& cell = NavGrid::GetCell(node.cell);
+
+		// Right next to the danger a civilian can be walked off but not through.
+		if (Flat(cell.floor, danger) < tuning.blockRadius) continue;
+
+		float perMetre = exposed[node.cell] ? tuning.exposedStep : 1.0f;
+		if (narrow[node.cell] && load.size() == working.cost.size())
+			perMetre *= 1.0f + tuning.congestion * load[node.cell];
+		perMetre = std::min(perMetre, most);
+
 		for (int link = 0; link < NavGrid::LinkCount; ++link)
 		{
 			const int next = cell.link[link];
@@ -235,7 +189,6 @@ void FleeField::AdvanceSolve(int& cells)
 			if (cost < working.cost[next])
 			{
 				working.cost[next] = cost;
-				working.source[next] = working.source[node.cell];
 				heap.push({ cost, next });
 			}
 		}
@@ -246,8 +199,6 @@ void FleeField::AdvanceSolve(int& cells)
 	std::swap(active, working);
 	ready = true;
 	activeDanger = buildFor;
-	targetCount = buildTargets;
-	refugeCount = buildRefuges;
 	regionSize = buildRegion;
 	stage = Stage::Idle;
 }
@@ -279,7 +230,19 @@ void FleeField::Resolve(const std::vector<glm::vec3>& crowd)
 	StartSolve();
 }
 
-// The neighbour of a cell that is cheaper to go on from, the cheapest one; -1 at a local minimum.
+void FleeField::SetFar(float farEnough)
+{
+	farEnough = std::min(farEnough, tuning.maxRadius);
+	if (farEnough <= far + Eps) return;
+
+	far = farEnough;
+
+	// The flood and the rays do not depend on it: only the starting values do. Before the first build is done there is nothing to solve again.
+	if ((ready && stage == Stage::Idle) || stage == Stage::Solve)
+		StartSolve();
+}
+
+// The neighbour of a cell that is better to go on to, the best one; -1 at a local minimum.
 int FleeField::Descend(const Solved& field, int cell) const
 {
 	const NavGrid::Cell& here = NavGrid::GetCell(cell);
@@ -308,6 +271,7 @@ FleeStep FleeField::Step(const glm::vec3& position) const
 	if (ready == false) return step;
 
 	step.state = FleeStep::State::Outside;
+	step.far = active.far;
 
 	const int cell = NavGrid::FindCell(position, 2.0f);
 	if (cell < 0 || cell >= static_cast<int>(active.cost.size())) return step;
@@ -315,22 +279,13 @@ FleeStep FleeField::Step(const glm::vec3& position) const
 	const float cost = active.cost[cell];
 	if (cost >= Infinite * 0.5f) return step;
 
-	if (cost >= tuning.cornerCost)
-	{
-		step.state = FleeStep::State::Cornered;
-		return step;
-	}
-
-	if (cost - active.start[active.source[cell]] <= tuning.settleCost)
-	{
-		step.state = FleeStep::State::Arrived;
-		return step;
-	}
+	step.away = active.away[cell];
+	step.exposed = active.exposed[cell] != 0;
 
 	const int next = Descend(active, cell);
 	if (next < 0)
 	{
-		step.state = FleeStep::State::Arrived;
+		step.state = step.away < tuning.trappedBelow ? FleeStep::State::Trapped : FleeStep::State::Arrived;
 		return step;
 	}
 

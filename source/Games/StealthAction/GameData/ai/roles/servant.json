@@ -71,9 +71,7 @@
     "fleeMinDistance": 14.0,
     "aimedDistance": 4.0,
     "spareAfter": 5.0,
-    "fleeSpeed": 4.5,
-    "cowerReleaseDistance": 8.0,
-    "cowerReleaseTime": 5.0
+    "fleeSpeed": 4.5
   },
   "report": {
     "guardMemory": 120.0,

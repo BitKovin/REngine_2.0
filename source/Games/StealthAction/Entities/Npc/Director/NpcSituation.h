@@ -392,10 +392,11 @@ private:
 	bool PostStillGood(const NpcDirector& director, const SituationMember& member, double now) const;
 };
 
-// The civilians that run from one danger (§14.1, §25.15): the Panic situation keeps ONE flee field for all of them (Dijkstra over the NavGrid
-// from calculated target points, heavy in the danger's line of fire and near it) and tells each member which way is downhill, with the push of
-// its neighbours. It holds no roles. The danger is what the members know of it (the freshest of their own memories); the field is built again
-// only when it has moved far, and the building is time-sliced. The members' skills run that way (FleeSkill), hide at the target, or cower.
+// The civilians that run from one danger (§14.1, §25.22): the Panic situation keeps ONE flee field for all of them (a safety map over the NavGrid:
+// far from the danger and out of its sight is good) and tells each member which way is downhill, with the push of its neighbours. It holds no roles.
+// The danger is what the members know of it: the shooter before a body, by kind and then by freshness; the field is built again only when it has
+// moved far, and the building is time-sliced. "Far enough" grows with every shot of the danger that a member hears. The members' skills run that
+// way (FleeSkill) and stand where it ends; nobody crouches.
 class PanicSituation : public NpcSituation
 {
 public:
@@ -418,6 +419,12 @@ private:
 	bool begun = false;
 	double resolvedAt = -1.0e9;
 	double stepMs = 0.0;
+
+	// How far is far enough: it starts at the tuning's `farStart` and grows with every shot of the danger heard after the field was begun (it never
+	// shrinks in a panic); `shotHandled` is the time of the last shot counted.
+	float farEnough = 0.0f;
+	double shotHandled = -1.0e9;
+	std::string dangerSubject;
 };
 
 class SafeRoom;

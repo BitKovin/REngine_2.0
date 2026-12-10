@@ -132,7 +132,8 @@ namespace AiTest
 	// What every body must do in every scenario, read from the NPCs themselves (NPC_AI_DESIGN.md 9.2, 25.19):
 	//  - an NPC travelling at a run faces within RunFacingLimit degrees of its velocity (the legs run forward, never backwards or sideways);
 	//  - no bullet and no throw leaves while the body faces more than the profile's `fireFacingAngle` away from the aim point;
-	//  - while the gun is up (Aimed) the head is on the place the fight aims at: no glance, no look elsewhere.
+	//  - while the gun is up (Aimed) the head is on the place the fight aims at: no glance, no look elsewhere;
+	//  - an NPC of a kind that panics (civilians, servants, VIPs) never asks for a crouch.
 	void Ctx::CheckNpcBodies()
 	{
 		for (const Npc* npc : world.Npcs())
@@ -189,6 +190,14 @@ namespace AiTest
 					if (bodyFailures <= BodyReports)
 						Check(false, "%s fired with its body %.0f degrees off the aim point (at most %.0f)", npc->Name.c_str(), stats->worstShotFacing, profile.fight.fireFacingAngle);
 				}
+			}
+
+			// 4. The kinds that panic never crouch (14.1, 25.22): not while fleeing, not at rest, not frozen at a shot
+			if (profile.morale.panics && npc->CrouchRequested())
+			{
+				++bodyFailures;
+				if (bodyFailures <= BodyReports)
+					Check(false, "%s, a kind that panics, crouches (skill %s: %s)", npc->Name.c_str(), npc->CurrentSkillId(), npc->CurrentSkillDescription(Time::GameTime).c_str());
 			}
 
 			// 3. The gun is up: the head is on the aim point

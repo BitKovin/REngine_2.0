@@ -63,8 +63,16 @@
     "chaseSpeed": 4.5,
     "chaseLookTime": 2.0,
     "searchSpeed": 3.4,
-    "searchLookPeriod": 2.4,
-    "arriveRadius": 1.5
+    "searchLookPeriod": 4.5,
+    "arriveRadius": 1.5,
+    "lookDirections": 3,
+    "glanceInterval": [
+      3.0,
+      6.0
+    ],
+    "glanceTime": 1.5,
+    "searchHeadSpeed": 90.0,
+    "searchTurnRate": 90.0
   },
   "fight": {
     "shoots": true,
@@ -100,6 +108,10 @@
     "burstPause": [
       1.6,
       0.7
+    ],
+    "duckTime": [
+      0.0,
+      0.0
     ],
     "accuracy": [
       0.4,

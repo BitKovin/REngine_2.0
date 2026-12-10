@@ -355,6 +355,21 @@ namespace AiTest
 			return glm::degrees(std::acos(std::clamp(glm::dot(glm::normalize(a), glm::normalize(b)), -1.0f, 1.0f)));
 		}
 
+		// The field the Panic situation builds for a danger at `danger`, solved.
+		FleeField FieldFor(const glm::vec3& danger)
+		{
+			FleeField field;
+			field.Begin(danger, PanicData());
+			Solve(field);
+			return field;
+		}
+
+		// Whether the shooter at `danger` has a line of sight (the mask perception uses) to a civilian at `position`.
+		bool SeenFrom(const glm::vec3& danger, const glm::vec3& position)
+		{
+			return Physics::LineTrace(danger + glm::vec3(0.0f, 1.5f, 0.0f), position - CentreOffset + glm::vec3(0.0f, 1.0f, 0.0f), BodyType::WorldOpaque).hasHit == false;
+		}
+
 		// In the walled part of the map: a civilian who sees the danger a few metres off, with a wall on the way straight away from it, so that a
 		// flight that goes straight away runs into the wall, and the field's way (round the corner, through a doorway) is the only one.
 		struct Flight
@@ -449,7 +464,7 @@ namespace AiTest
 			ctx.Check(turned >= 45.0f, "it does not run into the wall behind it: it goes round the corner (%.0f degrees off straight away)", turned);
 			ctx.Check(hiddenAt >= 0.0 && hiddenAt <= 12.0, "and is out of his sight within %.0f s (%.1f s)", 12.0, hiddenAt);
 			ctx.Check(ctx.world.HasLineOfSight(civilian.Position + eye - CentreOffset, flight.danger + eye) == false, "it ends out of his line of fire");
-			ctx.Check(end >= PanicData().targetMin * 0.5f, "%.0f m from him (%.1f m)", PanicData().targetMin * 0.5f, end);
+			ctx.Check(end >= PanicData().trappedBelow * 0.5f, "%.0f m from him (%.1f m)", PanicData().trappedBelow * 0.5f, end);
 			ctx.Check(mostStuck < data.stuckTime, "and does not get stuck (%.1f s at the most)", mostStuck);
 		}
 
@@ -604,7 +619,7 @@ namespace AiTest
 			ctx.Check(atA >= static_cast<int>(crowd.size()) / 6 && atB >= static_cast<int>(crowd.size()) / 6, "with %d at one and %d at the other of the %d", atA, atB, static_cast<int>(crowd.size()));
 		}
 
-		// The shooter stands at the only way out: it does not run past him, it stays down out of the way.
+		// The shooter stands at the only way out: it does not run past him, it stays where it is, standing, out of the way (14.1, 25.22).
 		void BlockedByTheShooterHides(Ctx& ctx)
 		{
 			const glm::vec3 floor = Room(ctx);
@@ -627,17 +642,22 @@ namespace AiTest
 			const float start = Flat(corner.civilian, corner.threat);
 			const double at = ctx.Now();
 			float closest = 1.0e9f;
-			Watch cowered;
-			while (ctx.Now() - at < 12.0)
+			bool crouched = false;
+			while (ctx.Now() - at < 15.0)
 			{
 				ctx.Step();
 				closest = std::min(closest, Flat(civilian.Position, corner.threat));
-				cowered.Note(Doing(civilian) == "cower", ctx.Now(), at);
+				crouched |= civilian.CrouchRequested();
 			}
 
+			// It ends out of his sight, or where the field cannot take it any farther; standing either way.
+			const FleeStep end = FieldFor(corner.threat).Step(civilian.Position);
+			const bool hidden = SeenFrom(corner.threat, civilian.Position) == false;
 			ctx.Check(civilian.GetMind().Morale() == NpcMorale::Broken, "its nerve is broken");
 			ctx.Check(closest >= start - 0.8f, "it does not run past him (%.1f m at the nearest, from %.1f m)", closest, start);
-			ctx.Check(cowered.Seen() && Doing(civilian) == "cower", "it stays down where it is (%s)", Doing(civilian).c_str());
+			ctx.Check(hidden || end.state == FleeStep::State::Trapped || end.state == FleeStep::State::Arrived, "it ends out of his sight or where the field ends (%s, state %d)", hidden ? "hidden" : "in sight", static_cast<int>(end.state));
+			ctx.Check(Doing(civilian) == "hiding" || Doing(civilian) == "rest", "standing (%s)", Doing(civilian).c_str());
+			ctx.Check(crouched == false, "and it does not crouch");
 		}
 
 		// ── Telling a guard ──────────────────────────────────────────────────────────────────────────────────────────
@@ -723,6 +743,410 @@ namespace AiTest
 			ctx.Check(told >= 0.0, "and the guard was told (%.1f s)", told);
 		}
 
+		// ── The flight of a crowd (14.1, 25.22) ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+		// `count` civilians round `centre`, `distance` metres out, from yaw `first` on, `spread` degrees apart: each looks away from the centre, so what it
+		// sees of the others is not what is measured.
+		std::vector<Npc*> CrowdRing(Ctx& ctx, const glm::vec3& centre, int count, float distance, float first, float spread, const char* prefix)
+		{
+			std::vector<Npc*> crowd;
+			for (int i = 0; i < count; ++i)
+			{
+				glm::vec3 spot;
+				const std::string name = std::string(prefix) + std::to_string(i);
+				crowd.push_back(&CivilianAt(ctx, name.c_str(), centre, distance, first + spread * static_cast<float>(i), spot));
+			}
+			return crowd;
+		}
+
+		glm::vec3 Centroid(const std::vector<Npc*>& crowd)
+		{
+			glm::vec3 sum(0.0f);
+			for (const Npc* npc : crowd) sum += npc->Position;
+			return crowd.empty() ? sum : sum / static_cast<float>(crowd.size());
+		}
+
+		float MeanAway(const FleeField& field, const std::vector<Npc*>& crowd)
+		{
+			float sum = 0.0f;
+			for (const Npc* npc : crowd) sum += field.Step(npc->Position).away;
+			return crowd.empty() ? 0.0f : sum / static_cast<float>(crowd.size());
+		}
+
+		// A shooter in the open with cover all round it and far ways out: the civilians do not stop at the cover next to them, they go on until they are
+		// as far as "far" says and out of his sight.
+		void FleesFarOutOfSight(Ctx& ctx)
+		{
+			const glm::vec3 floor = Room(ctx);
+			const NpcPanicTuning& data = PanicData();
+
+			// The measure is the game's 35 m, whatever the data says now: the scenario asks for what the design wants.
+			FleeField field;
+			field.Begin(floor, data, 35.0f);
+			Solve(field);
+
+			// The cover next to them that the old flight stopped at: hidden ground within `farStart` of the shooter by the way walked.
+			int nearCover = 0;
+			std::vector<int> cells;
+			NavGrid::CellsInRadius(floor, 30.0f, cells, 3.0f);
+			for (const int cell : cells)
+			{
+				const FleeStep step = field.Step(NavGrid::GetCell(cell).floor);
+				nearCover += step.exposed == false && step.away >= 6.0f && step.away < 21.0f ? 1 : 0;
+			}
+			if (nearCover < 10)
+				ctx.Abort("no cover near the shooter (%d hidden cells close by)", nearCover);
+
+			std::vector<Npc*> crowd = CrowdRing(ctx, floor, 8, 9.0f, 0.0f, 45.0f, "civilian_");
+			ctx.Wait(2.0f);
+			for (Npc* npc : crowd)
+				Panic(*npc, "gunman", floor);
+
+			ctx.Wait(40.0f);
+
+			int far = 0, hidden = 0, sheltered = 0;
+			float least = 1.0e9f;
+			for (const Npc* npc : crowd)
+			{
+				const FleeStep step = field.Step(npc->Position);
+				least = std::min(least, step.away);
+				far += step.away >= 32.0f ? 1 : 0;
+				hidden += SeenFrom(floor, npc->Position) ? 0 : 1;
+				sheltered += step.away < 21.0f ? 1 : 0;
+			}
+
+			ctx.Metric("least_metres_from_the_shooter", least);
+			ctx.Check(far == static_cast<int>(crowd.size()), "all of them are at least %.0f m of walking from him (%d of %zu, the nearest %.1f m)", 32.0f, far, crowd.size(), least);
+			ctx.Check(hidden == static_cast<int>(crowd.size()), "and out of his sight (%d of %zu)", hidden, crowd.size());
+			ctx.Check(sheltered == 0, "nobody is at the cover close by (%d are within 21 m of walking)", sheltered);
+		}
+
+		// Civilians on both sides of the shooter run to both sides: away from him, each on its own side; they do not gather in one place.
+		void ScattersOutward(Ctx& ctx)
+		{
+			const glm::vec3 floor = Room(ctx);
+			const FleeField field = FieldFor(floor);
+
+			std::vector<Npc*> east = CrowdRing(ctx, floor, 3, 8.0f, 60.0f, 20.0f, "east_");
+			std::vector<Npc*> west = CrowdRing(ctx, floor, 3, 8.0f, 240.0f, 20.0f, "west_");
+			ctx.Wait(2.0f);
+
+			const glm::vec3 eastStart = Centroid(east), westStart = Centroid(west);
+			for (Npc* npc : east) Panic(*npc, "gunman", floor);
+			for (Npc* npc : west) Panic(*npc, "gunman", floor);
+
+			ctx.Wait(35.0f);
+
+			const auto heading = [&](const std::vector<Npc*>& side, const glm::vec3& start)
+			{
+				const glm::vec3 moved = glm::vec3(Centroid(side).x - start.x, 0.0f, Centroid(side).z - start.z);
+				const glm::vec3 out = glm::vec3(start.x - floor.x, 0.0f, start.z - floor.z);
+				return glm::length(moved) > 0.1f ? glm::dot(glm::normalize(moved), glm::normalize(out)) : -1.0f;
+			};
+
+			const float eastHeading = heading(east, eastStart), westHeading = heading(west, westStart);
+			const float apart = Flat(Centroid(east), Centroid(west));
+			ctx.Metric("east_heading", eastHeading);
+			ctx.Metric("west_heading", westHeading);
+			ctx.Metric("sides_apart", apart);
+			ctx.Check(eastHeading >= 0.2f && westHeading >= 0.2f, "each side runs away from him, on its own side (headings %.2f and %.2f, 1 is straight away)", eastHeading, westHeading);
+			ctx.Check(apart >= Flat(eastStart, westStart) + 8.0f, "and they end farther apart than they began (%.1f m, from %.1f m): they do not gather", apart, Flat(eastStart, westStart));
+			ctx.Check(MeanAway(field, east) >= PanicData().farStart - 3.0f && MeanAway(field, west) >= PanicData().farStart - 3.0f, "both far (%.1f and %.1f m of walking)", MeanAway(field, east), MeanAway(field, west));
+		}
+
+		// The shooter fires again and again: the ones who rest move on with every shot, until it stops; then they stay.
+		void KeepsRunningWhileShooting(Ctx& ctx)
+		{
+			// "Far enough" starts near and grows by the data's step with every shot, so that the map has room for four of them (it is 65 m across).
+			struct Scope
+			{
+				float kept = NpcSituationTuning::ForTests().panic.farStart;
+				Scope() { NpcSituationTuning::ForTests().panic.farStart = 15.0f; }
+				~Scope() { NpcSituationTuning::ForTests().panic.farStart = kept; }
+			} scope;
+
+			const glm::vec3 floor = Room(ctx);
+			const FleeField field = FieldFor(floor);
+
+			std::vector<Npc*> crowd = CrowdRing(ctx, floor, 6, 9.0f, 0.0f, 60.0f, "civilian_");
+			ctx.Wait(2.0f);
+			for (Npc* npc : crowd)
+				npc->TestMind().fear = 0.0f;
+
+			ctx.puppet.SetLoadout(Loadout::Gun);
+			ctx.puppet.TeleportTo(floor);
+			ctx.puppet.Hold(Posture::Still);
+			ctx.puppet.Shoot();
+			ctx.Wait(14.0f);
+
+			std::vector<float> after = { MeanAway(field, crowd) };
+			for (int shot = 0; shot < 2; ++shot)
+			{
+				ctx.puppet.Shoot();
+				ctx.Wait(9.0f);
+				after.push_back(MeanAway(field, crowd));
+			}
+
+			const glm::vec3 resting = Centroid(crowd);
+			ctx.Wait(14.0f);
+			const float still = Flat(Centroid(crowd), resting);
+
+			ctx.Metric("mean_away_first", after[0]);
+			ctx.Metric("mean_away_second", after[1]);
+			ctx.Metric("mean_away_third", after[2]);
+			ctx.Metric("moved_when_quiet", still);
+			ctx.Check(after[0] >= PanicData().farStart - 3.0f, "after the first shot they rest %.0f m or more away (%.1f m of walking on average)", PanicData().farStart - 3.0f, after[0]);
+			ctx.Check(after[0] <= PanicData().farStart + 12.0f, "and not much farther: they stop at the first hidden ground (%.1f m)", after[0]);
+			ctx.Check(after[1] >= after[0] + 3.0f, "after the second shot they are farther (%.1f m, was %.1f m)", after[1], after[0]);
+			ctx.Check(after[2] >= after[1] + 3.0f, "after the third they are farther again (%.1f m, was %.1f m)", after[2], after[1]);
+			ctx.Check(still <= 2.0f, "and when it goes quiet they stay (%.1f m in %.0f s)", still, 14.0f);
+		}
+
+		// The shooter stands between it and the only way out: it keeps out of sight where it is, standing and still, "hiding"; and when he comes into
+		// view it runs again.
+		void TrappedHidesStanding(Ctx& ctx)
+		{
+			const glm::vec3 floor = Room(ctx);
+
+			// A place that is a dead end for the danger at `threat` (nothing better to go to) and out of its sight.
+			glm::vec3 spot{}, threat{};
+			bool found = false;
+			std::vector<int> cells;
+			NavGrid::CellsInRadius(floor, 70.0f, cells, 6.0f);
+			int tried = 0;
+			for (size_t j = 0; j < cells.size() && found == false; j += 7)
+			{
+				const glm::vec3 candidate = NavGrid::GetCell(cells[j]).floor;
+				const FleeField field = FieldFor(candidate);
+				if (field.Ready() == false) continue;
+
+				for (size_t i = 0; i < cells.size() && found == false; ++i)
+				{
+					const glm::vec3 civilian = NavGrid::GetCell(cells[i]).floor;
+					const float distance = Flat(civilian, candidate);
+					if (distance < 6.0f || distance > 14.0f) continue;
+
+					++tried;
+					const FleeStep step = field.Step(civilian);
+					if (step.state == FleeStep::State::Trapped && step.exposed == false)
+					{
+						spot = civilian;
+						threat = candidate;
+						found = true;
+					}
+				}
+			}
+			if (found == false)
+				ctx.Abort("no dead end out of the shooter's sight on the map (%d pairs tried)", tried);
+			ctx.Info("trapped at %.1f,%.1f, the shooter at %.1f,%.1f (%d pairs tried)", spot.x, spot.z, threat.x, threat.z, tried);
+
+			Npc& civilian = Spawn(ctx, "civilian", spot, Yaw(spot, threat), "civilian");
+			ctx.Wait(2.0f);
+			Panic(civilian, "gunman", threat);
+
+			const double at = ctx.Now();
+			bool crouched = false, hiding = false, ran = false;
+			const glm::vec3 first = civilian.Position;
+			float moved = 0.0f;
+			while (ctx.Now() - at < 10.0)
+			{
+				ctx.Step();
+				crouched |= civilian.CrouchRequested();
+				ran |= Doing(civilian) == "run" || Doing(civilian) == "break out";
+				moved = std::max(moved, Flat(civilian.Position, first));
+			}
+			hiding = Doing(civilian) == "hiding";
+
+			ctx.Check(hiding, "out of his sight and with no way out it stands hiding (%s)", Doing(civilian).c_str());
+			ctx.Check(crouched == false, "and does not crouch");
+			ctx.Check(SeenFrom(threat, civilian.Position) == false, "and is out of his sight");
+			ctx.Check(moved <= 6.0f, "it does not wander (%.1f m from where it began)", moved);
+
+			// He comes into its view: it runs.
+			glm::vec3 near;
+			bool placed = false;
+			for (float distance : { 5.0f, 7.0f, 4.0f, 9.0f })
+			{
+				for (float yaw = 0.0f; yaw < 360.0f && placed == false; yaw += 20.0f)
+				{
+					glm::vec3 candidate;
+					if (ctx.world.FindClearSpot(civilian.Position - CentreOffset, distance, yaw, 10.0f, candidate, 1.0f) == false) continue;
+					near = FloorOf(candidate);
+					placed = Flat(near, threat) >= PanicData().blockRadius + 1.0f;
+				}
+				if (placed) break;
+			}
+			if (placed == false)
+				ctx.Abort("no place in view of the civilian for the shooter to step into");
+
+			ctx.puppet.SetLoadout(Loadout::Gun);
+			ctx.puppet.TeleportTo(near);
+			ctx.puppet.Hold(Posture::Still);
+			Aim(ctx, near, civilian.Position);
+			ctx.puppet.Shoot();
+
+			const glm::vec3 before = civilian.Position;
+			const double came = ctx.Now();
+			Watch broke;
+			while (ctx.Now() - came < 6.0)
+			{
+				ctx.Step();
+				broke.Note(Doing(civilian) == "break out" || Doing(civilian) == "run" || Doing(civilian) == "jog" || Doing(civilian) == "run away", ctx.Now(), came);
+				crouched |= civilian.CrouchRequested();
+			}
+
+			ctx.Metric("seconds_to_run_when_found", broke.at);
+			ctx.Check(broke.Seen(), "when he comes into view it runs (%.2f s)", broke.at);
+			ctx.Check(Flat(civilian.Position, near) >= Flat(before, near) - 0.5f, "away from him (%.1f m from him, from %.1f m)", Flat(civilian.Position, near), Flat(before, near));
+			ctx.Check(crouched == false, "and never crouches");
+		}
+
+		// A guard is close by and the shooter is behind it: the civilian runs past the guard and on, far away from the shooter, and does not report while its
+		// nerve is broken. Once it has calmed down it goes to tell.
+		void IgnoresGuardWhileBroken(Ctx& ctx)
+		{
+			const Scene scene = Stage(ctx, 14.0f, 0.0f, 6.0f, 60.0f);
+			Npc& civilian = *scene.civilian;
+
+			Appear(ctx, scene);
+			ctx.Wait(0.5f);
+			Strike(ctx);
+			ctx.Wait(1.5f);
+			ctx.puppet.Park(scene.puppetFloor + Kit::FarAway);
+
+			const double at = ctx.Now();
+			bool reportedBroken = false, reported = false;
+			double reportedAt = -1.0, rallied = -1.0;
+			float farthest = 0.0f;
+			float awayAt15 = -1.0f;
+			bool crouched = false;
+			while (ctx.Now() - at < 90.0 && reported == false)
+			{
+				ctx.Step();
+				crouched |= civilian.CrouchRequested();
+				const bool broken = civilian.GetMind().Morale() == NpcMorale::Broken;
+				if (broken == false && rallied < 0.0 && civilian.GetMind().fear > 0.0f && ctx.Now() - at > 2.0) rallied = ctx.Now() - at;
+				if (Skill(civilian) == "report")
+				{
+					reportedBroken |= broken;
+					reported = true;
+					reportedAt = ctx.Now() - at;
+				}
+				farthest = std::max(farthest, Flat(civilian.Position, scene.puppetFloor));
+				if (awayAt15 < 0.0f && ctx.Now() - at >= 15.0) awayAt15 = Flat(civilian.Position, scene.puppetFloor);
+			}
+
+			const float guardFrom = Flat(scene.guardFloor, scene.puppetFloor);
+			ctx.Metric("seconds_to_rally", rallied);
+			ctx.Metric("seconds_to_report", reportedAt);
+			ctx.Metric("metres_from_the_shooter_at_15_s", awayAt15);
+			ctx.Check(awayAt15 >= guardFrom + 8.0f, "it does not stop at the guard (%.0f m from the shooter) but runs on: %.1f m from him after 15 s", guardFrom, awayAt15);
+			ctx.Check(reportedBroken == false, "it did not report while its nerve was broken");
+			ctx.Check(reported, "it went to report once it was calm (%.1f s, calm from %.1f s)", reportedAt, rallied);
+			ctx.Check(crouched == false, "and it did not crouch");
+		}
+
+		// The shooter walks on toward where they hide: the field follows him, they move on and are out of sight again in a few seconds.
+		void MovingShooter(Ctx& ctx)
+		{
+			const glm::vec3 floor = Room(ctx);
+
+			// A crowd that stays together: they are all on one side of him.
+			std::vector<Npc*> crowd = CrowdRing(ctx, floor, 6, 9.0f, 150.0f, 10.0f, "civilian_");
+			ctx.Wait(2.0f);
+			for (Npc* npc : crowd)
+				npc->TestMind().fear = 0.0f;
+
+			ctx.puppet.SetLoadout(Loadout::Gun);
+			ctx.puppet.TeleportTo(floor);
+			ctx.puppet.Hold(Posture::Still);
+			ctx.puppet.Shoot();
+			ctx.Wait(14.0f);
+
+			const glm::vec3 resting = Centroid(crowd);
+			std::vector<glm::vec3> restingPlaces;
+			for (const Npc* npc : crowd)
+				restingPlaces.push_back(npc->Position);
+
+			// He walks toward where they hide, firing now and then, up to 21 to 26 m of walking from them: the ground of that distance nearest to his start.
+			// It must be ground from which the field still leads them on (they are not in a dead end of it), or the crowd has nowhere to go.
+			const FleeField theirs = FieldFor(resting);
+			const FleeField his = FieldFor(floor);
+			glm::vec3 towards = floor;
+			float best = 1.0e9f;
+			std::vector<int> cells;
+			NavGrid::CellsInRadius(resting, 20.0f, cells, 3.0f);
+			for (size_t k = 0; k < cells.size(); k += 3)
+			{
+				const glm::vec3& at = NavGrid::GetCell(cells[k]).floor;
+				const FleeStep way = theirs.Step(at);
+				if (way.away < 21.0f || way.away > 26.0f || way.state == FleeStep::State::Outside) continue;
+
+				const float fromStart = his.Step(at).away;
+				if (fromStart >= best) continue;
+
+				const FleeStep leads = FieldFor(at).Step(resting);
+				if (leads.state != FleeStep::State::Flow) continue;
+
+				best = fromStart;
+				towards = at;
+			}
+			if (best > 1.0e8f)
+				ctx.Abort("no ground 21 to 26 m of walking from where they hide that leaves them a way on");
+			ctx.puppet.MoveTo(towards, Posture::Walk);
+			const double walked = ctx.Now();
+			double nextShot = walked + 1.5;
+			while (ctx.Now() - walked < 25.0 && ctx.puppet.Arrived() == false)
+			{
+				ctx.Step();
+				if (ctx.Now() >= nextShot)
+				{
+					ctx.puppet.Shoot();
+					nextShot += 1.5;
+				}
+			}
+
+			const glm::vec3 shooter = FloorOf(ctx.puppet.Position());
+			const double stopped = ctx.Now();
+
+			ctx.Info("shooter from %.1f,%.1f to %.1f,%.1f (arrived %d); the crowd rested about %.1f m from his start, now %.1f m from him", floor.x, floor.z, shooter.x, shooter.z, (int)ctx.puppet.Arrived(), Flat(resting, floor), Flat(Centroid(crowd), shooter));
+
+			// He came near enough to threaten where they had been: some of the places they rested at are no longer far enough from him.
+			const FleeField close = FieldFor(shooter);
+			int pressed = 0;
+			for (const glm::vec3& place : restingPlaces)
+				pressed += close.Step(place).away < PanicData().farStart - 3.0f ? 1 : 0;
+
+			// He stands and goes on firing; they have time to go where the field from where he is now leads.
+			double nextStanding = stopped;
+			while (ctx.Now() - stopped < 20.0)
+			{
+				ctx.Step();
+				if (ctx.Now() >= nextStanding)
+				{
+					ctx.puppet.Shoot();
+					nextStanding += 3.0;
+				}
+			}
+
+			int hidden = 0;
+			for (const Npc* npc : crowd)
+				hidden += SeenFrom(shooter, npc->Position) ? 0 : 1;
+			const float awayNow = MeanAway(close, crowd);
+
+			float nearest = 1.0e9f;
+			for (const Npc* npc : crowd)
+				nearest = std::min(nearest, Flat(npc->Position, shooter));
+
+			ctx.Metric("mean_metres_from_him_at_the_end", awayNow);
+			ctx.Metric("crowd_moved", Flat(Centroid(crowd), resting));
+			ctx.Check(pressed >= 1, "he walked up to where %d of the places they rested at are no longer far enough from him", pressed);
+			ctx.Check(Flat(Centroid(crowd), resting) >= 5.0f, "the crowd moved on as he came and stood there firing (%.1f m)", Flat(Centroid(crowd), resting));
+			ctx.Check(awayNow >= PanicData().farStart - 3.0f, "and they are far from where he is now again (%.1f m of walking on average)", awayNow);
+			ctx.Check(hidden == static_cast<int>(crowd.size()), "and out of his sight (%d of %zu)", hidden, crowd.size());
+			ctx.Check(nearest >= PanicData().blockRadius + 2.0f, "and none of them let him close (%.1f m at the nearest)", nearest);
+		}
+
 		// ── The budget ───────────────────────────────────────────────────────────────────────────────────────────────
 
 		// 120 civilians panic at once: the Panic situation (one flee field for all of them) and the steps of the civilians stay inside a frame
@@ -775,6 +1199,7 @@ namespace AiTest
 			double sum = 0.0, worst = 0.0, situationSum = 0.0, situationWorst = 0.0;
 			int frames = 0;
 			float mostStuck = 0.0f;
+			size_t joined = 0;
 			std::vector<float> stuckFor(crowd.size(), 0.0f);
 			const double at = ctx.Now();
 			while (ctx.Now() - at < 20.0)
@@ -789,6 +1214,7 @@ namespace AiTest
 					const double cost = static_cast<const PanicSituation*>(situation)->LastStepMs();
 					situationSum += cost;
 					situationWorst = std::max(situationWorst, cost);
+					joined = std::max(joined, situation->Members().size());
 				}
 
 				for (size_t i = 0; i < crowd.size(); ++i)
@@ -809,8 +1235,8 @@ namespace AiTest
 			ctx.Metric("situation_ms_worst", situationWorst);
 			ctx.Metric("per_civilian_ms", (mean - idle - situationMean) / static_cast<double>(crowd.size()));
 
-			const NpcSituation* situation = NpcDirector::Get()->FindSituation(SituationKind::Panic, "gunman");
-			ctx.Check(situation != nullptr && situation->Members().size() == crowd.size(), "all %d are in one Panic situation", situation ? static_cast<int>(situation->Members().size()) : 0);
+			// Those that are out of sight for long enough calm down and leave it (fear fades), so all of them are in it at the most, not at the end.
+			ctx.Check(joined == crowd.size(), "all %d are in one Panic situation", static_cast<int>(joined));
 			ctx.Check(situationMean <= 4.0 && situationWorst <= 12.0, "the situation costs %.2f ms on average, %.2f ms at the most (budget 4 and 12)", situationMean, situationWorst);
 			ctx.Check(mean - idle <= 8.0, "a frame with the panic costs %.2f ms more than one without (%.2f against %.2f; budget 8)", mean - idle, mean, idle);
 
@@ -818,8 +1244,8 @@ namespace AiTest
 			for (size_t i = 0; i < crowd.size(); ++i)
 			{
 				const bool far = Flat(crowd[i]->Position, danger) >= 20.0f;
-				const bool hiding = Doing(*crowd[i]) == "hide" || Doing(*crowd[i]) == "cower";
-				safe += far || hiding ? 1 : 0;
+				const bool hidden = Physics::LineTrace(danger + glm::vec3(0.0f, 1.5f, 0.0f), crowd[i]->Position + glm::vec3(0.0f, 0.5f, 0.0f), BodyType::WorldOpaque).hasHit;
+				safe += far || hidden ? 1 : 0;
 				moved += Flat(crowd[i]->Position, start[i]) >= 3.0f ? 1 : 0;
 			}
 
@@ -836,7 +1262,7 @@ namespace AiTest
 			ctx.Info("%d are within 10 m of the danger", near);
 			// The civilian gives up when it has not got 0.6 m on in `stuckTime`; a shuffle in a doorway restarts that window, so twice it is the worst.
 			ctx.Check(mostStuck < PanicData().stuckTime * 2.0f + 0.2f, "nobody is stuck running on the spot (%.1f s at the most)", mostStuck);
-			ctx.Check(safe >= static_cast<int>(crowd.size()) * 8 / 10, "%d of %d ended far from the danger or hiding", safe, static_cast<int>(crowd.size()));
+			ctx.Check(safe >= static_cast<int>(crowd.size()) * 8 / 10, "%d of %d ended far from the danger or out of its sight", safe, static_cast<int>(crowd.size()));
 			ctx.Check(moved >= static_cast<int>(crowd.size()) * 8 / 10, "%d of %d ran", moved, static_cast<int>(crowd.size()));
 		}
 	}
@@ -859,6 +1285,12 @@ namespace AiTest
 			{ "panic_report_not_toward_the_danger", ReportNotTowardTheDanger },
 			{ "panic_report_once_safe", ReportOnceSafe },
 			{ "panic_crowd_budget", CrowdBudget },
+			{ "panic_flees_far_out_of_sight", FleesFarOutOfSight },
+			{ "panic_scatters_outward", ScattersOutward },
+			{ "panic_keeps_running_while_shooting", KeepsRunningWhileShooting },
+			{ "panic_trapped_hides_standing", TrappedHidesStanding },
+			{ "panic_ignores_guard_while_broken", IgnoresGuardWhileBroken },
+			{ "panic_moving_shooter", MovingShooter },
 		};
 
 		for (const auto& entry : scenarios)

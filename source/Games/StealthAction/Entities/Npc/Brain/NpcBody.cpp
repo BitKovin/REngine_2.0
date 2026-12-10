@@ -258,6 +258,8 @@ void NpcBody::ApplyGaze(const BodyIntent& intent, float dt, double now)
 	wantedYaw = std::clamp(wantedYaw, -tuning.headYawLimit, tuning.headYawLimit);
 	wantedPitch = std::clamp(wantedPitch, -tuning.headPitchLimit, tuning.headPitchLimit);
 
-	gazeYaw = Approach(gazeYaw, wantedYaw, tuning.headSpeed * dt);
-	gazePitch = Approach(gazePitch, wantedPitch, tuning.headSpeed * dt);
+	const float headSpeed = intent.headSpeed >= 0.0f ? intent.headSpeed : tuning.headSpeed;
+
+	gazeYaw = Approach(gazeYaw, wantedYaw, headSpeed * dt);
+	gazePitch = Approach(gazePitch, wantedPitch, headSpeed * dt);
 }

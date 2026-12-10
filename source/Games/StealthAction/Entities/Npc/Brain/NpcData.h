@@ -258,19 +258,25 @@ struct NpcPursuitTuning
 	float chaseSpeed = 4.5f;     // running to where the chase flood points
 	float chaseLookTime = 2.0f;  // the look-around on arrival without contact
 	float searchSpeed = 3.4f;    // the brisk gait of a search: between the walk and the run, to a claimed cell, a post or the original spot
-	float searchLookPeriod = 2.4f; // the look-around at a stop of the search
+	float searchLookPeriod = 4.5f; // the look-around at a stop of the search (split between `lookDirections`)
 	float arriveRadius = 1.5f;
 
 	// The look-around at a stop (12): the head goes through `lookDirections` directions that are open and not searched yet, never a wall.
 	int lookDirections = 3;
 	float lookMinOpen = 3.0f;    // a direction with less clear ground than this is a wall: never looked at
 	float lookRange = 15.0f;     // the unsearched cells of the search map count within this reach
-	std::array<float, 2> glanceInterval = { 2.0f, 4.0f };  // a searcher on the move glances to a side that is open this often...
+	std::array<float, 2> glanceInterval = { 3.0f, 6.0f };  // a searcher on the move glances to a side that is open this often...
 	float glanceOpen = 4.0f;     // ...when it has this much clear ground beside it (a doorway, a room entrance)
-	float glanceTime = 0.8f;
+	float glanceTime = 1.5f;
+
+	// How calmly a searcher looks: the head turns at `searchHeadSpeed` (degrees per second) for the look-around and the side glances, and a
+	// look past the head's reach at a stop turns the body at `searchTurnRate` (degrees per second). A person it is making out is faced at the
+	// body's own rates.
+	float searchHeadSpeed = 90.0f;
+	float searchTurnRate = 90.0f;
 
 	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcPursuitTuning, chaseSpeed, chaseLookTime, searchSpeed, searchLookPeriod, arriveRadius,
-		lookDirections, lookMinOpen, lookRange, glanceInterval, glanceOpen, glanceTime)
+		lookDirections, lookMinOpen, lookRange, glanceInterval, glanceOpen, glanceTime, searchHeadSpeed, searchTurnRate)
 };
 
 // Going to the help of a friend whose gunfire was heard (17.7): the post it takes is near the shots, with a view of the place.
@@ -520,28 +526,23 @@ struct NpcEscortTuning
 		vipMemory, threatAge, threatDistance, avoidRadius, clearAfter, arriveRadius, rearDistance)
 };
 
-// The Panic situation (14.1): the flight of the civilians of one danger is shared, so they do not all run to the same place.
+// The Panic situation (14.1, 25.22): the flight of the civilians of one danger is shared, so they do not all run to the same place.
 struct NpcPanicTuning
 {
-	// One flee field per Panic situation (the Dijkstra over the NavGrid that every fleeing civilian of it follows downhill), from target points
-	// calculated on the grid: cells far from the danger by path distance (`targetMin` to `targetMax` metres), out of its sight, one per direction
-	// (`targetCount` sectors round it); and, as the last resort, any cell out of its sight (a refuge, `refugePenalty` worse than a real target).
-	float rebuildDistance = 6.0f;      // the field is built again when the danger has moved this far from where it was built against
-	float maxRadius = 70.0f;           // the field covers the cells within this path distance of the danger
-	float sightRadius = 45.0f;         // cells within this of the danger are checked for its line of sight
-	float blockRadius = 3.5f;          // no way leads through the cells this near the danger...
-	float blockedCost = 400.0f;        // ...each of them costs this (metres of walking)
-	float nearRadius = 12.0f;          // within this of the danger every cell costs more, the nearer the more (up to `nearCost` times)
-	float nearCost = 3.0f;
-	float exposedCost = 4.0f;          // a step in the danger's line of sight costs this many times the walk
-	float targetMin = 18.0f;
-	float targetMax = 45.0f;
-	int targetCount = 8;
-	float refugeSpacing = 4.0f;        // refuge cells are one to a square of this many metres
-	float refugeMin = 5.0f;            // ...and at least this far from the danger
-	float refugePenalty = 150.0f;      // a refuge is this much worse than a target (so one is taken only when no target can be reached)
-	float cornerCost = 300.0f;         // a cell whose cost to the nearest target or refuge is more than this has no way out: it cowers
-	float settleCost = 3.0f;           // within this cost of its target a civilian has arrived and hides
+	// One flee field per Panic situation: a safety map over the NavGrid that every fleeing civilian of it follows downhill. Every cell starts at
+	// -`fleeWeight` x its walking distance from the danger (counted up to `farEnough`, which starts at `farStart` and grows by `farPerShot` with every
+	// shot of the danger), plus `exposedPenalty` in its line of sight and up to `nearPenalty` near it; a step then costs at most 0.9 x `fleeWeight`.
+	float rebuildDistance = 4.0f;      // the field is built again when the danger has moved this far from where it was built against
+	float maxRadius = 90.0f;           // the field covers the cells within this path distance of the danger (and "far enough" never goes beyond it)
+	float blockRadius = 3.5f;          // no way leads through the cells this near the danger
+	float nearRadius = 12.0f;          // within this of the danger every cell is worse, the nearer the more (up to `nearPenalty`)
+	float fleeWeight = 2.0f;           // what a metre of distance from the danger is worth (up to `farEnough`)
+	float exposedPenalty = 25.0f;      // a cell in the danger's line of sight is this much worse
+	float exposedStep = 1.5f;          // and a step onto one costs this many times the walk (held below `fleeWeight`)
+	float nearPenalty = 30.0f;
+	float farStart = 35.0f;            // metres of walking from the danger that are far enough, at the first shot...
+	float farPerShot = 10.0f;          // ...and this many more with every shot of the danger that is heard after
+	float trappedBelow = 20.0f;        // arrived this near to the danger: it could not get away (it keeps out of sight and still)
 	int chokeLinks = 3;                // a cell with this many links or fewer is a doorway or a narrow passage...
 	float congestion = 1.2f;           // ...and each civilian on the way to one makes it cost this many times more (a crowd takes another way)
 	float congestionLookAhead = 8.0f;  // cells of its way ahead that count as taken by a civilian
@@ -551,12 +552,14 @@ struct NpcPanicTuning
 	int cellsPerFrame = 2500;          // cells of the flood a frame, in all
 	float separationRadius = 1.1f;     // fleeing civilians closer than this push each other apart
 	float separationWeight = 1.0f;
-	float stuckTime = 1.5f;            // a civilian that has made less than `stuckSpeed` for this long hides where it stands
+	float stuckTime = 1.5f;            // a civilian that has made less than `stuckSpeed` for this long breaks out where it stands
 	float stuckSpeed = 0.4f;
+	float breakOutStep = 8.0f;         // a civilian that stands in the danger's sight (or with it near) runs this far straight away from it...
+	float breakOutTime = 3.0f;         // ...for at most this long, then follows the field again
 
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcPanicTuning, rebuildDistance, maxRadius, sightRadius, blockRadius, blockedCost, nearRadius, nearCost,
-		exposedCost, targetMin, targetMax, targetCount, refugeSpacing, refugeMin, refugePenalty, cornerCost, settleCost, chokeLinks, congestion,
-		congestionLookAhead, loadKeep, resolveInterval, raysPerFrame, cellsPerFrame, separationRadius, separationWeight, stuckTime, stuckSpeed)
+	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcPanicTuning, rebuildDistance, maxRadius, blockRadius, nearRadius, fleeWeight, exposedPenalty,
+		exposedStep, nearPenalty, farStart, farPerShot, trappedBelow, chokeLinks, congestion, congestionLookAhead, loadKeep, resolveInterval, raysPerFrame,
+		cellsPerFrame, separationRadius, separationWeight, stuckTime, stuckSpeed, breakOutStep, breakOutTime)
 };
 
 // The status a player has with the NPCs that fight him (4.1, 10): Combat (held for `combatHold` after the target is lost), then Hunting,
@@ -746,6 +749,7 @@ struct NpcFightTuning
 	float shotInterval = 0.28f;
 	std::array<int, 2> burstShots = { 2, 5 };             // shots in a burst (by aggression)
 	std::array<float, 2> burstPause = { 1.6f, 0.7f };     // seconds between bursts (by aggression)
+	std::array<float, 2> duckTime = { 3.0f, 5.0f };       // a crouch behind cover is held this long, a random time in the range (17.7): no shots from it
 	std::array<float, 2> accuracy = { 0.4f, 0.85f };      // the chance of a hit for a token holder, standing target (by training)
 	float walkingFactor = 0.8f;        // of the target: walking
 	float runningFactor = 0.45f;       // sprinting or sliding
@@ -769,7 +773,7 @@ struct NpcFightTuning
 
 	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcFightTuning, shoots, minRange, maxRange, reactTime, backOffDistance, shoveDistance,
 		backOffStep, backOffSpeed, sprintDistance, postSpeed, maxFireSpeed, fireFacingAngle, arriveRadius, exposedLimit, flankedAngle, blindLimit,
-		reacquireAfter, aimUp, peekAimUp, shotInterval, burstShots, burstPause, accuracy, walkingFactor, runningFactor,
+		reacquireAfter, aimUp, peekAimUp, shotInterval, burstShots, burstPause, duckTime, accuracy, walkingFactor, runningFactor,
 		falloffNear, falloffFar, falloffMin, offscreenAngle, suppressInterval, suppressMaxBlock, blockedAfter, lineRadius, lineTolerance, glanceInterval, glanceTime,
 		shakenAccuracy, gun, throwing, dodge)
 };
@@ -951,7 +955,7 @@ struct NpcPainTuning
 struct NpcMoraleTuning
 {
 	bool fearless = false;             // hunters, fanatics and supernatural enemies never break
-	bool panics = false;               // a break is a panic (14.1): one scream, the flight shared with the others, a cower when cornered
+	bool panics = false;               // a break is a panic (14.1): one scream, the flight shared with the others; it never crouches
 	float uneasyAt = 0.3f;             // uneasy: it glances, steps away, mutters
 	float shakenAt = 0.6f;
 	float breakAt = 0.85f;
@@ -966,11 +970,9 @@ struct NpcMoraleTuning
 	float aimedCone = 15.0f;           // degrees of the player's aim
 	float spareAfter = 5.0f;           // a surrendered NPC the hostile has left for this long flees
 	float fleeSpeed = 5.0f;
-	float cowerReleaseDistance = 8.0f; // a cornered NPC that panics stays down until the threat has been this far away...
-	float cowerReleaseTime = 5.0f;     // ...for this long
 
 	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcMoraleTuning, fearless, panics, uneasyAt, shakenAt, breakAt, rallyAt, officerRadius, officerCalm,
-		outnumbered, officerKilled, fleeSearch, fleeMinDistance, aimedDistance, aimedCone, spareAfter, fleeSpeed, cowerReleaseDistance, cowerReleaseTime)
+		outnumbered, officerKilled, fleeSearch, fleeMinDistance, aimedDistance, aimedCone, spareAfter, fleeSpeed)
 };
 
 // Something that is about to blow up (a lit stick of dynamite): where to be when it does.

@@ -59,6 +59,8 @@ private:
 	int burstLeft = 0;
 	double nextShotAt = 0.0;
 	double burstPauseUntil = 0.0;
+	double duckUntil = 0.0;          // a crouch behind cover holds until then (17.7)
+	bool crouching = false;          // the last frame asked for a crouch
 	double nextSuppressAt = 0.0;
 
 	// The damage this shooter may still do to the target within the current second
@@ -91,6 +93,7 @@ private:
 	void Fire(NpcContext& context, const vec3& aimPoint, bool hit);
 	bool Shoot(NpcContext& context, const NpcOrder& order, const std::string& subject, float distance);
 	void Suppress(NpcContext& context, const vec3& place);
+	void StartDuck(const NpcContext& context);
 	static bool SolveLob(const NpcThrowTuning& tuning, const vec3& from, const vec3& target, vec3& velocity);
 	float HitChance(const NpcContext& context, const std::string& subject, float distance, bool& offscreen) const;
 };

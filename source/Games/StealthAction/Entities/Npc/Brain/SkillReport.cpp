@@ -34,6 +34,9 @@ float ReportSkill::Want(const NpcContext& context) const
 
 	if (InHunt(context)) return 0.0f;
 
+	// A civilian in a panic runs from the danger and tells nobody: it reports once it has calmed down (14.2, 25.22). Flee owns it until then.
+	if (mind.Morale() == NpcMorale::Broken && context.profile.morale.panics) return 0.0f;
+
 	// Both stand still while a report is told (7); in a fight nobody does.
 	// A frightened one that has got to a guard stays to tell it: what it has to tell is what it ran for.
 	if (mind.Talking(context.now) && mind.SeesHostile() == false)

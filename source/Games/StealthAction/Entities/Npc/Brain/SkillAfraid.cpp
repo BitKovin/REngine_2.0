@@ -43,7 +43,7 @@ void AfraidSkill::Update(NpcContext& context)
 		context.intent.FacePosition(at);
 		context.intent.hasGaze = true;
 		context.intent.gazePoint = at;
-		context.intent.crouch = startled == false;
+		context.intent.crouch = startled == false && context.profile.morale.panics == false; // a panicking kind stands (14.1)
 		mode = startled ? "startled" : "freeze";
 		return;
 	}

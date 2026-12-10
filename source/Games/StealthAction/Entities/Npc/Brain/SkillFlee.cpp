@@ -8,6 +8,7 @@
 #include "../Spatial/PostQuery.h"
 
 #include <Level.hpp>
+#include <RandomHelper.h>
 
 #include <algorithm>
 
@@ -17,11 +18,16 @@ namespace
 	{
 		return glm::length(MathHelper::XZ(a - b));
 	}
+
+	float Random(float min, float max)
+	{
+		return min + (max - min) * RandomHelper::RandomFloat();
+	}
 }
 
 float FleeSkill::Want(const NpcContext& context) const
 {
-	return (context.mind.Morale() == NpcMorale::Broken && context.mind.Surrendered() == false) || cowering ? 90.0f : 0.0f;
+	return context.mind.Morale() == NpcMorale::Broken && context.mind.Surrendered() == false ? 90.0f : 0.0f;
 }
 
 void FleeSkill::Start(NpcContext& context)
@@ -30,6 +36,9 @@ void FleeSkill::Start(NpcContext& context)
 		context.mind.Bark("morale_break");
 	hasPlace = false;
 	plannedAt = -1.0e9;
+	breakOutUntil = -1.0;
+	nextGlanceAt = context.now + Random(context.profile.pursuit.glanceInterval[0], context.profile.pursuit.glanceInterval[1]);
+	glanceUntil = -1.0;
 }
 
 // The place to run to: an alarm point nobody has rung within reach (for a guard that rings alarms), else a floor point out of
@@ -99,45 +108,6 @@ void FleeSkill::Update(NpcContext& context)
 		}
 	}
 
-	// Cowering (14.1): down until the danger has been far away for a while.
-	if (cowering)
-	{
-		// The danger is far from where it was last seen, or it has not been seen for the safe time: either way it is not here (a cornered NPC
-		// that knows only where the danger was seen last would otherwise cower for good).
-		const bool gone = threat == nullptr || Flat(npc.Position, from) >= tuning.cowerReleaseDistance
-			|| context.now - threat->lastSeen > NpcPerceptionTuning::Get().fear.safeAfter;
-		if (gone)
-		{
-			if (farSince < 0.0)
-				farSince = context.now;
-			if (context.now - farSince >= tuning.cowerReleaseTime)
-			{
-				cowering = false;
-				hasPlace = false;
-				plannedAt = -1.0e9;
-
-				// Its nerve is back (the fear faded while it was down): there is nothing to run from, and no reason to look for a place that a
-				// cornered NPC would not find, which would put it down again.
-				if (mind.Morale() != NpcMorale::Broken)
-					return;
-			}
-		}
-		else
-		{
-			farSince = -1.0;
-		}
-
-		if (cowering)
-		{
-			intent.crouch = true;
-			intent.glanceAllowed = false;
-			intent.hasGaze = threat != nullptr;
-			intent.gazePoint = from;
-			mode = "cower";
-			return;
-		}
-	}
-
 	if (tuning.panics)
 	{
 		RunFromDanger(context, threat, from);
@@ -148,22 +118,15 @@ void FleeSkill::Update(NpcContext& context)
 	if ((hasPlace == false && context.now - plannedAt > 1.0) || lost)
 		hasPlace = Plan(context, from);
 
-	// Nowhere to run: a panicked civilian cowers, a gunman with the hostile about gives up, with nobody about it keeps its head down.
+	// Nowhere to run: a gunman with the hostile about gives up, with nobody about it keeps its head down.
 	if (hasPlace == false)
 	{
 		intent.crouch = true;
 		intent.glanceAllowed = false;
 		mode = "cower";
 
-		if (tuning.panics)
-		{
-			cowering = true;
-			farSince = -1.0;
-		}
-		else if (context.now - mind.LastHostileTime() <= tuning.spareAfter)
-		{
+		if (context.now - mind.LastHostileTime() <= tuning.spareAfter)
 			mind.SetSurrendered(true);
-		}
 		return;
 	}
 
@@ -198,16 +161,33 @@ void FleeSkill::Update(NpcContext& context)
 	}
 }
 
-// A civilian's flight (14.1, 25.15): the way the flee field of its Panic situation says (one field for the whole crowd, down to a target
-// calculated far from the danger and out of its sight, never past it), then crouched out of sight where it arrives, down where there is no way
-// out or where it cannot get on, beyond the reach of the field (far from it all) crouched where it stands, and, with no field yet, straight
-// away from the danger. With no danger known (it caught the panic of the others) it runs the way they run.
+// Where a standing civilian goes when the danger is on it (in its sight, or near): straight away from it for a few seconds. False when there is no
+// ground to go to.
+bool FleeSkill::BreakOut(NpcContext& context, const vec3& from)
+{
+	const NpcPanicTuning& panic = NpcSituationTuning::Get().panic;
+
+	vec3 ground;
+	if (PostQuery::GroundAway(context.npc.Position, from, panic.breakOutStep, ground) == false) return false;
+
+	breakOutTo = ground;
+	breakOutUntil = context.now + panic.breakOutTime;
+	return true;
+}
+
+// A civilian's flight (14.1, 25.22): a crowd in a panic. It runs the way the flee field of its Panic situation says (one field for the whole crowd:
+// away from the danger, out of its sight, never past it), slows to a jog over the last part when the shooter cannot see it, and glances back now and
+// then. It stands where the field ends, facing the danger: "rest" far away, "hiding" where it could not get away. It never crouches. When the
+// shooter comes into its sight or close, or it cannot get on, it runs on straight away from it for a few seconds and takes the field again. With no
+// field yet it runs straight away from the danger; with no danger known (it caught the panic of the others) it runs the way they run.
 void FleeSkill::RunFromDanger(NpcContext& context, const NpcRecord* threat, const vec3& from)
 {
 	const NpcMoraleTuning& tuning = context.profile.morale;
+	const NpcPursuitTuning& pursuit = context.profile.pursuit;
 	const NpcPanicTuning& panic = NpcSituationTuning::Get().panic;
 	NpcBase& npc = context.npc;
 	BodyIntent& intent = context.intent;
+	const double now = context.now;
 
 	NpcOrder shared;
 	std::string sharedSubject;
@@ -217,48 +197,61 @@ void FleeSkill::RunFromDanger(NpcContext& context, const NpcRecord* threat, cons
 	intent.weapon = NpcWeaponState::Held;
 	intent.glanceAllowed = false;
 
-	if (state == FleeStep::State::Cornered)
-	{
-		cowering = true;
-		farSince = -1.0;
-		intent.crouch = true;
-		mode = "cower";
-		return;
-	}
+	const bool sees = threat != nullptr && context.mind.Sees(threat->subject);
 
-	if (state == FleeStep::State::Arrived || state == FleeStep::State::Outside)
+	// Running on, straight away from it (steered: it never takes a way round that could lead past it).
+	if (now < breakOutUntil && Flat(npc.Position, breakOutTo) > 0.8f)
 	{
-		stuckAt = -1.0;
-		intent.crouch = true;
+		intent.steer = true;
+		intent.steerDirection = glm::normalize(MathHelper::XZ(breakOutTo - npc.Position));
+		intent.gait = NpcGait::Run;
+		intent.speed = tuning.fleeSpeed;
 		intent.hasGaze = threat != nullptr;
 		intent.gazePoint = from;
-		mode = "hide";
+		mode = "break out";
+		return;
+	}
+	breakOutUntil = -1.0;
+
+	// Where the field ends it stands, facing the danger, out of sight if it can be: it moves only when the danger comes (in view, or near).
+	if (state == FleeStep::State::Arrived || state == FleeStep::State::Trapped || state == FleeStep::State::Outside)
+	{
+		stuckAt = -1.0;
+
+		if (threat != nullptr && (sees || Flat(npc.Position, from) < panic.nearRadius) && BreakOut(context, from))
+			return;
+
+		intent.hasGaze = threat != nullptr;
+		intent.gazePoint = from;
+		if (threat != nullptr)
+			intent.FacePosition(from);
+		mode = state == FleeStep::State::Trapped ? "hiding" : "rest";
 		return;
 	}
 
 	vec3 way = vec3(0.0f);
+	bool jog = false;
 
 	if (state == FleeStep::State::Flow)
 	{
 		way = shared.flee.direction;
 
-		// Not getting anywhere (a crowd in a doorway, a prop in the way): it hides where it stands.
+		// Not getting anywhere (a crowd in a doorway, a prop in the way): it runs straight away from the danger for a moment.
 		if (stuckAt < 0.0 || Flat(npc.Position, stuckFrom) > panic.stuckSpeed * panic.stuckTime)
 		{
-			stuckAt = context.now;
+			stuckAt = now;
 			stuckFrom = npc.Position;
 		}
-		else if (context.now - stuckAt >= panic.stuckTime)
+		else if (now - stuckAt >= panic.stuckTime)
 		{
 			stuckAt = -1.0;
-			cowering = true;
-			farSince = -1.0;
-			intent.crouch = true;
-			mode = "cower";
-			return;
+			if (threat != nullptr && BreakOut(context, from))
+				return;
 		}
 
-		mode = "run";
+		// The last part of the way, out of the shooter's sight, is a jog.
+		jog = sees == false && shared.flee.exposed == false && shared.flee.away > 0.75f * shared.flee.far;
+		mode = jog ? "jog" : "run";
 	}
 	else if (threat != nullptr && Flat(npc.Position, from) < panic.maxRadius)
 	{
@@ -266,7 +259,7 @@ void FleeSkill::RunFromDanger(NpcContext& context, const NpcRecord* threat, cons
 		way = MathHelper::XZ(npc.Position - from);
 		mode = "run away";
 	}
-	else if (threat == nullptr && context.mind.HerdDirection(context.now, way))
+	else if (threat == nullptr && context.mind.HerdDirection(now, way))
 	{
 		// It knows of nothing to run from, only that the others run: it runs with them.
 		stuckAt = -1.0;
@@ -276,17 +269,26 @@ void FleeSkill::RunFromDanger(NpcContext& context, const NpcRecord* threat, cons
 	if (glm::length(way) < 0.01f)
 	{
 		stuckAt = -1.0;
-		intent.crouch = true;
-		mode = "hide";
+		intent.hasGaze = threat != nullptr;
+		intent.gazePoint = from;
+		mode = "rest";
 		return;
 	}
 
 	intent.steer = true;
 	intent.steerDirection = glm::normalize(way);
 	intent.gait = NpcGait::Run;
-	intent.speed = tuning.fleeSpeed;
+	intent.speed = jog ? pursuit.searchSpeed : tuning.fleeSpeed;
+
+	// Now and then it looks back at the danger over its shoulder (the head only), else ahead.
+	if (threat != nullptr && now >= nextGlanceAt)
+	{
+		glanceUntil = now + pursuit.glanceTime;
+		nextGlanceAt = now + Random(pursuit.glanceInterval[0], pursuit.glanceInterval[1]);
+	}
+
 	intent.hasGaze = true;
-	intent.gazePoint = npc.Position + intent.steerDirection * 6.0f;
+	intent.gazePoint = threat != nullptr && now < glanceUntil ? from : npc.Position + intent.steerDirection * 6.0f;
 }
 
 float SurrenderSkill::Want(const NpcContext& context) const

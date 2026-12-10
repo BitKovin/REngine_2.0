@@ -8,9 +8,9 @@
 // far from it. With no such place, or a hostile close by that aims at it, it surrenders instead (SurrenderSkill). The fear
 // falling to the rally level steadies it again and the fight is its business once more.
 //
-// A panic (14.1) is the same flight: a civilian runs from the danger it knows of (a hostile, a body, a scream, a shot), to the place
-// the Panic situation gave it (so the ones that run from the same danger do not all run to one place), and when there is nowhere
-// to go it cowers: down on one knee until the danger has been far away for a while.
+// A panic (14.1, 25.22) is a crowd's flight: a civilian runs from the danger it knows of (a hostile, a body, a shot) the way the Panic situation's
+// flee field says (away, out of its sight, never past it), and stands where the field ends. It never crouches; the shooter in its sight, or near,
+// sends it on again.
 class FleeSkill : public NpcSkill
 {
 public:
@@ -20,7 +20,7 @@ public:
 	float Want(const NpcContext& context) const override;
 	void Start(NpcContext& context) override;
 	void Update(NpcContext& context) override;
-	void Stop(NpcContext& context) override { ring.Reset(); hasPlace = false; cowering = false; stuckAt = -1.0; }
+	void Stop(NpcContext& context) override { ring.Reset(); hasPlace = false; stuckAt = -1.0; breakOutUntil = -1.0; }
 
 	json Serialize(double now) const override { return ring.Serialize(now); }
 	void Deserialize(const json& data, double now) override { ring.Deserialize(data, now); }
@@ -30,8 +30,6 @@ private:
 
 	bool hasPlace = false;
 	bool atBell = false;
-	bool cowering = false;
-	double farSince = -1.0;
 	vec3 place = vec3();
 	vec3 bell = vec3();
 	double plannedAt = -1.0e9;
@@ -41,8 +39,15 @@ private:
 	double stuckAt = -1.0;
 	vec3 stuckFrom = vec3();
 
+	// A civilian that is found, or cannot get on, runs straight away for a moment (14.1); and looks back at the danger now and then
+	vec3 breakOutTo = vec3();
+	double breakOutUntil = -1.0;
+	double nextGlanceAt = 0.0;
+	double glanceUntil = -1.0;
+
 	bool Plan(NpcContext& context, const vec3& threat);
 	void RunFromDanger(NpcContext& context, const NpcRecord* threat, const vec3& from);
+	bool BreakOut(NpcContext& context, const vec3& from);
 };
 
 // Hands up, weapon down (17.10): the NPC stands where it is, out of the fight, until the hostile has left it alone for long

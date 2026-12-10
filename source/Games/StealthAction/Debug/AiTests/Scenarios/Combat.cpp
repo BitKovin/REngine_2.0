@@ -13,6 +13,7 @@
 
 #include "../../../Entities/Npc/AlarmPoint.h"
 #include "../../../Entities/Npc/Brain/SkillFight.h"
+#include "../../../Entities/Npc/Spatial/PostQuery.h"
 #include "../../../Entities/Player/Player.hpp"
 #include "../../../Entities/Player/Weapons/Projectiles/ThrownProjectileBase.h"
 #include "../../../UI/Player/UiNpcAwareness.h"
@@ -535,12 +536,129 @@ namespace AiTest
 			Fairness(ctx, pack, watch, "reload");
 		}
 
+		// The guard of a scenario that does not look at crouches does not hold any (the profile is put back when the scenario ends).
+		struct NoDucks
+		{
+			NpcFightTuning& fight;
+			std::array<float, 2> saved;
+
+			explicit NoDucks(const Npc& guard) : fight(const_cast<NpcFightTuning&>(guard.GetProfile().fight)), saved(fight.duckTime) { fight.duckTime = { 0.0f, 0.0f }; }
+			~NoDucks() { fight.duckTime = saved; }
+		};
+
+		// A gunman behind low cover crouches between bursts and when it loses its target, and every crouch is held for the data's duckTime
+		// (17.7): it is not a flicker. A crouch may end early only for a hit, a dodge, a shove, a new post, or a reload. No shot comes out of one.
+		void DuckHolds(Ctx& ctx)
+		{
+			Pack pack;
+			pack.floor = Kit::CleanRoom(ctx);
+			const glm::vec3 playerEye = pack.floor + glm::vec3(0.0f, 1.6f, 0.0f);
+
+			// A post with low cover from the player's eye, in his view when it stands.
+			glm::vec3 post;
+			bool found = false;
+			for (float distance : { 9.0f, 7.0f, 11.0f, 13.0f, 6.0f })
+			{
+				for (float yaw = 0.0f; yaw < 360.0f && found == false; yaw += 10.0f)
+				{
+					glm::vec3 spot;
+					if (ctx.world.FindClearSpot(pack.floor, distance, yaw, 10.0f, spot, 1.0f) == false) continue;
+					const glm::vec3 floor = FloorOf(spot);
+					if (PostQuery::HasLowCover(floor, playerEye)) { post = floor; found = true; }
+				}
+				if (found) break;
+			}
+			if (found == false)
+				ctx.Abort("no post with low cover from the player's start");
+
+			Place(ctx, pack, { post });
+			ctx.Wait(3.0f);
+
+			Npc& guard = *pack.guards[0];
+			const NpcFightTuning& fight = guard.GetProfile().fight;
+			const NpcFightStats* stats = guard.GetFightStats();
+
+			Watch watch;
+			Appear(ctx, pack);
+
+			struct Episode { double since = -1.0; int shots = 0; int ends = 0; bool ended = false; };
+			Episode episode;
+			int episodes = 0, completed = 0, early = 0, shortHolds = 0, shotsInDucks = 0;
+			double shortest = 1.0e9, longest = 0.0;
+			int lastEnds = 0, lastRepositions = 0, lastShoves = 0, lastDodges = 0, lastBackOffs = 0;
+			glm::vec3 episodePost{};
+
+			const int steps = static_cast<int>(120.0f / StepSeconds);
+			for (int i = 0; i < steps; ++i)
+			{
+				ctx.Step();
+				watch.Observe(ctx, pack);
+
+				const double now = ctx.Now();
+				const bool crouched = guard.CanAct() && guard.CrouchRequested() && std::string(guard.CurrentSkillId()) == "fight";
+				const int ends = stats->repositions + stats->shoves + stats->dodges + stats->backOffs + (stats->reloading ? 1000 : 0);
+
+				NpcOrder order;
+				std::string subject;
+				const bool ordered = NpcDirector::FindOrder(guard.Id, SituationKind::Combat, order, subject);
+				const glm::vec3 where = ordered ? order.destination : glm::vec3();
+
+				if (crouched && episode.since < 0.0)
+				{
+					episode = Episode();
+					episode.since = now;
+					episode.shots = stats->shots;
+					lastEnds = ends;
+					episodePost = where;
+					++episodes;
+				}
+
+				if (episode.since >= 0.0)
+				{
+					// Something that moves the body in the middle of it is a reason to end early.
+					const bool reason = ends != lastEnds || ordered == false || order.cover == false || Kit::Flat(where, episodePost) > 0.5f;
+					if (stats->ducked && stats->shots != episode.shots) shotsInDucks += stats->shots - episode.shots;
+					episode.shots = stats->shots;
+
+					if (reason && crouched == false)
+					{
+						++early;
+						episode.since = -1.0;
+					}
+					else if (crouched == false)
+					{
+						const double held = now - episode.since;
+						++completed;
+						shortest = std::min(shortest, held);
+						longest = std::max(longest, held);
+						if (held < fight.duckTime[0] - 0.15) ++shortHolds;
+						episode.since = -1.0;
+					}
+				}
+			}
+
+			ctx.Metric("duck_episodes", episodes);
+			ctx.Metric("duck_completed", completed);
+			ctx.Metric("duck_shortest_s", completed > 0 ? shortest : -1.0);
+			ctx.Metric("duck_longest_s", completed > 0 ? longest : -1.0);
+			ctx.Metric("duck_early_ends", early);
+
+			ctx.Check(completed >= 2, "the gunman crouches behind its cover and stands up again (%d crouches seen through, %d ended early by a reason)", completed, early);
+			ctx.Check(shortHolds == 0, "every crouch lasts at least %.1f s (shortest %.2f s of %d, longest %.2f s)", fight.duckTime[0], shortest, completed, longest);
+			ctx.Check(shotsInDucks == 0, "no shot is fired from a crouch (%d)", shotsInDucks);
+			ctx.Check(stats->shots >= 4, "it shoots between the crouches (%d shots)", stats->shots);
+			Fairness(ctx, pack, watch, "duck");
+		}
+
 		// A running player is harder to hit than a standing one (§22 case 8: "while sprinting their hit chance is 0.45").
 		void HitChance(Ctx& ctx)
 		{
 			Pack pack = Surround(ctx, 1, { 12.0f, 10.0f });
 			Npc& guard = *pack.guards[0];
 			const NpcFightStats* stats = guard.GetFightStats();
+
+			// This is about hit chances, not crouches: the guard's 3 to 5 s holds behind its cover (17.7) leave too few rolls against a runner.
+			NoDucks noDucks(guard);
 
 			// He runs towards the guard and back, so that while he runs at it he faces it (a shooter he does not face never aims to hit).
 			glm::vec3 side;
@@ -3917,6 +4035,7 @@ namespace AiTest
 			{ "combat_token_holders", TokenHolders },
 			{ "combat_offscreen", Offscreen },
 			{ "combat_reload", Reload },
+			{ "combat_duck_holds", DuckHolds },
 			{ "combat_hit_chance", HitChance },
 			{ "combat_close_in", CloseIn },
 			{ "combat_target_hides", TargetHides },

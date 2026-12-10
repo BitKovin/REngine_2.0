@@ -72,6 +72,8 @@ void FightSkill::Stop(NpcContext& context)
 	stats.backingOff = false;
 	stats.sprinting = false;
 	checkArrivedAt = -1.0;
+	duckUntil = 0.0;
+	crouching = false;
 	mode = "idle";
 }
 
@@ -304,6 +306,16 @@ bool FightSkill::Shoot(NpcContext& context, const NpcOrder& order, const std::st
 	return true;
 }
 
+// A crouch behind cover begins: it is held for a random time of `fight.duckTime`, and the next burst waits for it (17.7).
+void FightSkill::StartDuck(const NpcContext& context)
+{
+	const NpcFightTuning& fight = context.profile.fight;
+
+	duckUntil = context.now + Random(fight.duckTime[0], fight.duckTime[1]);
+	burstPauseUntil = std::max(burstPauseUntil, duckUntil);
+	burstLeft = 0;
+}
+
 // One bullet: the gun fires it and the shot is heard (the sound is queued for the main thread, where sounds are emitted).
 void FightSkill::Fire(NpcContext& context, const vec3& aimPoint, bool hit)
 {
@@ -516,10 +528,15 @@ void FightSkill::Update(NpcContext& context)
 		lastSeenAt = now;
 	}
 
+	// What the last frame did: only a change from standing to crouched starts a hold, and anything that takes the body (below) ends it.
+	const bool wasCrouching = crouching;
+	crouching = false;
+
 	// A hit is a reason to move (17.7): the situation picks another post.
 	if (mind.LastHurtTime() > lastHurtHandled)
 	{
 		lastHurtHandled = mind.LastHurtTime();
+		duckUntil = 0.0;
 		++stats.repositions;
 
 		if (ordered)
@@ -530,6 +547,7 @@ void FightSkill::Update(NpcContext& context)
 	if (dodge.Update(context, subject, sees))
 	{
 		stats.dodges = dodge.Count();
+		duckUntil = 0.0;
 		return;
 	}
 
@@ -558,11 +576,10 @@ void FightSkill::Update(NpcContext& context)
 		if (GiveGround(context, subject, believed, distance, wasBackingOff))
 		{
 			stats.ducked = false;
+			duckUntil = 0.0;
 			return;
 		}
 	}
-
-	stats.ducked = order.cover && burstLeft <= 0 && now < burstPauseUntil && gun.Reloading() == false;
 
 	// Where to stand: the post the situation gave, else toward the place the target is believed to be.
 	vec3 destination = believed;
@@ -597,6 +614,22 @@ void FightSkill::Update(NpcContext& context)
 
 	const float toDestination = Flat(npc.Position, destination);
 	const bool atPost = hasDestination == false || toDestination <= accept + 0.3f;
+
+	// The duck (17.7): a crouch is held for `fight.duckTime` whatever the target does, so it reads as taking cover and not as a flicker. It starts at a
+	// duck between bursts or at the post with the target out of view, and ends early only with a reason that moves the body (a hit, a dodge, a shove,
+	// a post that is gone or must be walked to, a reload). No shot comes from it: the pause between bursts is held to its end.
+	const bool holding = duckUntil > now;
+	if (holding && (order.cover == false || atPost == false || gun.Reloading()))
+		duckUntil = 0.0;
+
+	if (duckUntil <= now && wasCrouching == false && order.cover && atPost && gun.Reloading() == false && burstLeft <= 0 && now < burstPauseUntil)
+		StartDuck(context);
+
+	// The hold is over: the aim-up tell of coming up from cover plays again.
+	if (holding && duckUntil <= now)
+		aimStartedAt = -1.0;
+
+	stats.ducked = now < duckUntil;
 
 	if (atPost == false)
 	{
@@ -667,8 +700,16 @@ void FightSkill::Update(NpcContext& context)
 		else if (atPost && order.cover)
 		{
 			intent.crouch = true;
+
+			if (wasCrouching == false && duckUntil <= now)
+			{
+				StartDuck(context);
+				stats.ducked = true;
+			}
 		}
 	}
+
+	crouching = intent.crouch;
 
 	// The checker has its line to a target in view, or has looked at the place and found it empty: it tells the situation.
 	if (checking && checkReported == false)

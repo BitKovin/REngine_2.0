@@ -1018,11 +1018,12 @@ namespace AiTest
 
 		// ── A civilian with nowhere to run ──────────────────────────────────────────────────────────────────────────
 
-		// Cornered: it stays down while the danger is near, and gets up when it has been away for the release time.
-		void CowerCornered(Ctx& ctx)
+		// Trapped (14.1, 25.22): the only way on passes the shooter, so it goes to the deepest point it can reach, and stands there (it never crouches), out of
+		// the way. The shooter in its sight sends it on as far as the ground goes (it may find a way round that the field did not have), then it stands: it
+		// ends where the field cannot take it lower, not moving.
+		void CorneredStandsDeepest(Ctx& ctx)
 		{
 			const glm::vec3 floor = Room(ctx);
-			const NpcMoraleTuning& morale = NpcProfile::Get("civilian").morale;
 
 			Corner corner;
 			int tried = 0;
@@ -1040,20 +1041,40 @@ namespace AiTest
 			Aim(ctx, corner.threat, corner.civilian);
 			Strike(ctx);
 
-			const bool cowers = ctx.WaitUntil([&] { return civilian.CurrentSkillDescription(Time::GameTime) == "cower"; }, 6.0f);
-			ctx.Check(cowers, "it has nowhere to run and cowers (skill %s: %s)", Skill(civilian).c_str(), civilian.CurrentSkillDescription(Time::GameTime).c_str());
+			const double at = ctx.Now();
+			float closest = 1.0e9f;
+			bool crouched = false;
+			glm::vec3 settled = civilian.Position;
+			double settledAt = ctx.Now();
+			float moved = 0.0f;
+			while (ctx.Now() - at < 12.0)
+			{
+				ctx.Step();
+				closest = std::min(closest, Flat(civilian.Position, corner.threat));
+				crouched |= civilian.CrouchRequested();
+
+				if (Flat(civilian.Position, settled) > 0.5f)
+				{
+					settled = civilian.Position;
+					settledAt = ctx.Now();
+				}
+			}
+			moved = static_cast<float>(ctx.Now() - settledAt);
+
+			const std::string doing = civilian.CurrentSkillDescription(Time::GameTime);
 			ctx.Check(civilian.GetMind().Morale() == NpcMorale::Broken, "its nerve is broken (fear %.2f)", civilian.GetMind().fear);
+			ctx.Check(closest >= Flat(corner.civilian, corner.threat) - 0.8f, "it does not run past him (%.1f m at the nearest, from %.1f m)", closest, Flat(corner.civilian, corner.threat));
+			ctx.Check(doing == "hiding" || doing == "rest", "it stands where the way ends (%s)", doing.c_str());
+			ctx.Check(moved >= 5.0f, "and keeps still (it has not moved for %.1f s)", moved);
+			ctx.Check(crouched == false, "and it never crouches");
 
-			const glm::vec3 where = civilian.Position;
-			ctx.Check(ctx.HoldsFor([&] { return Flat(civilian.Position, where) < 1.0f && civilian.CurrentSkillDescription(Time::GameTime) == "cower"; }, 6.0f), "and stays down while the danger stands there");
-
-			// The danger goes away unseen: it stays down for the release time at the least, and gets up once what it knows of the danger has
-			// run out (it knows only where the danger was last seen, a few metres off: it does not know that it has gone).
-			ctx.puppet.Park(corner.threat + Kit::FarAway);
-			const double gone = ctx.Now();
-			const bool up = ctx.WaitUntil([&] { return civilian.CurrentSkillDescription(Time::GameTime) != "cower"; }, 40.0f);
-			ctx.Metric("seconds_to_get_up", ctx.Now() - gone);
-			ctx.Check(up && ctx.Now() - gone >= morale.cowerReleaseTime, "it gets up (%.1f s after it was gone, never before the %.1f s of the data)", ctx.Now() - gone, morale.cowerReleaseTime);
+			// Where it ends is the deepest point: the field of this danger has nothing lower for it to go to.
+			FleeField field;
+			field.Begin(corner.threat, NpcSituationTuning::Get().panic);
+			for (int frame = 0; frame < 2000 && (field.Busy() || field.Ready() == false); ++frame)
+				field.Advance();
+			const FleeStep step = field.Step(civilian.Position);
+			ctx.Check(step.state == FleeStep::State::Trapped || step.state == FleeStep::State::Arrived, "it stands where the field cannot take it lower (state %d, %.1f m of walking from him)", static_cast<int>(step.state), step.away);
 		}
 
 		// ── Calming down (14.2) ──────────────────────────────────────────────────────────────────────────────────────
@@ -1233,7 +1254,7 @@ namespace AiTest
 			{ "civilians_guard_recognised_at_range", GuardRecognisedAtRange },
 			{ "civilians_witness_icon_and_told_crime", WitnessIconAndToldCrime },
 			{ "civilians_witness_silenced", WitnessSilencedLeavesTheWatchIgnorant },
-			{ "civilians_cower_cornered", CowerCornered },
+			{ "civilians_cornered_stands_deepest", CorneredStandsDeepest },
 			{ "civilians_calm_timer_avoids_the_area", CalmTimerAvoidsTheArea },
 			{ "civilians_safe_room_of_the_zone", SafeRoomOfTheZone },
 			{ "civilians_safe_room_of_another_zone", SafeRoomOfAnotherZoneIsNoRoom },
