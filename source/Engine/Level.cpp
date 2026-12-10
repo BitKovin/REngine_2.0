@@ -52,6 +52,8 @@
 #include <IDrawMesh.h>
 
 #include <FogManager.h>
+#include "Entities/Editor/LogicGraph.h"
+#include "LevelObjectFactory.h"
 
 Level* Level::Current = nullptr;
 
@@ -225,6 +227,21 @@ Level* Level::OpenLevel(string filePath)
 		MapData mapData = MapParser::ParseMap(filePath);
 
 		mapData.LoadToLevel();
+	}
+
+	// the level graph (like Unreal's Level Blueprint): the node editor keeps one graph per level in scripts/levels/<map>.rgraph.json and writes
+	// the script it compiles to beside it; it runs without a placed logic_graph entity
+	{
+		const std::string levelGraph = "GameData/scripts/levels/" + Current->mapName + ".g.rscript";
+		if (!FileSystemEngine::ReadFile(levelGraph).empty())
+		{
+			if (auto* lg = dynamic_cast<LogicGraph*>(LevelObjectFactory::instance().create("logic_graph")))
+			{
+				lg->scriptPath = levelGraph;
+				lg->Id = "__level_graph";
+				Current->AddEntity(lg);
+			}
+		}
 	}
 
 	LoadingScreenSystem::Update(0.5f);
