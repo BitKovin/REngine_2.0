@@ -1,7 +1,5 @@
 #include "ScriptHost.h"
 
-#ifdef ENGINE_HAS_RSCRIPT
-
 #include <deque>
 #include <cstdio>
 
@@ -131,7 +129,11 @@ bool SubscribeThunk(void (*fn)(), rscript::NativeCall& call, const rscript::Slot
     if (!fi) { call.Fail("the event handler is not a script function"); return false; }
     const std::string id = inst->FunctionId(h);   // "Name(Entity<Door>,float)->void"
     const size_t open = id.find('(');
-    const bool selfFirst = open != std::string::npos && id.compare(open + 1, 6, "Entity") == 0;
+    // The source entity comes first when the handler declares it: a typed handle ("Entity<Door>"), or a plain "Entity" with room for it
+    // (one more parameter than the payload has). A plain "Entity" that fills a payload slot is the payload: Trigger.OnEntered(Entity who).
+    const bool entityFirst = open != std::string::npos && id.compare(open + 1, 6, "Entity") == 0;
+    const bool typedFirst = entityFirst && id.size() > open + 7 && id[open + 7] == '<';
+    const bool selfFirst = entityFirst && (typedFirst || fi->declParams.size() > b->ev->params.size());
     const bool coroutine = fi->IsCoroutine();
     const unsigned long long selfRaw = args[0].U();
     std::vector<std::string> types;
@@ -340,6 +342,7 @@ std::unique_ptr<rscript::Instance> ScriptHost::Instantiate(std::shared_ptr<const
 namespace {
 Event<void(float)> g_selfTestHit;
 Event<void(glm::vec3, const std::string&)> g_selfTestMove;   // the event of the test-only class below
+Event<void(Entity*)> g_selfTestEnter;                        // an entity payload, like Trigger.OnEntered(who)
 struct SelfTestClass {   // registered for the duration of the self-test only: the real API (and its dump) never contains it
     SelfTestClass() {
         ClassInfo& c = Registry::Get().Class("SelfTestDoor");
@@ -369,6 +372,15 @@ struct SelfTestClass {   // registered for the duration of the self-test only: t
         };
         m.cancel = [](void*, int id) { return g_selfTestMove.Cancel(id); };
         c.events.push_back(std::move(m));
+        EventInfo n;   // payload with one entity
+        n.name = "OnEnter";
+        n.params.push_back({"who", "Entity", ""});
+        n.subscribe = [](void*, std::function<void(const uint64_t*)> fn, bool once) {
+            auto h = [fn](Entity* who) { const uint64_t v[2] = {ScriptHost::HandleOf(who), 0}; fn(v); };
+            return once ? g_selfTestEnter.SubscribeOnce(h) : g_selfTestEnter.Subscribe(h);
+        };
+        n.cancel = [](void*, int id) { return g_selfTestEnter.Cancel(id); };
+        c.events.push_back(std::move(n));
     }
     ~SelfTestClass() { Registry::Get().RemoveClass("SelfTestDoor"); }
 };
@@ -461,6 +473,19 @@ std::string ScriptHost::SelfTest() {
     g_selfTestMove(glm::vec3(3.5f, 0, 0), "hello");
     if (inst4->GetGlobal<float>("mx").Get() != 3.5f || inst4->GetGlobal<int32_t>("slen").Get() != 5) return "vec3 / string event payload did not arrive";
     ReleaseSubscriptions(inst4.get());
+    {   // an entity payload that a plain `Entity` handler takes as its own parameter (the node editor's "On Entered" does): it is who entered, not the source
+        std::unique_ptr<Entity> who(new Entity());
+        auto m5 = host.Compile(
+            "void OnEnter(Entity who) { who.Teleport(vec3(7.0, 8.0, 9.0)); }\n"
+            "void Setup(Entity<SelfTestDoor> d) { d.OnEnter.Subscribe(OnEnter); }", &err);
+        if (!m5) return "entity payload script: compile failed: " + err;
+        auto inst5 = host.Instantiate(m5, e.get(), "selftest-entity-payload");
+        if (!inst5 || !inst5->Call("Setup", rscript::ScriptValue::Handle(HandleOf(e.get()))).Ok()) return "entity payload script: Setup failed";
+        g_selfTestEnter(who.get());
+        if (who->Position.x != 7.0f || who->Position.y != 8.0f) return "an event's entity payload did not reach the handler";
+        if (e->Position.x != 1.0f) return "a plain Entity handler parameter received the source entity instead of the payload";
+        ReleaseSubscriptions(inst5.get());
+    }
     // Wait
     auto m3 = host.Compile(
         "global float waited = 0.0; global int32 done = 0;\n"
@@ -482,5 +507,3 @@ std::string ScriptHost::SelfTest() {
 }
 
 } // namespace rs
-
-#endif
