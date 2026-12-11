@@ -1,0 +1,64 @@
+{
+  "id": "e21e30bc-ed6a-4ee5-b928-290bf7960e1f",
+  "includes": [],
+  "kind": "level",
+  "name": "aitest",
+  "nodes": [
+    {
+      "guid": "n_d6fc28aa",
+      "kind": "event.start",
+      "symbol": "OnStart",
+      "title": "On Start",
+      "x": -69.12,
+      "y": -19.008
+    },
+    {
+      "guid": "n_667c4b57",
+      "kind": "event.entity",
+      "props": {
+        "class": "Door",
+        "event": "OnOpened",
+        "id": "e_9e8f739f",
+        "name": ""
+      },
+      "symbol": "OnOpenedE9e8f739f",
+      "title": "On Opened (#e_9e8f739f)",
+      "x": 28.072,
+      "y": -97.78
+    },
+    {
+      "guid": "n_d96f8791",
+      "kind": "call",
+      "props": {
+        "function": "Door.IsOpen",
+        "pure": "1"
+      },
+      "symbol": "IsOpen",
+      "title": "Is Open",
+      "x": 182.304,
+      "y": 112.32
+    },
+    {
+      "guid": "n_a2a25091",
+      "kind": "entity.ref",
+      "props": {
+        "class": "Door",
+        "id": "e_9e8f739f"
+      },
+      "symbol": "FuncDoor",
+      "title": "func_door",
+      "x": -26.336,
+      "y": 90.976
+    }
+  ],
+  "schema": 1,
+  "variables": [],
+  "wires": [
+    {
+      "from": "n_a2a25091",
+      "fromPin": "Entity",
+      "to": "n_d96f8791",
+      "toPin": "self"
+    }
+  ]
+}

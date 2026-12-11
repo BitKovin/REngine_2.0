@@ -1,0 +1,93 @@
+{
+  "id": "0cfdb9c5-5b9e-4046-9d96-e64a96c7901e",
+  "includes": [],
+  "kind": "level",
+  "name": "aitest",
+  "nodes": [
+    {
+      "guid": "n_f4a1ce2e",
+      "kind": "event.start",
+      "symbol": "OnStart",
+      "title": "On Start",
+      "x": 8.59963392,
+      "y": -6.44972544
+    },
+    {
+      "guid": "n_26b32362",
+      "kind": "event.entity",
+      "props": {
+        "class": "Trigger",
+        "event": "OnEntered",
+        "id": "e_d1d64804",
+        "name": ""
+      },
+      "symbol": "OnEnteredED1d64804",
+      "title": "On Entered (#e_d1d64804)",
+      "x": 30.8694641,
+      "y": -236.218508
+    },
+    {
+      "guid": "n_955039ae",
+      "kind": "call",
+      "props": {
+        "function": "Entity.Teleport"
+      },
+      "symbol": "Teleport",
+      "title": "Teleport",
+      "x": 260.787799,
+      "y": -251.19712
+    },
+    {
+      "guid": "n_e5cc3f08",
+      "kind": "call",
+      "props": {
+        "function": "Entity.GetPosition",
+        "pure": "1"
+      },
+      "symbol": "GetPosition",
+      "title": "Get Position",
+      "x": 54.6899932,
+      "y": -98.1148002
+    },
+    {
+      "guid": "n_e6126f6c",
+      "kind": "entity.ref",
+      "props": {
+        "class": "Entity",
+        "id": "e_fb87d722"
+      },
+      "symbol": "InfoPlayerStart",
+      "title": "info_player_start",
+      "x": -122.212785,
+      "y": -73.7583187
+    }
+  ],
+  "schema": 1,
+  "variables": [],
+  "wires": [
+    {
+      "from": "n_26b32362",
+      "fromPin": "who",
+      "to": "n_955039ae",
+      "toPin": "self"
+    },
+    {
+      "from": "n_26b32362",
+      "fromPin": "Then",
+      "to": "n_955039ae",
+      "toPin": "In"
+    },
+    {
+      "from": "n_e6126f6c",
+      "fromPin": "Entity",
+      "to": "n_e5cc3f08",
+      "toPin": "self"
+    },
+    {
+      "from": "n_e5cc3f08",
+      "fromPin": "Result",
+      "to": "n_955039ae",
+      "toPin": "position"
+    }
+  ]
+}
