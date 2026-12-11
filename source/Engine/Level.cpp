@@ -231,9 +231,21 @@ Level* Level::OpenLevel(string filePath)
 
 	// the level graph (like Unreal's Level Blueprint): the node editor keeps one graph per level in scripts/levels/<map>.rgraph.json and writes
 	// the script it compiles to beside it; it runs without a placed logic_graph entity
+	// (a level that also places a logic_graph on that same script would run it twice, so the placed one wins)
+	Current->AddPendingLevelObjects();
 	{
 		const std::string levelGraph = "GameData/scripts/levels/" + Current->mapName + ".g.rscript";
-		if (!FileSystemEngine::ReadFile(levelGraph).empty())
+		const std::string gameDataPrefix = "GameData/";
+		bool placed = false;
+		for (LevelObject* obj : Current->LevelObjects)
+		{
+			auto* other = dynamic_cast<LogicGraph*>(obj);
+			if (!other) continue;
+			std::string path = other->scriptPath;
+			if (path.rfind(gameDataPrefix, 0) == 0) path = path.substr(gameDataPrefix.size());
+			if (path == levelGraph.substr(gameDataPrefix.size())) { placed = true; break; }
+		}
+		if (!placed && !FileSystemEngine::ReadFile(levelGraph).empty())
 		{
 			if (auto* lg = dynamic_cast<LogicGraph*>(LevelObjectFactory::instance().create("logic_graph")))
 			{
