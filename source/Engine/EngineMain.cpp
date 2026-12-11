@@ -227,7 +227,7 @@ void EngineMain::Init(std::vector<std::string> args)
     FileSystemEngine::AddFileSystem(std::make_shared<ZipVFS>(FileSystem.get()));
 
     LevelObjectFactory::instance().registerDefaults();
-#ifdef ENGINE_HAS_RSCRIPT
+
     // --script-selftest: a script calls registered methods on a real Entity; exits 0 when it works.
     if (Arguments.count("script-selftest"))
     {
@@ -235,9 +235,9 @@ void EngineMain::Init(std::vector<std::string> args)
         std::printf("script selftest: %s\n", r.empty() ? "ok" : r.c_str());
         std::exit(r.empty() ? 0 : 1);
     }
-#endif
 
-#if defined(ENGINE_HAS_RSCRIPT) && !defined(DISTRIBUTION)
+
+#if !defined(DISTRIBUTION)
     {   // The node editor reads GameData/script_api.json (the registered script API): written here when it is missing or outdated.
         // A distribution build never does this: it ships no editor tooling and its game folder is read-only.
         const std::string api = rs::Registry::Get().DumpApiJson();

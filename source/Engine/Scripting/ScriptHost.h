@@ -3,7 +3,6 @@
 // No rscript type appears in Entity.h; only this file and ScriptHost.cpp include rscript.h.
 #pragma once
 
-#ifdef ENGINE_HAS_RSCRIPT
 
 #include <map>
 #include <memory>
@@ -50,5 +49,3 @@ private:
 };
 
 } // namespace rs
-
-#endif

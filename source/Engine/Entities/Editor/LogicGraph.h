@@ -9,10 +9,10 @@
 #include "../../Entity.h"
 #include "../../Scripting/ScriptHost.h"
 
-#ifdef ENGINE_HAS_RSCRIPT
+
 #include <rscript.h>
 #include "../../FileSystem/FileSystem.h"
-#endif
+
 
 class LogicGraph : public Entity
 {
@@ -41,7 +41,7 @@ public:
 			if (kv.first.rfind("var_", 0) == 0) variables[kv.first.substr(4)] = kv.second;
 	}
 
-#ifdef ENGINE_HAS_RSCRIPT
+
 	std::unique_ptr<rscript::Instance> instance;
 
 	void Start()
@@ -195,5 +195,5 @@ private:
 		std::string err;
 		if (!instance->SetGlobalValue(name, v, &err)) std::fprintf(stderr, "logic_graph: variable '%s': %s\n", name.c_str(), err.c_str());
 	}
-#endif
+
 };
