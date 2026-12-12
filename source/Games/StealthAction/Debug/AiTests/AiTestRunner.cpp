@@ -1,4 +1,5 @@
 #include "AiTest.h"
+#include "AiTestShots.h"
 
 #ifndef DISTRIBUTION
 
@@ -8,6 +9,7 @@
 #include <Logger.hpp>
 #include <Time.hpp>
 #include <FileSystem/FileSystem.h>
+#include <Entities/Editor/LogicGraph.h>
 #include <Helpers/StringHelper.h>
 #include <Helpers/JsonHelper.hpp>
 
@@ -108,7 +110,15 @@ namespace AiTest
 
 		// SimulatingGameTicks stays off: the player (and so its observation target) does not update while it is on.
 		engine->RunGameStep();
+
+		// Debug tool (-ai_shots): a picture of the running scenario. The camera is aimed here, after the game step (the player points
+		// it during the step) and before the finish frame builds the view from it. See AiTestShots.h.
+		const bool shot = Shots::AimCamera(*this);
+
 		engine->RunFinishFrame();
+
+		if (shot)
+			Shots::Take(*this);
 
 		// The perception system updates a quarter of its observers per frame, chosen by the frame counter.
 		++engine->frame;
@@ -515,9 +525,31 @@ namespace AiTest
 			SDL_PushEvent(&quit);
 		}
 
+		// The map's level scripts (placed logic_graph entities and the automatic level graph) do not run in a test: a scenario sets up its own world,
+		// and a script left in the test map (a trigger that teleports whoever enters it) would move its NPCs. Destroying one releases its event
+		// subscriptions.
+		void StopLevelScripts()
+		{
+			if (Level::Current == nullptr) return;
+
+			std::vector<LogicGraph*> graphs;
+			for (LevelObject* object : Level::Current->LevelObjects)
+			{
+				if (LogicGraph* graph = dynamic_cast<LogicGraph*>(object))
+					graphs.push_back(graph);
+			}
+			for (LogicGraph* graph : graphs)
+				graph->Destroy();
+
+			if (graphs.empty() == false)
+				Logger::Log("ai_test: stopped %d level script(s)", static_cast<int>(graphs.size()));
+		}
+
 		void RunCurrent()
 		{
 			const QueueItem& item = g_queue[g_index];
+
+			StopLevelScripts();
 
 			Result result;
 			result.name = item.scenario.name;

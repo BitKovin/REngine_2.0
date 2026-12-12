@@ -60,6 +60,7 @@ namespace AiTest
 		bool perceives = false;   // the player is in its observer's sight results this step
 		bool hears = false;       // a sound the player made reached its observer this step
 		std::string skill;        // the running skill ("" when none)
+		std::string mode;         // what that skill says it is doing (its debug text, commas made semicolons)
 		int alert = -1;           // NpcAlert as a number
 	};
 

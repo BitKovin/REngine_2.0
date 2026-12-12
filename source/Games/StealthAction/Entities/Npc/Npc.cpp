@@ -978,8 +978,8 @@ void Npc::UpdateObservationTarget()
 		if (profile->vip)
 			observationTarget->tags.insert("vip");
 
-		// Panic is seen: the others who look at it catch it, and run the way it runs (14.1).
-		if (panicking)
+		// Panic is seen while it runs: the others who look at it catch it and run the way it runs; one that stands still or hides spreads nothing (14.1).
+		if (panicking && flatSpeed > 1.0f)
 			observationTarget->tags.insert("panicking");
 		return;
 	}

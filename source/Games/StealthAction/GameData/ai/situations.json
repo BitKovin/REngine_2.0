@@ -152,12 +152,14 @@
     "fleeWeight": 2.0,
     "exposedPenalty": 25.0,
     "exposedStep": 1.5,
+    "exposedRouteCost": 6.0,
+    "nearRouteCost": 3.0,
     "nearPenalty": 30.0,
     "farStart": 35.0,
     "farPerShot": 10.0,
     "trappedBelow": 20.0,
     "chokeLinks": 5,
-    "congestion": 1.2,
+    "congestion": 2.5,
     "congestionLookAhead": 8.0,
     "loadKeep": 0.5,
     "resolveInterval": 0.5,
@@ -168,7 +170,10 @@
     "stuckTime": 1.5,
     "stuckSpeed": 0.4,
     "breakOutStep": 8.0,
-    "breakOutTime": 3.0
+    "breakOutTime": 3.0,
+    "startleTime": 0.8,
+    "glanceTime": 0.7,
+    "glanceInterval": [3.0, 6.0]
   },
   "status": {
     "combatHold": 15.0,

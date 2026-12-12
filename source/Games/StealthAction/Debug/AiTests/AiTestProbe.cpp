@@ -23,7 +23,7 @@ namespace AiTest
 		lastPositions.clear();
 		lastTime = 0.0;
 		lastRow = -1.0;
-		csv = "time,name,class,alive,x,y,z,speed,yaw,distance,detection,attacking,sees,perceives,hears,role,skill,alert\n";
+		csv = "time,name,class,alive,x,y,z,speed,yaw,distance,detection,attacking,sees,perceives,hears,role,skill,alert,mode\n";
 	}
 
 	const Snapshot* Probe::Find(const std::string& name) const
@@ -109,6 +109,9 @@ namespace AiTest
 			}
 
 			snapshot.skill = npc->CurrentSkillId();
+			snapshot.mode = npc->CurrentSkillDescription(Time::GameTime);
+			for (char& c : snapshot.mode)
+				if (c == ',' || c == '\n') c = ';';
 			snapshot.alert = static_cast<int>(npc->GetMind().alert);
 			snapshot.sees = npc->GetMind().Sees(playerId);
 			snapshot.attacking = snapshot.skill == std::string("fight");
@@ -131,13 +134,13 @@ namespace AiTest
 		if (time - lastRow < 0.25) return;
 		lastRow = time;
 
-		char row[512];
+		char row[768];
 		for (const Snapshot& s : snapshots)
 		{
-			snprintf(row, sizeof(row), "%.2f,%s,%s,%d,%.2f,%.2f,%.2f,%.2f,%.0f,%.2f,%.2f,%d,%d,%d,%d,%s,%s,%d\n",
+			snprintf(row, sizeof(row), "%.2f,%s,%s,%d,%.2f,%.2f,%.2f,%.2f,%.0f,%.2f,%.2f,%d,%d,%d,%d,%s,%s,%d,%s\n",
 				time, s.name.c_str(), s.className.c_str(), s.alive ? 1 : 0, s.position.x, s.position.y, s.position.z, s.speed,
 				s.yaw, s.distanceToPlayer, s.detection, s.attacking ? 1 : 0, s.sees ? 1 : 0, s.perceives ? 1 : 0, s.hears ? 1 : 0,
-				s.role.c_str(), s.skill.c_str(), s.alert);
+				s.role.c_str(), s.skill.c_str(), s.alert, s.mode.c_str());
 			csv += row;
 		}
 	}

@@ -32,12 +32,17 @@ float FleeSkill::Want(const NpcContext& context) const
 
 void FleeSkill::Start(NpcContext& context)
 {
+	const NpcPanicTuning& panic = NpcSituationTuning::Get().panic;
+
 	if (context.profile.morale.panics == false)
 		context.mind.Bark("morale_break");
 	hasPlace = false;
 	plannedAt = -1.0e9;
 	breakOutUntil = -1.0;
-	nextGlanceAt = context.now + Random(context.profile.pursuit.glanceInterval[0], context.profile.pursuit.glanceInterval[1]);
+	flightStartedAt = context.now;
+	rested = false;
+	startAway = -1.0f;
+	nextGlanceAt = context.now + Random(panic.glanceInterval[0], panic.glanceInterval[1]);
 	glanceUntil = -1.0;
 }
 
@@ -179,7 +184,8 @@ bool FleeSkill::BreakOut(NpcContext& context, const vec3& from)
 // away from the danger, out of its sight, never past it), slows to a jog over the last part when the shooter cannot see it, and glances back now and
 // then. It stands where the field ends, facing the danger: "rest" far away, "hiding" where it could not get away. It never crouches. When the
 // shooter comes into its sight or close, or it cannot get on, it runs on straight away from it for a few seconds and takes the field again. With no
-// field yet it runs straight away from the danger; with no danger known (it caught the panic of the others) it runs the way they run.
+// field yet it stands still and turns to the danger for a moment, then runs straight away from it; with no danger known (it caught the panic of
+// the others) it runs the way they run.
 void FleeSkill::RunFromDanger(NpcContext& context, const NpcRecord* threat, const vec3& from)
 {
 	const NpcMoraleTuning& tuning = context.profile.morale;
@@ -198,6 +204,8 @@ void FleeSkill::RunFromDanger(NpcContext& context, const NpcRecord* threat, cons
 	intent.glanceAllowed = false;
 
 	const bool sees = threat != nullptr && context.mind.Sees(threat->subject);
+	if (threat != nullptr && startAway < 0.0f)
+		startAway = Flat(npc.Position, from);
 
 	// Running on, straight away from it (steered: it never takes a way round that could lead past it).
 	if (now < breakOutUntil && Flat(npc.Position, breakOutTo) > 0.8f)
@@ -221,6 +229,7 @@ void FleeSkill::RunFromDanger(NpcContext& context, const NpcRecord* threat, cons
 		if (threat != nullptr && (sees || Flat(npc.Position, from) < panic.nearRadius) && BreakOut(context, from))
 			return;
 
+		rested = true;
 		intent.hasGaze = threat != nullptr;
 		intent.gazePoint = from;
 		if (threat != nullptr)
@@ -235,6 +244,23 @@ void FleeSkill::RunFromDanger(NpcContext& context, const NpcRecord* threat, cons
 	if (state == FleeStep::State::Flow)
 	{
 		way = shared.flee.direction;
+
+		// One that has got away (it has rested, it started this flight most of `farStart` from him, or it is well farther from him than where it
+		// started) goes on only away from him, never back
+		// toward him for a better hiding place when the shooting goes on and the field changes: a way that leads back to the shooter is no escape
+		// to a frightened person. It stays where it is instead, or runs on straight away from him when he sees it or is near.
+		const bool gotAway = rested || startAway >= 0.7f * panic.farStart || (startAway >= 0.0f && Flat(npc.Position, from) >= startAway + 10.0f);
+		if (gotAway && threat != nullptr && Flat(npc.Position, from) > 0.5f && glm::dot(way, glm::normalize(MathHelper::XZ(from - npc.Position))) > 0.6f)
+		{
+			stuckAt = -1.0;
+			if ((sees || Flat(npc.Position, from) < panic.nearRadius) && BreakOut(context, from))
+				return;
+			intent.hasGaze = true;
+			intent.gazePoint = from;
+			intent.FacePosition(from);
+			mode = "rest";
+			return;
+		}
 
 		// Not getting anywhere (a crowd in a doorway, a prop in the way): it runs straight away from the danger for a moment.
 		if (stuckAt < 0.0 || Flat(npc.Position, stuckFrom) > panic.stuckSpeed * panic.stuckTime)
@@ -256,6 +282,20 @@ void FleeSkill::RunFromDanger(NpcContext& context, const NpcRecord* threat, cons
 	else if (threat != nullptr && Flat(npc.Position, from) < panic.maxRadius)
 	{
 		stuckAt = -1.0;
+
+		// The field of the crowd is not solved yet (it takes about `resolveInterval`): rather than dash off the wrong way, at the start of the
+		// flight a civilian the danger is not close to stands still and turns to it, and runs away once the startle is over. One that is close
+		// runs at once: straight away is the right way there.
+		const bool close = Flat(npc.Position, from) < panic.nearRadius;
+		if (close == false && now - flightStartedAt < panic.startleTime)
+		{
+			intent.hasGaze = true;
+			intent.gazePoint = from;
+			intent.FacePosition(from);
+			mode = "startle";
+			return;
+		}
+
 		way = MathHelper::XZ(npc.Position - from);
 		mode = "run away";
 	}
@@ -283,8 +323,8 @@ void FleeSkill::RunFromDanger(NpcContext& context, const NpcRecord* threat, cons
 	// Now and then it looks back at the danger over its shoulder (the head only), else ahead.
 	if (threat != nullptr && now >= nextGlanceAt)
 	{
-		glanceUntil = now + pursuit.glanceTime;
-		nextGlanceAt = now + Random(pursuit.glanceInterval[0], pursuit.glanceInterval[1]);
+		glanceUntil = now + panic.glanceTime;
+		nextGlanceAt = now + Random(panic.glanceInterval[0], panic.glanceInterval[1]);
 	}
 
 	intent.hasGaze = true;

@@ -117,6 +117,10 @@ public:
 	// The most urgent status of the hunt for `subject` (the HUD of that player), null when it is not hunted.
 	const TargetStatus* StatusOfSubject(const std::string& subject) const;
 
+	// The attacker is still about (14.2): the guards fight or hunt it (it has a status), it is the target of a Combat situation that is still on, or it
+	// is fighting in one or hunting in a status of its own (a guard that is still about).
+	bool SubjectActive(const std::string& subject) const;
+
 	const std::vector<TargetStatus>& Statuses() const { return statuses; }
 
 	// The players that this NPC is after in a status that is still Combat: its detection of them is full (decision 8).

@@ -24,12 +24,18 @@ namespace
 			count += cell.link[link] >= 0 ? 1 : 0;
 		return count;
 	}
+
+	// The most "far enough" can be: short of the edge of the field (the flood stops at `maxRadius`), so that there is always ground beyond it to go to.
+	float MostFar(const NpcPanicTuning& tuning)
+	{
+		return 0.8f * tuning.maxRadius;
+	}
 }
 
 void FleeField::Begin(const glm::vec3& position, const NpcPanicTuning& newTuning, float farEnough)
 {
 	tuning = newTuning;
-	far = std::min(farEnough > 0.0f ? farEnough : tuning.farStart, tuning.maxRadius);
+	far = std::min(farEnough > 0.0f ? farEnough : tuning.farStart, MostFar(tuning));
 
 	const int dangerCell = NavGrid::FindCell(position, 3.0f);
 	if (dangerCell < 0)
@@ -65,6 +71,8 @@ void FleeField::Advance()
 		AdvanceSight(rays);
 	if (stage == Stage::Solve)
 		AdvanceSolve(cells);
+	if (stage == Stage::Route)
+		AdvanceRoute(cells);
 }
 
 // The walking distance from the danger to every cell of the field (a flood that stops at `maxRadius`).
@@ -98,7 +106,7 @@ void FleeField::AdvanceFlood(int& cells)
 		stage = Stage::Sight;
 }
 
-// Which cells the danger can see: a ray from its eye to a standing body's chest, by the mask that perception uses (glass does not hide anybody).
+// Which cells the danger can see: a ray from its eye to a standing body's head (a civilian never crouches, so a head that shows is seen), by the mask that perception uses (glass does not hide anybody).
 void FleeField::AdvanceSight(int& rays)
 {
 	while (sightNext < region.size() && rays > 0)
@@ -107,7 +115,7 @@ void FleeField::AdvanceSight(int& rays)
 		const glm::vec3& floor = NavGrid::GetCell(index).floor;
 
 		--rays;
-		exposed[index] = Physics::LineTrace(eye, floor + glm::vec3(0.0f, 1.0f, 0.0f), BodyType::WorldOpaque).hasHit ? 0 : 1;
+		exposed[index] = Physics::LineTrace(eye, floor + glm::vec3(0.0f, 1.6f, 0.0f), BodyType::WorldOpaque).hasHit ? 0 : 1;
 	}
 
 	if (sightNext >= region.size())
@@ -196,6 +204,69 @@ void FleeField::AdvanceSolve(int& cells)
 
 	if (heap.empty() == false) return;
 
+	StartRoute();
+}
+
+// The second pass (14.1.2): the way to safe ground. Safe ground is every cell out of the danger's sight and at least `far` of walking from it; each
+// starts at 0, and a metre costs 1 hidden and `exposedRouteCost` in sight, more near the danger, more on a narrow way the crowd is heading for. A
+// civilian goes down this field where it reaches; only where it does not (no safe ground without passing the danger) the safety map of the first pass
+// is gone down, and where that ends the civilian is trapped.
+void FleeField::StartRoute()
+{
+	const int count = NavGrid::CellCount();
+	working.route.assign(count, Infinite);
+	std::vector<Node> seeds;
+	for (const int index : region)
+	{
+		if (exposed[index] != 0 || pathFromDanger[index] < working.far) continue;
+		if (Flat(NavGrid::GetCell(index).floor, danger) < tuning.blockRadius) continue;
+
+		// A civilian does not stop at the very edge of the danger's view: a cell next to one it can see is no safe ground either.
+		bool edge = false;
+		const NavGrid::Cell& cell = NavGrid::GetCell(index);
+		for (int link = 0; link < NavGrid::LinkCount && edge == false; ++link)
+			edge = cell.link[link] >= 0 && exposed[cell.link[link]] != 0;
+		if (edge) continue;
+
+		working.route[index] = 0.0f;
+		seeds.push_back({ 0.0f, index });
+	}
+	heap = Heap(std::greater<Node>(), std::move(seeds));
+	stage = Stage::Route;
+}
+
+void FleeField::AdvanceRoute(int& cells)
+{
+	while (heap.empty() == false && cells > 0)
+	{
+		const Node node = heap.top();
+		heap.pop();
+		if (node.cost > working.route[node.cell]) continue;
+		--cells;
+		const NavGrid::Cell& cell = NavGrid::GetCell(node.cell);
+		for (int link = 0; link < NavGrid::LinkCount; ++link)
+		{
+			const int next = cell.link[link];
+			if (next < 0 || pathFromDanger[next] >= Infinite * 0.5f) continue;
+			const glm::vec3& nextFloor = NavGrid::GetCell(next).floor;
+			const float fromDanger = Flat(nextFloor, danger);
+			if (fromDanger < tuning.blockRadius) continue;
+			// The civilian walks from `next` to this cell: what standing on `next` costs a metre.
+			float perMetre = exposed[next] ? tuning.exposedRouteCost : 1.0f;
+			perMetre += tuning.nearRouteCost * std::max(0.0f, 1.0f - fromDanger / tuning.nearRadius);
+			// The crowd on its way through a narrow cell: every civilian adds `congestion` metres a metre, so a crowd heading for one doorway sends the
+			// rest to another.
+			if (narrow[next] && load.size() == working.route.size())
+				perMetre += tuning.congestion * load[next];
+			const float cost = node.cost + glm::distance(cell.floor, nextFloor) * perMetre;
+			if (cost < working.route[next])
+			{
+				working.route[next] = cost;
+				heap.push({ cost, next });
+			}
+		}
+	}
+	if (heap.empty() == false) return;
 	std::swap(active, working);
 	ready = true;
 	activeDanger = buildFor;
@@ -232,19 +303,38 @@ void FleeField::Resolve(const std::vector<glm::vec3>& crowd)
 
 void FleeField::SetFar(float farEnough)
 {
-	farEnough = std::min(farEnough, tuning.maxRadius);
+	farEnough = std::min(farEnough, MostFar(tuning));
 	if (farEnough <= far + Eps) return;
 
 	far = farEnough;
 
 	// The flood and the rays do not depend on it: only the starting values do. Before the first build is done there is nothing to solve again.
-	if ((ready && stage == Stage::Idle) || stage == Stage::Solve)
+	if ((ready && stage == Stage::Idle) || stage == Stage::Solve || stage == Stage::Route)
 		StartSolve();
 }
 
 // The neighbour of a cell that is better to go on to, the best one; -1 at a local minimum.
 int FleeField::Descend(const Solved& field, int cell) const
 {
+	// Where the way to safe ground reaches, it is the one gone down; elsewhere the safety map.
+	if (cell < static_cast<int>(field.route.size()) && field.route[cell] < Infinite * 0.5f)
+	{
+		const NavGrid::Cell& from = NavGrid::GetCell(cell);
+		float lowest = field.route[cell];
+		int down = -1;
+		for (int link = 0; link < NavGrid::LinkCount; ++link)
+		{
+			const int neighbour = from.link[link];
+			if (neighbour < 0 || field.route[neighbour] >= Infinite * 0.5f) continue;
+			if (field.route[neighbour] < lowest - Eps)
+			{
+				lowest = field.route[neighbour];
+				down = neighbour;
+			}
+		}
+		return down;
+	}
+
 	const NavGrid::Cell& here = NavGrid::GetCell(cell);
 
 	float best = field.cost[cell];
@@ -263,6 +353,23 @@ int FleeField::Descend(const Solved& field, int cell) const
 	}
 
 	return next;
+}
+
+// Does the way the field sends it on from `cell` run through the danger's sight? It follows the same descent the step uses for up to `reach` metres
+// of walking and says true when that way steps into a cell the danger can see (14.1.2).
+bool FleeField::CrossesSight(const Solved& field, int cell, float reach) const
+{
+	float walked = 0.0f;
+	for (int step = 0; step < 32; ++step)
+	{
+		const int next = Descend(field, cell);
+		if (next < 0) return false;
+		if (field.exposed[next] != 0) return true;
+		walked += Flat(NavGrid::GetCell(cell).floor, NavGrid::GetCell(next).floor);
+		if (walked >= reach) return false;
+		cell = next;
+	}
+	return false;
 }
 
 FleeStep FleeField::Step(const glm::vec3& position) const
@@ -285,7 +392,23 @@ FleeStep FleeField::Step(const glm::vec3& position) const
 	const int next = Descend(active, cell);
 	if (next < 0)
 	{
-		step.state = step.away < tuning.trappedBelow ? FleeStep::State::Trapped : FleeStep::State::Arrived;
+		const bool safe = cell < static_cast<int>(active.route.size()) && active.route[cell] < Infinite * 0.5f;
+		step.state = safe || step.away >= tuning.trappedBelow ? FleeStep::State::Arrived : FleeStep::State::Trapped;
+		return step;
+	}
+
+	// Hiding where it is beats crossing his view to get farther (14.1.2): one that is out of the danger's sight, has no neighbour in it, is already
+	// far enough away, and whose way on runs through his sight, stays where it is instead of walking out into the open for a way that is longer.
+	// One that stands in his sight is never held here - it runs the field. When the danger moves the field is built again and this is weighed anew.
+	bool hidden = active.exposed[cell] == 0;
+	for (int link = 0; link < NavGrid::LinkCount && hidden; ++link)
+	{
+		const int neighbour = NavGrid::GetCell(cell).link[link];
+		hidden = neighbour < 0 || active.exposed[neighbour] == 0;
+	}
+	if (hidden && step.away >= tuning.trappedBelow && CrossesSight(active, cell, 12.0f))
+	{
+		step.state = FleeStep::State::Arrived;
 		return step;
 	}
 

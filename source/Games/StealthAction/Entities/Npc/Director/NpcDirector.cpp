@@ -836,6 +836,30 @@ const TargetStatus* NpcDirector::StatusOfSubject(const std::string& subject) con
 	return best;
 }
 
+bool NpcDirector::SubjectActive(const std::string& subject) const
+{
+	if (subject.empty()) return false;
+	if (StatusOfSubject(subject) != nullptr) return true;
+
+	// One of those a status of the hunt covers: a guard that is still after the player, fighting or hunting, is about (14.2).
+	for (const TargetStatus& status : statuses)
+		if (status.Has(subject)) return true;
+
+	for (const auto& situation : situations)
+	{
+		if (situation->Kind() != SituationKind::Combat) continue;
+		const CombatSituation* combat = dynamic_cast<const CombatSituation*>(situation.get());
+		if (combat == nullptr || combat->Live() == false) continue;
+
+		// The target of the fight, or one of the fighters in it: a witness that only hears the shots fears the guard who fires, and the fight goes
+		// on while he does.
+		if (situation->Subject() == subject) return true;
+		for (const SituationMember& member : situation->Members())
+			if (member.npcId == subject) return true;
+	}
+	return false;
+}
+
 // The status a Combat or Search situation of this NPC belongs to when it is after a player (10.1). A fighter with none starts its own; a plain
 // search (an alarm, no fight yet) and every other subject have none.
 int NpcDirector::StatusIdForJoin(const Npc& npc, SituationKind kind, const std::string& subject, double now)

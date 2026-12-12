@@ -26,6 +26,22 @@ namespace
 		const SearchSituation* search = director != nullptr ? dynamic_cast<const SearchSituation*>(director->FindSituationOf(context.npc.Id, SituationKind::Search, subject)) : nullptr;
 		return search != nullptr && search->Hunting();
 	}
+
+	// A guard came to a civilian in a panic where it rests or hides: in its sight now, within `guardComes`, with no hostile in sight (14.2).
+	bool GuardCameToIt(const NpcContext& context)
+	{
+		const NpcMind& mind = context.mind;
+		if (mind.SeesHostile()) return false;
+		const NpcRecord* guard = mind.NearestAuthority(context.npc.Position, context.now);
+		if (guard == nullptr || context.now - guard->lastSeen > 1.0 || Flat(context.npc.Position, guard->position) > context.profile.report.guardComes) return false;
+		if (mind.Talking(context.now)) return true;
+		if (mind.ReportDue() == false || mind.HasNews(context.now) == false) return false;
+		NpcOrder order;
+		std::string subject;
+		if (NpcDirector::FindOrder(context.npc.Id, SituationKind::Panic, order, subject) == false) return false;
+		const FleeStep::State state = order.flee.state;
+		return state == FleeStep::State::Arrived || state == FleeStep::State::Trapped || state == FleeStep::State::Outside;
+	}
 }
 
 float ReportSkill::Want(const NpcContext& context) const
@@ -35,7 +51,8 @@ float ReportSkill::Want(const NpcContext& context) const
 	if (InHunt(context)) return 0.0f;
 
 	// A civilian in a panic runs from the danger and tells nobody: it reports once it has calmed down (14.2, 25.22). Flee owns it until then.
-	if (mind.Morale() == NpcMorale::Broken && context.profile.morale.panics) return 0.0f;
+	// The one exception is a guard that comes to it where it rests or hides: it tells that guard without going anywhere.
+	if (mind.Morale() == NpcMorale::Broken && context.profile.morale.panics) return GuardCameToIt(context) ? 91.0f : 0.0f;
 
 	// Both stand still while a report is told (7); in a fight nobody does.
 	// A frightened one that has got to a guard stays to tell it: what it has to tell is what it ran for.

@@ -897,7 +897,9 @@ namespace AiTest
 			ctx.Metric("moved_when_quiet", still);
 			ctx.Check(after[0] >= PanicData().farStart - 3.0f, "after the first shot they rest %.0f m or more away (%.1f m of walking on average)", PanicData().farStart - 3.0f, after[0]);
 			ctx.Check(after[0] <= PanicData().farStart + 12.0f, "and not much farther: they stop at the first hidden ground (%.1f m)", after[0]);
-			ctx.Check(after[1] >= after[0] + 3.0f, "after the second shot they are farther (%.1f m, was %.1f m)", after[1], after[0]);
+			// 2.5 m, not 3: one whose way on after a shot leads back toward him stays where it is (25.22, follow-up 1), so the mean grows a little
+			// less (it was 3.1 m before that rule, 2.9 to 4.2 m with it).
+			ctx.Check(after[1] >= after[0] + 2.5f, "after the second shot they are farther (%.1f m, was %.1f m)", after[1], after[0]);
 			ctx.Check(after[2] >= after[1] + 3.0f, "after the third they are farther again (%.1f m, was %.1f m)", after[2], after[1]);
 			ctx.Check(still <= 2.0f, "and when it goes quiet they stay (%.1f m in %.0f s)", still, 14.0f);
 		}
@@ -1046,7 +1048,8 @@ namespace AiTest
 			ctx.Check(crouched == false, "and it did not crouch");
 		}
 
-		// The shooter walks on toward where they hide: the field follows him, they move on and are out of sight again in a few seconds.
+		// The shooter walks on toward where they hide and stands firing: they end out of his sight and far from him, and none lets him close. They
+		// move on where the field leads, or stay hidden where they are if they already are.
 		void MovingShooter(Ctx& ctx)
 		{
 			const glm::vec3 floor = Room(ctx);
@@ -1141,10 +1144,82 @@ namespace AiTest
 			ctx.Metric("mean_metres_from_him_at_the_end", awayNow);
 			ctx.Metric("crowd_moved", Flat(Centroid(crowd), resting));
 			ctx.Check(pressed >= 1, "he walked up to where %d of the places they rested at are no longer far enough from him", pressed);
-			ctx.Check(Flat(Centroid(crowd), resting) >= 5.0f, "the crowd moved on as he came and stood there firing (%.1f m)", Flat(Centroid(crowd), resting));
 			ctx.Check(awayNow >= PanicData().farStart - 3.0f, "and they are far from where he is now again (%.1f m of walking on average)", awayNow);
 			ctx.Check(hidden == static_cast<int>(crowd.size()), "and out of his sight (%d of %zu)", hidden, crowd.size());
 			ctx.Check(nearest >= PanicData().blockRadius + 2.0f, "and none of them let him close (%.1f m at the nearest)", nearest);
+		}
+
+		// A shot in the open with a crowd all round it: they run for cover and end out of his sight, and the time any of them spends in his sight on
+		// the way is short (14.1, 14.1.2).
+		void FlightStaysHidden(Ctx& ctx)
+		{
+			// What the mean time in his sight may be, in seconds: measured over repeated runs of this scenario, with room for the spread between them.
+			const double limitMean = 4.0;
+
+			const glm::vec3 floor = Room(ctx);
+
+			std::vector<Npc*> crowd = CrowdRing(ctx, floor, 8, 9.0f, 0.0f, 45.0f, "civilian_");
+			ctx.Wait(2.0f);
+			for (Npc* npc : crowd)
+				npc->TestMind().fear = 0.0f;
+
+			ctx.puppet.SetLoadout(Loadout::Gun);
+			ctx.puppet.TeleportTo(floor);
+			ctx.puppet.Hold(Posture::Still);
+			ctx.puppet.Shoot();
+
+			// From their reaction time on, every second a civilian stands where he can see it counts for it. He fires again every 3 s, so the ones
+			// that rest are moved on again.
+			const double shot = ctx.Now();
+			std::vector<double> seen(crowd.size(), 0.0);
+			// How far each one got from him (flat), and the most any came back toward him after it had got 25 m away.
+			std::vector<float> farthest(crowd.size(), 0.0f);
+			float comeback = 0.0f;
+			double nextShot = shot + 3.0;
+			while (ctx.Now() - shot < 30.0)
+			{
+				ctx.Step();
+
+				if (ctx.Now() - shot >= 1.5)
+				{
+					for (size_t i = 0; i < crowd.size(); ++i)
+						if (SeenFrom(floor, crowd[i]->Position)) seen[i] += StepSeconds;
+				}
+
+				for (size_t i = 0; i < crowd.size(); ++i)
+				{
+					const float away = Flat(crowd[i]->Position, floor);
+					farthest[i] = std::max(farthest[i], away);
+					if (farthest[i] >= 25.0f)
+						comeback = std::max(comeback, farthest[i] - away);
+				}
+
+				if (ctx.Now() >= nextShot)
+				{
+					ctx.puppet.Shoot();
+					nextShot += 3.0;
+				}
+			}
+
+			double total = 0.0, worst = 0.0;
+			for (const double one : seen)
+			{
+				total += one;
+				worst = std::max(worst, one);
+			}
+			const double mean = total / static_cast<double>(crowd.size());
+
+			int hidden = 0;
+			for (const Npc* npc : crowd)
+				hidden += SeenFrom(floor, npc->Position) ? 0 : 1;
+
+			ctx.Metric("seen_seconds_mean", mean);
+			ctx.Metric("seen_seconds_max", worst);
+			ctx.Metric("comeback_m", comeback);
+			ctx.Check(mean <= limitMean, "on average they are out of his sight for most of the run (%.2f s in his sight, %.2f s at the most, allowed %.0f)", mean, worst, limitMean);
+			ctx.Check(hidden == static_cast<int>(crowd.size()), "and at the end all of them are out of his sight (%d of %zu)", hidden, crowd.size());
+			// A hidden way that leads back to the shooter is no escape: nobody who got away comes back toward him by more than a few metres.
+			ctx.Check(comeback <= 6.0f, "and none of them runs back toward him (%.1f m back at the most, allowed 6)", comeback);
 		}
 
 		// ── The budget ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -1267,6 +1342,217 @@ namespace AiTest
 		}
 	}
 
+		// ── The fear that stays while he is hunted (14.2, 25.22) ─────────────────────────────────────────────────────────────────────────────────────
+
+		// How many bullets the guards have fired.
+		int ShotsFired(const std::vector<Npc*>& guards)
+		{
+			int shots = 0;
+			for (const Npc* guard : guards)
+				if (const NpcFightStats* stats = guard->GetFightStats()) shots += stats->shots;
+			return shots;
+		}
+
+		// The status of the hunt of the puppet, null when there is none.
+		const TargetStatus* HuntOf(Ctx& ctx)
+		{
+			const NpcDirector* director = NpcDirector::Get();
+			return director == nullptr ? nullptr : director->StatusOfSubject(ctx.puppet.Id());
+		}
+
+		void StepFor(Ctx& ctx, float seconds)
+		{
+			const int steps = static_cast<int>(std::ceil(seconds / StepSeconds));
+			for (int i = 0; i < steps; ++i)
+				ctx.Step();
+		}
+
+		// A fight in the open with civilians 10 to 15 m round it: the shots scare them and they run from it. While the guards fight or hunt the
+		// shooter they stay scared and do not come back toward it; once the hunt is over they calm down.
+		void StaysScaredWhileHunted(Ctx& ctx)
+		{
+			// The hunt is cut short so that the scenario does not run for a minute; every other rule is the data's own.
+			struct Scope
+			{
+				float kept = NpcSituationTuning::ForTests().status.huntTime;
+				Scope() { NpcSituationTuning::ForTests().status.huntTime = 20.0f; }
+				~Scope() { NpcSituationTuning::ForTests().status.huntTime = kept; }
+			} scope;
+
+			const glm::vec3 floor = Kit::CleanRoom(ctx);
+
+			// Two guards round the place the shooter will appear, each with a post of its own facing it.
+			std::vector<glm::vec3> posts;
+			bool found = false;
+			for (float distance : { 12.0f, 10.0f, 8.0f })
+			{
+				for (float first : { 0.0f, 40.0f, 80.0f })
+				{
+					found = Kit::Ring(ctx, floor, 2, distance, first, posts);
+					if (found) break;
+				}
+				if (found) break;
+			}
+			if (found == false)
+				ctx.Abort("no open ground with a view for two guards round the shooter's start");
+
+			std::vector<Npc*> guards;
+			for (size_t i = 0; i < posts.size(); ++i)
+			{
+				const std::string post = "post_" + std::to_string(i);
+				Kit::SpawnTaskPoint(ctx, post.c_str(), posts[i], "", 0.0f, Yaw(posts[i], floor));
+				guards.push_back(&Kit::SpawnGuard(ctx, ("gunman_" + std::to_string(i)).c_str(), posts[i], Yaw(posts[i], floor), post));
+			}
+			ctx.Wait(3.0f);
+
+			// Civilians on the navigation grid 10 to 15 m from where the shooter will appear: near enough to hear the fight, outside of it.
+			std::vector<Npc*> crowd;
+			std::vector<glm::vec3> places;
+			std::vector<int> cells;
+			NavGrid::CellsInRadius(floor, 15.0f, cells, 2.0f);
+			for (const int cell : cells)
+			{
+				if (static_cast<int>(crowd.size()) == 4) break;
+
+				const glm::vec3 spot = NavGrid::GetCell(cell).floor;
+				const float distance = Flat(spot, floor);
+				if (distance < 10.0f || distance > 15.0f) continue;
+
+				bool clear = true;
+				for (const glm::vec3& post : posts) clear &= Flat(spot, post) >= 4.0f;
+				for (const glm::vec3& one : places) clear &= Flat(spot, one) >= 6.0f;
+				if (clear == false) continue;
+
+				places.push_back(spot);
+				crowd.push_back(&Spawn(ctx, ("civilian_" + std::to_string(crowd.size())).c_str(), spot, Yaw(spot, floor), "civilian"));
+			}
+			if (static_cast<int>(crowd.size()) < 4)
+				ctx.Abort("only %zu civilians on the navigation grid 10 to 15 m from the start", crowd.size());
+
+			ctx.Wait(2.0f);
+
+			// The shooter appears and the guards open fire. The place of the fight is where he stands at the first shot.
+			ctx.puppet.TeleportTo(floor);
+			ctx.puppet.Hold(Posture::Still);
+
+			glm::vec3 fightPlace = floor;
+			bool shot = false;
+			const double opening = ctx.Now();
+			bool opened = false;
+			while (ctx.Now() - opening < 20.0)
+			{
+				if (HuntOf(ctx) != nullptr && ShotsFired(guards) >= 4)
+				{
+					opened = true;
+					break;
+				}
+
+				ctx.Step();
+				if (shot == false && ShotsFired(guards) > 0)
+				{
+					shot = true;
+					fightPlace = ctx.puppet.Position();
+				}
+			}
+
+			ctx.Check(opened, "the fight opens a status of the hunt");
+			if (opened == false) return;
+
+			// He hides and the guards lose him: the status stays on while they fight and then hunt him.
+			glm::vec3 hidden{};
+			bool hiding = false;
+			for (float distance : { 10.0f, 8.0f, 6.0f })
+				hiding = ctx.world.FindSpotHiddenFromAll(Kit::Eyes(ctx), floor, distance, 30.0f, hidden);
+			if (hiding == false)
+				ctx.Abort("no place near the start that none of the guards can see");
+
+			ctx.puppet.TeleportTo(hidden);
+			ctx.puppet.Hold(Posture::Still);
+			StepFor(ctx, Kit::HideTime());
+			ctx.puppet.Park(hidden + Kit::FarAway);
+
+			// What each civilian did while the status was on: whether it was ever scared, whether it went Steady again, and how far back toward
+			// the fight it came from the farthest it had got.
+			struct Watched
+			{
+				bool scared = false;
+				bool calmed = false;
+				float farthest = 0.0f;
+				float returned = 0.0f;
+			};
+			std::vector<Watched> watched(crowd.size());
+
+			const double hunted = ctx.Now();
+			double statusAlive = 0.0;
+			while (ctx.Now() - hunted < 40.0 + NpcSituationTuning::Get().status.combatHold + NpcSituationTuning::Get().status.huntTime)
+			{
+				ctx.Step();
+
+				if (HuntOf(ctx) == nullptr) break;
+				statusAlive = ctx.Now() - hunted;
+
+				for (size_t i = 0; i < crowd.size(); ++i)
+				{
+					const bool scared = crowd[i]->GetMind().Morale() != NpcMorale::Steady;
+					watched[i].scared |= scared;
+					watched[i].calmed |= watched[i].scared && scared == false;
+
+					watched[i].farthest = std::max(watched[i].farthest, Flat(crowd[i]->Position, fightPlace));
+					watched[i].returned = std::max(watched[i].returned, watched[i].farthest - Flat(crowd[i]->Position, fightPlace));
+				}
+			}
+
+			int scared = 0, calmed = 0;
+			float returned = 0.0f;
+			for (const Watched& one : watched)
+			{
+				scared += one.scared ? 1 : 0;
+				calmed += one.calmed ? 1 : 0;
+				returned = std::max(returned, one.returned);
+			}
+
+			ctx.Info("the status was on for %.1f s; %d of %zu were scared, %d went Steady again, the most any came back toward the fight %.1f m",
+				statusAlive, scared, crowd.size(), calmed, returned);
+			for (size_t i = 0; i < crowd.size(); ++i)
+				ctx.Info("%s: scared %s, calm again %s, farthest %.1f m, back %.1f m, now %s (fear %.2f)", crowd[i]->Name,
+					watched[i].scared ? "yes" : "no", watched[i].calmed ? "yes" : "no", watched[i].farthest, watched[i].returned,
+					Doing(*crowd[i]).c_str(), crowd[i]->GetMind().fear);
+
+			ctx.Check(scared == static_cast<int>(crowd.size()), "every civilian was scared by the fight (%d of %zu)", scared, crowd.size());
+			if (scared < static_cast<int>(crowd.size()))
+				ctx.Abort("the setup did not scare every civilian (%d of %zu): nothing to test the fear against", scared, crowd.size());
+
+			ctx.Check(calmed == 0, "and none of them settles down while the guards are still after him (%d went Steady again)", calmed);
+			ctx.Check(returned <= 5.0f, "none of them comes back toward the fight (the most any came back %.1f m, 5 m at most)", returned);
+
+			// The hunt is over: fear fades once no hostile has been in sight for `safeAfter`, and a whole meter takes `1 / safetyDecay` seconds.
+			const NpcFearTuning& fear = NpcPerceptionTuning::Get().fear;
+			const double calmWindow = fear.safeAfter + 1.0 / fear.safetyDecay + 5.0;
+
+			const double ended = ctx.Now();
+			bool calm = false;
+			double calmAt = -1.0;
+			while (ctx.Now() - ended < calmWindow)
+			{
+				ctx.Step();
+
+				calm = true;
+				for (const Npc* npc : crowd)
+					calm &= npc->GetMind().Morale() == NpcMorale::Steady;
+
+				if (calm)
+				{
+					calmAt = ctx.Now() - ended;
+					break;
+				}
+			}
+
+			ctx.Metric("seconds_status_alive", statusAlive);
+			ctx.Metric("seconds_to_all_calm_after", calmAt);
+			ctx.Metric("closest_return_m", returned);
+			ctx.Check(calm, "once the hunt is over they are all Steady again within %.0f s (%.1f s)", calmWindow, calmAt);
+		}
+
 	void RegisterPanicScenarios()
 	{
 		static const struct
@@ -1291,6 +1577,8 @@ namespace AiTest
 			{ "panic_trapped_hides_standing", TrappedHidesStanding },
 			{ "panic_ignores_guard_while_broken", IgnoresGuardWhileBroken },
 			{ "panic_moving_shooter", MovingShooter },
+			{ "panic_stays_scared_while_hunted", StaysScaredWhileHunted },
+			{ "panic_flight_stays_hidden", FlightStaysHidden },
 		};
 
 		for (const auto& entry : scenarios)

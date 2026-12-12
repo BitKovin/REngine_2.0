@@ -45,6 +45,16 @@ private:
 	double nextGlanceAt = 0.0;
 	double glanceUntil = -1.0;
 
+	// When this flight began: for `startleTime` after it a civilian with no field yet stands and turns to the danger instead of running blind.
+	double flightStartedAt = -1.0;
+
+	// It has stood where the field ended (rest or hiding) in this flight: from then on it is moved on only away from the danger.
+	bool rested = false;
+
+	// How far from the danger it was when it first ran from it in this flight (-1 before): it has got away when that was most of `farStart`
+	// already, or it is 10 m farther now.
+	float startAway = -1.0f;
+
 	bool Plan(NpcContext& context, const vec3& threat);
 	void RunFromDanger(NpcContext& context, const NpcRecord* threat, const vec3& from);
 	bool BreakOut(NpcContext& context, const vec3& from);

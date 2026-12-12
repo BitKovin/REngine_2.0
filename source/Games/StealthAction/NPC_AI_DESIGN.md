@@ -823,14 +823,34 @@ position of the danger that any member knows (seen, or a shot heard), rebuilt wh
 5. a civilian descends it (`FleeField::Step`: Flow while a lower neighbour is within two cells, Arrived at a local minimum, Trapped when that is
    less than `trappedBelow` metres of walking from the danger, Outside beyond the field).
 
+**Hidden ways (25.22, follow-up 1).** The safety map says where to end up; the way there is a second field. *Safe ground* is every cell out of
+the danger's sight and at least "far enough" of walking from it. A Dijkstra from all safe ground gives each cell the cost of its way there:
+1 per metre hidden, `exposedRouteCost` per metre in the danger's sight (no clamp: a goal field has no false resting places), `nearRouteCost`
+extra per metre within `nearRadius`, the same congestion, and nothing through `blockRadius`. Where that field reaches, a civilian descends it
+(so it first gets out of sight by the short way and then moves on hidden); where it does not reach (no safe ground without passing the shooter)
+it descends the safety map as before, and where that ends it is Trapped. A civilian standing hidden and far enough (`trappedBelow`) whose next
+12 m of way would step into the danger's sight holds there (Arrived) instead of crossing the open. The sight rays go to head height (1.6 m
+above the floor): a civilian never crouches, so a head over a low wall counts as seen.
+
+**Where the danger is.** Of what the members took in at about the same moment (within 0.5 s of the newest record) the field goes by the surest:
+a sighting, else the shot heard from nearest. A heard shot is placed off by up to a quarter of the distance, so taking just the newest record
+moved the danger (and rebuilt the field, and turned the crowd) by the blur alone at every shot.
+
+**Never back toward him.** One that has *got away* (it has rested in this flight, it started the flight more than `0.7 x farStart` from the
+danger, or it is 10 m farther from it than where it started) does not take a way that heads back at the danger (within about 53 degrees of
+straight at it) when the shooting goes on and the field changes: it stays where it is, facing him ("rest"), or breaks out when he sees it or
+is near. In an open place the only hidden ground can be back on the shooter's side; a frightened person does not run back there.
+
 Congestion: a cell with at most `chokeLinks` links (a door, a narrow passage) costs `1 + congestion x load`, where the load is the number of
 civilians whose descent (traced `congestionLookAhead` cells) crosses it, smoothed by `loadKeep`; the field is re-solved with the load every
 `resolveInterval` s, so a crowd spreads over the doors there are. The build and each solve are time-sliced (`raysPerFrame`, `cellsPerFrame`)
 and double buffered. A spatial-hash separation push (`separationRadius`, `separationWeight`) keeps civilians off each other.
 
-What a civilian does with it (`FleeSkill`, mode names in the debug text): *run* along the field; *jog* (`pursuit.searchSpeed`) when out of the
-danger's sight and past 0.75 x far; *rest*: stands where the field ends facing the danger, looking at it now and then (`pursuit.glanceInterval`,
-`glanceTime`); *hiding*: the same where it is Trapped; *break out*: when it sees the shooter, the shooter is within `nearRadius`, or it has
+What a civilian does with it (`FleeSkill`, mode names in the debug text): *startle*: at the start of a flight, before the crowd's field is
+solved, one the danger is not close to (beyond `nearRadius`) stands and turns to it for up to `panic.startleTime` (0.8 s) instead of dashing off
+straight away and turning back when the field arrives; one that is close runs at once; *run* along the field, glancing back over the shoulder
+(the head only) for `panic.glanceTime` (0.7 s) every `panic.glanceInterval` (3 to 6 s); *jog* (`pursuit.searchSpeed`) when out of the
+danger's sight and past 0.75 x far; *rest*: stands where the field ends facing the danger; *hiding*: the same where it is Trapped; *break out*: when it sees the shooter, the shooter is within `nearRadius`, or it has
 moved slower than `stuckSpeed` for `stuckTime`, it steers for `breakOutStep` metres of ground that leads away from him for `breakOutTime` s
 (`PostQuery::GroundAway`) and then asks the field again. The Detour crowd (`CrowdAgent`) was not used: no NPC uses it, the mover steers
 on the field directly (`BodyIntent.steer`), and it would be a second movement system.
@@ -844,7 +864,14 @@ or when the guard is within `guardComes` of it, or when the guard is on its way 
 it and `routeAvoid` or more from the danger), and in every case only when the guard is not nearer to the danger than it is
 (`SkillReport::SafeToReport`). **A witness whose nerve is broken (a civilian who panics, `morale.panics`) does not report at all** (user, 25.22):
 the Flee skill owns it until fear has fallen (it falls 0.05 per s after `safeAfter` with no hostile in sight, about 16 s), and then the
-report goes as above. The danger is `NpcMind::ReportDanger` (the hostile record, else the culprit of the news).
+report goes as above. **Fear does not fall while the attacker is still about** (25.22, follow-up 1): for a kind that panics, the decay
+waits while `NpcDirector::SubjectActive` says the subject of its danger record is fought or hunted (it has a status), is the target of or a
+fighter in a live Combat situation, or is a guard still in a status of the hunt. That reads the director directly, standing for what anybody
+nearby would notice (the shots, the shouting, the running guards), like the area alert floor; it is a deliberate simplification. So a broken
+civilian stays in its flight (resting or hiding far away) until the hunt is over, and then calms down in the usual time; its routine and the
+calm/avoid settings are unchanged. The one exception to "no report while broken": a guard that comes within `guardComes` of a witness that
+rests or hides, with no hostile in its sight, is told there, without the witness going anywhere (`SkillReport` `GuardCameToIt`).
+The danger is `NpcMind::ReportDanger` (the hostile record, else the culprit of the news).
 It reports (2 s), and the guard gets its records:
 the place, the culprit's apparent identity, what happened. Silencing the witness on the way means
 nothing is reported. Calm again (fear < 0.2 for 30 s): back to routine, avoiding the area.
@@ -1313,7 +1340,12 @@ The harness lives in `Debug/AiTests/` (`AiTest.h` is the overview). It replaces 
 
 - **Run:** `Debug/AiTests/run_ai_tests.ps1 [-Filter sense,chase,squad] [-Runs N]`, or by hand
   `StealthAction.exe -headless -no_map -ai_test <filter> -ai_runs N` with the working directory `source/Games/StealthAction`.
-  Results: `SaveData/ai_tests/summary.log`, `result.json`, `trace_<scenario>.csv` (a row per NPC, four a second).
+  Results: `SaveData/ai_tests/summary.log`, `result.json`, `trace_<scenario>.csv` (a row per NPC, four a second; the `yaw` column is
+  where the head looks, the last column `mode` is the skill's debug text). The map's level scripts do not run in a test.
+- **Pictures (debug tool):** `-ai_shots <seconds>` adds a top-down picture every that many simulated seconds to `SaveData/ai_shots/`
+  (`-ai_shot_view oblique`, `-ai_shot_height <m>`, `-ai_shot_follow <npc name>`; see `Debug/AiTests/AiTestShots.h`). The camera frames
+  all living NPCs; a red line shows where each one looks, a green one its velocity, a magenta point the puppet. NPC bodies do not show
+  in these pictures yet (only the puppet's), so the lines are what to read.
 - **How it works:** the engine got one hook (`EngineMain::FrameHook`, §24): the runner loads each scenario's map through the
   normal loader, then runs the scenario inline, stepping `GameUpdate` + `FinishFrame` with a fixed 1/30 s step (no
   rendering, so far faster than real time). The puppet is the real `Player`: it walks, runs and crouches along a
@@ -2272,6 +2304,33 @@ The last row does not separate the two in this arena (it is small and the squad 
 **Results.** Related sets during work: all green after fixes (`combat_blast_from_thrower` failed 2 of about 50 runs, before and after the change, with the hold at 0 too: an older flake). Full suite `-Filter all -Runs 3`: 651 passed, 0 failed (217 scenarios). Crowd budget (120 civilians): situation 0.24 to 0.26 ms mean and 0.67 to 0.99 ms worst (before 0.122 and 0.474; limits 4 and 12), a frame with the panic 1.8 to 2.0 ms over idle (limit 8).
 
 **Not verified.** How it feels in the game; the 3 to 5 s hold lowers a covered fighter's fire, to be judged by the user.
+
+**Follow-up 1: hidden ways, and no calming down while the attacker is about (user, 2026-12-11).** "civilians should also try avoid LOS of
+danger when moving. Also they should not reset to clam state untill attacker is in combat with somebody or hunted... Since right now civilians
+calm down very fast and return back to danger." A wider task-avoid radius was rejected (the user: it "can break level logic"); routines, tasks
+and the calm/avoid settings are unchanged. Built:
+- the route field to safe ground (14.1.2 "Hidden ways"), the 12 m hold before open ground, sight rays to head height;
+- the fear-decay hold while `SubjectActive` (14.2), counting the target, the fighters of a live Combat situation, and the guards in a status;
+- the "guard came to it" report exception (14.2);
+- the panic tag is shown only while a broken civilian runs (over 1 m/s): one that stands or hides spreads no contagion, so two civilians who
+  see each other at rest no longer hold each other's fear at the top forever;
+- `congestion` 1.2 to 2.5 (the crowd uses more doors);
+- AI tests no longer run the map's level scripts (`StopLevelScripts`: a teleport trigger left in the test map moved NPCs).
+
+After a look at the flight (traces with the new `mode` column and top-down pictures, `-ai_shots`, see AI tests below), four things that did
+not look natural were fixed: the dash-then-turn-back at the start of a flight (the startle), glances back held 1.5 s while sprinting (flight
+glances of their own, 0.7 s), civilians running back toward the shooter for a hiding place after a shot (the "never back toward him" rule:
+12 to 16 m back before, under 3 m after), and the danger jumping by the blur of heard shots (the surest record wins).
+
+New keys: `panic.exposedRouteCost` 6, `panic.nearRouteCost` 3, `panic.startleTime` 0.8, `panic.glanceTime` 0.7, `panic.glanceInterval`
+[3, 6]. `panic_flight_stays_hidden` also checks that nobody who got 25 m away comes back toward him by more than 6 m (fails 3 of 3 with the
+rule off: 13 m); `panic_keeps_running_while_shooting` asks 2.5 m more walking after the second shot instead of 3 (it measured 3.1 before the
+rule, 2.9 to 4.2 after: the ones whose way leads back toward him stay). New tests: `panic_flight_stays_hidden` (mean seen time of a ring of 8 under
+4 s; about 3.1 s with the route field, about 5.1 s with `exposedRouteCost` 1), `panic_stays_scared_while_hunted` (broken for the whole fight
+and hunt, calm after; fails with the hold off and without the fighter clause). Dropped as unrealistic or stale (the user: "I think you might
+overcomplicate stuff or even create unrealistic test scenarios"; "That target is not to make extreamely smart AI. You need to make AI that is
+belivable"): the moving-shooter "crowd moved on by 5 m" check (the crowd was already hidden and far), and the planned `panic_route_hides` and
+`panic_witness_tells_guard_who_comes` scenarios.
 
 ## 26. Open items and risks
 

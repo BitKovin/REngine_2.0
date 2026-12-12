@@ -9,6 +9,8 @@
 // step costs less than the distance gains, so walking away always pays and an open spot is no resting place. The cells right next to the danger can
 // be walked off but not through (no way leads past the shooter); a doorway or a narrow passage costs more for every civilian that is on its way to it
 // (the crowd's load), so a crowd takes the other way when there is one. A civilian descends the field; where it cannot go lower it has arrived.
+// The way there is a second field, from safe ground (out of sight and far enough), on which a metre in the danger's sight costs `exposedRouteCost`: a
+// civilian gets out of sight first and moves on hidden.
 //
 // It reads only what the civilians know: the danger is a position taken from their memories. Main thread only; the building is time-sliced
 // (a budget of cells and rays a frame), and the field that is in use stays in use until the next one is solved.
@@ -78,7 +80,7 @@ public:
 
 private:
 
-	enum class Stage { Idle, Flood, Sight, Solve };
+	enum class Stage { Idle, Flood, Sight, Solve, Route };
 
 	struct Node
 	{
@@ -93,6 +95,7 @@ private:
 	struct Solved
 	{
 		std::vector<float> cost;         // the value of every cell (lower is better), infinite outside the field
+		std::vector<float> route;        // the cost of the way to safe ground (out of sight and far enough), infinite where there is none
 		std::vector<float> away;         // metres of walking from the danger
 		std::vector<uint8_t> exposed;    // in the danger's line of sight
 		float far = 0.0f;                // far enough, when it was solved
@@ -127,5 +130,9 @@ private:
 	void PrepareCells();
 	void StartSolve();
 	void AdvanceSolve(int& cells);
+	void StartRoute();
+	void AdvanceRoute(int& cells);
 	int Descend(const Solved& field, int cell) const;
+	// Does the way the field sends it on from `cell` run through the danger's sight within `reach` metres of walking?
+	bool CrossesSight(const Solved& field, int cell, float reach) const;
 };

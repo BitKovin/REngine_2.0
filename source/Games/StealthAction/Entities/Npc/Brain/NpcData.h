@@ -539,6 +539,8 @@ struct NpcPanicTuning
 	float fleeWeight = 2.0f;           // what a metre of distance from the danger is worth (up to `farEnough`)
 	float exposedPenalty = 25.0f;      // a cell in the danger's line of sight is this much worse
 	float exposedStep = 1.5f;          // and a step onto one costs this many times the walk (held below `fleeWeight`)
+	float exposedRouteCost = 6.0f;     // the route field (14.1.2): a metre in the danger's sight costs this many times a hidden one (no clamp)
+	float nearRouteCost = 3.0f;        // and within `nearRadius` of the danger up to this much more a metre, the nearer the more
 	float nearPenalty = 30.0f;
 	float farStart = 35.0f;            // metres of walking from the danger that are far enough, at the first shot...
 	float farPerShot = 10.0f;          // ...and this many more with every shot of the danger that is heard after
@@ -556,10 +558,15 @@ struct NpcPanicTuning
 	float stuckSpeed = 0.4f;
 	float breakOutStep = 8.0f;         // a civilian that stands in the danger's sight (or with it near) runs this far straight away from it...
 	float breakOutTime = 3.0f;         // ...for at most this long, then follows the field again
+	float startleTime = 0.8f;          // with no field yet it stands and turns to the danger for this long before it runs
+
+	// The glance back at the danger while it runs (the head only): a person in a hurry looks back briefly, now and then.
+	float glanceTime = 0.7f;                    // how long the head stays on the danger
+	std::array<float, 2> glanceInterval = { 3.0f, 6.0f };  // ...and how often it looks back
 
 	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcPanicTuning, rebuildDistance, maxRadius, blockRadius, nearRadius, fleeWeight, exposedPenalty,
-		exposedStep, nearPenalty, farStart, farPerShot, trappedBelow, chokeLinks, congestion, congestionLookAhead, loadKeep, resolveInterval, raysPerFrame,
-		cellsPerFrame, separationRadius, separationWeight, stuckTime, stuckSpeed, breakOutStep, breakOutTime)
+		exposedStep, exposedRouteCost, nearRouteCost, nearPenalty, farStart, farPerShot, trappedBelow, chokeLinks, congestion, congestionLookAhead, loadKeep, resolveInterval, raysPerFrame,
+		cellsPerFrame, separationRadius, separationWeight, stuckTime, stuckSpeed, breakOutStep, breakOutTime, startleTime, glanceTime, glanceInterval)
 };
 
 // The status a player has with the NPCs that fight him (4.1, 10): Combat (held for `combatHold` after the target is lost), then Hunting,

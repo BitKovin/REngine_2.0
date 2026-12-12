@@ -1717,7 +1717,17 @@ void NpcMind::UpdateAlert(const vec3& where, float dt, double now, const NpcPerc
 		alert = std::max(alert, director->FloorAt(where, now));
 
 	if (hostileSensed == false && armedSeen == false && now - lastHostileTime > tuning.fear.safeAfter)
-		fear = std::max(0.0f, fear - tuning.fear.safetyDecay * dt);
+	{
+		// While the one it fears is still about (fought or hunted: what anybody near would notice, the shots, the shouting, the running guards),
+		// a panicking kind does not calm down (14.2, 25.22).
+		bool stillAbout = false;
+		if (profile->morale.panics)
+			if (const NpcDirector* director = NpcDirector::Get())
+				if (const NpcRecord* danger = Danger(now))
+					stillAbout = director->SubjectActive(DangerSubject(*danger));
+		if (stillAbout == false)
+			fear = std::max(0.0f, fear - tuning.fear.safetyDecay * dt);
+	}
 }
 
 // ── Reaction ────────────────────────────────────────────────────────────────────────────────────────────────────

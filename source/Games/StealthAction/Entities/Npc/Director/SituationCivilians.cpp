@@ -95,11 +95,21 @@ void PanicSituation::Step(NpcDirector& director, double now, float dt)
 		const bool first = subject != dangerSubject;
 		dangerSubject = subject;
 
-		// Where it is: the newest that any member knows of that same danger, seen or only heard (a shot is where it was fired, blurred), so a shooter
-		// that walks on while it fires is followed.
+		// Where it is: the newest that any member knows of that same danger, seen or only heard, so a shooter that walks on while it fires is
+		// followed. A shot heard is placed off by a part of the distance (the farther, the more), so of what the members took in at about the same
+		// moment the crowd goes by the surest: a sighting, else the one who heard it from nearest. Otherwise every shot would move the danger by
+		// the blur alone, and the field and the crowd with it.
 		const std::string sound = "sound:gunshot:" + subject;
-		glm::vec3 dangerAt = freshest->position;
-		double dangerTime = freshest->time;
+
+		struct Sighting
+		{
+			glm::vec3 position;
+			double time = -1.0e9;
+			float blur = 0.0f; // 0 for a sighting, else how far the one who heard it stood
+		};
+
+		std::vector<Sighting> sightings;
+		double newest = freshest->time;
 
 		for (const Runner& runner : runners)
 		{
@@ -108,13 +118,22 @@ void PanicSituation::Step(NpcDirector& director, double now, float dt)
 
 			for (const NpcRecord& record : npc->GetMind().memory.Records())
 			{
-				const bool same = (record.kind == NpcRecordKind::Person && record.subject == subject) || (IsGunshot(record) && record.subject == sound);
-				if (same && record.time > dangerTime)
-				{
-					dangerAt = record.position;
-					dangerTime = record.time;
-				}
+				const bool seen = record.kind == NpcRecordKind::Person && record.subject == subject;
+				const bool heard = IsGunshot(record) && record.subject == sound;
+				if (seen == false && heard == false) continue;
+
+				sightings.push_back({ record.position, record.time, seen ? 0.0f : Flat(npc->Position, record.position) });
+				newest = std::max(newest, record.time);
 			}
+		}
+
+		glm::vec3 dangerAt = freshest->position;
+		float surest = 1.0e9f;
+		for (const Sighting& sighting : sightings)
+		{
+			if (sighting.time < newest - 0.5 || sighting.blur >= surest) continue;
+			surest = sighting.blur;
+			dangerAt = sighting.position;
 		}
 
 		if (begun == false || Flat(dangerAt, field.BuildingFor()) > tuning.rebuildDistance)
