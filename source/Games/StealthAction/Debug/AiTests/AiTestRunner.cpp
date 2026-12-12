@@ -56,6 +56,35 @@ namespace AiTest
 
 		// A turn takes time (a start from a standstill, a turn about): a run that faces away for longer than this is running sideways or backwards.
 		constexpr double RunFacingGrace = 0.6;
+
+		// How far a body may face from the way it goes while it walks with the gun down (degrees), and how long the turn to it may take (s).
+		constexpr float WalkFacingLimit = 50.0f;
+		constexpr double WalkFacingGrace = 0.8;
+
+		// The head looks ahead while the body walks: a glance back is a glance (a second or so), not how a body travels.
+		constexpr float HeadAheadLimit = 70.0f;
+		constexpr double HeadAheadGrace = 2.0;
+
+		// A turn takes time: the mesh yaw may not change faster than this many times the profile's fastest body turn rate.
+		constexpr float TurnRateSlack = 1.5f;
+
+		// A bullet and a throw leave along the head: the gaze is within this many degrees of the aim point when one leaves.
+		constexpr float ShotGazeLimit = 15.0f;
+
+		// The signed angle in degrees from `from` to `to`, in -180..180.
+		float AngleDifference(float from, float to)
+		{
+			float difference = std::fmod(to - from, 360.0f);
+			if (difference > 180.0f) difference -= 360.0f;
+			if (difference < -180.0f) difference += 360.0f;
+			return difference;
+		}
+
+		// Degrees between two flat directions, 0 to 180.
+		float FlatAngle(const glm::vec3& first, const glm::vec3& second)
+		{
+			return std::abs(AngleDifference(glm::degrees(std::atan2(first.x, first.z)), glm::degrees(std::atan2(second.x, second.z))));
+		}
 	}
 
 	const char* PostureName(Posture posture)
@@ -84,7 +113,13 @@ namespace AiTest
 		npcLeaks = 0;
 		bodyFailures = 0;
 		reportedShotFacing.clear();
+		reportedShotGaze.clear();
 		runningOffSince.clear();
+		walkOff.clear();
+		headOffSince.clear();
+		lastYaw.clear();
+		lastPlace.clear();
+		snapTurnReported.clear();
 		failures = 0;
 		log.clear();
 		metrics.clear();
@@ -141,7 +176,10 @@ namespace AiTest
 
 	// What every body must do in every scenario, read from the NPCs themselves (NPC_AI_DESIGN.md 9.2, 25.19):
 	//  - an NPC travelling at a run faces within RunFacingLimit degrees of its velocity (the legs run forward, never backwards or sideways);
-	//  - no bullet and no throw leaves while the body faces more than the profile's `fireFacingAngle` away from the aim point;
+	//  - an NPC walking with the gun down faces the way it goes, and its head looks ahead of it (a glance back is a glance, not a habit);
+	//  - no body turns faster than its profile's turn rate allows (no snap turns);
+	//  - no bullet and no throw leaves while the body faces more than the profile's `fireFacingAngle` away from the aim point, nor while the head
+	//    looks more than ShotGazeLimit degrees away from it (one shoots where one looks);
 	//  - while the gun is up (Aimed) the head is on the place the fight aims at: no glance, no look elsewhere;
 	//  - an NPC of a kind that panics (civilians, servants, VIPs) never asks for a crouch.
 	void Ctx::CheckNpcBodies()
@@ -156,19 +194,21 @@ namespace AiTest
 			// 1. Running
 			const glm::vec3 velocity = npc->GetControllerVelocity();
 			const glm::vec3 flat(velocity.x, 0.0f, velocity.z);
+			const float speed = glm::length(flat);
+
+			// A body committed to a blow, a dodge or a slide, or lying in a ragdoll, is asked nothing of its facing: every check below leaves it alone.
+			const bool posed = body.Committed() == false && npc->mesh != nullptr && npc->mesh->InRagdoll == false;
+
+			// Degrees between the way the body faces and the way it goes (checks 1 and 5).
+			float travelOff = 0.0f;
+			if (posed)
+				travelOff = FlatAngle(MathHelper::GetForwardVector(npc->mesh->Rotation), flat);
 
 			bool facesAway = false;
 
-			if (body.Travelling() && body.Committed() == false && npc->mesh != nullptr && npc->mesh->InRagdoll == false && glm::length(flat) > profile.body.runPace + 0.5f)
+			if (posed && body.Travelling() && speed > profile.body.runPace + 0.5f)
 			{
-				const glm::vec3 facing = glm::vec3(MathHelper::GetForwardVector(npc->mesh->Rotation));
-				const float yawFacing = glm::degrees(std::atan2(facing.x, facing.z));
-				const float yawVelocity = glm::degrees(std::atan2(flat.x, flat.z));
-				float difference = std::fmod(yawVelocity - yawFacing, 360.0f);
-				if (difference > 180.0f) difference -= 360.0f;
-				if (difference < -180.0f) difference += 360.0f;
-
-				facesAway = std::abs(difference) > RunFacingLimit;
+				facesAway = travelOff > RunFacingLimit;
 
 				if (facesAway)
 				{
@@ -179,13 +219,96 @@ namespace AiTest
 						since->second = now + 1.0e6; // said once per run
 						++bodyFailures;
 						if (bodyFailures <= BodyReports)
-							Check(false, "%s runs at %.1f m/s facing %.0f degrees off its way for over %.1f s (skill %s)", npc->Name.c_str(), glm::length(flat), std::abs(difference), RunFacingGrace, npc->CurrentSkillId());
+							Check(false, "%s runs at %.1f m/s facing %.0f degrees off its way for over %.1f s (skill %s)", npc->Name.c_str(), speed, travelOff, RunFacingGrace, npc->CurrentSkillId());
 					}
 				}
 			}
 
 			if (facesAway == false)
 				runningOffSince.erase(npc->Id);
+
+			// 5. Walking faces the way it goes: unless the body is squared up to something (FacingHeld: the gun up, a blade drawn, a civilian
+			// stepping back from a gunman it watches), it goes where it walks. A run is check 1's.
+			const bool walking = posed && body.Travelling() && speed > 1.2f && speed <= profile.body.runPace + 0.5f && body.FacingHeld() == false;
+
+			if (walking && travelOff > WalkFacingLimit)
+			{
+				WalkOff& off = walkOff[npc->Id];
+
+				// A body that has just set off is still turning to its way, and a body cannot face the other way at once: a step in which the error
+				// falls is a turn, and the wait starts over. What counts is a body that stays off its way while it goes.
+				const bool turning = travelOff < off.error - 1.0f;
+				off.error = travelOff;
+
+				if (turning)
+					off.since = 0.0;
+				else if (off.since == 0.0)
+					off.since = now;
+
+				if (off.since > 0.0 && now - off.since > WalkFacingGrace)
+				{
+					off.since = now + 1.0e6; // said once per walk
+					++bodyFailures;
+					if (bodyFailures <= BodyReports)
+						Check(false, "%s walks at %.1f m/s facing %.0f degrees off its way for over %.1f s (skill %s)", npc->Name.c_str(), speed, travelOff, WalkFacingGrace, npc->CurrentSkillId());
+				}
+			}
+
+			if (walking == false)
+				walkOff.erase(npc->Id);
+
+			// 6. The head looks ahead while the body walks: a glance back is 0.7-1.5 s of looking behind, not the way a body travels.
+			if (posed && body.Travelling() && speed > 1.2f && body.Weapon() != NpcWeaponState::Aimed)
+			{
+				const float headOff = FlatAngle(body.GazeDirection(), flat);
+
+				if (headOff > HeadAheadLimit)
+				{
+					const auto since = headOffSince.emplace(npc->Id, now).first;
+
+					if (now - since->second > HeadAheadGrace)
+					{
+						since->second = now + 1.0e6; // said once per look away
+						++bodyFailures;
+						if (bodyFailures <= BodyReports)
+							Check(false, "%s walks at %.1f m/s with its head %.0f degrees off the way for over %.1f s (skill %s)", npc->Name.c_str(), speed, headOff, HeadAheadGrace, npc->CurrentSkillId());
+					}
+				}
+				else
+					headOffSince.erase(npc->Id);
+			}
+			else
+				headOffSince.erase(npc->Id);
+
+			// 7. No snap turns: the mesh yaw moves at the body's turn rate, never faster than TurnRateSlack times the fastest of the profile's three
+			// rates. The reference yaw is kept every step, so a body that was committed or in a ragdoll last step is not blamed for the turn it makes
+			// when it comes back to one.
+			if (npc->mesh != nullptr)
+			{
+				const glm::vec3 facing = MathHelper::GetForwardVector(npc->mesh->Rotation);
+				const float yaw = glm::degrees(std::atan2(facing.x, facing.z));
+
+				const auto last = lastYaw.emplace(npc->Id, yaw).first; // the first step an NPC is seen is its own reference
+				const auto place = lastPlace.emplace(npc->Id, npc->Position).first;
+
+				const float turned = std::abs(AngleDifference(last->second, yaw));
+				// A body the level put back where it was (a load) did not turn: its place jumped further than any body moves in a step.
+				const bool putBack = glm::distance(place->second, npc->Position) > 1.0f;
+				// A body on its feet again is turned at once the way it fell (NpcBase::StartReturnFromRagdoll): that is the ragdoll, not a turn.
+				const bool onItsFeet = npc->ReturningFromRagdoll() == false;
+
+				last->second = yaw;
+				place->second = npc->Position;
+
+				const float limit = TurnRateSlack * std::max({ profile.body.turnRateStand, profile.body.turnRateWalk, profile.body.turnRateRun }) * StepSeconds;
+
+				if (posed && putBack == false && onItsFeet && turned > limit && snapTurnReported.insert(npc->Id).second)
+				{
+					++bodyFailures;
+					if (bodyFailures <= BodyReports)
+						Check(false, "%s turned %.0f degrees in one step (%.0f degrees a second, at most %.0f) (skill %s)", npc->Name.c_str(), turned, turned / StepSeconds, limit / StepSeconds, npc->CurrentSkillId());
+				}
+			}
 
 			// 2. Shots and throws
 			if (const NpcFightStats* stats = npc->GetFightStats())
@@ -199,6 +322,17 @@ namespace AiTest
 					++bodyFailures;
 					if (bodyFailures <= BodyReports)
 						Check(false, "%s fired with its body %.0f degrees off the aim point (at most %.0f)", npc->Name.c_str(), stats->worstShotFacing, profile.fight.fireFacingAngle);
+				}
+
+				// The head goes with the bullet: a shot leaves along the look, never across it.
+				float& reportedGaze = reportedShotGaze[npc->Id];
+
+				if (stats->worstShotGaze > ShotGazeLimit && stats->worstShotGaze > reportedGaze + 1.0f)
+				{
+					reportedGaze = stats->worstShotGaze;
+					++bodyFailures;
+					if (bodyFailures <= BodyReports)
+						Check(false, "%s fired with its head %.0f degrees off the aim point (at most %.0f)", npc->Name.c_str(), stats->worstShotGaze, ShotGazeLimit);
 				}
 			}
 

@@ -26,6 +26,10 @@ namespace
 	{
 		return min + (max - min) * RandomHelper::RandomFloat();
 	}
+
+	// A bullet and a thrown stick leave along the look (9.2): the head is within this many degrees of the aim point when one leaves, as the body
+	// is within the profile's `fireFacingAngle`.
+	constexpr float FireGazeAngle = 15.0f;
 }
 
 // Whether `shooter` is outside what the player looks at: more than `halfAngle` degrees off the way the camera points.
@@ -131,6 +135,8 @@ bool FightSkill::GiveGround(NpcContext& context, const std::string& subject, con
 	intent.acceptRadius = 0.6f;
 	intent.gait = NpcGait::Walk;
 	intent.speed = fight.backOffSpeed;
+	intent.FaceEntity(subject);
+	intent.facingHolds = true; // it backs off with its face on the hostile, not its back
 
 	stats.backingOff = true;
 	acquired = false;
@@ -213,6 +219,13 @@ bool FightSkill::Shoot(NpcContext& context, const NpcOrder& order, const std::st
 
 	// The gun fires only with the body turned to the aim point (9.2): a shot that is held waits for the turn and is no shot.
 	if (context.body.FacingError(aimPoint) > fight.fireFacingAngle)
+	{
+		++stats.shotsHeldForTurn;
+		return false;
+	}
+
+	// The bullet leaves along the look, so the head is on the aim point as well: a shot waits for the head as it waits for the body.
+	if (context.body.GazeError(aimPoint) > FireGazeAngle)
 	{
 		++stats.shotsHeldForTurn;
 		return false;
@@ -320,6 +333,7 @@ void FightSkill::StartDuck(const NpcContext& context)
 void FightSkill::Fire(NpcContext& context, const vec3& aimPoint, bool hit)
 {
 	stats.worstShotFacing = std::max(stats.worstShotFacing, context.body.FacingError(aimPoint));
+	stats.worstShotGaze = std::max(stats.worstShotGaze, context.body.GazeError(aimPoint));
 	gun.Fire(context.npc, context.profile.fight.gun, aimPoint, hit);
 	static_cast<Npc&>(context.npc).QueueGunshot();
 }
@@ -413,8 +427,8 @@ bool FightSkill::Throw(NpcContext& context, const std::string& subject, const ve
 
 	if (now < throwEndsAt) return true;
 
-	// The stick leaves only with the body turned to the place (9.2): a throw that is due waits for the turn.
-	if (context.body.FacingError(believed) > context.profile.fight.fireFacingAngle)
+	// The stick leaves only with the body turned to the place, and the head on it (9.2): a throw that is due waits for both.
+	if (context.body.FacingError(believed) > context.profile.fight.fireFacingAngle || context.body.GazeError(believed) > FireGazeAngle)
 	{
 		++stats.shotsHeldForTurn;
 		return true;
@@ -426,6 +440,7 @@ bool FightSkill::Throw(NpcContext& context, const std::string& subject, const ve
 	if (SolveLob(tuning, hand, believed, velocity))
 	{
 		stats.worstShotFacing = std::max(stats.worstShotFacing, context.body.FacingError(believed));
+		stats.worstShotGaze = std::max(stats.worstShotGaze, context.body.GazeError(believed));
 		static_cast<Npc&>(npc).QueueThrow(hand, velocity, tuning.fuse);
 		--stats.throwStock;
 		++stats.throws;
@@ -444,8 +459,8 @@ void FightSkill::Suppress(NpcContext& context, const vec3& place)
 
 	if (context.now < nextSuppressAt) return;
 
-	// Held for the turn as well (9.2).
-	if (context.body.FacingError(place) > fight.fireFacingAngle)
+	// Held for the turn as well, and for the head the bullet leaves along (9.2).
+	if (context.body.FacingError(place) > fight.fireFacingAngle || context.body.GazeError(place) > FireGazeAngle)
 	{
 		++stats.shotsHeldForTurn;
 		return;

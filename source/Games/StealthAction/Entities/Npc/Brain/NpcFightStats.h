@@ -39,6 +39,7 @@ struct NpcFightStats
 
 	int shotsHeldForTurn = 0;         // frames a shot, a suppress shot or a throw waited for the body to turn to the aim point
 	float worstShotFacing = 0.0f;     // the most degrees the body faced away from the aim point when a bullet or a throw left
+	float worstShotGaze = 0.0f;       // the most degrees the head looked away from the aim point when a bullet or a throw left
 
 	double lastShotTime = -1.0e9;
 	double acquiredAt = -1.0e9;       // when it last began to see the target after losing it

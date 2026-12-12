@@ -176,6 +176,8 @@ public:
 	bool CrouchRequested() const { return crouchRequested; }  // what the brain asked for this frame (the tests read it)
 	const std::string& GetFractionTag() const { return fractionTag; }
 	bool IsDead() const { return dead; }
+	// The body is being put back on its feet after a ragdoll, and is turned the way it fell while it does (the tests read it).
+	bool ReturningFromRagdoll() const { return returningFromRagdoll; }
 
 	// Where a perfect shot at this entity would go (its body, led by how it moves, for a bullet of this speed).
 	vec3 AimPointAt(Entity& target, float bulletSpeed) const;

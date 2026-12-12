@@ -60,6 +60,11 @@ struct BodyIntent
 	std::string facingEntity;
 	vec3 facingPoint = vec3();
 
+	// The facing is the point of the action and stays while the body moves: a civilian that gives ground to a gunman it watches, a gunman that
+	// backs off from a hostile on top of it, a guard that keeps up with a person it questions, all keep their face on him instead of turning to
+	// the way they step (NpcBody::ApplyFacing leaves it alone).
+	bool facingHolds = false;
+
 	void FaceEntity(const std::string& id)
 	{
 		facing = BodyFacing::Entity;
@@ -149,12 +154,18 @@ public:
 	// Degrees between where the body faces and `point` (flat), 0 to 180.
 	float FacingError(const vec3& point) const;
 
+	// Degrees between where the head looks and `point` (flat), 0 to 180: what a shot leaves along.
+	float GazeError(const vec3& point) const;
+
 	// The body is walking a path or steering this frame.
 	bool Travelling() const { return moving || steering; }
 
 	// A blow, a kick or a dodge is on, or just over (the skill faces what it fights while the body slides or steps, and the slide's momentum
 	// runs out): what the run-facing test leaves alone.
 	bool Committed() const { return committed; }
+
+	// The body keeps the facing the skill chose while it moves (ApplyFacing: the gun up, a blade drawn, a throw, a slide, `facingHolds`).
+	bool FacingHeld() const { return facingHeld; }
 
 	NpcWeaponState Weapon() const { return weapon; }
 	bool Scared() const { return scared; }
@@ -178,6 +189,7 @@ private:
 	// What the facing rule decided this frame (Apply), turned into a direction by Facing.
 	enum class FacingMode { Keep, Move, Point };
 	FacingMode facingMode = FacingMode::Keep;
+	bool facingHeld = false;
 	vec3 facingPoint = vec3();
 	float facingRate = 0.0f;
 

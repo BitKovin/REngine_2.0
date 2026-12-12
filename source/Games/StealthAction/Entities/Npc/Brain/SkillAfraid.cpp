@@ -80,7 +80,10 @@ void AfraidSkill::Update(NpcContext& context)
 		intent.gait = NpcGait::Walk;
 		intent.speed = tuning.speed;
 		if (context.mind.Sees(danger->subject))
+		{
 			intent.FaceEntity(danger->subject);
+			intent.facingHolds = true; // it steps back with its face on what it steps back from (14.1)
+		}
 		mode = scared ? "back away" : "step away";
 		return;
 	}

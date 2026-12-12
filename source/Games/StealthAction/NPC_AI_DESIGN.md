@@ -542,6 +542,9 @@ weapon layer, spine aim, doors on the path (existing `UpdateDoorUpdate`).
 - **One turn rate.** The Body turns the mesh yaw toward the choice at one rate and nothing smooths it again: `body.turnRateStand` 240 °/s, `turnRateWalk` 120 °/s while it walks, `turnRateRun` 240 °/s from `body.runPace`
   (3.0 m/s) up; a melee blow overrides it (`intent.turnRate`). A run faces its way: the legs run forward, never backwards or sideways. `FightSkill` chooses `Movement` whenever it runs (a sprint to a post, a check, a flank)
   and keeps the gun down.
+- **With the gun down the body goes where it goes** (25.23). A `Position` facing (an entity resolved to its place included) turns a moving body only while it is squared up to something: the gun Aimed, the
+  blade drawn (`Sword`), a throw due, a slide or a blow under way (`Committed()`), or the skill's `BodyIntent::facingHolds` (a civilian stepping back from a gunman it watches, a gunman backing off from a hostile on
+  top of it, a guard keeping up with a person it questions). Otherwise a moving body faces its way and the head carries the look (up to ±70°). `NpcBody::ApplyFacing` decides it; `FacingHeld()` reports it.
 - **A turn is not a slide.** A dodge or a blow plays a clip that moves the body while the skill faces what it fights; the Body calls that `Committed()` for the clip and `body.slideOutTime` (0.5 s) after it.
 
 **Gaze** is where the head looks, what the perception eye follows. What it looks at is chosen, not a side effect, in this order:
@@ -557,6 +560,7 @@ exactly where an NPC can see by looking at its head.
 
 **The gun fires only with the body turned to it.** A shot, a suppressing shot and a thrown stick leave only when the body faces the aim point within `fight.fireFacingAngle` (20°, per role in `GameData/ai/roles`). A shot
 that is held waits for the turn and does not count as a shot (`stats.shotsHeldForTurn`; the burst, the interval and the accuracy are untouched). `stats.worstShotFacing` keeps the worst facing error at a shot, for the tests.
+The head too: a shot, a suppressing shot and a throw also wait until the gaze is within 15° of the aim point (`FireGazeAngle` in `SkillFight.cpp`, `NpcBody::GazeError`); `stats.worstShotGaze` keeps the worst.
 
 ### 9.3 Clips (existing only)
 
@@ -2331,6 +2335,24 @@ and hunt, calm after; fails with the hold off and without the fighter clause). D
 overcomplicate stuff or even create unrealistic test scenarios"; "That target is not to make extreamely smart AI. You need to make AI that is
 belivable"): the moving-shooter "crowd moved on by 5 m" check (the crowd was already hidden and far), and the planned `panic_route_hides` and
 `panic_witness_tells_guard_who_comes` scenarios.
+
+### 25.23 Body polish: the body goes where it walks, the head goes with the shot (user, 2026-12-12)
+
+**User.** "general polishing of NPC behavior. They should not make unnatural turns, shooting while not directly looking, not looking in movement direction while not aiming, etc."
+
+**New body checks** in every scenario (`AiTest::Ctx::CheckNpcBodies`, beside the run-facing and shot-facing ones of 25.19):
+- 5. a body walking faster than 1.2 m/s that is not squared up (`FacingHeld()` false) faces within 50° of its way; 0.8 s grace, restarted while the error is still falling (a body turning to its way at its walk rate is not a fault);
+- 6. the head is not more than 70° off the way for over 2 s while walking with the gun not Aimed (a glance back is a glance);
+- 7. no snap turns: the mesh yaw changes at most 1.5 × the profile's fastest turn rate per step (a load that puts a body back and the ragdoll get-up are not turns);
+- 8. no shot or throw leaves with the head more than 15° off the aim point (`worstShotGaze`).
+
+What they found with the old behaviour (after the two narrowings above): 6 walks facing off their way (skills walking to a post or a search point with a `Position` facing and the gun down) and 4 shots with the head off
+the aim point. Check 6 and 7 found nothing.
+
+**Fixes.** One rule in `NpcBody::ApplyFacing` (9.2: with the gun down the body goes where it goes, unless squared up), `BodyIntent::facingHolds` for the three skills where facing while stepping is the point
+(`SkillAfraid` stepping back, `FightSkill::GiveGround`, `SkillConfront` keeping up), and the gaze gate on shots and throws (9.2). No tuning key changed.
+
+Known and left: a searching gunman whose travel direction flips between samples can now and then be reported by check 5 (seen about twice in ten full runs, not reproduced alone).
 
 ## 26. Open items and risks
 

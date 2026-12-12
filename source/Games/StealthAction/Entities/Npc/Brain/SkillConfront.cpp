@@ -221,7 +221,10 @@ void ConfrontSkill::Update(NpcContext& context)
 		stand = OnGrid(stand);
 
 		if (sees)
+		{
 			intent.FaceEntity(subject);
+			intent.facingHolds = true; // it keeps its eyes on the person it questions while it keeps up with him
+		}
 
 		if (FlatDistance(npc.Position, stand) > 0.8f)
 		{

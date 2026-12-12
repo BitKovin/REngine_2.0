@@ -68,6 +68,16 @@ float NpcBody::FacingError(const vec3& point) const
 	return std::abs(AngleDifference(YawOf(facing), YawOf(wanted)));
 }
 
+float NpcBody::GazeError(const vec3& point) const
+{
+	const vec3 gaze = MathHelper::XZ(GazeDirection());
+	const vec3 wanted = MathHelper::XZ(point - EyePosition());
+
+	if (glm::length(gaze) < 0.01f || glm::length(wanted) < 0.05f) return 0.0f;
+
+	return std::abs(AngleDifference(YawOf(gaze), YawOf(wanted)));
+}
+
 // What the intent asks for: its own speed, else the gait's pace from the profile.
 float NpcBody::PaceFor(const BodyIntent& intent) const
 {
@@ -169,10 +179,16 @@ void NpcBody::ApplyMovement(const BodyIntent& intent)
 
 // The facing (§9.2) is the skill's choice: Movement turns the body to its way, a point (an entity resolved by Npc, or a position) turns it to
 // the point. Nothing here decides it from the gait.
+//
+// One thing the body decides on its own: with the gun down it goes where it goes. A skill that walks while it looks at something else (a post to
+// reach, a place to search) turns the head to it and leaves the body to its way. The facing the skill chose holds while the body is squared up
+// to something: the gun up, a blade drawn, a stick of dynamite about to go, a slide or a blow under way, or a facing that is the point of the
+// action (`facingHolds`: a civilian giving ground to a gunman it watches, a gunman backing off from a hostile on top of it).
 void NpcBody::ApplyFacing(const BodyIntent& intent)
 {
 	const bool travelling = moving || steering;
 	const bool running = travelling && PaceFor(intent) >= profile->body.runPace;
+	const bool squaredUp = weapon == NpcWeaponState::Aimed || weapon == NpcWeaponState::Sword || intent.throwing || committed || intent.facingHolds;
 
 	facingRate = profile->body.turnRateStand;
 	if (travelling)
@@ -180,7 +196,9 @@ void NpcBody::ApplyFacing(const BodyIntent& intent)
 	if (intent.turnRate >= 0.0f)
 		facingRate = intent.turnRate;
 
-	if (intent.facing == BodyFacing::Position)
+	facingHeld = intent.facing == BodyFacing::Position && squaredUp;
+
+	if (intent.facing == BodyFacing::Position && (squaredUp || travelling == false))
 	{
 		facingMode = FacingMode::Point;
 		facingPoint = intent.facingPoint;

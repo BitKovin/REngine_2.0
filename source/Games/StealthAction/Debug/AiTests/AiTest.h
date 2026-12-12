@@ -17,6 +17,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -209,6 +210,13 @@ namespace AiTest
 		std::string csv;
 	};
 
+	// One NPC's walk that faces off its way (check 5 of CheckNpcBodies): when the wait began, and how far off its way the body was at the last step.
+	struct WalkOff
+	{
+		double since = 0.0;
+		float error = 0.0f;
+	};
+
 	// What a scenario gets. All the stepping happens through here.
 	class Ctx
 	{
@@ -273,12 +281,19 @@ namespace AiTest
 		void CheckNpcKnowledge();
 		int npcLeaks = 0;
 
-		// The invariants of every scenario about how the bodies face (NPC_AI_DESIGN.md 9.2, 25.19): a running NPC faces where it runs, no shot or
-		// throw leaves with the body turned away from the aim point, and a gun that is up has the head on its aim point.
+		// The invariants of every scenario about how the bodies face (NPC_AI_DESIGN.md 9.2, 25.19): a running NPC faces where it runs, a walking one
+		// faces the way it goes with the gun down and keeps its head ahead, no body turns faster than its turn rate, no shot or throw leaves with
+		// the body or the head turned away from the aim point, and a gun that is up has the head on its aim point.
 		void CheckNpcBodies();
 		int bodyFailures = 0;
 		std::map<std::string, float> reportedShotFacing;
-		std::map<std::string, double> runningOffSince; // NPC id -> when its run began to face away from its way
+		std::map<std::string, float> reportedShotGaze;   // the same for the head (check 8)
+		std::map<std::string, double> runningOffSince;   // NPC id -> when its run began to face away from its way
+		std::map<std::string, WalkOff> walkOff;          // NPC id -> when its walk began to face off its way, and how far off it was at the last step
+		std::map<std::string, double> headOffSince;      // NPC id -> when its head began to look off the way the body goes
+		std::map<std::string, float> lastYaw;            // NPC id -> the yaw its mesh had at the last step (the snap-turn check)
+		std::map<std::string, glm::vec3> lastPlace;      // NPC id -> where its mesh stood at the last step (a load puts a body back)
+		std::set<std::string> snapTurnReported;          // the NPCs the snap-turn check has already said something about
 		void ReportPuppetProblem();
 		std::string log;
 		std::vector<std::pair<std::string, double>> metrics;
