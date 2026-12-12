@@ -538,6 +538,7 @@ private:
 	void DecayMeters(float dt, double now, const NpcPerceptionTuning& tuning);
 	void TrackKnown(double now, const NpcPerceptionTuning& tuning);
 	void PinCombat(const NpcPerceptionTuning& tuning);
+	void PinCombatOfPanickers(const NpcPerceptionTuning& tuning);
 	void Evaluate(NpcMeter& meter, double now, const NpcPerceptionTuning& tuning);
 	void UpdateAlert(const vec3& where, float dt, double now, const NpcPerceptionTuning& tuning);
 	void UpdateMorale(float dt, double now);

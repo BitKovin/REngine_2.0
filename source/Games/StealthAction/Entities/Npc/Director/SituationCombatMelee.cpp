@@ -23,9 +23,10 @@
 
 // ── Blades ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
-// The MeleeAttack tokens (17.8): the blade fighters nearest to the target that it is looking at, one (two on hard); nobody
-// swings at a target that cannot be reached. One token holder at a time is let go: the swings are at least the gap apart and
-// no second one starts while one is in its commit. As individuals, every blade fighter swings when it likes.
+// The MeleeAttack tokens (17.8): the blade fighters that can reach the target first, then the ones it is looking at, then the nearest,
+// one (two on hard); nobody swings at a target that cannot be reached. A blade in reach always gets to swing, even when the player is
+// not looking at it. One token holder at a time is let go: the swings are at least the gap apart and no second one starts while one is
+// in its commit. As individuals, every blade fighter swings when it likes.
 void CombatSituation::AssignMelee(NpcDirector& director, double now, bool individuals)
 {
 	const NpcCombatTuning& tuning = NpcSituationTuning::Get().combat;
@@ -50,59 +51,87 @@ void CombatSituation::AssignMelee(NpcDirector& director, double now, bool indivi
 		}
 	}
 
-	if (individuals || unreachable) return;
-
-	// A holder the player no longer faces, and who is not in a blow, gives its token to a blade he does face: no swing starts off-screen,
-	// and the one who would have swung must not hold the fight up from behind him.
-	for (SituationMember& member : members)
+	if (individuals == false && unreachable == false)
 	{
-		const Npc* npc = director.FindActing(member.npcId);
-		if (member.order.role != NpcRole::MeleeAttacker || npc == nullptr || target == nullptr) continue;
-		if (npc->GetBody().Melee().Phase() != MeleePhase::Idle || FightSkill::OutsideView(*target, npc->Position, npc->GetProfile().melee.viewAngle) == false) continue;
-
-		bool facedInstead = false;
-		for (const SituationMember& other : members)
-		{
-			const Npc* candidate = director.FindActing(other.npcId);
-			facedInstead |= other.order.role == NpcRole::None && candidate != nullptr && IsBlade(*candidate) && candidate->GetMind().Sees(subject) &&
-				FightSkill::OutsideView(*target, candidate->Position, candidate->GetProfile().melee.viewAngle) == false;
-		}
-
-		if (facedInstead)
-		{
-			member.order = NpcOrder();
-			member.hasRing = false;
-		}
-	}
-
-	while (CountRole(members, NpcRole::MeleeAttacker) < maxTokens)
-	{
-		SituationMember* best = nullptr;
-		float bestScore = 1.0e9f;
-
+		// A holder the player no longer faces, and who is not in a blow, gives its token to a blade he does face: no swing starts off-screen,
+		// and the one who would have swung must not hold the fight up from behind him. A blade in reach is the exception - it is at his throat,
+		// so it keeps its token unless the blade he faces can reach him too.
 		for (SituationMember& member : members)
 		{
 			const Npc* npc = director.FindActing(member.npcId);
-			if (member.order.role != NpcRole::None || npc == nullptr || IsBlade(*npc) == false) continue;
+			if (member.order.role != NpcRole::MeleeAttacker || npc == nullptr || target == nullptr) continue;
+			if (npc->GetBody().Melee().Phase() != MeleePhase::Idle || FightSkill::OutsideView(*target, npc->Position, npc->GetProfile().melee.viewAngle) == false) continue;
 
-			// The ones the player is looking at first (a swing never starts outside his view), then the nearest.
-			const bool outside = target != nullptr && FightSkill::OutsideView(*target, npc->Position, npc->GetProfile().melee.viewAngle);
-			const float score = Flat(npc->Position, belief) + (outside ? 1000.0f : 0.0f) + (npc->GetMind().Sees(subject) ? 0.0f : 500.0f);
+			const bool holderInReach = InReach(*npc, belief);
 
-			if (score < bestScore)
+			bool facedInstead = false;
+			for (const SituationMember& other : members)
 			{
-				bestScore = score;
-				best = &member;
+				const Npc* candidate = director.FindActing(other.npcId);
+				if (other.order.role != NpcRole::None || candidate == nullptr || IsBlade(*candidate) == false) continue;
+				if (candidate->GetMind().Sees(subject) == false) continue;
+				if (FightSkill::OutsideView(*target, candidate->Position, candidate->GetProfile().melee.viewAngle)) continue;
+				if (holderInReach && InReach(*candidate, belief) == false) continue;
+
+				facedInstead = true;
+			}
+
+			if (facedInstead)
+			{
+				member.order = NpcOrder();
+				member.hasRing = false;
 			}
 		}
 
-		if (best == nullptr) break;
+		while (CountRole(members, NpcRole::MeleeAttacker) < maxTokens)
+		{
+			SituationMember* best = nullptr;
+			float bestScore = 1.0e9f;
 
-		best->order = NpcOrder();
-		best->order.role = NpcRole::MeleeAttacker;
-		best->hasPost = false;
-		best->hasRing = false;
+			for (SituationMember& member : members)
+			{
+				const Npc* npc = director.FindActing(member.npcId);
+				if (member.order.role != NpcRole::None || npc == nullptr || IsBlade(*npc) == false) continue;
+
+				// The ones that can reach him first, then the ones the player is looking at, then the nearest.
+				const bool outside = target != nullptr && FightSkill::OutsideView(*target, npc->Position, npc->GetProfile().melee.viewAngle);
+				const float score = (InReach(*npc, belief) ? 0.0f : 10000.0f) + (outside ? 1000.0f : 0.0f)
+					+ (npc->GetMind().Sees(subject) ? 0.0f : 500.0f) + Flat(npc->Position, belief);
+
+				if (score < bestScore)
+				{
+					bestScore = score;
+					best = &member;
+				}
+			}
+
+			if (best == nullptr) break;
+
+			best->order = NpcOrder();
+			best->order.role = NpcRole::MeleeAttacker;
+			best->hasPost = false;
+			best->hasRing = false;
+		}
 	}
+
+	// A blade in reach swings whatever the player looks at (17.8): the token holders that are in reach are told so when no holder in reach is
+	// in his view (that one swings anyway), and every other member is not.
+	bool anyInReachInView = false;
+	for (const SituationMember& member : members)
+	{
+		const Npc* npc = member.order.role == NpcRole::MeleeAttacker ? director.FindActing(member.npcId) : nullptr;
+		if (npc == nullptr || InReach(*npc, belief) == false) continue;
+		if (target != nullptr && FightSkill::OutsideView(*target, npc->Position, npc->GetProfile().melee.viewAngle) == false)
+			anyInReachInView = true;
+	}
+
+	for (SituationMember& member : members)
+	{
+		const Npc* npc = member.order.role == NpcRole::MeleeAttacker ? director.FindActing(member.npcId) : nullptr;
+		member.order.attackUnseen = npc != nullptr && InReach(*npc, belief) && anyInReachInView == false;
+	}
+
+	if (individuals || unreachable) return;
 
 	// The next swing: when the gap since the last start has passed and no blow is on its way to landing.
 	bool busy = false;

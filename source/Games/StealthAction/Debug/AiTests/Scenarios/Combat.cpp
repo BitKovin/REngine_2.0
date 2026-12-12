@@ -1357,7 +1357,20 @@ namespace AiTest
 						seen[i] = stats.lastStart;
 						starts.push_back(stats.lastStart);
 						ctx.Info("%s swings (%s) from %.1f m", guard.Name.c_str(), guard.GetBody().Melee().Attack().c_str(), Kit::Flat(guard.Position, ctx.puppet.Position()));
-						if (player != nullptr && FightSkill::OutsideView(*player, guard.Position, tuning.viewAngle)) ++outside;
+
+						// A swing out of his view is allowed when the blade is in reach and he has no blade in reach in his view (17.8): only the
+						// swings that broke that rule are counted.
+						if (player != nullptr && FightSkill::OutsideView(*player, guard.Position, tuning.viewAngle))
+						{
+							bool inReachInView = false;
+							for (const Npc* other : pack.guards)
+							{
+								if (other->CanAct() == false || Kit::Flat(other->Position, ctx.puppet.Position()) > tuning.attackRange + 0.3f) continue;
+								if (FightSkill::OutsideView(*player, other->Position, tuning.viewAngle) == false) inReachInView = true;
+							}
+
+							if (inReachInView == false) ++outside;
+						}
 					}
 
 					const MeleePhase phase = guard.GetBody().Melee().Phase();
@@ -1415,6 +1428,132 @@ namespace AiTest
 			ctx.Check(watch.Seen() >= 1, "they see him");
 		}
 
+		// A blade in reach always gets to swing (17.8): three swordsmen close in, the player stands still and looks away from the nearest one,
+		// so the one behind him is in reach and out of his view; one of them starts a swing soon after.
+		void MeleeInReachSwings(Ctx& ctx)
+		{
+			Pack pack = Surround(ctx, 3, { 12.0f, 10.0f, 8.0f }, { "swordsman", "swordsman", "swordsman" }, true);
+			const NpcMeleeTuning& tuning = pack.guards[0]->GetProfile().melee;
+			const NpcCombatTuning& combat = NpcSituationTuning::Get().combat;
+
+			Watch watch;
+			Appear(ctx, pack);
+
+			Player* player = ctx.puppet.GetPlayer();
+			const size_t count = pack.guards.size();
+			std::vector<double> seen(count, -1.0e9);
+			double inReachAt = -1.0;   // the first step a blade was in reach and out of his view
+			double swungAt = -1.0;     // ...and one of them started a swing from there
+			float closest = 1.0e9f;
+			const double began = ctx.Now();
+
+			// Whether a blade is within reach of the puppet and outside what he looks at.
+			auto outOfReachView = [&](const Npc& guard)
+			{
+				return guard.CanAct() && Kit::Flat(guard.Position, ctx.puppet.Position()) <= tuning.attackRange + 0.3f
+					&& player != nullptr && FightSkill::OutsideView(*player, guard.Position, tuning.viewAngle);
+			};
+
+			while (ctx.Now() - began < 60.0 && swungAt < 0.0)
+			{
+				// The player faces away from the nearest of them: the one behind him is in reach and out of his view.
+				const Npc* nearest = nullptr;
+				for (const Npc* guard : pack.guards)
+				{
+					if (guard->CanAct() == false) continue;
+					closest = std::min(closest, Kit::Flat(guard->Position, ctx.puppet.Position()));
+					if (nearest == nullptr || Kit::Flat(guard->Position, ctx.puppet.Position()) < Kit::Flat(nearest->Position, ctx.puppet.Position()))
+						nearest = guard;
+				}
+
+				if (nearest != nullptr)
+				{
+					glm::vec3 away = ctx.puppet.Position() - nearest->Position;
+					away.y = 0.0f;
+					if (glm::length(away) > 0.05f)
+						LookAt(ctx, ctx.puppet.Position(), ctx.puppet.Position() + glm::normalize(away) * 10.0f);
+				}
+
+				ctx.Step();
+				watch.Observe(ctx, pack);
+
+				if (inReachAt < 0.0)
+				{
+					for (const Npc* guard : pack.guards)
+						if (outOfReachView(*guard)) { inReachAt = ctx.Now(); break; }
+				}
+
+				for (size_t i = 0; i < count; ++i)
+				{
+					Npc& guard = *pack.guards[i];
+					if (guard.GetMeleeStats().lastStart == seen[i]) continue;
+					seen[i] = guard.GetMeleeStats().lastStart;
+
+					if (inReachAt >= 0.0 && outOfReachView(guard)) swungAt = ctx.Now();
+				}
+			}
+
+			ctx.Metric("seconds_to_reach", inReachAt >= 0.0 ? inReachAt - began : -1.0);
+			ctx.Metric("seconds_from_reach_to_swing", swungAt >= 0.0 && inReachAt >= 0.0 ? swungAt - inReachAt : -1.0);
+			ctx.Metric("closest_m", closest);
+
+			ctx.Check(inReachAt >= 0.0, "a swordsman gets within reach of him behind his back (the closest %.1f m, reach %.1f m)", closest, tuning.attackRange + 0.3f);
+			if (inReachAt < 0.0) return;
+
+			ctx.Check(swungAt >= 0.0, "and one of them in reach starts a swing he cannot see within %.1f s of it (%.2f s)", combat.attackGap + 2.0f, swungAt - inReachAt);
+			ctx.Check(swungAt >= 0.0 && swungAt - inReachAt <= combat.attackGap + 2.0f, "and it comes within the gap between swings plus 2 s (%.2f s)", swungAt - inReachAt);
+			ctx.Check(watch.Seen() >= 1, "they see him");
+		}
+
+		// The shooters are not changed by the blades (17.8): a swordsman in reach swings and the gunmen go on shooting beside him.
+		void GunmenShootBesideMelee(Ctx& ctx)
+		{
+			Pack pack = Surround(ctx, 3, { 12.0f, 10.0f, 8.0f }, { "swordsman", "guard", "guard" }, true);
+			const NpcMeleeTuning& tuning = pack.guards[0]->GetProfile().melee;
+			Npc& swordsman = *pack.guards[0];
+
+			auto shots = [&]
+			{
+				int total = 0;
+				for (size_t i = 1; i < pack.guards.size(); ++i)
+					if (const NpcFightStats* stats = pack.guards[i]->GetFightStats()) total += stats->shots;
+				return total;
+			};
+
+			// A gunman crouches behind cover between his bursts (17.7), so the count is taken once one of them has just fired: the six
+			// seconds are then spent inside a burst and not inside a crouch.
+			auto justFired = [&]
+			{
+				for (size_t i = 1; i < pack.guards.size(); ++i)
+				{
+					const NpcFightStats* stats = pack.guards[i]->GetFightStats();
+					if (stats != nullptr && Time::GameTime - stats->lastShotTime < 0.5) return true;
+				}
+				return false;
+			};
+
+			Watch watch;
+			Appear(ctx, pack);
+
+			const bool reached = RunUntil(ctx, pack, watch, [&] { return Kit::Flat(swordsman.Position, ctx.puppet.Position()) <= tuning.attackRange + 0.3f; }, 40.0f);
+			ctx.Check(reached, "the swordsman gets within reach (%.1f m, reach %.1f m)", Kit::Flat(swordsman.Position, ctx.puppet.Position()), tuning.attackRange + 0.3f);
+			if (reached == false) return;
+
+			const bool firing = RunUntil(ctx, pack, watch, justFired, 20.0f);
+			ctx.Check(firing, "and the gunmen go on shooting at him while the blade is in reach");
+			if (firing == false) return;
+
+			const int before = shots();
+			const double lastStart = swordsman.GetMeleeStats().lastStart;
+			const bool swung = RunUntil(ctx, pack, watch, [&] { return swordsman.GetMeleeStats().lastStart != lastStart; }, 6.0f);
+			const int after = shots();
+
+			ctx.Metric("gunmen_shots_while_in_reach", after - before);
+			ctx.Check(swung, "the blade in reach swings (%s)", swordsman.CurrentSkillDescription(ctx.Now()).c_str());
+			ctx.Check(after > before, "and the gunmen shoot beside it (%d shots in the 6 s)", after - before);
+			ctx.Check(watch.Seen() >= 1, "they see him");
+		}
+
 		// The watchman is a gunman until the player is close: then the sword is out; it goes back when he is away.
 		void WatchmanDraws(Ctx& ctx)
 		{
@@ -1453,9 +1592,9 @@ namespace AiTest
 			ctx.Check(sheathed, "and puts it away when he is over %.0f m off", tuning.sheatheOver);
 		}
 
-		// Fear that passes the break level makes a guard run (to somewhere out of sight, not to nowhere), below it the guard stays
-		// in the fight; the fear going down to the rally level steadies it again.
-		void MoraleBreaks(Ctx& ctx)
+		// Fighters are fearless by their role data (17.10): a guard in a fight with its fear pushed past the break level and the player's gun on it
+		// stays in the fight - it never breaks, never gives up, and it goes on shooting.
+		void FightersNeverBreak(Ctx& ctx)
 		{
 			Pack pack = Surround(ctx, 1, { 12.0f, 10.0f });
 			Npc& guard = *pack.guards[0];
@@ -1468,93 +1607,49 @@ namespace AiTest
 			ctx.Check(opened, "the guard is in the fight before it is frightened");
 			if (opened == false) return;
 
-			guard.TestMind().fear = morale.breakAt - 0.08f;
-			Run(ctx, pack, watch, 2.5f);
-			ctx.Check(guard.GetMind().Morale() != NpcMorale::Broken && std::string(guard.CurrentSkillId()) == "fight",
-				"below the break level (%.2f) it stays in the fight (fear %.2f, skill %s)", morale.breakAt, guard.GetMind().fear, guard.CurrentSkillId());
-
-			const int barks = Barks("morale_break");
-			const double brokeAt = ctx.Now();
-			guard.TestMind().fear = morale.breakAt + 0.05f;
-			const bool runs = RunUntil(ctx, pack, watch, [&] { return std::string(guard.CurrentSkillId()) == "flee"; }, 3.0f);
-			ctx.Metric("seconds_break_to_flee", runs ? ctx.Now() - brokeAt : -1.0);
-			ctx.Check(guard.GetMind().Morale() == NpcMorale::Broken, "past the break level it is broken");
-			ctx.Check(runs, "and it flees (skill %s)", guard.CurrentSkillId());
-			ctx.Check(Barks("morale_break") > barks, "and says so");
-			if (runs == false) return;
-
-			const int shotsAtBreak = stats->shots;
-			const float startDistance = Kit::Flat(guard.Position, ctx.puppet.Position());
-			Run(ctx, pack, watch, 8.0f);
-
-			const glm::vec3 eye = guard.Position + glm::vec3(0.0f, 0.6f, 0.0f);
-			const bool out = ctx.world.HasLineOfSight(eye, ctx.puppet.Position() + glm::vec3(0.0f, 1.0f, 0.0f)) == false;
-			const float distance = Kit::Flat(guard.Position, ctx.puppet.Position());
-			ctx.Metric("flee_distance_gained", distance - startDistance);
-			ctx.Check(out || distance >= morale.fleeMinDistance, "it ran somewhere real: out of his sight (%s) or %.1f m from him (at least %.0f)", out ? "yes" : "no", distance, morale.fleeMinDistance);
-			ctx.Check(stats->shots <= shotsAtBreak + 1, "a broken guard does not shoot (%d shots since)", stats->shots - shotsAtBreak);
-
-			// He is gone: the fear falls with time, and at the rally level it is a guard again.
-			ctx.puppet.Park(pack.floor + Kit::FarAway);
-			const double calmAt = ctx.Now();
-			const bool rallied = ctx.WaitUntil([&] { return guard.GetMind().Morale() != NpcMorale::Broken && std::string(guard.CurrentSkillId()) != "flee"; }, 90.0f);
-			ctx.Metric("seconds_to_rally", rallied ? ctx.Now() - calmAt : -1.0);
-			ctx.Check(rallied, "with him gone the fear falls and it rallies (fear %.2f, rally at %.2f)", guard.GetMind().fear, morale.rallyAt);
-			Fairness(ctx, pack, watch, "morale");
-		}
-
-		// Cornered or aimed at by the one it fears: it puts its hands up and does not shoot; left alone for a while it runs.
-		void Surrenders(Ctx& ctx)
-		{
-			Pack pack = Surround(ctx, 1, { 12.0f, 10.0f });
-			Npc& guard = *pack.guards[0];
-			const NpcMoraleTuning& morale = guard.GetProfile().morale;
-			const NpcFightStats* stats = guard.GetFightStats();
-
-			Watch watch;
-			Appear(ctx, pack);
-			const bool opened = RunUntil(ctx, pack, watch, [&] { return stats->shots >= 3; }, 20.0f);
-			ctx.Check(opened, "the guard is in the fight");
-			if (opened == false) return;
-
-			// He walks up to it with his gun on it.
+			// He walks up to it with his gun on it (as the surrendering guard had it).
 			glm::vec3 close;
 			if (ctx.world.FindClearSpot(FloorOf(guard.Position), morale.aimedDistance * 0.6f, World::YawDegrees(pack.floor - pack.floors[0]), 40.0f, close, 1.0f) == false)
 				ctx.Abort("no open ground close to the guard");
 			ctx.puppet.TeleportTo(close);
 			ctx.puppet.Hold(Posture::Still);
 
-			guard.TestMind().fear = morale.breakAt + 0.1f;
+			// It gives ground and takes the post it fights from again; the fear is pushed the whole time, and the fight goes on while it walks.
+			const double settled = ctx.Now();
+			while (ctx.Now() - settled < 6.0)
+			{
+				guard.TestMind().fear = morale.breakAt + 0.1f;
+				LookAt(ctx, ctx.puppet.Position(), guard.Position);
+				ctx.Step();
+				watch.Observe(ctx, pack);
+			}
+
+			const int shotsAtStart = stats->shots;
+			bool broken = false, surrendered = false;
+			std::string otherSkill;
 			const double at = ctx.Now();
-			bool up = false;
-			while (ctx.Now() - at < 4.0 && up == false)
+			while (ctx.Now() - at < 8.0)
 			{
+				// The fear is pushed past the break level on every step: the mind takes it down again on its own.
+				guard.TestMind().fear = morale.breakAt + 0.1f;
+
 				LookAt(ctx, ctx.puppet.Position(), guard.Position);
 				ctx.Step();
 				watch.Observe(ctx, pack);
-				up = guard.GetMind().Surrendered() && std::string(guard.CurrentSkillId()) == "surrender";
+
+				broken |= guard.GetMind().Morale() == NpcMorale::Broken;
+				surrendered |= guard.GetMind().Surrendered();
+				if (otherSkill.empty() && std::string(guard.CurrentSkillId()) != "fight") otherSkill = guard.CurrentSkillId();
 			}
 
-			ctx.Metric("seconds_to_surrender", up ? ctx.Now() - at : -1.0);
-			ctx.Check(up, "a broken guard with his gun on it surrenders (skill %s)", guard.CurrentSkillId());
-			if (up == false) return;
-
-			const int shots = stats->shots;
-			for (int i = 0; i < static_cast<int>(3.0f / StepSeconds); ++i)
-			{
-				LookAt(ctx, ctx.puppet.Position(), guard.Position);
-				ctx.Step();
-				watch.Observe(ctx, pack);
-			}
-			ctx.Check(stats->shots == shots && guard.GetMind().Surrendered(), "and stays that way while he holds his gun on it (%d shots)", stats->shots - shots);
-
-			// He lowers it and goes: after the spare time it runs.
-			ctx.puppet.Park(pack.floor + Kit::FarAway);
-			const double spared = ctx.Now();
-			const bool runs = ctx.WaitUntil([&] { return guard.GetMind().Surrendered() == false; }, morale.spareAfter + 6.0f);
-			ctx.Metric("seconds_spare_to_up", runs ? ctx.Now() - spared : -1.0);
-			ctx.Check(runs, "left alone for %.0f s it is no longer surrendering (fear %.2f, last hostile %.1f s ago, skill %s)", morale.spareAfter, guard.GetMind().fear,
-				Time::GameTime - guard.GetMind().LastHostileTime(), guard.CurrentSkillId());
+			ctx.Metric("fear_pushed_to", morale.breakAt + 0.1f);
+			ctx.Check(morale.fearless, "the guard's role says it is fearless");
+			ctx.Check(broken == false, "with its fear past the break level (%.2f) it is never broken", morale.breakAt);
+			ctx.Check(surrendered == false, "and it never gives up, even with his gun on it");
+			ctx.Check(otherSkill.empty(), "and it stays in the fight the whole 8 s (skill %s)", otherSkill.c_str());
+			ctx.Info("the guard ended %.1f m from him, skill %s (%s), %d blocked, %d held for the turn", Kit::Flat(guard.Position, ctx.puppet.Position()),
+				guard.CurrentSkillId(), guard.CurrentSkillDescription(ctx.Now()).c_str(), stats->blockedReports, stats->shotsHeldForTurn);
+			ctx.Check(stats->shots > shotsAtStart, "and it shoots at least once more (%d shots in the 8 s)", stats->shots - shotsAtStart);
 		}
 
 		// What the blast of a stick of dynamite on its way looks like to the ones close to it: all of them are out of it when it goes
@@ -4049,9 +4144,10 @@ namespace AiTest
 			{ "combat_pairs", Pairs },
 			{ "combat_pain_ladder", PainLadder },
 			{ "combat_swordsmen_attack", SwordsmenAttack },
+			{ "combat_melee_in_reach_swings", MeleeInReachSwings },
+			{ "combat_gunmen_shoot_beside_melee", GunmenShootBesideMelee },
 			{ "combat_watchman_draws", WatchmanDraws },
-			{ "combat_morale_breaks", MoraleBreaks },
-			{ "combat_surrenders", Surrenders },
+			{ "combat_fighters_never_break", FightersNeverBreak },
 			{ "combat_blast_from_player", BlastFromPlayer },
 			{ "combat_blast_from_thrower", BlastFromThrower },
 			{ "combat_dodges", Dodges },

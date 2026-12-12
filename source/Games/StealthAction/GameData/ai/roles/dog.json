@@ -81,6 +81,7 @@
     "poise": 80.0
   },
   "morale": {
+    "fearless": true,
     "shakenAt": 0.6,
     "breakAt": 0.9,
     "rallyAt": 0.5,

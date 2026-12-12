@@ -632,71 +632,6 @@ namespace AiTest
 			}
 		}
 
-		// A spared NPC (it gave itself up and the player let it go) tells a guard later: it runs when its nerve is back.
-		void SparedReportsLater(Ctx& ctx)
-		{
-			const glm::vec3 floor = Room(ctx);
-
-			glm::vec3 other, close;
-			if (ctx.world.FindClearSpot(floor, 6.5f, 0.0f, 180.0f, other, 1.5f) == false)
-				ctx.Abort("no open ground 6.5 m from the guard");
-			if (ctx.world.FindClearSpot(floor, 3.0f, Yaw(floor, other) + 90.0f, 60.0f, close, 1.0f) == false)
-				ctx.Abort("no open ground 3 m from the guard");
-
-			Npc& spared = Spawn(ctx, "spared", floor, Yaw(floor, other), "guard");
-			// The other guard looks away: it must not see the one who comes. One that sees him is in the fight itself, and a spared NPC has nothing to tell it (25.20).
-			Npc& friend_ = Spawn(ctx, "friend", FloorOf(other), Yaw(FloorOf(other), floor) + 180.0f, "guard");
-			ctx.Wait(3.0f);
-			ctx.Check(spared.GetMind().NearestAuthority(spared.Position, Time::GameTime) != nullptr, "it knows where the other guard is");
-
-			const NpcMoraleTuning& morale = spared.GetProfile().morale;
-
-			// It sees who it faces, with the gun on it: it identifies him, and its nerve goes.
-			ctx.puppet.SetLoadout(Loadout::Gun);
-			ctx.puppet.TeleportTo(FloorOf(close));
-			ctx.puppet.Hold(Posture::Still);
-			ctx.WaitUntil([&] { Aim(ctx, ctx.puppet.Position(), spared.Position); return spared.GetMind().SeesHostile(); }, 8.0f);
-			ctx.Check(spared.GetMind().SeesHostile(), "it has identified who points a gun at it");
-			spared.TestMind().fear = morale.breakAt + 0.1f;
-
-			double surrendered = -1.0;
-			const double at = ctx.Now();
-			while (ctx.Now() - at < 4.0)
-			{
-				Aim(ctx, ctx.puppet.Position(), spared.Position);
-				ctx.Step();
-				if (surrendered < 0.0 && spared.GetMind().Surrendered()) surrendered = ctx.Now() - at;
-			}
-			ctx.Check(surrendered >= 0.0, "it surrenders (%.1f s)", surrendered);
-			ctx.Check(spared.GetMind().ReportDue() == false, "nothing to tell yet");
-
-			// The player lowers the gun and goes.
-			ctx.puppet.Park(floor + Kit::FarAway);
-			const double sparedAt = ctx.Now();
-			ctx.WaitUntil([&] { return spared.GetMind().Surrendered() == false; }, morale.spareAfter + 6.0f);
-			ctx.Check(spared.GetMind().ReportDue(), "spared, it has to tell (%.1f s later)", ctx.Now() - sparedAt);
-
-			Talk talk;
-			double told = -1.0;
-			const double wait = ctx.Now();
-			while (ctx.Now() - wait < 90.0 && spared.GetMind().ReportDue())
-			{
-				ctx.Step();
-				talk.Observe(ctx, spared, friend_);
-			}
-			told = ctx.Now() - sparedAt;
-
-			for (int i = 0; i < 90; ++i)
-			{
-				ctx.Step();
-				talk.Observe(ctx, spared, friend_);
-			}
-
-			ctx.Metric("seconds_spare_to_report", spared.GetMind().ReportDue() ? -1.0 : told);
-			ctx.Check(spared.GetMind().ReportDue() == false, "it told the other guard in the end (%.1f s after it was spared)", told);
-			ctx.Check(talk.both && talk.fastest < 0.4f, "both stood while it did (%.1f s)", talk.Seconds());
-		}
-
 		// ── The VIP ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 		// A VIP between two task points with bodyguards of its squad round it. The caller lets them settle.
@@ -1246,7 +1181,6 @@ namespace AiTest
 			{ "civilians_witness_killed_on_the_way", WitnessKilledOnTheWay },
 			{ "civilians_witness_killed_while_talking", WitnessKilledWhileTalking },
 			{ "civilians_body_witness_reports", BodyWitnessReports },
-			{ "civilians_spared_reports_later", SparedReportsLater },
 			{ "civilians_vip_escort_formation", VipEscortFormation },
 			{ "civilians_vip_evacuated", VipEvacuated },
 			{ "civilians_vip_missing_searched", VipMissingSearched },

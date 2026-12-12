@@ -372,7 +372,9 @@ about 15 to 25 % less (rates in §25.9).
 **Shared combat is full detection (Phase K, decision 8).** An NPC that is engaged in a fight whose target status is in the Combat phase has its meter for that
 target held at `identify` or more (`NpcMind::PinCombat`, from `NpcDirector::CombatSubjectsOf`): the group's contact (a shout, a report) carries the full
 detection, and it ends with the status. Only the meter is held; what the NPC knows of where he is stays what it saw, heard or was told. One that surrendered or has
-a report to make is out of the fight and does not get the pin. In the Hunting phase a sighting counts as news of him only when the meter is at least
+a report to make is out of the fight and does not get the pin. **The panicking kinds share it too** (25.24): an NPC whose profile has `morale.panics` and whose morale is Uneasy,
+Shaken or Broken holds its meter of a player that is being fought anywhere in the level (`NpcDirector::SubjectsInCombat`, `NpcMind::PinCombatOfPanickers`) - but only one it
+already knows of (a meter of him above 0, or a Person record of him). Unlike the fighters, one that is due to report is pinned as well: it is the witness, not the combatant. In the Hunting phase a sighting counts as news of him only when the meter is at least
 `identify` (a glimpse does not restart Combat); detection there starts at half (the earlier phase G rule). In the Combat hold (10.1) the pin stays.
 
 ### 6.3 Suspiciousness (identity and context)
@@ -621,7 +623,9 @@ The Combat and Search situations of a player belong to a status (`NpcSituation::
 no fight started). A fighter that joins the Combat situation of a player with no status starts one (`StatusIdForJoin`). It moves **Combat -> Hunting -> Rest** (decision 9; there is no separate Search phase):
 
 - **Combat** while anybody of it has him or the news of him is fresh, and for `status.combatHold` (15 s) after he is lost (nobody sees him and the position is not confirmed any more,
-  12.1; `TargetStatus::lostSince` counts the hold). In the hold the pin stays (detection is not needed), the Combat situation has let go of its members (12.1) and they go on looking
+  12.1; `TargetStatus::lostSince` counts the hold). In the hold the pin stays (detection is not needed), and so does the pin of the panicking kinds that know of him (6.2, 25.24):
+  the scared civilians do not spread detection the way the fighters do, so the ones that have already made him out hold it at full instead of each keeping a half-filled meter.
+  The Combat situation has let go of its members (12.1) and they go on looking
   from the last known position: the chase and the search of the search situation (it has no hunt bias yet). Any sight of him, or news of him that makes the place fresh again (a sound, a
   report), ends the hold: he is not lost, the fight is on, and the hold starts again the next time he is lost.
 - **Hunting** for `status.huntTime` (60 s) after the hold (and after the last news of him): detection starts at half (yellow full, red empty), the same search situation goes on and,
@@ -1120,6 +1124,12 @@ Rules:
 
 - Turn taking: MeleeAttack tokens; at least 1.2 s between attack starts across the group; never two
   wind-ups in their commit phase at once.
+- **In reach** (25.24): a blade within `melee.attackRange + 0.3` of the believed place is *in reach* (`SituationCombatHelpers.h`,
+  the same share `MeleeSkill`'s AttackReach uses). The token goes to the blades in reach first, then to the ones the player is looking
+  at, then to the nearest. A holder in reach keeps its token when the player does not face it - the "give the token to a blade he faces"
+  rule is for holders out of reach, or for a faced blade that is in reach too. A blade in reach may start its swing out of the player's
+  view when no token holder in reach is in it (`NpcOrder::attackUnseen`, set by `CombatSituation::AssignMelee`; or no order at all and the blade
+  is in reach). Otherwise the view rule stays. The shooters are not changed: they go on shooting while the blades swing.
 - Waiting attackers circle on a ring at 2.5–3.5 m (walk_l/r, sword_walk), one slot per NPC by angle.
   Re-slot only when the slot is blocked or the player moved more than 1.5 m (no jitter). Trained
   NPCs feint (step in, step back).
@@ -1145,7 +1155,14 @@ At the break threshold (fear 0.85, §6.5): if a flee path exists, run (often to 
 reserves: the runner is a target worth catching); if cornered or the player is within 4 m aiming at
 it, surrender (hands up, `scared`, weapon dropped). A surrendered NPC stays out of the fight; the player
 can spare (walk away: it flees and reports later), knock out or feed. Hunters, fanatics and
-supernatural enemies never break. Killing the officer: −0.25 to its squad's fear, and the situation
+supernatural enemies never break.
+
+**The fighters are fearless by their role data** (the user turned the scared enemies off, 2026-12-12, 25.24): `morale.fearless` is
+true in `bodyguard`, `dog`, `guard`, `officer`, `swordsman`, `thrower` and `watchman` (the hunter already had it), so `NpcMind::UpdateMorale`
+keeps them Steady whatever their fear and no code changed for it. The morale code stays as it is for the panicking kinds (civilian,
+servant, vip) and for any role that turns the flag back off.
+
+Killing the officer: −0.25 to its squad's fear, and the situation
 stops granting exclusive roles for 10 s (the squad fights as individuals).
 
 ### 17.11 Escalation
@@ -1843,7 +1860,7 @@ thresholds (§6.2), and every number is in `GameData/ai/perception.json`.
 - **Tests.** Tier `civilians` (19 scenarios, `Scenarios/Civilians.cpp`, knowledge watch on). Fear: `fear_gunshot`, `fear_weapon_drawn`,
   `fear_aimed`, `fear_violence_panic`, `fear_body`, `fear_body_drained`, `fear_body_unconscious`, `scream_by_distance`,
   `panic_shares_places`. Witness: `witness_reports`, `witness_runs_at_once`, `witness_killed_on_the_way` (§22.5: nothing reported),
-  `witness_killed_while_talking`, `body_witness_reports`, `spared_reports_later`. VIP: `vip_escort_formation`, `vip_evacuated`,
+  `witness_killed_while_talking`, `body_witness_reports`. VIP: `vip_escort_formation`, `vip_evacuated`,
   `vip_missing_searched`, `vip_dead_raises_alarm`. Harness notes: the puppet must be moved away at once and unarmed (`Room()`), bodies must be placed where a ground-level line from the eye is clear. (The "garbage pelvis point"
   noted here in Phase H was a real bug in the hitbox set-up, fixed in 25.11.)
 - **Results.** All 91 scenarios, three runs each: 273 passed, 0 failed.
@@ -2353,6 +2370,70 @@ the aim point. Check 6 and 7 found nothing.
 (`SkillAfraid` stepping back, `FightSkill::GiveGround`, `SkillConfront` keeping up), and the gaze gate on shots and throws (9.2). No tuning key changed.
 
 Known and left: a searching gunman whose travel direction flips between samples can now and then be reported by check 5 (seen about twice in ten full runs, not reproduced alone).
+
+### 25.24 Fearless fighters, a blade in reach always swings, and the scared civilians share the combat detection (user, 2026-12-12)
+
+**User.** "disable feature of enemies being scared. Also enemy that attacks in melee should always take force priority. Distant enemie should
+also attack, but if there are more than 0 enemies in melee range - at least one of them should be able to attack.
+Also panicing civilians don't spread dection same way as combating guards. As a result - some civilians are detecting you while you
+are in combat. It creates visual clutter."
+
+**1. The fighters are fearless (17.10).** Data only, no code: `"fearless": true` in the `morale` block of `GameData/ai/roles/` bodyguard,
+dog (the key was added), guard, officer, swordsman, thrower and watchman - the hunter already had it. `NpcMind::UpdateMorale`
+(`NpcMindFear.cpp`) already keeps a fearless NPC Steady and returns, so nothing else changed; civilian, servant and vip are untouched and
+still panic. The morale code stays for them and for any role that turns the flag back off.
+
+**2. A blade in reach always gets to swing (17.8).** `CombatSituation::AssignMelee` (`SituationCombatMelee.cpp`):
+- "in reach" is the flat distance to the believed place within `melee.attackRange + 0.3`, named once as `ReachMargin` in
+  `SituationCombatHelpers.h` (the same share `MeleeSkill`'s `AttackReach` uses) with the helper `InReach`;
+- the token score puts the blades in reach first (a 10000 term ahead of the view and distance terms), then the ones in the player's
+  view, then the nearest;
+- a holder in reach keeps its token when the player does not face it: the "give the token to a blade he faces" rule now skips candidates
+  that are out of reach when the holder is in reach;
+- the new `NpcOrder::attackUnseen` (`NpcSituation.h`) is set on a token holder that is in reach when no token holder in reach is in the
+  player's view, and reset on every other member at each assignment.
+
+`MeleeSkill::FightWithTheBlade` (`SkillMelee.cpp`) starts a swing out of the player's view when `order.attackUnseen` is true, or when
+there is no order at all and the blade is in reach; otherwise the view rule is as it was. The gap between swings, one blow on its way at
+a time, the token count and the individuals swinging at will are unchanged, and the shooters are not touched.
+
+**3. The panicking civilians share the combat detection (6.2, 10.1).** A fleeing civilian kept its own half-filled meter of the player,
+and the HUD (`UI/Player/UiNpcAwareness.cpp`, read only) draws a marker for every value between 0.01 and `identify` - visual clutter over
+a fight. Now:
+- `NpcDirector::SubjectsInCombat` (`NpcDirectorHunt.cpp`, declared in `NpcDirector.h`) gives the subjects of all the statuses that are in
+  the Combat phase, whoever is a member of them;
+- `NpcMind::PinCombatOfPanickers` (`NpcMindAwareness.cpp`, declared in `NpcMind.h`) holds the meter of such a player at `identify` for an
+  NPC whose profile has `morale.panics` and whose morale is Uneasy, Shaken or Broken - but only one it already knows of (a meter of him
+  above 0, or a Person record of him). Only the meter; what it knows of where he is does not change. It is called from `PinCombat`
+  *before* the `surrendered || reportDue` early return, which is for the fighters: a civilian that is due to report is pinned as well.
+  When the status leaves Combat the meters decay as they did.
+
+**Tests.** Removed `combat_morale_breaks` and `combat_surrenders` (they tested the feature that is now off) and replaced them with
+`combat_fighters_never_break`: a guard that has shot three times, its fear pushed past `breakAt` on every step, the player up close with
+his gun on it - for 8 s it stays in the fight, is never Broken, never Surrendered and shoots again. Added
+`panic_civilians_share_combat_detection` (guards fight the player in view of four civilians that panic: while the status is in Combat
+every scared civilian that has a meter of him holds it at `identify`, and once he is gone and the status has left Combat the meters go
+down again), `combat_melee_in_reach_swings` (three swordsmen, the player facing away from the nearest: one of them in reach starts a
+swing he cannot see) and `combat_gunmen_shoot_beside_melee` (one swordsman and two guards: the gunmen go on shooting while the blade in
+reach swings). `combat_swordsmen_attack` keeps every check; its "no swing starts at a player who cannot see the swordsman" now counts
+only the swings that broke the new rule (a swing out of view is allowed when, at its start, no swordsman within `attackRange + 0.3` of
+the player was in his view).
+
+**Mutation checks** (each undone afterwards).
+- `guard.json` `"fearless": false` → `combat_fighters_never_break` fails on all five checks (the guard breaks, surrenders, leaves the
+  fight and stops shooting).
+- the `PinCombatOfPanickers` call commented out → `panic_civilians_share_combat_detection` fails (0 of 4 civilians have a meter of him).
+- the old token score and the old `inView` rule put back → `combat_melee_in_reach_swings` fails (no swing from a blade in reach that the
+  player cannot see).
+
+**Known and left.** `combat_fighters_never_break` needs a short settle after the player teleports close: the guard gives ground and walks
+to the post it takes next, and a crouch behind cover between bursts (17.7) can otherwise swallow the whole 8 s window. The same reason
+makes `combat_gunmen_shoot_beside_melee` take its shot count once a gunman has just fired.
+
+**Also removed: `civilians_spared_reports_later`** (`Civilians.cpp`). It spawned a guard, pushed its fear past `breakAt`, and expected it to give
+itself up, be spared and report later. No fighter gives itself up any more, and no role that still panics gets there either: they are faction
+`citizen` with `strangers` neutral, so a civilian never identifies an armed stranger and is never hostile-spared. The surrender, spare and
+report code stays for a role that turns `fearless` back off.
 
 ## 26. Open items and risks
 

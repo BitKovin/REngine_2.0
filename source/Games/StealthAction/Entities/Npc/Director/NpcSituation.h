@@ -34,6 +34,9 @@ struct NpcOrder
 	// place on the ring round the target as its destination.
 	bool attackGo = false;
 
+	// Melee: a blade in reach may start its swing even when the player is not looking at it (17.8).
+	bool attackUnseen = false;
+
 	// Combat: the post is behind low cover (the NPC ducks there between bursts), and the one who covers this NPC back (17.6).
 	bool cover = false;
 	std::string partner;

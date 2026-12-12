@@ -1552,6 +1552,173 @@ namespace AiTest
 			ctx.Metric("closest_return_m", returned);
 			ctx.Check(calm, "once the hunt is over they are all Steady again within %.0f s (%.1f s)", calmWindow, calmAt);
 		}
+		// ── The scared civilians share the combat detection (10.1, decision 8) ─────────────────────────────────────────────────────────────────────
+		//
+		// A fight in the open with civilians that can see it: the shots scare them and they run. While the status of the hunt is in Combat the ones
+		// that are scared hold their awareness of the shooter at full, as the fighters do, so the HUD does not draw a half-filled mark over every
+		// one of them. Once he is gone and the status has left Combat, what they know of him fades again.
+		void CiviliansShareCombatDetection(Ctx& ctx)
+		{
+			const glm::vec3 floor = Kit::CleanRoom(ctx);
+			const std::string puppet = ctx.puppet.Id();
+
+			// Two guards round the place the shooter will appear, each with a post of its own facing it.
+			std::vector<glm::vec3> posts;
+			bool found = false;
+			for (float distance : { 12.0f, 10.0f, 8.0f })
+			{
+				for (float first : { 0.0f, 40.0f, 80.0f })
+				{
+					found = Kit::Ring(ctx, floor, 2, distance, first, posts);
+					if (found) break;
+				}
+				if (found) break;
+			}
+			if (found == false)
+				ctx.Abort("no open ground with a view for two guards round the shooter's start");
+			for (size_t i = 0; i < posts.size(); ++i)
+			{
+				const std::string post = "post_" + std::to_string(i);
+				Kit::SpawnTaskPoint(ctx, post.c_str(), posts[i], "", 0.0f, Yaw(posts[i], floor));
+				Kit::SpawnGuard(ctx, ("gunman_" + std::to_string(i)).c_str(), posts[i], Yaw(posts[i], floor), post);
+			}
+			ctx.Wait(3.0f);
+
+			// Civilians that can see the place the fight will be at: near enough to make the shooter out, outside of it.
+			std::vector<Npc*> crowd;
+			std::vector<glm::vec3> places;
+			std::vector<int> cells;
+			NavGrid::CellsInRadius(floor, 14.0f, cells, 2.0f);
+			for (const int cell : cells)
+			{
+				if (static_cast<int>(crowd.size()) == 4) break;
+
+				const glm::vec3 spot = NavGrid::GetCell(cell).floor;
+				const float distance = Flat(spot, floor);
+				if (distance < 6.0f || distance > 14.0f) continue;
+				if (ctx.world.HasLineOfSight(floor + glm::vec3(0.0f, 1.0f, 0.0f), spot + glm::vec3(0.0f, 1.0f, 0.0f)) == false) continue;
+
+				bool clear = true;
+				for (const glm::vec3& post : posts) clear &= Flat(spot, post) >= 4.0f;
+				for (const glm::vec3& one : places) clear &= Flat(spot, one) >= 5.0f;
+				if (clear == false) continue;
+
+				places.push_back(spot);
+				crowd.push_back(&Spawn(ctx, ("civilian_" + std::to_string(crowd.size())).c_str(), spot, Yaw(spot, floor), "civilian"));
+			}
+			if (static_cast<int>(crowd.size()) < 3)
+				ctx.Abort("only %zu civilians on the navigation grid 6 to 14 m from the start with a view of it", crowd.size());
+
+			ctx.Wait(2.0f);
+
+			// The shooter appears and the guards open fire on him.
+			ctx.puppet.TeleportTo(floor);
+			ctx.puppet.Hold(Posture::Still);
+
+			const bool combat = ctx.WaitUntil([&]
+			{
+				const TargetStatus* status = HuntOf(ctx);
+				return status != nullptr && status->phase == TargetPhase::Combat;
+			}, 20.0f);
+			ctx.Check(combat, "the fight opens a status of the hunt that is in Combat");
+			if (combat == false) return;
+
+			// What each civilian's awareness of him was while the status was in Combat: whether it had a meter of him at all, whether it was
+			// scared, and on how many steps its meter was under the level the fighters are held at.
+			struct Watched
+			{
+				bool meter = false;
+				bool scared = false;
+				int under = 0;
+			};
+			std::vector<Watched> watched(crowd.size());
+
+			const NpcMeterTuning& meter = NpcPerceptionTuning::Get().meter;
+			const double heldAt = ctx.Now();
+			while (ctx.Now() - heldAt < 3.0)
+			{
+				ctx.Step();
+
+				for (size_t i = 0; i < crowd.size(); ++i)
+				{
+					std::vector<Npc::AwarenessReading> readings;
+					crowd[i]->GetAwareness(readings);
+
+					float value = 0.0f;
+					for (const Npc::AwarenessReading& reading : readings)
+						if (reading.subject == puppet) value = std::max(value, reading.value);
+
+					if (value <= 0.0f) continue;
+					watched[i].meter = true;
+					if (crowd[i]->GetMind().Morale() == NpcMorale::Steady) continue;
+
+					watched[i].scared = true;
+					if (value < meter.identify) ++watched[i].under;
+				}
+			}
+
+			int known = 0, scared = 0, under = 0;
+			for (const Watched& one : watched)
+			{
+				known += one.meter ? 1 : 0;
+				scared += one.scared ? 1 : 0;
+				under += one.under;
+			}
+
+			ctx.Info("%d of %zu had a meter of him, %d of them were scared, %d steps under %.2f", known, crowd.size(), scared, under, meter.identify);
+			ctx.Check(known > 0, "the civilians that can see the fight have a meter of him (%d of %zu)", known, crowd.size());
+			ctx.Check(scared > 0, "and some of them are scared by it (%d of %zu)", scared, crowd.size());
+			ctx.Check(under == 0, "and every scared one of them holds it at full while the status is in Combat (%d steps under)", under);
+
+			// He is gone: the status leaves Combat and what they know of him fades like any other's.
+			ctx.puppet.Park(floor + Kit::FarAway);
+
+			const double left = ctx.Now();
+			bool gone = false;
+			while (ctx.Now() - left < 40.0)
+			{
+				ctx.Step();
+				const TargetStatus* status = HuntOf(ctx);
+				if (status == nullptr || status->phase != TargetPhase::Combat)
+				{
+					gone = true;
+					break;
+				}
+			}
+			ctx.Check(gone, "once he is gone the status leaves Combat (%.1f s)", ctx.Now() - left);
+			if (gone == false) return;
+
+			// Their meters go down again: at least one of the ones that held it falls below the level within 30 s.
+			const double faded = ctx.Now();
+			bool decayed = false;
+			float lowest = 1.0e9f;
+			while (ctx.Now() - faded < 30.0)
+			{
+				ctx.Step();
+
+				for (size_t i = 0; i < crowd.size(); ++i)
+				{
+					if (watched[i].meter == false) continue;
+
+					std::vector<Npc::AwarenessReading> readings;
+					crowd[i]->GetAwareness(readings);
+
+					float value = 0.0f;
+					for (const Npc::AwarenessReading& reading : readings)
+						if (reading.subject == puppet) value = std::max(value, reading.value);
+
+					lowest = std::min(lowest, value);
+					if (value < meter.identify) decayed = true;
+				}
+
+				if (decayed) break;
+			}
+
+			ctx.Metric("seconds_to_leave_combat", gone ? ctx.Now() - left : -1.0);
+			ctx.Metric("seconds_to_decay", decayed ? ctx.Now() - faded : -1.0);
+			ctx.Metric("lowest_meter_after", lowest);
+			ctx.Check(decayed, "and once the status is over their meters go down again (the lowest %.2f, under %.2f)", lowest, meter.identify);
+		}
 
 	void RegisterPanicScenarios()
 	{
@@ -1578,6 +1745,7 @@ namespace AiTest
 			{ "panic_ignores_guard_while_broken", IgnoresGuardWhileBroken },
 			{ "panic_moving_shooter", MovingShooter },
 			{ "panic_stays_scared_while_hunted", StaysScaredWhileHunted },
+			{ "panic_civilians_share_combat_detection", CiviliansShareCombatDetection },
 			{ "panic_flight_stays_hidden", FlightStaysHidden },
 		};
 

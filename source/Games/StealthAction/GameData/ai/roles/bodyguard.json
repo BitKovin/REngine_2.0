@@ -242,7 +242,7 @@
     "regenDelay": 2.0
   },
   "morale": {
-    "fearless": false,
+    "fearless": true,
     "shakenAt": 0.6,
     "breakAt": 0.85,
     "rallyAt": 0.5,

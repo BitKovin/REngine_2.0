@@ -114,6 +114,17 @@ void NpcDirector::CombatSubjectsOf(const std::string& npcId, std::vector<std::st
 	}
 }
 
+// The players that are being fought anywhere in the level: the subjects of every status that is still in the Combat phase, whoever
+// is a member of it. A civilian that is scared of one of them is pinned on him too (NpcMind::PinCombatOfPanickers).
+void NpcDirector::SubjectsInCombat(std::vector<std::string>& out) const
+{
+	out.clear();
+
+	for (const TargetStatus& status : statuses)
+		if (status.phase == TargetPhase::Combat)
+			out.push_back(status.subject);
+}
+
 // Contact: news of a hostile player that one NPC gave another (a shout, a report, the radio, the bell) puts them under one status.
 // A sender that is not after the player (a civilian's scream) links nothing.
 void NpcDirector::LinkStatuses(const NpcMessage& message, const Npc& receiver)

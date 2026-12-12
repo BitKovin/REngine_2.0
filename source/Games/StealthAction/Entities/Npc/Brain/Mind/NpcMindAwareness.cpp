@@ -66,12 +66,43 @@ void NpcMind::UpdateShare(double now)
 	}
 }
 
+// The panicking kinds share the combat detection too (decision 8, 10.1): while a player is being fought, a civilian that is already
+// uneasy about him and is scared holds its meter of him at full, so the HUD does not draw a half-filled mark over every one of them.
+// Only one it knows of already (a meter of him, or a person it has written down); only the meter, what it knows of where he is does not
+// change. Unlike the fighters below, one that is due to report is pinned as well: it is the witness, not the combatant.
+void NpcMind::PinCombatOfPanickers(const NpcPerceptionTuning& tuning)
+{
+	if (profile->morale.panics == false) return;
+	if (morale != NpcMorale::Uneasy && morale != NpcMorale::Shaken && morale != NpcMorale::Broken) return;
+
+	const NpcDirector* director = NpcDirector::Get();
+	if (director == nullptr) return;
+
+	std::vector<std::string> subjects;
+	director->SubjectsInCombat(subjects);
+
+	for (const std::string& subject : subjects)
+	{
+		const NpcMeter* meter = nullptr;
+		for (const NpcMeter& one : meters)
+			if (one.subject == subject) { meter = &one; break; }
+
+		if (meter == nullptr || (meter->value <= 0.0f && memory.Find(subject, NpcRecordKind::Person) == nullptr)) continue;
+
+		MeterOf(subject).value = std::max(MeterOf(subject).value, tuning.meter.identify);
+	}
+}
+
 // Shared combat is full detection (decision 8, 10.1): an NPC that is after a player in a hunt that is still Combat has identified him, as
 // far as the group's contact goes. Only the meter; what it knows of where he is stays what it saw or was told. The director says who.
 void NpcMind::PinCombat(const NpcPerceptionTuning& tuning)
 {
 	const NpcDirector* director = NpcDirector::Get();
 	if (director == nullptr) return;
+
+	// The scared civilians are pinned before the fighters' early return below: they are not in the fight, and one that has news to tell
+	// is still pinned.
+	PinCombatOfPanickers(tuning);
 
 	// One who gave up (or was spared and has to tell) is out of the fight: what it knows of him fades like any other's.
 	if (surrendered || reportDue) return;

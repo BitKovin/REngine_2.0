@@ -208,9 +208,14 @@ void MeleeSkill::FightWithTheBlade(MeleeFrame& frame)
 	}
 
 	const bool go = frame.ordered == false || frame.order.attackGo;
+	const bool inReach = frame.distance <= melee.attackRange + AttackReach;
 	const bool inView = frame.player == nullptr || FightSkill::OutsideView(*frame.player, frame.npc.Position, melee.viewAngle) == false;
 
-	if (go && inView && frame.distance <= melee.attackRange + AttackReach && angle <= melee.startAngle)
+	// A blade in reach swings even when the player is not looking at it (17.8): the situation says so (attackUnseen), or there is no order
+	// at all and the blade is within reach. Otherwise the view rule stays.
+	const bool outOfView = frame.order.attackUnseen || (frame.ordered == false && inReach);
+
+	if (go && (inView || outOfView) && inReach && angle <= melee.startAngle)
 	{
 		const bool turtled = blockingSince >= 0.0 && frame.now - blockingSince >= melee.turtleTime;
 

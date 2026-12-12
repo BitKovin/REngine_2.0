@@ -126,6 +126,9 @@ public:
 	// The players that this NPC is after in a status that is still Combat: its detection of them is full (decision 8).
 	void CombatSubjectsOf(const std::string& npcId, std::vector<std::string>& out) const;
 
+	// Every player that is being fought somewhere in the level: the subjects of all the statuses that are in the Combat phase.
+	void SubjectsInCombat(std::vector<std::string>& out) const;
+
 	// Whether a shared fight (NpcMessageKind::Share, 25.20) from `sender` would reach `receiver` now: within the share radius, a fighter, friends of each
 	// other, not in Combat with the target already, a clear line between the eyes. Deliver asks it for every receiver; the tests ask it too.
 	bool ShareReaches(const NpcMessage& message, const Npc& sender, const Npc& receiver) const;

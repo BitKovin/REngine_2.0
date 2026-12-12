@@ -73,4 +73,14 @@ namespace
 	{
 		return npc.GetProfile().melee.attacks.count("slash") > 0 && (npc.GetProfile().fight.shoots == false || npc.MeleeDrawn());
 	}
+
+	// The blade reaches this much past its attack range - the same share MeleeSkill's AttackReach uses - so a fighter within it is "in
+	// reach" of the target and gets to swing whatever the player looks at (17.8).
+	inline constexpr float ReachMargin = 0.3f;
+
+	// Whether a blade fighter can reach `where` from where it stands: within its attack range plus the margin.
+	inline bool InReach(const Npc& npc, const glm::vec3& where)
+	{
+		return Flat(npc.Position, where) <= npc.GetProfile().melee.attackRange + ReachMargin;
+	}
 }
