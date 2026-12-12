@@ -19,6 +19,14 @@ namespace
 	// The stranger can be out of sight this long (a corner) before the warning is not kept any more.
 	constexpr double LostAfter = 3.0;
 
+	// Where it saw the stranger and there is nobody there any more: nothing left to speak to.
+	constexpr float WhereSeenReach = 1.5f;
+
+	// While it warns it keeps the stranger at the distance the profile says: it walks while it is farther off than this, and counts
+	// as keeping it within this much of where it means to stand.
+	constexpr float KeepOffDistance = 0.8f;
+	constexpr float KeepOffRadius = 0.6f;
+
 	// The matter is for the investigator of its investigate situation only.
 	bool IsInvestigator(const NpcContext& context, const std::string& subject)
 	{
@@ -85,7 +93,6 @@ void ConfrontSkill::Settle(NpcContext& context)
 void ConfrontSkill::Update(NpcContext& context)
 {
 	const NpcConfrontTuning& tuning = context.profile.confront;
-	NpcBase& npc = context.npc;
 	NpcMind& mind = context.mind;
 	BodyIntent& intent = context.intent;
 
@@ -123,6 +130,7 @@ void ConfrontSkill::Update(NpcContext& context)
 		return;
 	}
 
+	// Waited its fill: the matter is dropped whatever came of it.
 	if (context.now - startedAt > tuning.giveUpAfter + tuning.leaveTime)
 	{
 		Settle(context);
@@ -132,110 +140,142 @@ void ConfrontSkill::Update(NpcContext& context)
 	switch (phase)
 	{
 	case Phase::React:
-		if (context.now - phaseAt >= tuning.reactionTime)
-		{
-			phase = Phase::Approach;
-			phaseAt = context.now;
-		}
+		WaitForTheReaction(context);
 		break;
 
 	case Phase::Approach:
-	{
-		const bool close = FlatDistance(npc.Position, point) <= tuning.speakDistance;
-
-		if (sees && offending && close)
-		{
-			phase = Phase::Warn;
-			phaseAt = context.now;
-			warnedAt = context.now;
-			mind.NoteWarning(subject, context.now);
-			mind.Bark("confront_warn");
-			break;
-		}
-
-		// Where it saw the stranger and nobody is there: nothing to speak to.
-		if (sees == false && FlatDistance(npc.Position, point) <= 1.5f)
-		{
-			Settle(context);
-			return;
-		}
-
-		intent.move = true;
-		intent.destination = point;
-		intent.acceptRadius = tuning.speakDistance * 0.5f;
-		intent.speed = tuning.speed;
+		WalkUpToTheStranger(context, point, sees, offending);
 		break;
-	}
 
 	case Phase::Warn:
-	{
-		const double elapsed = context.now - warnedAt;
-		progress = static_cast<float>(std::clamp(elapsed / tuning.leaveTime, 0.0, 1.0));
-
-		if (finalGiven == false && elapsed >= tuning.leaveTime - tuning.finalWarnAt)
-		{
-			finalGiven = true;
-			mind.Bark("confront_final");
-		}
-
-		// Out of sight for a while: where it was seen last is where to look.
-		if (context.now - lastSeenAt > LostAfter)
-		{
-			phase = Phase::Approach;
-			phaseAt = context.now;
-			break;
-		}
-
-		if (elapsed >= tuning.leaveTime && sees)
-		{
-			// It stayed. A guard fights; staff tell a guard what they saw (14.2).
-			if (tuning.escalates)
-			{
-				mind.Escalate(subject);
-				active = false;
-			}
-			else
-			{
-				mind.MarkReportDue();
-				Settle(context);
-			}
-			return;
-		}
-
-		// It stands between the stranger and the way out, facing it, the distance the profile says: the escort shows the way.
-		vec3 stand = point;
-		const AreaZone* zone = AreaZone::At(point);
-		const vec3 toMe = MathHelper::XZ(npc.Position - point);
-
-		if (zone != nullptr && zone->Type() == AreaZoneType::Restricted)
-		{
-			const vec3 toExit = MathHelper::XZ(zone->ExitPoint(point) - point);
-			if (glm::length(toExit) > 0.5f)
-				stand = point + glm::normalize(toExit) * tuning.followDistance;
-		}
-		else if (glm::length(toMe) > 0.1f)
-		{
-			stand = point + glm::normalize(toMe) * tuning.followDistance;
-		}
-
-		stand = OnGrid(stand);
-
-		if (sees)
-		{
-			intent.FaceEntity(subject);
-			intent.facingHolds = true; // it keeps its eyes on the person it questions while it keeps up with him
-		}
-
-		if (FlatDistance(npc.Position, stand) > 0.8f)
-		{
-			intent.move = true;
-			intent.destination = stand;
-			intent.acceptRadius = 0.6f;
-			intent.speed = tuning.speed;
-		}
+		WarnTheStranger(context, point, sees);
 		break;
 	}
+}
+
+// It stands and looks, for the reaction time, and then goes on to the stranger.
+void ConfrontSkill::WaitForTheReaction(NpcContext& context)
+{
+	if (context.now - phaseAt >= context.profile.confront.reactionTime)
+	{
+		phase = Phase::Approach;
+		phaseAt = context.now;
 	}
+}
+
+// It walks to where it saw the stranger, to speaking distance, and warns it once it is close and still offending.
+void ConfrontSkill::WalkUpToTheStranger(NpcContext& context, const vec3& point, bool sees, bool offending)
+{
+	const NpcConfrontTuning& tuning = context.profile.confront;
+	NpcBase& npc = context.npc;
+	NpcMind& mind = context.mind;
+	BodyIntent& intent = context.intent;
+
+	const bool close = FlatDistance(npc.Position, point) <= tuning.speakDistance;
+
+	if (sees && offending && close)
+	{
+		phase = Phase::Warn;
+		phaseAt = context.now;
+		warnedAt = context.now;
+		mind.NoteWarning(subject, context.now);
+		mind.Bark("confront_warn");
+		return;
+	}
+
+	// Where it saw the stranger and nobody is there: nothing to speak to.
+	if (sees == false && FlatDistance(npc.Position, point) <= WhereSeenReach)
+	{
+		Settle(context);
+		return;
+	}
+
+	intent.move = true;
+	intent.destination = point;
+	intent.acceptRadius = tuning.speakDistance * 0.5f;
+	intent.speed = tuning.speed;
+}
+
+// It has warned: it counts the time down, keeps the stranger in sight, and stands between it and the way out.
+void ConfrontSkill::WarnTheStranger(NpcContext& context, const vec3& point, bool sees)
+{
+	const NpcConfrontTuning& tuning = context.profile.confront;
+	NpcBase& npc = context.npc;
+	NpcMind& mind = context.mind;
+	BodyIntent& intent = context.intent;
+
+	const double elapsed = context.now - warnedAt;
+	progress = static_cast<float>(std::clamp(elapsed / tuning.leaveTime, 0.0, 1.0));
+
+	if (finalGiven == false && elapsed >= tuning.leaveTime - tuning.finalWarnAt)
+	{
+		finalGiven = true;
+		mind.Bark("confront_final");
+	}
+
+	// Out of sight for a while: where it was seen last is where to look.
+	if (context.now - lastSeenAt > LostAfter)
+	{
+		phase = Phase::Approach;
+		phaseAt = context.now;
+		return;
+	}
+
+	if (elapsed >= tuning.leaveTime && sees)
+	{
+		// It stayed. A guard fights; staff tell a guard what they saw (14.2).
+		if (tuning.escalates)
+		{
+			mind.Escalate(subject);
+			active = false;
+		}
+		else
+		{
+			mind.MarkReportDue();
+			Settle(context);
+		}
+		return;
+	}
+
+	const vec3 stand = StandOffTheStranger(context, point);
+
+	if (sees)
+	{
+		intent.FaceEntity(subject);
+		intent.facingHolds = true; // it keeps its eyes on the person it questions while it keeps up with him
+	}
+
+	if (FlatDistance(npc.Position, stand) > KeepOffDistance)
+	{
+		intent.move = true;
+		intent.destination = stand;
+		intent.acceptRadius = KeepOffRadius;
+		intent.speed = tuning.speed;
+	}
+}
+
+// Where it stands while it warns: between the stranger and the way out when that is a restricted place, else just behind the
+// stranger at the distance the profile says. The escort shows the way.
+vec3 ConfrontSkill::StandOffTheStranger(NpcContext& context, const vec3& point)
+{
+	const NpcConfrontTuning& tuning = context.profile.confront;
+
+	vec3 stand = point;
+	const AreaZone* zone = AreaZone::At(point);
+	const vec3 toMe = MathHelper::XZ(context.npc.Position - point);
+
+	if (zone != nullptr && zone->Type() == AreaZoneType::Restricted)
+	{
+		const vec3 toExit = MathHelper::XZ(zone->ExitPoint(point) - point);
+		if (glm::length(toExit) > 0.5f)
+			stand = point + glm::normalize(toExit) * tuning.followDistance;
+	}
+	else if (glm::length(toMe) > 0.1f)
+	{
+		stand = point + glm::normalize(toMe) * tuning.followDistance;
+	}
+
+	return OnGrid(stand);
 }
 
 json ConfrontSkill::Serialize(double now) const

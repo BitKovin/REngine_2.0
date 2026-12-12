@@ -425,6 +425,20 @@ private:
 	float farEnough = 0.0f;
 	double shotHandled = -1.0e9;
 	std::string dangerSubject;
+
+	// One of the crowd that is running: the situation's record of it, and where it is now.
+	struct Runner
+	{
+		SituationMember* member;
+		glm::vec3 position;
+	};
+
+	// The steps of Step, in order.
+	void GatherTheRunners(NpcDirector& director, double now, std::vector<Runner>& runners, const NpcRecord*& freshest);
+	glm::vec3 WhereTheDangerIs(NpcDirector& director, const NpcRecord* freshest, const std::string& subject, const std::vector<Runner>& runners);
+	void PushTheDangerFartherOut(NpcDirector& director, const std::string& subject, bool first, const std::vector<Runner>& runners);
+	void ResolveTheCrowdLoad(double now, const std::vector<Runner>& runners);
+	void PushTheRunnersApart(const NpcPanicTuning& tuning, const NpcRecord* freshest, const std::vector<Runner>& runners);
 };
 
 class SafeRoom;
@@ -466,4 +480,15 @@ private:
 	bool FindThreat(NpcDirector& director, const glm::vec3& vip, double now);
 	void ChooseRoom(const glm::vec3& vip);
 	void PlanSlot(SituationMember& member, int index, int count, const glm::vec3& vip);
+
+	// The steps of Step, in order.
+	void UpdateTheHeading(const glm::vec3& vip);
+	void PlanTheWayToTheRoom(const glm::vec3& vip, glm::vec3& roomPlace, bool& arrived);
+	std::vector<SituationMember*> GatherTheGuards(NpcDirector& director, SituationMember*& vipMember);
+	void OrderTheVip(SituationMember* vipMember, const glm::vec3& roomPlace);
+	void PickTheLeadAndTheRear(NpcDirector& director, const std::vector<SituationMember*>& guards, const glm::vec3& roomPlace, bool arrived, SituationMember*& lead, SituationMember*& rear);
+	int CountTheSlots(const std::vector<SituationMember*>& guards, const SituationMember* lead, const SituationMember* rear) const;
+	void OrderTheLead(SituationMember* member, const glm::vec3& roomPlace);
+	void OrderTheRear(SituationMember* member, const glm::vec3& vip, const NpcEscortTuning& tuning);
+	void OrderTheEscort(SituationMember& member, int index, int holders, const glm::vec3& vip);
 };

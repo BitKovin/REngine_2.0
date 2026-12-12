@@ -23,6 +23,21 @@ namespace
 	{
 		return min + (max - min) * RandomHelper::RandomFloat();
 	}
+
+	// The run straight away from the danger goes on while it is still this far from where it is headed.
+	constexpr float BreakOutReach = 0.8f;
+
+	// One that has got away: it started this flight this share of `farStart` away from the danger, or it is this many metres
+	// farther from it than where it started. A way that leads back toward the danger counts as no escape within this dot of it.
+	constexpr float GotAwayFraction = 0.7f;
+	constexpr float GotAwayFarther = 10.0f;
+	constexpr float AwayConeDot = 0.6f;
+
+	// Over this share of the way out of the danger's reach the run slows to a jog.
+	constexpr float JogOverShare = 0.75f;
+
+	// It looks this far ahead along the way it runs when it is not looking back.
+	constexpr float LookAhead = 6.0f;
 }
 
 float FleeSkill::Want(const NpcContext& context) const
@@ -188,147 +203,191 @@ bool FleeSkill::BreakOut(NpcContext& context, const vec3& from)
 // the others) it runs the way they run.
 void FleeSkill::RunFromDanger(NpcContext& context, const NpcRecord* threat, const vec3& from)
 {
-	const NpcMoraleTuning& tuning = context.profile.morale;
-	const NpcPursuitTuning& pursuit = context.profile.pursuit;
-	const NpcPanicTuning& panic = NpcSituationTuning::Get().panic;
-	NpcBase& npc = context.npc;
-	BodyIntent& intent = context.intent;
-	const double now = context.now;
+	FleeFrame frame(context, threat, from);
 
-	NpcOrder shared;
-	std::string sharedSubject;
-	const bool member = NpcDirector::FindOrder(npc.Id, SituationKind::Panic, shared, sharedSubject);
-	const FleeStep::State state = member ? shared.flee.state : FleeStep::State::None;
+	// What the crowd's flee field says of this NPC (State::None when it is in no Panic situation).
+	frame.member = NpcDirector::FindOrder(frame.npc.Id, SituationKind::Panic, frame.shared, frame.sharedSubject);
+	frame.state = frame.member ? frame.shared.flee.state : FleeStep::State::None;
 
-	intent.weapon = NpcWeaponState::Held;
-	intent.glanceAllowed = false;
+	frame.intent.weapon = NpcWeaponState::Held;
+	frame.intent.glanceAllowed = false;
 
-	const bool sees = threat != nullptr && context.mind.Sees(threat->subject);
-	if (threat != nullptr && startAway < 0.0f)
-		startAway = Flat(npc.Position, from);
+	frame.sees = frame.threat != nullptr && frame.context.mind.Sees(frame.threat->subject);
+	if (frame.threat != nullptr && startAway < 0.0f)
+		startAway = Flat(frame.npc.Position, from);
 
-	// Running on, straight away from it (steered: it never takes a way round that could lead past it).
-	if (now < breakOutUntil && Flat(npc.Position, breakOutTo) > 0.8f)
-	{
-		intent.steer = true;
-		intent.steerDirection = glm::normalize(MathHelper::XZ(breakOutTo - npc.Position));
-		intent.gait = NpcGait::Run;
-		intent.speed = tuning.fleeSpeed;
-		intent.hasGaze = threat != nullptr;
-		intent.gazePoint = from;
-		mode = "break out";
-		return;
-	}
-	breakOutUntil = -1.0;
+	if (RunOnAwayFromTheDanger(frame)) return;
 
-	// Where the field ends it stands, facing the danger, out of sight if it can be: it moves only when the danger comes (in view, or near).
-	if (state == FleeStep::State::Arrived || state == FleeStep::State::Trapped || state == FleeStep::State::Outside)
-	{
-		stuckAt = -1.0;
-
-		if (threat != nullptr && (sees || Flat(npc.Position, from) < panic.nearRadius) && BreakOut(context, from))
-			return;
-
-		rested = true;
-		intent.hasGaze = threat != nullptr;
-		intent.gazePoint = from;
-		if (threat != nullptr)
-			intent.FacePosition(from);
-		mode = state == FleeStep::State::Trapped ? "hiding" : "rest";
-		return;
-	}
+	if (RestWhereTheFieldEnds(frame)) return;
 
 	vec3 way = vec3(0.0f);
 	bool jog = false;
 
-	if (state == FleeStep::State::Flow)
+	if (frame.state == FleeStep::State::Flow)
 	{
-		way = shared.flee.direction;
-
-		// One that has got away (it has rested, it started this flight most of `farStart` from him, or it is well farther from him than where it
-		// started) goes on only away from him, never back
-		// toward him for a better hiding place when the shooting goes on and the field changes: a way that leads back to the shooter is no escape
-		// to a frightened person. It stays where it is instead, or runs on straight away from him when he sees it or is near.
-		const bool gotAway = rested || startAway >= 0.7f * panic.farStart || (startAway >= 0.0f && Flat(npc.Position, from) >= startAway + 10.0f);
-		if (gotAway && threat != nullptr && Flat(npc.Position, from) > 0.5f && glm::dot(way, glm::normalize(MathHelper::XZ(from - npc.Position))) > 0.6f)
-		{
-			stuckAt = -1.0;
-			if ((sees || Flat(npc.Position, from) < panic.nearRadius) && BreakOut(context, from))
-				return;
-			intent.hasGaze = true;
-			intent.gazePoint = from;
-			intent.FacePosition(from);
-			mode = "rest";
-			return;
-		}
-
-		// Not getting anywhere (a crowd in a doorway, a prop in the way): it runs straight away from the danger for a moment.
-		if (stuckAt < 0.0 || Flat(npc.Position, stuckFrom) > panic.stuckSpeed * panic.stuckTime)
-		{
-			stuckAt = now;
-			stuckFrom = npc.Position;
-		}
-		else if (now - stuckAt >= panic.stuckTime)
-		{
-			stuckAt = -1.0;
-			if (threat != nullptr && BreakOut(context, from))
-				return;
-		}
-
-		// The last part of the way, out of the shooter's sight, is a jog.
-		jog = sees == false && shared.flee.exposed == false && shared.flee.away > 0.75f * shared.flee.far;
-		mode = jog ? "jog" : "run";
+		if (FollowTheField(frame, way, jog)) return;
 	}
-	else if (threat != nullptr && Flat(npc.Position, from) < panic.maxRadius)
+	else if (frame.threat != nullptr && Flat(frame.npc.Position, frame.from) < frame.panic.maxRadius)
 	{
-		stuckAt = -1.0;
-
-		// The field of the crowd is not solved yet (it takes about `resolveInterval`): rather than dash off the wrong way, at the start of the
-		// flight a civilian the danger is not close to stands still and turns to it, and runs away once the startle is over. One that is close
-		// runs at once: straight away is the right way there.
-		const bool close = Flat(npc.Position, from) < panic.nearRadius;
-		if (close == false && now - flightStartedAt < panic.startleTime)
-		{
-			intent.hasGaze = true;
-			intent.gazePoint = from;
-			intent.FacePosition(from);
-			mode = "startle";
-			return;
-		}
-
-		way = MathHelper::XZ(npc.Position - from);
-		mode = "run away";
+		if (RunAwayFromTheDanger(frame, way)) return;
 	}
-	else if (threat == nullptr && context.mind.HerdDirection(now, way))
+	else if (frame.threat == nullptr && frame.context.mind.HerdDirection(frame.now, way))
 	{
 		// It knows of nothing to run from, only that the others run: it runs with them.
 		stuckAt = -1.0;
 		mode = "follow the crowd";
 	}
 
+	// No way to go: it stands where it is and faces the danger.
 	if (glm::length(way) < 0.01f)
 	{
 		stuckAt = -1.0;
-		intent.hasGaze = threat != nullptr;
-		intent.gazePoint = from;
+		frame.intent.hasGaze = frame.threat != nullptr;
+		frame.intent.gazePoint = frame.from;
 		mode = "rest";
 		return;
 	}
 
-	intent.steer = true;
-	intent.steerDirection = glm::normalize(way);
-	intent.gait = NpcGait::Run;
-	intent.speed = jog ? pursuit.searchSpeed : tuning.fleeSpeed;
+	RunTheWay(frame, way, jog);
+}
 
-	// Now and then it looks back at the danger over its shoulder (the head only), else ahead.
-	if (threat != nullptr && now >= nextGlanceAt)
+// Running on, straight away from the danger (steered: it never takes a way round that could lead past it). True when it is doing so.
+bool FleeSkill::RunOnAwayFromTheDanger(FleeFrame& frame)
+{
+	if (frame.now >= breakOutUntil || Flat(frame.npc.Position, breakOutTo) <= BreakOutReach)
 	{
-		glanceUntil = now + panic.glanceTime;
-		nextGlanceAt = now + Random(panic.glanceInterval[0], panic.glanceInterval[1]);
+		breakOutUntil = -1.0;
+		return false;
 	}
 
-	intent.hasGaze = true;
-	intent.gazePoint = threat != nullptr && now < glanceUntil ? from : npc.Position + intent.steerDirection * 6.0f;
+	frame.intent.steer = true;
+	frame.intent.steerDirection = glm::normalize(MathHelper::XZ(breakOutTo - frame.npc.Position));
+	frame.intent.gait = NpcGait::Run;
+	frame.intent.speed = frame.tuning.fleeSpeed;
+	frame.intent.hasGaze = frame.threat != nullptr;
+	frame.intent.gazePoint = frame.from;
+	mode = "break out";
+	return true;
+}
+
+// Where the field ends it stands, facing the danger, out of sight if it can be: it moves only when the danger comes (in view, or
+// near). True when it is standing there.
+bool FleeSkill::RestWhereTheFieldEnds(FleeFrame& frame)
+{
+	if (frame.state != FleeStep::State::Arrived && frame.state != FleeStep::State::Trapped && frame.state != FleeStep::State::Outside)
+		return false;
+
+	stuckAt = -1.0;
+
+	if (frame.threat != nullptr && (frame.sees || Flat(frame.npc.Position, frame.from) < frame.panic.nearRadius) && BreakOut(frame.context, frame.from))
+		return true;
+
+	rested = true;
+	frame.intent.hasGaze = frame.threat != nullptr;
+	frame.intent.gazePoint = frame.from;
+	if (frame.threat != nullptr)
+		frame.intent.FacePosition(frame.from);
+	mode = frame.state == FleeStep::State::Trapped ? "hiding" : "rest";
+	return true;
+}
+
+// Along the field of the crowd. True when it has stood or run on instead and the frame is settled.
+bool FleeSkill::FollowTheField(FleeFrame& frame, vec3& way, bool& jog)
+{
+	way = frame.shared.flee.direction;
+
+	// One that has got away (it has rested, it started this flight most of `farStart` from him, or it is well farther from him than where it
+	// started) goes on only away from him, never back toward him for a better hiding place when the shooting goes on and the field changes:
+	// a way that leads back to the shooter is no escape to a frightened person. It stays where it is instead, or runs on straight away from
+	// him when he sees it or is near.
+	if (HasItGotAway(frame) && frame.threat != nullptr && Flat(frame.npc.Position, frame.from) > 0.5f && glm::dot(way, glm::normalize(MathHelper::XZ(frame.from - frame.npc.Position))) > AwayConeDot)
+	{
+		stuckAt = -1.0;
+		if ((frame.sees || Flat(frame.npc.Position, frame.from) < frame.panic.nearRadius) && BreakOut(frame.context, frame.from))
+			return true;
+		frame.intent.hasGaze = true;
+		frame.intent.gazePoint = frame.from;
+		frame.intent.FacePosition(frame.from);
+		mode = "rest";
+		return true;
+	}
+
+	// Not getting anywhere (a crowd in a doorway, a prop in the way): it runs straight away from the danger for a moment.
+	if (BreakOutWhenStuck(frame)) return true;
+
+	// The last part of the way, out of the shooter's sight, is a jog.
+	jog = frame.sees == false && frame.shared.flee.exposed == false && frame.shared.flee.away > JogOverShare * frame.shared.flee.far;
+	mode = jog ? "jog" : "run";
+
+	return false;
+}
+
+// One that has got away: it has rested, it started this flight most of `farStart` from the danger, or it is well farther from it than
+// where it started.
+bool FleeSkill::HasItGotAway(FleeFrame& frame)
+{
+	return rested || startAway >= GotAwayFraction * frame.panic.farStart || (startAway >= 0.0f && Flat(frame.npc.Position, frame.from) >= startAway + GotAwayFarther);
+}
+
+// Not getting anywhere (a crowd in a doorway, a prop in the way): it runs straight away from the danger for a moment. True when it has
+// done so and the frame is settled.
+bool FleeSkill::BreakOutWhenStuck(FleeFrame& frame)
+{
+	if (stuckAt < 0.0 || Flat(frame.npc.Position, stuckFrom) > frame.panic.stuckSpeed * frame.panic.stuckTime)
+	{
+		stuckAt = frame.now;
+		stuckFrom = frame.npc.Position;
+		return false;
+	}
+
+	if (frame.now - stuckAt < frame.panic.stuckTime) return false;
+
+	stuckAt = -1.0;
+	return frame.threat != nullptr && BreakOut(frame.context, frame.from);
+}
+
+// With no field yet and the danger close by but not on top of it, a civilian that has only just started to run stands and turns to
+// it. True when it is standing there. Otherwise `way` is straight away from the danger.
+bool FleeSkill::RunAwayFromTheDanger(FleeFrame& frame, vec3& way)
+{
+	stuckAt = -1.0;
+
+	// The field of the crowd is not solved yet (it takes about `resolveInterval`): rather than dash off the wrong way, at the start of the
+	// flight a civilian the danger is not close to stands still and turns to it, and runs away once the startle is over. One that is close
+	// runs at once: straight away is the right way there.
+	const bool close = Flat(frame.npc.Position, frame.from) < frame.panic.nearRadius;
+	if (close == false && frame.now - flightStartedAt < frame.panic.startleTime)
+	{
+		frame.intent.hasGaze = true;
+		frame.intent.gazePoint = frame.from;
+		frame.intent.FacePosition(frame.from);
+		mode = "startle";
+		return true;
+	}
+
+	way = MathHelper::XZ(frame.npc.Position - frame.from);
+	mode = "run away";
+
+	return false;
+}
+
+// Along `way`, at the pace it has earned, and looking back at the danger over its shoulder now and then.
+void FleeSkill::RunTheWay(FleeFrame& frame, const vec3& way, bool jog)
+{
+	frame.intent.steer = true;
+	frame.intent.steerDirection = glm::normalize(way);
+	frame.intent.gait = NpcGait::Run;
+	frame.intent.speed = jog ? frame.pursuit.searchSpeed : frame.tuning.fleeSpeed;
+
+	// Now and then it looks back at the danger over its shoulder (the head only), else ahead.
+	if (frame.threat != nullptr && frame.now >= nextGlanceAt)
+	{
+		glanceUntil = frame.now + frame.panic.glanceTime;
+		nextGlanceAt = frame.now + Random(frame.panic.glanceInterval[0], frame.panic.glanceInterval[1]);
+	}
+
+	frame.intent.hasGaze = true;
+	frame.intent.gazePoint = frame.threat != nullptr && frame.now < glanceUntil ? frame.from : frame.npc.Position + frame.intent.steerDirection * LookAhead;
 }
 
 float SurrenderSkill::Want(const NpcContext& context) const

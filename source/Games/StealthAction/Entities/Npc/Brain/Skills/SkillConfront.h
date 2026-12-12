@@ -49,4 +49,10 @@ private:
 	bool Held(const NpcConcern* concern) const;
 	void Begin(NpcContext& context, const NpcConcern& concern);
 	void Settle(NpcContext& context);
+
+	// The steps of Update, in order: what the skill does in each of its phases.
+	void WaitForTheReaction(NpcContext& context);
+	void WalkUpToTheStranger(NpcContext& context, const vec3& point, bool sees, bool offending);
+	void WarnTheStranger(NpcContext& context, const vec3& point, bool sees);
+	vec3 StandOffTheStranger(NpcContext& context, const vec3& point);
 };

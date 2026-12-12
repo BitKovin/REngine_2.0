@@ -1,12 +1,11 @@
 #pragma once
 
+#include "../../Director/NpcSituation.h"
 #include "../Body/NpcDodge.h"
 #include "NpcFightStats.h"
 #include "../Body/NpcGun.h"
 #include "NpcLookAround.h"
 #include "NpcSkill.h"
-
-struct NpcOrder;
 
 // Fights a hostile with a gun (NPC_AI_DESIGN.md §17.5, §17.7): the NPC goes to the post its Combat situation gave it (sprinting
 // with the gun at the chest when it is far), brings the gun up in a readable aim-up and shoots in bursts. Only a token holder
@@ -87,11 +86,75 @@ private:
 	double lastHurtHandled = -1.0e9;
 	NpcRole lastRole = NpcRole::None;
 
+	// What one frame of the fight works from: gathered once at the top of Update and read by the steps below, which fill in what they
+	// work out. It is not a member, so nothing of it outlives the frame it was built for.
+	struct FightFrame
+	{
+		explicit FightFrame(NpcContext& context)
+			: context(context), fight(context.profile.fight), combat(NpcSituationTuning::Get().combat),
+			  traits(NpcFactionTable::TraitsOf(context.npc.GetFractionTag())), mind(context.mind), npc(context.npc),
+			  intent(context.intent), now(context.now)
+		{
+		}
+
+		NpcContext& context;             // the frame this belongs to, for the calls that take the whole thing
+
+		const NpcFightTuning& fight;
+		const NpcCombatTuning& combat;
+		const NpcFactionTraits& traits;
+		NpcMind& mind;
+		NpcBase& npc;
+		BodyIntent& intent;
+		double now;
+
+		NpcOrder order;                // what the Combat situation told this NPC to do
+		std::string subject;           // who the fight is about
+		bool ordered = false;          // the situation has an order for it (false: it fights on its own concern)
+		const NpcRecord* record = nullptr;
+
+		bool sees = false;             // the subject is in view
+		vec3 believed = vec3();        // where it is taken to be
+		float distance = 0.0f;         // how far that is
+		float speed = 0.0f;            // how fast the body is already going
+		bool checking = false;         // the role that walks up on the target (17.7)
+		bool running = false;          // the body is going forward at a run's pace
+
+		vec3 destination = vec3();     // where the body is to stand
+		float accept = 0.0f;           // how near that counts as being there
+		bool hasDestination = false;
+		float toDestination = 0.0f;
+		bool atPost = false;
+	};
+
+	// The steps of Update, in order.
+	bool BeginFrame(FightFrame& frame);
+	void TickGun(FightFrame& frame);
+	void OnRoleChanged(FightFrame& frame);
+	void NoteSighting(FightFrame& frame);
+	void AskForNewPostWhenHurt(FightFrame& frame);
+	void FaceTheTarget(FightFrame& frame);
+	void ChooseStand(FightFrame& frame);
+	void UpdateDuck(FightFrame& frame, bool wasCrouching);
+	void MoveToPost(FightFrame& frame);
+	void FaceTheWayItGoes(FightFrame& frame);
+	void ChooseGunAction(FightFrame& frame, bool wasCrouching);
+	void AimAndShoot(FightFrame& frame);
+	void ReportCheck(FightFrame& frame);
+	void CoverPartnersBack(FightFrame& frame);
+
 	void NewAcquisition(const NpcContext& context);
 	bool GiveGround(NpcContext& context, const std::string& subject, const vec3& threat, float distance, bool continuing);
 	bool Throw(NpcContext& context, const std::string& subject, const vec3& believed);
 	void Fire(NpcContext& context, const vec3& aimPoint, bool hit);
+
+	// The steps of Shoot, in order.
+	bool BurstIsReady(const NpcFightTuning& fight, const NpcFactionTraits& traits, double now);
+	bool TurnedToAimPoint(const NpcContext& context, const vec3& aimPoint);
+	bool LineIsClear(const NpcContext& context, const NpcOrder& order, const std::string& subject, const vec3& aimPoint);
+	float AimedChance(NpcContext& context, const NpcOrder& order, Entity* target, const std::string& subject, float distance, bool& token, bool& offscreen);
+	void NoteHitRoll(const NpcContext& context, const std::string& subject, float chance, bool token, bool offscreen);
 	bool Shoot(NpcContext& context, const NpcOrder& order, const std::string& subject, float distance);
+	void NoteTheShot(NpcContext& context, const NpcFactionTraits& traits);
 	void Suppress(NpcContext& context, const vec3& place);
 	void StartDuck(const NpcContext& context);
 	static bool SolveLob(const NpcThrowTuning& tuning, const vec3& from, const vec3& target, vec3& velocity);

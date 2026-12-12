@@ -352,26 +352,7 @@ void NpcBase::AsyncUpdate()
 	ZoneScopedN("NpcBase::AsyncUpdate");
 	NpcPerf::Scope asyncCost(NpcPerf::Layer::Async);
 
-	if (controller)
-	{
-		ZoneScopedN("Controller Update");
-
-		if (taskState.HasToLockPosition == false || DoingTask == false)
-		{
-			controller->Update(Time::DeltaTimeF);
-			Position = controller->GetSmoothPosition();
-		}
-
-
-	}
-
-	{
-		ZoneScopedN("PathFollow Wait");
-
-		pathFollow.WaitToFinish();
-	}
-
-	//DebugDraw::Line(pathFollow.desiredTarget, pathFollow.desiredTarget + vec3(0, 1, 0));
+	TickTheController();
 
 	if (dead == false)
 	{
@@ -381,132 +362,16 @@ void NpcBase::AsyncUpdate()
 
 	if (dead)
 	{
-		{
-			ZoneScopedN("Dead UpdateAnimations");
-			UpdateAnimations();
-		}
-
-		{
-			ZoneScopedN("Dead UpdateHitboxes");
-
-			if (mesh->WasRended)
-			{
-				mesh->UpdateHitboxes();
-			}
-			else if (tickIntervalDelay.Wait() == false)
-			{
-				mesh->UpdateHitboxes();
-			}
-		}
-
-		weaponMesh->Visible = false;
-
-		{
-			ZoneScopedN("Dead UpdateWeaponMesh");
-			UpdateWeaponMesh();
-		}
-
+		UpdateWhileDead();
 		return;
 	}
 
-	auto headHitbox = mesh->FindHitboxByName("neck_01");
-
-	if (headHitbox)
-	{
-		VoiceSoundPlayer->Position = FromPhysics(headHitbox->GetPosition());
-	}
-
-	VoiceSoundPlayer->Velocity = controller->GetVelocity();
+	PutTheVoiceOnTheHead();
 
 	if (isStunned() || mesh->InRagdoll)
-	{
-		ZoneScopedN("Stunned/Ragdoll");
-
-		{
-			ZoneScopedN("UpdateStunnedReturn");
-			UpdateStunnedReturn();
-		}
-
-		controller->SetVelocity(vec3(0, controller->GetVelocity().y, 0));
-	}
+		StunInPlace();
 	else
-	{
-		ZoneScopedN("Movement Update");
-
-		desiredDirection = vec3(0);
-
-		// The flat way it goes this frame (zero when it stands): the body's facing rule reads it.
-		vec3 moveDirection = vec3();
-
-		const bool steering = glm::length(steerDirection) > 0.01f;
-
-		if (steering == false && (pathFollow.reachedTarget == false || pathFollow.CalculatedPath == false))
-		{
-			ZoneScopedN("PathFollow Request");
-
-			pathFollow.UpdateStartAndTarget(Position, desiredTargetLocation);
-			pathFollow.TryPerform();
-		}
-
-		if (steering || (pathFollow.reachedTarget == false && pathFollow.CalculatedPath))
-		{
-			ZoneScopedN("PathFollow Move");
-
-			{
-				ZoneScopedN("UpdateDoorUpdate");
-				UpdateDoorUpdate();
-			}
-
-			vec3 dir = steering ? steerDirection : MathHelper::XZ(pathFollow.CalculatedTargetLocation - Position);
-
-			if (length(dir) > 0.001f)
-			{
-				vec3 newMove = normalize(dir) * speed;
-
-				vec3 curMove = MathHelper::XZ(controller->GetVelocity());
-
-				desiredDirection = MathHelper::Interp(
-					curMove,
-					newMove,
-					Time::DeltaTimeF,
-					5.0f
-				);
-
-				moveDirection = length(desiredDirection) > 0.5f ? normalize(desiredDirection) : normalize(dir);
-			}
-		}
-		else
-		{
-			ZoneScopedN("Idle Movement");
-
-			vec3 curMove = MathHelper::XZ(controller->GetVelocity());
-
-			desiredDirection = MathHelper::Interp(
-				curMove,
-				vec3(0),
-				Time::DeltaTimeF,
-				8.0f
-			);
-		}
-
-		{
-			ZoneScopedN("Facing");
-
-			// The body's one facing rule and its one turn rate (NPC_AI_DESIGN.md 9.2): the path and the task points both end up here.
-			movingDirection = ComputeFacing(moveDirection, Time::DeltaTimeF);
-		}
-
-		{
-			ZoneScopedN("Apply Velocity");
-
-			float gravity = controller->GetVelocity().y;
-
-			vec3 move = desiredDirection;
-			move.y = gravity;
-
-			controller->SetVelocity(move);
-		}
-	}
+		MoveThisFrame();
 
 	{
 		ZoneScopedN("UpdateAnimations");
@@ -514,28 +379,59 @@ void NpcBase::AsyncUpdate()
 		UpdateAnimations();
 	}
 
-	{
-		ZoneScopedN("Mesh Transform Update");
-
-		mesh->Position = Position - vec3(0, controller->height / 2.0f, 0);
-
-		mesh->Rotation = vec3(
-			0,
-			MathHelper::FindLookAtRotation(vec3(), movingDirection).y,
-			0
-		);
-	}
+	PlaceTheMesh();
 
 	{
 		ZoneScopedN("UpdateReturnFromRagdoll");
 		UpdateReturnFromRagdoll();
 	}
 
-	{
-		ZoneScopedN("UpdateHitboxes");
-		NpcPerf::Scope cost(NpcPerf::Layer::Hitboxes);
+	RefreshHitboxes();
 
-		if (mesh->WasRended || InFight())
+	{
+		ZoneScopedN("UpdateWeaponMesh");
+		UpdateWeaponMesh();
+	}
+
+	TickTheHitboxDelay();
+}
+
+// The body's own motion, before the brain has anything to say: the controller walks it along, and the path follower is left to
+// finish whatever it was still doing.
+void NpcBase::TickTheController()
+{
+	if (controller)
+	{
+		ZoneScopedN("Controller Update");
+
+		if (taskState.HasToLockPosition == false || DoingTask == false)
+		{
+			controller->Update(Time::DeltaTimeF);
+			Position = controller->GetSmoothPosition();
+		}
+	}
+
+	{
+		ZoneScopedN("PathFollow Wait");
+
+		pathFollow.WaitToFinish();
+	}
+
+	//DebugDraw::Line(pathFollow.desiredTarget, pathFollow.desiredTarget + vec3(0, 1, 0));
+}
+
+// What a corpse still does: its animations and its hitboxes go on, and the weapon is out of sight.
+void NpcBase::UpdateWhileDead()
+{
+	{
+		ZoneScopedN("Dead UpdateAnimations");
+		UpdateAnimations();
+	}
+
+	{
+		ZoneScopedN("Dead UpdateHitboxes");
+
+		if (mesh->WasRended)
 		{
 			mesh->UpdateHitboxes();
 		}
@@ -545,26 +441,183 @@ void NpcBase::AsyncUpdate()
 		}
 	}
 
+	weaponMesh->Visible = false;
+
 	{
-		ZoneScopedN("UpdateWeaponMesh");
+		ZoneScopedN("Dead UpdateWeaponMesh");
 		UpdateWeaponMesh();
 	}
+}
+
+// The voice is heard from the head, and moves with the body.
+void NpcBase::PutTheVoiceOnTheHead()
+{
+	auto headHitbox = mesh->FindHitboxByName("neck_01");
+
+	if (headHitbox)
+	{
+		VoiceSoundPlayer->Position = FromPhysics(headHitbox->GetPosition());
+	}
+
+	VoiceSoundPlayer->Velocity = controller->GetVelocity();
+}
+
+// Stunned or in a ragdoll: it is worked back on its feet and holds still, whatever the sideways velocity was.
+void NpcBase::StunInPlace()
+{
+	ZoneScopedN("Stunned/Ragdoll");
 
 	{
-		ZoneScopedN("TickIntervalDelay");
+		ZoneScopedN("UpdateStunnedReturn");
+		UpdateStunnedReturn();
+	}
 
-		if (tickIntervalDelay.Wait() == false)
+	controller->SetVelocity(vec3(0, controller->GetVelocity().y, 0));
+}
+
+// The frame's movement: along the path or the steer direction, or easing to a stop, and then the one facing rule and the velocity.
+void NpcBase::MoveThisFrame()
+{
+	ZoneScopedN("Movement Update");
+
+	desiredDirection = vec3(0);
+
+	// The flat way it goes this frame (zero when it stands): the body's facing rule reads it.
+	vec3 moveDirection = vec3();
+
+	const bool steering = glm::length(steerDirection) > 0.01f;
+
+	if (steering == false && (pathFollow.reachedTarget == false || pathFollow.CalculatedPath == false))
+	{
+		ZoneScopedN("PathFollow Request");
+
+		pathFollow.UpdateStartAndTarget(Position, desiredTargetLocation);
+		pathFollow.TryPerform();
+	}
+
+	if (steering || (pathFollow.reachedTarget == false && pathFollow.CalculatedPath))
+		FollowThePath(steering, moveDirection);
+	else
+		SlowToAStop();
+
+	FaceTheWayItGoes(moveDirection);
+	ApplyVelocity();
+}
+
+// Along the path, or straight along the steer direction: the doors on the way are opened, and the velocity is turned toward the way
+// it goes. `moveDirection` is what the facing rule reads.
+void NpcBase::FollowThePath(bool steering, vec3& moveDirection)
+{
+	ZoneScopedN("PathFollow Move");
+
+	{
+		ZoneScopedN("UpdateDoorUpdate");
+		UpdateDoorUpdate();
+	}
+
+	vec3 dir = steering ? steerDirection : MathHelper::XZ(pathFollow.CalculatedTargetLocation - Position);
+
+	if (length(dir) > 0.001f)
+	{
+		vec3 newMove = normalize(dir) * speed;
+
+		vec3 curMove = MathHelper::XZ(controller->GetVelocity());
+
+		desiredDirection = MathHelper::Interp(
+			curMove,
+			newMove,
+
+			Time::DeltaTimeF,
+			5.0f
+		);
+
+		moveDirection = length(desiredDirection) > 0.5f ? normalize(desiredDirection) : normalize(dir);
+	}
+}
+
+// Nothing to walk to: the velocity is eased to a stop.
+void NpcBase::SlowToAStop()
+{
+	ZoneScopedN("Idle Movement");
+
+	vec3 curMove = MathHelper::XZ(controller->GetVelocity());
+
+	desiredDirection = MathHelper::Interp(
+		curMove,
+		vec3(0),
+		Time::DeltaTimeF,
+		8.0f
+	);
+}
+
+// The body's one facing rule and its one turn rate (NPC_AI_DESIGN.md 9.2): the path and the task points both end up here.
+void NpcBase::FaceTheWayItGoes(const vec3& moveDirection)
+{
+	ZoneScopedN("Facing");
+
+	movingDirection = ComputeFacing(moveDirection, Time::DeltaTimeF);
+}
+
+// The velocity the body goes with this frame: the way it was turned toward, and the fall it is already in.
+void NpcBase::ApplyVelocity()
+{
+	ZoneScopedN("Apply Velocity");
+
+	float gravity = controller->GetVelocity().y;
+
+	vec3 move = desiredDirection;
+	move.y = gravity;
+
+	controller->SetVelocity(move);
+}
+
+// Where the mesh is drawn: over the body's feet, turned the way it faces.
+void NpcBase::PlaceTheMesh()
+{
+	ZoneScopedN("Mesh Transform Update");
+
+	mesh->Position = Position - vec3(0, controller->height / 2.0f, 0);
+
+	mesh->Rotation = vec3(
+		0,
+		MathHelper::FindLookAtRotation(vec3(), movingDirection).y,
+		0
+	);
+}
+
+// The hitboxes are refreshed when the mesh was rendered or the NPC is in a fight, and otherwise only once in a while.
+void NpcBase::RefreshHitboxes()
+{
+	ZoneScopedN("UpdateHitboxes");
+	NpcPerf::Scope cost(NpcPerf::Layer::Hitboxes);
+
+	if (mesh->WasRended || InFight())
+	{
+		mesh->UpdateHitboxes();
+	}
+	else if (tickIntervalDelay.Wait() == false)
+	{
+		mesh->UpdateHitboxes();
+	}
+}
+
+// The wait between two refreshes of the hitboxes: a random one while the game is simulating ticks, and one that grows with the
+// distance from the camera otherwise.
+void NpcBase::TickTheHitboxDelay()
+{
+	ZoneScopedN("TickIntervalDelay");
+
+	if (tickIntervalDelay.Wait() == false)
+	{
+		if (EngineMain::MainInstance->SimulatingGameTicks)
 		{
-			if (EngineMain::MainInstance->SimulatingGameTicks)
-			{
-				tickIntervalDelay.AddDelay(RandomHelper::RandomFloat() + 0.5f);
-			}
-			else
-			{
-				tickIntervalDelay.AddDelay(
-					0.15f + distance(Position, Camera::position) / 200.0f
-				);
-			}
+			tickIntervalDelay.AddDelay(RandomHelper::RandomFloat() + 0.5f);
+		}
+		else
+		{
+			tickIntervalDelay.AddDelay(
+				0.15f + distance(Position, Camera::position) / 200.0f
+			);
 		}
 	}
 }

@@ -282,4 +282,12 @@ private:
 
 	// Asks the director to take the NPC into the situations its concerns call for and to let it go of the others.
 	void SyncSituations(double now);
+
+	// The steps of UpdateBrain, in order.
+	void LetGoOfTheSkill();
+	void TellTheMindItWoke(double now);
+	void RunTheMind(double now, float dt);
+	void HoldThroughTheHit();
+	void LetASkillRun(double now);
+	void FaceWhatItWasAskedToFace();
 };

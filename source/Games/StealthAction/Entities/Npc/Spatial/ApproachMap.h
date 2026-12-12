@@ -61,5 +61,24 @@ private:
 	std::vector<int> laneOfNode; // -1 for nodes in sight
 	std::vector<ApproachLane> lanes;
 
+	// A hidden node whose next step toward the target is already in sight: the node, the portal (the doorway or corner the route
+	// comes into view at), the way in through it, and how many path metres the route is.
+	struct Crossing
+	{
+		int node;
+		vec3 point;
+		vec3 direction;
+		float cost;
+	};
+
 	int LaneFacing(const vec3& position) const;
+
+	// The steps of Build, in order.
+	void MarkWhatIsInSight(const vec3& eye, const ApproachTuning& tuning);
+	std::vector<Crossing> FindCrossings(const vec3& target, const ApproachTuning& tuning);
+	void GiveEveryCrossingALane(const std::vector<Crossing>& crossings, const ApproachTuning& tuning, std::vector<int>& laneOfCrossingNode);
+	void GiveEveryHiddenNodeALane(const std::vector<int>& laneOfCrossingNode);
+	void CountTheHiddenGroundBehindEachLane();
+	void PlaceTheStackSpots(const std::vector<Crossing>& crossings, const ApproachTuning& tuning);
+	void DropTheSliverLanes(const ApproachTuning& tuning);
 };

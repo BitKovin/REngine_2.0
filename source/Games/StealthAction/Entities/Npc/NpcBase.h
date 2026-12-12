@@ -232,6 +232,23 @@ protected:
 
 	void UpdateAnimations(bool forceFullUpdate = false);
 
+	// The steps of AsyncUpdate, in order.
+	void TickTheController();
+	void UpdateWhileDead();
+	void PutTheVoiceOnTheHead();
+	void StunInPlace();
+	void MoveThisFrame();
+	void PlaceTheMesh();
+	void RefreshHitboxes();
+	void TickTheHitboxDelay();
+
+	// The steps of MoveThisFrame, in order.
+	void FollowThePath(bool steering, vec3& moveDirection);
+	void SlowToAStop();
+	void FaceTheWayItGoes(const vec3& moveDirection);
+	void ApplyVelocity();
+
+
 	// The places the brain plugs in (Npc).
 
 	// Perception, decisions and the orders for this frame's movement (runs while alive).

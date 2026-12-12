@@ -44,9 +44,30 @@ bool ApproachMap::Build(const vec3& target, const vec3& eye, double now, const A
 	if (!NavigationSystem::BuildReachTree(target, tuning.radius, MaxNodes, nodes) || nodes.empty())
 		return false;
 
+	MarkWhatIsInSight(eye, tuning);
+
+	std::vector<Crossing> crossings = FindCrossings(target, tuning);
+
+	// Nearest crossings first, so a lane's entry is the closest way in.
+	std::sort(crossings.begin(), crossings.end(), [](const Crossing& a, const Crossing& b) { return a.cost < b.cost; });
+
+	std::vector<int> laneOfCrossingNode(nodes.size(), -1);
+
+	GiveEveryCrossingALane(crossings, tuning, laneOfCrossingNode);
+	GiveEveryHiddenNodeALane(laneOfCrossingNode);
+	CountTheHiddenGroundBehindEachLane();
+	PlaceTheStackSpots(crossings, tuning);
+	DropTheSliverLanes(tuning);
+
+	valid = !lanes.empty();
+	return valid;
+}
+
+// What the target can see: the root of the tree and whatever is near enough to it, then a line trace to each node's head.
+void ApproachMap::MarkWhatIsInSight(const vec3& eye, const ApproachTuning& tuning)
+{
 	const int count = static_cast<int>(nodes.size());
 
-	// What the target can see.
 	visible.assign(count, 0);
 	for (int i = 0; i < count; ++i)
 	{
@@ -55,16 +76,13 @@ bool ApproachMap::Build(const vec3& target, const vec3& eye, double now, const A
 
 		visible[i] = !Physics::LineTrace(eye, nodes[i].center + vec3(0, tuning.bodyHeight, 0), BlockerMask).hasHit;
 	}
+}
 
-	// Boundary crossings: a hidden node whose next step toward the target is in
-	// sight. Its portal is the doorway / corner the route comes into view at.
-	struct Crossing
-	{
-		int node;
-		vec3 point;
-		vec3 direction;
-		float cost;
-	};
+// Boundary crossings: a hidden node whose next step toward the target is in
+// sight. Its portal is the doorway / corner the route comes into view at.
+std::vector<ApproachMap::Crossing> ApproachMap::FindCrossings(const vec3& target, const ApproachTuning& tuning)
+{
+	const int count = static_cast<int>(nodes.size());
 	std::vector<Crossing> crossings;
 
 	for (int i = 0; i < count; ++i)
@@ -78,11 +96,12 @@ bool ApproachMap::Build(const vec3& target, const vec3& eye, double now, const A
 		crossings.push_back({ i, nodes[i].portal, direction, nodes[parent].cost });
 	}
 
-	// Nearest crossings first, so a lane's entry is the closest way in.
-	std::sort(crossings.begin(), crossings.end(), [](const Crossing& a, const Crossing& b) { return a.cost < b.cost; });
+	return crossings;
+}
 
-	std::vector<int> laneOfCrossingNode(count, -1);
-
+// Every crossing joins the lane it comes in by - the one facing it or the one it comes in at - or opens a lane of its own.
+void ApproachMap::GiveEveryCrossingALane(const std::vector<Crossing>& crossings, const ApproachTuning& tuning, std::vector<int>& laneOfCrossingNode)
+{
 	for (size_t c = 0; c < crossings.size(); ++c)
 	{
 		const Crossing& crossing = crossings[c];
@@ -111,8 +130,13 @@ bool ApproachMap::Build(const vec3& target, const vec3& eye, double now, const A
 
 		laneOfCrossingNode[crossing.node] = lane;
 	}
+}
 
-	// Every hidden node belongs to the lane of the crossing its route meets.
+// Every hidden node belongs to the lane of the crossing its route meets.
+void ApproachMap::GiveEveryHiddenNodeALane(const std::vector<int>& laneOfCrossingNode)
+{
+	const int count = static_cast<int>(nodes.size());
+
 	laneOfNode.assign(count, -2); // -2 = not resolved yet
 	for (int i = 0; i < count; ++i)
 	{
@@ -133,16 +157,25 @@ bool ApproachMap::Build(const vec3& target, const vec3& eye, double now, const A
 		for (int k : chain)
 			laneOfNode[k] = lane;
 	}
+}
+
+// How much hidden ground lies behind each lane.
+void ApproachMap::CountTheHiddenGroundBehindEachLane()
+{
+	const int count = static_cast<int>(nodes.size());
 
 	for (int i = 0; i < count; ++i)
 	{
 		if (laneOfNode[i] == -2) laneOfNode[i] = -1;
 		if (laneOfNode[i] >= 0) lanes[laneOfNode[i]].hiddenNodes++;
 	}
+}
 
-	// The stack spot: hidden, on the lane's route, as close to the entry as it
-	// gets while still out of sight: a little way from the crossing edge into
-	// the hidden polygon (the segment edge midpoint -> centre stays inside it).
+// The stack spot: hidden, on the lane's route, as close to the entry as it
+// gets while still out of sight: a little way from the crossing edge into
+// the hidden polygon (the segment edge midpoint -> centre stays inside it).
+void ApproachMap::PlaceTheStackSpots(const std::vector<Crossing>& crossings, const ApproachTuning& tuning)
+{
 	for (const Crossing& crossing : crossings)
 	{
 		const int lane = laneOfNode[crossing.node];
@@ -155,9 +188,12 @@ bool ApproachMap::Build(const vec3& target, const vec3& eye, double now, const A
 		lanes[lane].stack = spot;
 		lanes[lane].stackCost = crossing.cost + std::min(tuning.stackBehind, length);
 	}
+}
 
-	// A sliver of shadow behind a crate is not a way in. Nodes behind a dropped
-	// lane fall back to the lane facing them (LaneOf).
+// A sliver of shadow behind a crate is not a way in. Nodes behind a dropped
+// lane fall back to the lane facing them (LaneOf).
+void ApproachMap::DropTheSliverLanes(const ApproachTuning& tuning)
+{
 	std::vector<int> remap(lanes.size(), -1);
 	std::vector<ApproachLane> kept;
 	for (size_t l = 0; l < lanes.size(); ++l)
@@ -169,14 +205,12 @@ bool ApproachMap::Build(const vec3& target, const vec3& eye, double now, const A
 	}
 	lanes = std::move(kept);
 
+	const int count = static_cast<int>(nodes.size());
 	for (int i = 0; i < count; ++i)
 	{
 		if (laneOfNode[i] >= 0)
 			laneOfNode[i] = remap[laneOfNode[i]];
 	}
-
-	valid = !lanes.empty();
-	return valid;
 }
 
 int ApproachMap::LaneFacing(const vec3& position) const

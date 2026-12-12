@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../../Director/NpcSituation.h"
 #include "NpcSkill.h"
 #include "SkillRaiseAlarm.h"
 
@@ -39,7 +40,8 @@ private:
 	double stuckAt = -1.0;
 	vec3 stuckFrom = vec3();
 
-	// A civilian that is found, or cannot get on, runs straight away for a moment (14.1); and looks back at the danger now and then
+	// A civilian the danger has seen or is close to, or that cannot get on, runs straight away from it for a moment (14.1); and looks
+	// back at the danger now and then
 	vec3 breakOutTo = vec3();
 	double breakOutUntil = -1.0;
 	double nextGlanceAt = 0.0;
@@ -55,9 +57,47 @@ private:
 	// already, or it is 10 m farther now.
 	float startAway = -1.0f;
 
+	// What one frame of the flight works from: the danger, where it was last, and what the crowd's flee field says.
+	struct FleeFrame
+	{
+		FleeFrame(NpcContext& context, const NpcRecord* threat, const vec3& from)
+			: context(context), tuning(context.profile.morale), pursuit(context.profile.pursuit),
+			  panic(NpcSituationTuning::Get().panic), npc(context.npc), intent(context.intent), now(context.now),
+			  threat(threat), from(from)
+		{
+		}
+
+		NpcContext& context;             // the frame this belongs to, for the calls that take the whole thing
+
+		const NpcMoraleTuning& tuning;
+		const NpcPursuitTuning& pursuit;
+		const NpcPanicTuning& panic;
+		NpcBase& npc;
+		BodyIntent& intent;
+		double now;
+
+		NpcOrder shared;                 // what the Panic situation told the crowd (and this NPC in it)
+		std::string sharedSubject;
+		bool member = false;
+		FleeStep::State state = FleeStep::State::None;
+
+		const NpcRecord* threat = nullptr; // the danger it runs from, when it knows of one
+		vec3 from = vec3();                // where that danger is
+		bool sees = false;                 // and it is in view
+	};
+
 	bool Plan(NpcContext& context, const vec3& threat);
 	void RunFromDanger(NpcContext& context, const NpcRecord* threat, const vec3& from);
 	bool BreakOut(NpcContext& context, const vec3& from);
+
+	// The steps of RunFromDanger, in order. Each of the first three says true when it has settled the frame.
+	bool RunOnAwayFromTheDanger(FleeFrame& frame);
+	bool RestWhereTheFieldEnds(FleeFrame& frame);
+	bool FollowTheField(FleeFrame& frame, vec3& way, bool& jog);
+	bool RunAwayFromTheDanger(FleeFrame& frame, vec3& way);
+	bool HasItGotAway(FleeFrame& frame);
+	bool BreakOutWhenStuck(FleeFrame& frame);
+	void RunTheWay(FleeFrame& frame, const vec3& way, bool jog);
 };
 
 // Hands up, weapon down (17.10): the NPC stands where it is, out of the fight, until the hostile has left it alone for long

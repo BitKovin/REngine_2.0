@@ -58,7 +58,7 @@ bool NpcDirector::SubjectActive(const std::string& subject) const
 	if (subject.empty()) return false;
 	if (StatusOfSubject(subject) != nullptr) return true;
 
-	// One of those a status of the hunt covers: a guard that is still after the player, fighting or hunting, is about (14.2).
+	// A member of a hunt is still about too: a guard that is still fighting or hunting the player (14.2).
 	for (const TargetStatus& status : statuses)
 		if (status.Has(subject)) return true;
 

@@ -29,6 +29,14 @@ namespace
 		return (player.currentWeapon != nullptr && player.currentWeapon->Blocking)
 			|| (player.currentOffhandWeapon != nullptr && player.currentOffhandWeapon->Blocking);
 	}
+
+	// Closing in: the target is walked to within this share of the attack range, and run to within this many metres of it.
+	constexpr float CloseInShare = 0.6f;
+	constexpr float RunCloseInOver = 6.0f;
+
+	// The blade reaches this much past the attack range, and a guard is held while the target is within this much past the ring.
+	constexpr float AttackReach = 0.3f;
+	constexpr float GuardReach = 1.5f;
 }
 
 float MeleeSkill::Want(const NpcContext& context) const
@@ -82,39 +90,10 @@ void MeleeSkill::Stop(NpcContext& context)
 
 void MeleeSkill::Update(NpcContext& context)
 {
-	const NpcMeleeTuning& melee = context.profile.melee;
-	const NpcFactionTraits& traits = NpcFactionTable::TraitsOf(context.npc.GetFractionTag());
-	NpcMind& mind = context.mind;
-	NpcBase& npc = context.npc;
-	BodyIntent& intent = context.intent;
-	const double now = context.now;
+	MeleeFrame frame(context);
+	if (BeginFrame(frame) == false) return;
 
-	NpcOrder order;
-	std::string subject;
-	const bool ordered = NpcDirector::FindOrder(npc.Id, SituationKind::Combat, order, subject);
-
-	if (ordered == false)
-	{
-		const NpcConcern* top = mind.TopConcern();
-		if (top == nullptr) return;
-		subject = top->subject;
-	}
-
-	const NpcRecord* record = mind.memory.Find(subject, NpcRecordKind::Person);
-	if (record == nullptr) return;
-
-	const bool sees = mind.Sees(subject);
-	const vec3 believed = record->position;
-	const float distance = Flat(npc.Position, believed);
-
-	intent.weapon = NpcWeaponState::Sword;
-	if (sees)
-		intent.FaceEntity(subject);
-	intent.hasGaze = true;
-	intent.gazePoint = believed;
-	intent.glanceAllowed = false;
-
-	mode = "hold";
+	PoseForTheTarget(frame);
 
 	// A blow is on: the body runs it (and turns, or does not, as the swing says).
 	if (context.body.Melee().Busy())
@@ -123,94 +102,162 @@ void MeleeSkill::Update(NpcContext& context)
 		return;
 	}
 
-	// Somebody the NPC no longer sees: to the place it was last seen.
-	if (sees == false)
+	if (frame.sees == false)
 	{
-		intent.move = true;
-		intent.destination = believed;
-		intent.acceptRadius = melee.attackRange;
-		intent.gait = NpcGait::Run;
-		intent.speed = 0.0f;
-		mode = "to the last place";
+		WalkToTheLastPlace(frame);
 		return;
 	}
 
-	const Player* player = dynamic_cast<const Player*>(Level::Current->FindEntityWithId(subject));
-	const bool blocking = player != nullptr && IsBlocking(*player);
-	if (blocking == false)
-		blockingSince = -1.0;
-	else if (blockingSince < 0.0)
-		blockingSince = now;
+	NoteBlocking(frame);
 
-	const bool token = ordered == false || order.role == NpcRole::MeleeAttacker;
+	// Only the one the situation gave the token swings; the rest of the ring waits its turn.
+	const bool token = frame.ordered == false || frame.order.role == NpcRole::MeleeAttacker;
 
 	if (token)
+		FightWithTheBlade(frame);
+	else
+		WaitForItsTurn(frame);
+}
+
+// What this frame works from: the order the Combat situation gave, the subject it is about and what is known of it. False when there
+// is nothing to fight about: no order and no concern, or no record of the subject.
+bool MeleeSkill::BeginFrame(MeleeFrame& frame)
+{
+	frame.ordered = NpcDirector::FindOrder(frame.npc.Id, SituationKind::Combat, frame.order, frame.subject);
+
+	if (frame.ordered == false)
 	{
-		const vec3 toTarget = MathHelper::XZ(believed - npc.Position);
-		const vec3 forward = MathHelper::XZ(MathHelper::GetForwardVector(npc.mesh->Rotation));
-		const float angle = glm::length(toTarget) > 0.05f
-			? glm::degrees(std::acos(std::clamp(glm::dot(glm::normalize(forward), glm::normalize(toTarget)), -1.0f, 1.0f))) : 0.0f;
-
-		if (distance > melee.attackRange)
-		{
-			intent.move = true;
-			intent.destination = believed;
-			intent.acceptRadius = melee.attackRange * 0.6f;
-			intent.gait = distance > 6.0f ? NpcGait::Run : NpcGait::Walk;
-			intent.speed = distance > 6.0f ? 0.0f : melee.approachSpeed;
-			mode = "close in";
-		}
-		else
-		{
-			mode = "ready";
-		}
-
-		const bool go = ordered == false || order.attackGo;
-		const bool inView = player == nullptr || FightSkill::OutsideView(*player, npc.Position, melee.viewAngle) == false;
-
-		if (go && inView && distance <= melee.attackRange + 0.3f && angle <= melee.startAngle)
-		{
-			const bool turtled = blockingSince >= 0.0 && now - blockingSince >= melee.turtleTime;
-
-			std::string attack = "slash";
-			if (turtled && context.body.Melee().Ready("kick", now)) attack = "kick";
-			else if (blocking && context.body.Melee().Ready("heavy", now)) attack = "heavy";
-
-			if (context.body.Melee().Ready(attack, now))
-			{
-				intent.attack = attack;
-				intent.attackTarget = subject;
-				mode = "attack";
-			}
-		}
-
-		return;
+		const NpcConcern* top = frame.context.mind.TopConcern();
+		if (top == nullptr) return false;
+		frame.subject = top->subject;
 	}
 
-	// Waiting its turn: on its place of the ring, guarded now and then, a feint when trained.
-	vec3 place;
-	if (ordered && order.hasDestination)
+	const NpcRecord* record = frame.context.mind.memory.Find(frame.subject, NpcRecordKind::Person);
+	if (record == nullptr) return false;
+
+	frame.sees = frame.context.mind.Sees(frame.subject);
+	frame.believed = record->position;
+	frame.distance = Flat(frame.npc.Position, frame.believed);
+
+	return true;
+}
+
+// The blade is out and the body is set on the subject: it faces it and looks at where it is taken to be.
+void MeleeSkill::PoseForTheTarget(MeleeFrame& frame)
+{
+	BodyIntent& intent = frame.intent;
+
+	intent.weapon = NpcWeaponState::Sword;
+	if (frame.sees)
+		intent.FaceEntity(frame.subject);
+	intent.hasGaze = true;
+	intent.gazePoint = frame.believed;
+	intent.glanceAllowed = false;
+
+	mode = "hold";
+}
+
+// Somebody the NPC no longer sees: to the place it was last seen.
+void MeleeSkill::WalkToTheLastPlace(MeleeFrame& frame)
+{
+	BodyIntent& intent = frame.intent;
+
+	intent.move = true;
+	intent.destination = frame.believed;
+	intent.acceptRadius = frame.melee.attackRange;
+	intent.gait = NpcGait::Run;
+	intent.speed = 0.0f;
+	mode = "to the last place";
+}
+
+// Whether the target is hiding behind a shield, and since when it has been. The player itself is kept for the swing's view rule.
+void MeleeSkill::NoteBlocking(MeleeFrame& frame)
+{
+	frame.player = dynamic_cast<const Player*>(Level::Current->FindEntityWithId(frame.subject));
+	frame.blocking = frame.player != nullptr && IsBlocking(*frame.player);
+
+	if (frame.blocking == false)
+		blockingSince = -1.0;
+	else if (blockingSince < 0.0)
+		blockingSince = frame.now;
+}
+
+// The one with the token: it closes in when it is too far, and swings when the target is in view, within reach and in the arc.
+void MeleeSkill::FightWithTheBlade(MeleeFrame& frame)
+{
+	BodyIntent& intent = frame.intent;
+	const NpcMeleeTuning& melee = frame.melee;
+
+	const vec3 toTarget = MathHelper::XZ(frame.believed - frame.npc.Position);
+	const vec3 forward = MathHelper::XZ(MathHelper::GetForwardVector(frame.npc.mesh->Rotation));
+	const float angle = glm::length(toTarget) > 0.05f
+		? glm::degrees(std::acos(std::clamp(glm::dot(glm::normalize(forward), glm::normalize(toTarget)), -1.0f, 1.0f))) : 0.0f;
+
+	if (frame.distance > melee.attackRange)
 	{
-		place = order.destination;
+		intent.move = true;
+		intent.destination = frame.believed;
+		intent.acceptRadius = melee.attackRange * CloseInShare;
+		intent.gait = frame.distance > RunCloseInOver ? NpcGait::Run : NpcGait::Walk;
+		intent.speed = frame.distance > RunCloseInOver ? 0.0f : melee.approachSpeed;
+		mode = "close in";
 	}
 	else
 	{
-		vec3 away = MathHelper::XZ(npc.Position - believed);
+		mode = "ready";
+	}
+
+	const bool go = frame.ordered == false || frame.order.attackGo;
+	const bool inView = frame.player == nullptr || FightSkill::OutsideView(*frame.player, frame.npc.Position, melee.viewAngle) == false;
+
+	if (go && inView && frame.distance <= melee.attackRange + AttackReach && angle <= melee.startAngle)
+	{
+		const bool turtled = blockingSince >= 0.0 && frame.now - blockingSince >= melee.turtleTime;
+
+		std::string attack = "slash";
+		if (turtled && frame.context.body.Melee().Ready("kick", frame.now)) attack = "kick";
+		else if (frame.blocking && frame.context.body.Melee().Ready("heavy", frame.now)) attack = "heavy";
+
+		if (frame.context.body.Melee().Ready(attack, frame.now))
+		{
+			intent.attack = attack;
+			intent.attackTarget = frame.subject;
+			mode = "attack";
+		}
+	}
+}
+
+// Waiting its turn: on its place of the ring, guarded now and then, a feint when trained.
+void MeleeSkill::WaitForItsTurn(MeleeFrame& frame)
+{
+	BodyIntent& intent = frame.intent;
+	const NpcMeleeTuning& melee = frame.melee;
+	const NpcFactionTraits& traits = frame.traits;
+	const double now = frame.now;
+
+	vec3 place;
+	if (frame.ordered && frame.order.hasDestination)
+	{
+		place = frame.order.destination;
+	}
+	else
+	{
+		vec3 away = MathHelper::XZ(frame.npc.Position - frame.believed);
 		away = glm::length(away) > 0.05f ? glm::normalize(away) : vec3(0.0f, 0.0f, 1.0f);
-		place = believed + away * (melee.ringMin + melee.ringMax) * 0.5f;
+		place = frame.believed + away * (melee.ringMin + melee.ringMax) * 0.5f;
 	}
 
 	if (traits.training >= melee.feintMinTraining && now >= nextFeintAt && feintUntil < now)
 	{
 		feintUntil = now + melee.feintTime;
 		nextFeintAt = now + Random(melee.feintInterval) / std::max(0.1f, traits.training * 2.0f);
-		context.body.Melee().NoteFeint();
+		frame.context.body.Melee().NoteFeint();
 	}
 
 	if (now < feintUntil)
-		place += MathHelper::Normalized(MathHelper::XZ(believed - place)) * melee.feintStep;
+		place += MathHelper::Normalized(MathHelper::XZ(frame.believed - place)) * melee.feintStep;
 
-	if (now >= nextGuardAt && guardUntil < now && distance < melee.ringMax + 1.5f)
+	if (now >= nextGuardAt && guardUntil < now && frame.distance < melee.ringMax + GuardReach)
 	{
 		guardUntil = now + Random(melee.guardTime) * (0.5f + traits.training);
 		nextGuardAt = guardUntil + Random(melee.guardPause);
@@ -218,7 +265,7 @@ void MeleeSkill::Update(NpcContext& context)
 
 	intent.guard = now < guardUntil;
 
-	if (Flat(npc.Position, place) > 0.5f)
+	if (Flat(frame.npc.Position, place) > 0.5f)
 	{
 		intent.move = true;
 		intent.destination = place;

@@ -539,11 +539,7 @@ void Npc::UpdateBrain()
 	// Out cold: nothing is perceived, decided or said (4.1 rule 4); the body only lies there.
 	if (unconscious)
 	{
-		if (currentSkill)
-		{
-			currentSkill->Stop(*context);
-			currentSkill = nullptr;
-		}
+		LetGoOfTheSkill();
 
 		body.Apply(context->intent, dt, now);
 		return;
@@ -552,11 +548,7 @@ void Npc::UpdateBrain()
 	// Possessed, disoriented or mesmerized: nothing is perceived, decided or said (4.1 rule 4); a host convulses when the player enters it.
 	if (IsOff())
 	{
-		if (currentSkill)
-		{
-			currentSkill->Stop(*context);
-			currentSkill = nullptr;
-		}
+		LetGoOfTheSkill();
 
 		if (offReason == OffReason::Possessed && now - offSince < NpcPerceptionTuning::Get().powers.convulse)
 			context->intent.action = "stun";
@@ -568,10 +560,7 @@ void Npc::UpdateBrain()
 	UpdateOff(now);
 
 	if (wokenPending)
-	{
-		wokenPending = false;
-		mind.OnWoken(Position, now);
-	}
+		TellTheMindItWoke(now);
 
 	TakeHits(now);
 
@@ -581,53 +570,93 @@ void Npc::UpdateBrain()
 	// The simulation's schedule picks the task point.
 	UpdateScheduledTask();
 
-	{
-		NpcPerf::Scope cost(NpcPerf::Layer::Mind);
-
-		mind.ProcessInbox(now);
-		mind.Update(*observer, dt, now);
-
-		// Something noticed, heard or felt: the head turns to it (a glance), whatever the skill does.
-		for (const NpcMindEvent& event : mind.Events())
-		{
-			if (event.type != NpcMindEventType::Suspected && event.type != NpcMindEventType::Identified)
-				body.Glance(event.position, now);
-		}
-		mind.ClearEvents();
-
-		// What it is making out keeps the head: a glance that runs out while it still looks at somebody it is not sure of would turn the head away
-		// from him with the awareness half full.
-		vec3 makingOut;
-		if (mind.MakingOut(makingOut))
-			body.Glance(makingOut, now);
-
-		SyncSituations(now);
-		panicking = mind.Panicking();
-	}
+	RunTheMind(now, dt);
 
 	// A reaction to a hit (a reflex, §4.1 rule 5) holds the body: the skills wait until it is over.
 	const bool hurting = now < painUntil && isStunned() == false;
 
 	if (hurting)
-	{
-		// The task is cut at once (the routine has the body again when the reaction is over).
-		DoingTask = false;
-
-		context->intent.action = "stun";
-		context->intent.weapon = NpcWeaponState::Held;
-	}
+		HoldThroughTheHit();
 	else if (isStunned() == false)
+		LetASkillRun(now);
+
+	FaceWhatItWasAskedToFace();
+
+	body.Apply(context->intent, dt, now);
+
+	body.UpdateObserver(*observer, mind.VisionRangeScale());
+	observer->traceHead = mind.alert == NpcAlert::Combat;
+}
+
+// The skill that had the body lets go of it: it is stopped, and the next frame picks again.
+void Npc::LetGoOfTheSkill()
+{
+	if (currentSkill)
 	{
-		NpcPerf::Scope cost(NpcPerf::Layer::Skill);
-
-		ChooseSkill(now);
-
-		if (currentSkill)
-			currentSkill->Update(*context);
+		currentSkill->Stop(*context);
+		currentSkill = nullptr;
 	}
+}
 
-	// Facing an entity is allowed only while the Mind sees it (4.1 rule 2): the body is given the place the Mind holds for it, never the entity
-	// itself. A skill that asks for an entity it does not see gets Movement.
+// It came to itself: the Mind is told where and when, so that what it missed while it was out is not held against anybody.
+void Npc::TellTheMindItWoke(double now)
+{
+	wokenPending = false;
+	mind.OnWoken(Position, now);
+}
+
+// What it perceives, hears and feels this frame: the inbox, the world, the head's glances at what it made of them, and the situations
+// its concerns call for.
+void Npc::RunTheMind(double now, float dt)
+{
+	NpcPerf::Scope cost(NpcPerf::Layer::Mind);
+
+	mind.ProcessInbox(now);
+	mind.Update(*observer, dt, now);
+
+	// Something noticed, heard or felt: the head turns to it (a glance), whatever the skill does.
+	for (const NpcMindEvent& event : mind.Events())
+	{
+		if (event.type != NpcMindEventType::Suspected && event.type != NpcMindEventType::Identified)
+			body.Glance(event.position, now);
+	}
+	mind.ClearEvents();
+
+	// What it is making out keeps the head: a glance that runs out while it still looks at somebody it is not sure of would turn the head away
+	// from him with the awareness half full.
+	vec3 makingOut;
+	if (mind.MakingOut(makingOut))
+		body.Glance(makingOut, now);
+
+	SyncSituations(now);
+	panicking = mind.Panicking();
+}
+
+// A reaction to a hit (a reflex, §4.1 rule 5) holds the body: the task is cut at once (the routine has the body again when the
+// reaction is over) and the NPC stands with its weapon held.
+void Npc::HoldThroughTheHit()
+{
+	DoingTask = false;
+
+	context->intent.action = "stun";
+	context->intent.weapon = NpcWeaponState::Held;
+}
+
+// The skill that wants most runs, and writes the body's intent for the frame.
+void Npc::LetASkillRun(double now)
+{
+	NpcPerf::Scope cost(NpcPerf::Layer::Skill);
+
+	ChooseSkill(now);
+
+	if (currentSkill)
+		currentSkill->Update(*context);
+}
+
+// Facing an entity is allowed only while the Mind sees it (4.1 rule 2): the body is given the place the Mind holds for it, never the entity
+// itself. A skill that asks for an entity it does not see gets Movement.
+void Npc::FaceWhatItWasAskedToFace()
+{
 	BodyIntent& intent = context->intent;
 	if (intent.facing == BodyFacing::Entity)
 	{
@@ -638,11 +667,6 @@ void Npc::UpdateBrain()
 		else
 			intent.facing = BodyFacing::Movement;
 	}
-
-	body.Apply(intent, dt, now);
-
-	body.UpdateObserver(*observer, mind.VisionRangeScale());
-	observer->traceHead = mind.alert == NpcAlert::Combat;
 }
 
 vec3 Npc::ComputeFacing(const vec3& moveDirection, float dt)

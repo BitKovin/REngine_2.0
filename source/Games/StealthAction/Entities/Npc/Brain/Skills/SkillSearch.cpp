@@ -13,6 +13,11 @@ namespace
 	{
 		return role == NpcRole::Checker || role == NpcRole::Searcher || role == NpcRole::Watcher;
 	}
+
+	// A watcher holds its post to the metre; the others count as arrived within this much past the radius, and it walks while it is
+	// farther off than that.
+	constexpr float WatcherAccept = 0.6f;
+	constexpr float ArrivedSlack = 0.3f;
 }
 
 void SearchSkill::Reset()
@@ -50,118 +55,153 @@ void SearchSkill::Update(NpcContext& context)
 	std::string subject;
 	if (NpcDirector::FindOrder(context.npc.Id, SituationKind::Search, order, subject) == false) return;
 
-	const NpcPursuitTuning& pursuit = context.profile.pursuit;
-	NpcBase& npc = context.npc;
-	BodyIntent& intent = context.intent;
+	SearchFrame frame(context, order, subject);
 
-	if (order.role != role)
+	OnRoleChanged(frame);
+
+	frame.intent.weapon = NpcWeaponState::Ready;
+
+	if (FaceWhoItIsMakingOut(frame)) return;
+
+	// The look-around and the glances turn the head calmly (`pursuit.searchHeadSpeed`).
+	frame.intent.headSpeed = frame.pursuit.searchHeadSpeed;
+
+	WalkToItsCell(frame);
+	NoteTheStop(frame);
+
+	if (frame.order.hasLook)
 	{
-		role = order.role;
-		standingSince = -1.0;
-		reported = false;
-		look.Reset();
+		frame.intent.hasGaze = true;
+		frame.intent.gazePoint = frame.order.look;
 	}
 
-	intent.weapon = NpcWeaponState::Ready;
+	if (frame.order.role == NpcRole::Watcher) return;
 
-	// Somebody in sight it is not sure of yet (the meter rising): it stops and faces him until it is sure or he is gone, instead of walking
-	// on to its cell with its back to him (25.21).
-	vec3 makingOutAt;
-	std::string makingOut;
-	if (order.role != NpcRole::Watcher && context.mind.MakingOut(makingOutAt, &makingOut))
+	if (frame.standing == false)
 	{
-		intent.FaceEntity(makingOut);
-		intent.hasGaze = true;
-		intent.gazePoint = makingOutAt;
+		GlanceToWhatOpens(frame);
 		return;
 	}
 
-	// The look-around and the glances turn the head calmly (`pursuit.searchHeadSpeed`).
-	intent.headSpeed = pursuit.searchHeadSpeed;
+	LookRoundWhereItStands(frame);
+	TurnTheBodyToTheLook(frame);
+	ReportTheCheck(frame);
+}
 
-	bool standing = true;
+// The situation gave another role: how long it has stood and whether it has reported start again.
+void SearchSkill::OnRoleChanged(SearchFrame& frame)
+{
+	if (frame.order.role == role) return;
 
-	if (order.hasDestination)
+	role = frame.order.role;
+	standingSince = -1.0;
+	reported = false;
+	look.Reset();
+}
+
+// Somebody in sight it is not sure of yet (the meter rising): it stops and faces him until it is sure or he is gone, instead of walking
+// on to its cell with its back to him (25.21). True when it is doing so.
+bool SearchSkill::FaceWhoItIsMakingOut(SearchFrame& frame)
+{
+	if (frame.order.role == NpcRole::Watcher) return false;
+
+	vec3 makingOutAt;
+	std::string makingOut;
+	if (frame.context.mind.MakingOut(makingOutAt, &makingOut) == false) return false;
+
+	frame.intent.FaceEntity(makingOut);
+	frame.intent.hasGaze = true;
+	frame.intent.gazePoint = makingOutAt;
+	return true;
+}
+
+// To the cell the situation sent it, when it is not there yet.
+void SearchSkill::WalkToItsCell(SearchFrame& frame)
+{
+	if (frame.order.hasDestination == false) return;
+
+	const float distance = glm::length(MathHelper::XZ(frame.npc.Position - frame.order.destination));
+	const float accept = frame.order.role == NpcRole::Watcher ? WatcherAccept : frame.pursuit.arriveRadius;
+
+	frame.standing = distance <= accept + ArrivedSlack;
+
+	if (frame.standing == false)
 	{
-		const float distance = glm::length(MathHelper::XZ(npc.Position - order.destination));
-		const float accept = order.role == NpcRole::Watcher ? 0.6f : pursuit.arriveRadius;
-
-		standing = distance <= accept + 0.3f;
-
-		if (standing == false)
-		{
-			intent.move = true;
-			intent.destination = order.destination;
-			intent.acceptRadius = accept;
-			intent.gait = NpcGait::Walk;
-			intent.speed = pursuit.searchSpeed;
-		}
+		frame.intent.move = true;
+		frame.intent.destination = frame.order.destination;
+		frame.intent.acceptRadius = accept;
+		frame.intent.gait = NpcGait::Walk;
+		frame.intent.speed = frame.pursuit.searchSpeed;
 	}
+}
 
-	if (standing)
+// When it came to a stop here; the look-around starts again once it moves off.
+void SearchSkill::NoteTheStop(SearchFrame& frame)
+{
+	if (frame.standing)
 	{
 		if (standingSince < 0.0)
-			standingSince = context.now;
+			standingSince = frame.now;
 	}
 	else
 	{
 		standingSince = -1.0;
 		look.Reset();
 	}
+}
 
-	if (order.hasLook)
+// On the move: a glance to a side that opens (a doorway, an entrance), not at the wall.
+void SearchSkill::GlanceToWhatOpens(SearchFrame& frame)
+{
+	vec3 glance;
+	if (frame.order.hasDestination && look.SideGlance(frame.context, MathHelper::XZ(frame.order.destination - frame.npc.Position), glance))
 	{
-		intent.hasGaze = true;
-		intent.gazePoint = order.look;
+		frame.intent.hasGaze = true;
+		frame.intent.gazePoint = glance;
 	}
+}
 
-	if (order.role == NpcRole::Watcher) return;
-
-	// On the move: a glance to a side that opens (a doorway, an entrance), not at the wall.
-	if (standing == false)
-	{
-		vec3 glance;
-		if (order.hasDestination && look.SideGlance(context, MathHelper::XZ(order.destination - npc.Position), glance))
-		{
-			intent.hasGaze = true;
-			intent.gazePoint = glance;
-		}
-		return;
-	}
-
-	// At a stop: the head goes through the open directions that are not searched yet (never a wall), so the NPC is not a statue.
+// At a stop: the head goes through the open directions that are not searched yet (never a wall), so the NPC is not a statue. The
+// search map says which are not searched yet, when there is one being searched.
+void SearchSkill::LookRoundWhereItStands(SearchFrame& frame)
+{
 	if (look.Started() == false)
 	{
 		const NpcDirector* director = NpcDirector::Get();
-		const SearchSituation* search = director ? dynamic_cast<const SearchSituation*>(director->FindSituationOf(context.npc.Id, SituationKind::Search, subject)) : nullptr;
+		const SearchSituation* search = director ? dynamic_cast<const SearchSituation*>(director->FindSituationOf(frame.npc.Id, SituationKind::Search, frame.subject)) : nullptr;
 		const SearchMap* map = search != nullptr && search->GetPhase() == SearchSituation::Phase::Search ? &search->GetMap() : nullptr;
 
-		look.Begin(context, map, order.role == NpcRole::Checker ? context.profile.investigate.lookAroundTime : pursuit.searchLookPeriod);
+		look.Begin(frame.context, map, frame.order.role == NpcRole::Checker ? frame.context.profile.investigate.lookAroundTime : frame.pursuit.searchLookPeriod);
 	}
 
-	intent.hasGaze = true;
-	intent.gazePoint = look.Gaze(context);
+	frame.intent.hasGaze = true;
+	frame.intent.gazePoint = look.Gaze(frame.context);
+}
 
-	// A look the head cannot reach (beyond `body.headYawLimit` from where the body faces) turns the body to it; one the head reaches leaves
-	// the body as it is (facing a place only where it is needed, 9.2).
-	const vec3 forward = MathHelper::XZ(MathHelper::GetForwardVector(npc.mesh->Rotation));
-	const vec3 toLook = MathHelper::XZ(intent.gazePoint - npc.Position);
+// A look the head cannot reach (beyond `body.headYawLimit` from where the body faces) turns the body to it; one the head reaches leaves
+// the body as it is (facing a place only where it is needed, 9.2).
+void SearchSkill::TurnTheBodyToTheLook(SearchFrame& frame)
+{
+	const vec3 forward = MathHelper::XZ(MathHelper::GetForwardVector(frame.npc.mesh->Rotation));
+	const vec3 toLook = MathHelper::XZ(frame.intent.gazePoint - frame.npc.Position);
 	if (glm::length(forward) > 0.01f && glm::length(toLook) > 0.01f)
 	{
 		const float cosine = glm::dot(glm::normalize(forward), glm::normalize(toLook));
-		if (cosine < std::cos(glm::radians(context.profile.body.headYawLimit)))
+		if (cosine < std::cos(glm::radians(frame.context.profile.body.headYawLimit)))
 		{
-			intent.FacePosition(intent.gazePoint);
-			intent.turnRate = pursuit.searchTurnRate;
+			frame.intent.FacePosition(frame.intent.gazePoint);
+			frame.intent.turnRate = frame.pursuit.searchTurnRate;
 		}
 	}
+}
 
-	// The checker has looked once the sweep has been round.
-	if (order.role == NpcRole::Checker && look.Done(context.now) && reported == false)
-	{
-		reported = true;
-		context.mind.Request(NpcRequestType::Progress, SituationKind::Search, subject, NpcProgress::Checked);
-	}
+// The checker has looked once the sweep has been round.
+void SearchSkill::ReportTheCheck(SearchFrame& frame)
+{
+	if (frame.order.role != NpcRole::Checker || look.Done(frame.now) || reported) return;
+
+	reported = true;
+	frame.context.mind.Request(NpcRequestType::Progress, SituationKind::Search, frame.subject, NpcProgress::Checked);
 }
 
 json SearchSkill::Serialize(double now) const
