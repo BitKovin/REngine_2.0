@@ -108,37 +108,52 @@
     <ClCompile Include="Entities\Npc\Brain\NpcData.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Entities\Npc\Brain\NpcMind.cpp">
+    <ClCompile Include="Entities\Npc\Brain\Mind\NpcMind.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Entities\Npc\Brain\NpcBody.cpp">
+    <ClCompile Include="Entities\Npc\Brain\Mind\NpcMindSenses.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Entities\Npc\Brain\NpcSkills.cpp">
+    <ClCompile Include="Entities\Npc\Brain\Mind\NpcMindIdentity.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Entities\Npc\Brain\SkillRoutine.cpp">
+    <ClCompile Include="Entities\Npc\Brain\Mind\NpcMindTalk.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Entities\Npc\Brain\SkillInvestigate.cpp">
+    <ClCompile Include="Entities\Npc\Brain\Mind\NpcMindAwareness.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Entities\Npc\Brain\SkillChase.cpp">
+    <ClCompile Include="Entities\Npc\Brain\Mind\NpcMindFear.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Entities\Npc\Brain\SkillSearch.cpp">
+    <ClCompile Include="Entities\Npc\Brain\Body\NpcBody.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Entities\Npc\Brain\SkillSupport.cpp">
+    <ClCompile Include="Entities\Npc\Brain\Skills\NpcSkills.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Entities\Npc\Brain\SkillReport.cpp">
+    <ClCompile Include="Entities\Npc\Brain\Skills\SkillRoutine.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Entities\Npc\Brain\SkillAfraid.cpp">
+    <ClCompile Include="Entities\Npc\Brain\Skills\SkillInvestigate.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Entities\Npc\Brain\SkillEscort.cpp">
+    <ClCompile Include="Entities\Npc\Brain\Skills\SkillChase.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Entities\Npc\Brain\Skills\SkillSearch.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Entities\Npc\Brain\Skills\SkillSupport.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Entities\Npc\Brain\Skills\SkillReport.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Entities\Npc\Brain\Skills\SkillAfraid.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Entities\Npc\Brain\Skills\SkillEscort.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Entities\Npc\Director\SituationCivilians.cpp">
@@ -150,7 +165,7 @@
     <ClCompile Include="Entities\Npc\AreaZone.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Entities\Npc\Brain\SkillConfront.cpp">
+    <ClCompile Include="Entities\Npc\Brain\Skills\SkillConfront.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Debug\AiTests\Scenarios\Factions.cpp">
@@ -168,31 +183,31 @@
     <ClCompile Include="Debug\AiTests\Scenarios\Tasks.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Entities\Npc\Brain\SkillTendBody.cpp">
+    <ClCompile Include="Entities\Npc\Brain\Skills\SkillTendBody.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Entities\Npc\Brain\SkillRaiseAlarm.cpp">
+    <ClCompile Include="Entities\Npc\Brain\Skills\SkillRaiseAlarm.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Entities\Npc\Brain\SkillFight.cpp">
+    <ClCompile Include="Entities\Npc\Brain\Skills\SkillFight.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Entities\Npc\Brain\NpcMelee.cpp">
+    <ClCompile Include="Entities\Npc\Brain\Body\NpcMelee.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Entities\Npc\Brain\NpcDodge.cpp">
+    <ClCompile Include="Entities\Npc\Brain\Body\NpcDodge.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Entities\Npc\Brain\SkillMelee.cpp">
+    <ClCompile Include="Entities\Npc\Brain\Skills\SkillMelee.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Entities\Npc\Brain\SkillFlee.cpp">
+    <ClCompile Include="Entities\Npc\Brain\Skills\SkillFlee.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Entities\Npc\Brain\SkillAvoidHazard.cpp">
+    <ClCompile Include="Entities\Npc\Brain\Skills\SkillAvoidHazard.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Entities\Npc\Brain\NpcGun.cpp">
+    <ClCompile Include="Entities\Npc\Brain\Body\NpcGun.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Entities\Npc\AlarmPoint.cpp">
@@ -204,6 +219,12 @@
     <ClCompile Include="Entities\Npc\Director\NpcDirector.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="Entities\Npc\Director\NpcDirectorHunt.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Entities\Npc\Director\NpcDirectorWorld.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="Entities\Npc\Director\NpcSituation.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -211,6 +232,15 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Entities\Npc\Director\SituationCombat.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Entities\Npc\Director\SituationCombatRoles.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Entities\Npc\Director\SituationCombatPosts.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Entities\Npc\Director\SituationCombatMelee.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Entities\Npc\Spatial\PostQuery.cpp">
@@ -593,46 +623,49 @@
     <ClInclude Include="Entities\Npc\Brain\NpcData.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Entities\Npc\Brain\NpcMemory.h">
+    <ClInclude Include="Entities\Npc\Brain\Mind\NpcMemory.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Entities\Npc\Brain\NpcMind.h">
+    <ClInclude Include="Entities\Npc\Brain\Mind\NpcMind.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Entities\Npc\Brain\NpcBody.h">
+    <ClInclude Include="Entities\Npc\Brain\Mind\NpcMindHelpers.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Entities\Npc\Brain\NpcSkill.h">
+    <ClInclude Include="Entities\Npc\Brain\Body\NpcBody.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Entities\Npc\Brain\NpcSounds.h">
+    <ClInclude Include="Entities\Npc\Brain\Skills\NpcSkill.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Entities\Npc\Brain\SkillRoutine.h">
+    <ClInclude Include="Entities\Npc\Brain\Mind\NpcSounds.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Entities\Npc\Brain\SkillInvestigate.h">
+    <ClInclude Include="Entities\Npc\Brain\Skills\SkillRoutine.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Entities\Npc\Brain\NpcMessage.h">
+    <ClInclude Include="Entities\Npc\Brain\Skills\SkillInvestigate.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Entities\Npc\Brain\SkillChase.h">
+    <ClInclude Include="Entities\Npc\Brain\Mind\NpcMessage.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Entities\Npc\Brain\SkillSearch.h">
+    <ClInclude Include="Entities\Npc\Brain\Skills\SkillChase.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Entities\Npc\Brain\SkillSupport.h">
+    <ClInclude Include="Entities\Npc\Brain\Skills\SkillSearch.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Entities\Npc\Brain\SkillReport.h">
+    <ClInclude Include="Entities\Npc\Brain\Skills\SkillSupport.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Entities\Npc\Brain\SkillAfraid.h">
+    <ClInclude Include="Entities\Npc\Brain\Skills\SkillReport.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Entities\Npc\Brain\SkillEscort.h">
+    <ClInclude Include="Entities\Npc\Brain\Skills\SkillAfraid.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Entities\Npc\Brain\Skills\SkillEscort.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Entities\Npc\SafeRoom.h">
@@ -641,43 +674,43 @@
     <ClInclude Include="Entities\Npc\AreaZone.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Entities\Npc\Brain\SkillConfront.h">
+    <ClInclude Include="Entities\Npc\Brain\Skills\SkillConfront.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Entities\Npc\Brain\SkillTendBody.h">
+    <ClInclude Include="Entities\Npc\Brain\Skills\SkillTendBody.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Entities\Npc\Brain\SkillRaiseAlarm.h">
+    <ClInclude Include="Entities\Npc\Brain\Skills\SkillRaiseAlarm.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Entities\Npc\Brain\SkillFight.h">
+    <ClInclude Include="Entities\Npc\Brain\Skills\SkillFight.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Entities\Npc\Brain\NpcMelee.h">
+    <ClInclude Include="Entities\Npc\Brain\Body\NpcMelee.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Entities\Npc\Brain\NpcDodge.h">
+    <ClInclude Include="Entities\Npc\Brain\Body\NpcDodge.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Entities\Npc\Brain\NpcPain.h">
+    <ClInclude Include="Entities\Npc\Brain\Body\NpcPain.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Entities\Npc\Brain\SkillMelee.h">
+    <ClInclude Include="Entities\Npc\Brain\Skills\SkillMelee.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Entities\Npc\Brain\SkillFlee.h">
+    <ClInclude Include="Entities\Npc\Brain\Skills\SkillFlee.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Entities\Npc\Brain\SkillAvoidHazard.h">
+    <ClInclude Include="Entities\Npc\Brain\Skills\SkillAvoidHazard.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Entities\Npc\Brain\NpcGun.h">
+    <ClInclude Include="Entities\Npc\Brain\Body\NpcGun.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Entities\Npc\Brain\NpcFightStats.h">
+    <ClInclude Include="Entities\Npc\Brain\Skills\NpcFightStats.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Entities\Npc\Brain\NpcBodyInfo.h">
+    <ClInclude Include="Entities\Npc\Brain\Mind\NpcBodyInfo.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Entities\Npc\AlarmPoint.h">
@@ -690,6 +723,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Entities\Npc\Director\NpcSituation.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Entities\Npc\Director\SituationCombatHelpers.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Entities\Npc\Spatial\PostQuery.h">

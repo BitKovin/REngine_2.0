@@ -10,8 +10,8 @@
 #include <Entity.h>
 
 #include "NpcSituation.h"
-#include "../Brain/NpcMessage.h"
-#include "../Brain/NpcMind.h"
+#include "../Brain/Mind/NpcMessage.h"
+#include "../Brain/Mind/NpcMind.h"
 
 #include <algorithm>
 #include <deque>

@@ -7,7 +7,7 @@
 
 #ifndef DISTRIBUTION
 
-#include "../../../Entities/Npc/Brain/NpcSounds.h"
+#include "../../../Entities/Npc/Brain/Mind/NpcSounds.h"
 #include "../../../Entities/Player/Player.hpp"
 
 #include <Navigation/NavGrid.h>

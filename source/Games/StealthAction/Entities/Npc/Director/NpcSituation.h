@@ -6,7 +6,7 @@
 //
 // Situations change on the main thread only, between the NPCs' updates, so the NPCs read them freely while they run.
 
-#include "../Brain/NpcMessage.h"
+#include "../Brain/Mind/NpcMessage.h"
 #include "../Spatial/ApproachMap.h"
 #include "../Spatial/ChaseFlood.h"
 #include "../Spatial/FleeField.h"

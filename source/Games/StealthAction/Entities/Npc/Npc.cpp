@@ -10,9 +10,9 @@
 
 #include "Animators/NpcDogAnimator.h"
 #include "Animators/NpcHybridAnimator.h"
-#include "Brain/SkillConfront.h"
-#include "Brain/SkillFight.h"
-#include "Brain/NpcSounds.h"
+#include "Brain/Skills/SkillConfront.h"
+#include "Brain/Skills/SkillFight.h"
+#include "Brain/Mind/NpcSounds.h"
 #include "NpcPerf.h"
 #include <Entities/Player/Weapons/Projectiles/ThrownProjectileBase.h>
 #include "Director/NpcDirector.h"

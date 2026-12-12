@@ -36,7 +36,7 @@ class TaskPoint;
 class NpcBase : public Entity
 {
 
-	friend class NpcBody; // the brain's body (Brain/NpcBody.h) drives the movement fields below
+	friend class NpcBody; // the brain's body (Brain/Body/NpcBody.h) drives the movement fields below
 
 protected:
 

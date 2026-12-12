@@ -1576,8 +1576,8 @@ and `situations.json` (floors, alarm, bodySearch, reportCooldown); `guard`/`offi
 
 ### 25.6 Phase D as built (ranged combat, first part of M3)
 
-Files: `Brain/SkillFight` (the Fight skill), `Brain/NpcGun` (magazine, reload window and bullet, shared with the old
-`RangedFireControl`, which now holds an `NpcGun` and nothing else of its own), `Brain/NpcFightStats` (flags the situation reads
+Files: `Brain/Skills/SkillFight` (the Fight skill), `Brain/Body/NpcGun` (magazine, reload window and bullet, shared with the old
+`RangedFireControl`, which now holds an `NpcGun` and nothing else of its own), `Brain/Skills/NpcFightStats` (flags the situation reads
 and counters the tests read), `Director/SituationCombat.cpp` (`CombatSituation`), `Spatial/ApproachMap` (moved from `Combat/`,
 now built from `ApproachTuning`), `Spatial/PostQuery` (cover from the threat's eye, low cover, allies). Data: the `fight` block of
 `roles/guard.json` and `officer.json`, the `combat` block of `situations.json`, `ai/factions.json` (aggression, organisation,
@@ -1614,8 +1614,8 @@ one). Two-number values run from trait 0 to trait 1 (`NpcByTrait`). Tests: tier 
 
 ### 25.7 Phase E as built (rest of M3: melee, pain, morale, throwers, dodging, unreachable targets)
 
-Files: `Brain/NpcMelee` (blows), `Brain/NpcPain` (the ladder), `Brain/NpcDodge`, `Brain/SkillMelee`, `Brain/SkillFlee` (flee and
-surrender), `Brain/SkillAvoidHazard`; `Brain/SkillFight` gained the throw and the dodge; `Director/SituationCombat.cpp` gained
+Files: `Brain/Body/NpcMelee` (blows), `Brain/Body/NpcPain` (the ladder), `Brain/Body/NpcDodge`, `Brain/Skills/SkillMelee`, `Brain/Skills/SkillFlee` (flee and
+surrender), `Brain/Skills/SkillAvoidHazard`; `Brain/Skills/SkillFight` gained the throw and the dodge; `Director/SituationCombat.cpp` gained
 `UpdateReach`, `AssignMelee`, `AssignRing`, `AssignThrower` and officer tracking. Data: the roles `guard`, `officer`, `civilian` now
 carry `melee`, `pain`, `morale`, `hazard`, `fight.dodge`, `fight.throwing`; new roles `watchman` (pistol, sword drawn under 4 m),
 `swordsman` (blades only) and `thrower` (a guard with sticks of dynamite); `situations.json` `combat` (`meleeAttackers`, `attackGap`,
@@ -1730,7 +1730,7 @@ points (`TaskPoint` and subclasses) and `NpcSimulationManager` schedules, doors:
   but the hunt goes on: one gets within 5.8 m of the hidden puppet and none stands still more than 1.7 s while the search is on,
   unless it holds a doorway). The old `noise_far_away` is dropped: the `sense` sound scenarios cover it.
 - **Ally gunfire.** A guard that hears a friend's shots (a `fight:<id>` Person record, an Alarm concern) goes to help: the support
-  skill (`Brain/SkillSupport.cpp`, priority 45, below the fight) runs at the chase speed to a post 4 to 9 m from the shooter's place
+  skill (`Brain/Skills/SkillSupport.cpp`, priority 45, below the fight) runs at the chase speed to a post 4 to 9 m from the shooter's place
   (`PostQuery::FindOpenPost`, `support` in the profile), keeps its gun ready, looks at the place, and picks a new post when the fight
   record moves 3 m. It learns the friend's place and never the player's. It ends when the guard sees a hostile itself (the fight
   skill takes over) or when the gunfire has been quiet for `combat.releaseAfter` (3 s); the search of the place follows by its normal

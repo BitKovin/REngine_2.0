@@ -11,13 +11,13 @@
 
 #include "NpcBase.h"
 
-#include "Brain/NpcBody.h"
-#include "Brain/NpcBodyInfo.h"
+#include "Brain/Body/NpcBody.h"
+#include "Brain/Mind/NpcBodyInfo.h"
 #include "Brain/NpcData.h"
-#include "Brain/NpcFightStats.h"
-#include "Brain/NpcMind.h"
-#include "Brain/NpcPain.h"
-#include "Brain/NpcSkill.h"
+#include "Brain/Skills/NpcFightStats.h"
+#include "Brain/Mind/NpcMind.h"
+#include "Brain/Body/NpcPain.h"
+#include "Brain/Skills/NpcSkill.h"
 
 #include <atomic>
 #include <memory>

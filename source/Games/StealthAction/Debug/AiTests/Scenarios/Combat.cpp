@@ -12,7 +12,7 @@
 #ifndef DISTRIBUTION
 
 #include "../../../Entities/Npc/AlarmPoint.h"
-#include "../../../Entities/Npc/Brain/SkillFight.h"
+#include "../../../Entities/Npc/Brain/Skills/SkillFight.h"
 #include "../../../Entities/Npc/Spatial/PostQuery.h"
 #include "../../../Entities/Player/Player.hpp"
 #include "../../../Entities/Player/Weapons/Projectiles/ThrownProjectileBase.h"

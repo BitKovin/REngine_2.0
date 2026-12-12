@@ -12,7 +12,7 @@
 
 #include "../../Entities/Npc/AreaZone.h"
 #include "../../Entities/Npc/Npc.h"
-#include "../../Entities/Npc/Brain/NpcSounds.h"
+#include "../../Entities/Npc/Brain/Mind/NpcSounds.h"
 #include "../../Entities/Player/Player.hpp"
 
 #include <algorithm>
