@@ -1,32 +1,60 @@
 {
-  "failed": 1,
-  "passed": 1,
+  "failed": 0,
+  "passed": 5,
   "scenarios": [
     {
       "metrics": {
-        "frozen_2_to_10_s_into_search": 0.0,
-        "holders_at_chokes": 2.0,
-        "max_watchers": 2.0
+        "gunmen_shots_while_in_reach": 2.0
       },
-      "name": "combat_doorway_squad",
+      "name": "combat_gunmen_shoot_beside_melee",
       "note": "",
       "outcome": "passed",
       "run": 1,
-      "simulatedSeconds": 20.333334393799305,
+      "simulatedSeconds": 10.066667191684246,
       "tier": "combat"
     },
     {
       "metrics": {
-        "metres_walked_up": 2.591102123260498,
-        "seconds_to_clear_line": 0.06666667014360428,
-        "seconds_to_shot_or_shove": 2.666666805744171,
-        "seconds_to_walk_up": -1.0
+        "gunmen_shots_while_in_reach": 2.0
       },
-      "name": "combat_walks_up_on_blocked_shot",
+      "name": "combat_gunmen_shoot_beside_melee",
       "note": "",
-      "outcome": "failed",
-      "run": 1,
-      "simulatedSeconds": 14.700000766664743,
+      "outcome": "passed",
+      "run": 2,
+      "simulatedSeconds": 10.500000547617674,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "gunmen_shots_while_in_reach": 2.0
+      },
+      "name": "combat_gunmen_shoot_beside_melee",
+      "note": "",
+      "outcome": "passed",
+      "run": 3,
+      "simulatedSeconds": 10.000000521540642,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "gunmen_shots_while_in_reach": 5.0
+      },
+      "name": "combat_gunmen_shoot_beside_melee",
+      "note": "",
+      "outcome": "passed",
+      "run": 4,
+      "simulatedSeconds": 13.10000068321824,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "gunmen_shots_while_in_reach": 1.0
+      },
+      "name": "combat_gunmen_shoot_beside_melee",
+      "note": "",
+      "outcome": "passed",
+      "run": 5,
+      "simulatedSeconds": 11.666667275130749,
       "tier": "combat"
     }
   ]

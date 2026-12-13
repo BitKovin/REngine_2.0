@@ -3221,6 +3221,11 @@ void Player::LateUpdate()
 
 	Hud.Update();
 
+	if (EngineMain::MainInstance->Paused)
+	{
+		return;
+	}
+
 	float fovScale = Camera::FOV / 75.0f;
 
 	glm::vec3 rotationDelta(0.0f);

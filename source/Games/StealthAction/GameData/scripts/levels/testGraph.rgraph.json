@@ -1,0 +1,75 @@
+{
+  "id": "12d6e7d5-516a-4db2-bd39-9a151f2a8b90",
+  "includes": [],
+  "kind": "level",
+  "name": "testGraph",
+  "nodes": [
+    {
+      "guid": "n_bccfed98",
+      "kind": "event.start",
+      "symbol": "OnStart",
+      "title": "On Start",
+      "x": -6.6,
+      "y": 21
+    },
+    {
+      "guid": "n_56353e71",
+      "kind": "event.entity",
+      "props": {
+        "class": "Trigger",
+        "event": "OnEntered",
+        "id": "e_dede531c",
+        "name": ""
+      },
+      "symbol": "OnEnteredEDede531c",
+      "title": "On Entered (#e_dede531c)",
+      "x": -79.4703704,
+      "y": -222.811852
+    },
+    {
+      "guid": "n_4d1752f5",
+      "kind": "call",
+      "props": {
+        "function": "Entity.GetName",
+        "pure": "1"
+      },
+      "symbol": "GetName",
+      "title": "Get Name",
+      "x": 122,
+      "y": -139.5
+    },
+    {
+      "guid": "n_ed7fa5d2",
+      "kind": "call",
+      "props": {
+        "function": "Print"
+      },
+      "symbol": "Print",
+      "title": "Print",
+      "x": 329.4,
+      "y": -222.6
+    }
+  ],
+  "schema": 1,
+  "variables": [],
+  "wires": [
+    {
+      "from": "n_56353e71",
+      "fromPin": "who",
+      "to": "n_4d1752f5",
+      "toPin": "self"
+    },
+    {
+      "from": "n_4d1752f5",
+      "fromPin": "Result",
+      "to": "n_ed7fa5d2",
+      "toPin": "text"
+    },
+    {
+      "from": "n_56353e71",
+      "fromPin": "Then",
+      "to": "n_ed7fa5d2",
+      "toPin": "In"
+    }
+  ]
+}

@@ -9,8 +9,7 @@
 #include <ParticleSystems/particle_system_meleeTrail.hpp>
 #include <algorithm>
 
-// The sword. Viewmodel animations come from Dark Messiah (sourceAssets/ShooterGame/DarkMessiahArms, exported to
-// sword.glb, events in sword.glb.skmm).
+// The sword. Viewmodel animations are in sword.glb, their events in sword.glb.skmm.
 //
 //   attack (tap)            FastAttack_1 / FastAttack_2, chained
 //   attack (hold, release)  Attack_<dir>_In -> _Hold while held -> _Out on release. The direction is the movement input:
@@ -21,7 +20,7 @@
 //   block (hold)            Block_In -> held, Block_Out on release; the first moments are the parry window. A parry (or a
 //                           block) plays the Block_A reaction, a parry opens a counter attack for CounterWindow seconds.
 //
-// What is dangerous when is authored in the animation events (build_events.py): strike_start / strike_end open and close the
+// What is dangerous when is authored in the animation events (sword.glb.skmm): strike_start / strike_end open and close the
 // damage window, recover says a new action may start (what is left of the clip blends into it). In the window the blade
 // (trail_start .. trail_end bones of the animated viewmodel) is swept through the world every frame; every victim is hit
 // once per swing.
@@ -39,7 +38,7 @@ public:
 	static constexpr float CounterMultiplier = 3.0f;
 	static constexpr float ImpulsePerDamage = 14.0f;
 
-	static constexpr float BlendIn = 0.25f;                   // fade into a clip: Dark Messiah's own (the events assume it)
+	static constexpr float BlendIn = 0.25f;                   // fade into a clip (the events assume it)
 	static constexpr float FirstFastExitBlend = 0.5f;        // FastAttack_1 -> Idle / Walk when no second attack follows
 	static constexpr float BlockBlend = 0.1f;               // raising and lowering the guard answers the input quicker
 	static constexpr float StrikeBlend = 0.1f;               // the release of a charge: the blow has to be on screen when its window opens
@@ -228,7 +227,7 @@ public:
 				}
 			}
 			if (!(open && close && recover))
-				Logger::Error("weapon_sword: animation %s lacks strike_start / strike_end / recover events (sword.glb.skmm, build_events.py)", name);
+				Logger::Error("weapon_sword: animation %s lacks strike_start / strike_end / recover events (sword.glb.skmm)", name);
 		}
 	}
 

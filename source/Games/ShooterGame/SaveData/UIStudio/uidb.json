@@ -15,7 +15,7 @@
     "worldSurface": true
   },
   "engine": {
-    "buildId": "Nov 30 2026 19:03:56",
+    "buildId": "Dec  6 2026 04:09:15",
     "previewProtocol": 1,
     "version": "1"
   },
@@ -388,27 +388,6 @@
         {
           "kind": "document",
           "path": "ui/kit/focus_pointer.xml"
-        }
-      ],
-      "supportsLiveCapture": false
-    },
-    {
-      "animationScenarios": [],
-      "category": "Documents",
-      "description": "Layout document",
-      "host": {
-        "kind": "viewport"
-      },
-      "id": "document:ui/kit/pages/pause.xml",
-      "kind": "document",
-      "name": "ui/kit/pages/pause.xml",
-      "parameters": [],
-      "requiredCapabilities": [],
-      "scenarios": [],
-      "sourceRefs": [
-        {
-          "kind": "document",
-          "path": "ui/kit/pages/pause.xml"
         }
       ],
       "supportsLiveCapture": false
@@ -4273,15 +4252,6 @@
         "component": false,
         "imports": [],
         "path": "ui/kit/focus_pointer.xml",
-        "styleSheets": [
-          "ui/theme.css",
-          "ui/kit/styles/kit.css"
-        ]
-      },
-      {
-        "component": false,
-        "imports": [],
-        "path": "ui/kit/pages/pause.xml",
         "styleSheets": [
           "ui/theme.css",
           "ui/kit/styles/kit.css"

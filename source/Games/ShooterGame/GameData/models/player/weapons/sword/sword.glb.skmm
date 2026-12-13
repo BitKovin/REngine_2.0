@@ -12,21 +12,21 @@
             "animationEvents": [
                 {
                     "eventName": "strike_start",
-                    "time": 0.05,
+                    "time": 0.0667,
                     "userData1": "",
                     "userData2": "",
                     "userData3": ""
                 },
                 {
                     "eventName": "strike_end",
-                    "time": 0.17,
+                    "time": 0.2,
                     "userData1": "",
                     "userData2": "",
                     "userData3": ""
                 },
                 {
                     "eventName": "recover",
-                    "time": 0.47,
+                    "time": 0.6467,
                     "userData1": "",
                     "userData2": "",
                     "userData3": ""
@@ -60,7 +60,7 @@
                 },
                 {
                     "eventName": "recover",
-                    "time": 0.5,
+                    "time": 0.38,
                     "userData1": "",
                     "userData2": "",
                     "userData3": ""
@@ -80,21 +80,21 @@
             "animationEvents": [
                 {
                     "eventName": "strike_start",
-                    "time": 0.1333,
+                    "time": 0.05,
                     "userData1": "",
                     "userData2": "",
                     "userData3": ""
                 },
                 {
                     "eventName": "strike_end",
-                    "time": 0.3833,
+                    "time": 0.2833,
                     "userData1": "",
                     "userData2": "",
                     "userData3": ""
                 },
                 {
                     "eventName": "recover",
-                    "time": 0.6833,
+                    "time": 0.5933,
                     "userData1": "",
                     "userData2": "",
                     "userData3": ""
@@ -121,14 +121,14 @@
                 },
                 {
                     "eventName": "strike_end",
-                    "time": 0.17,
+                    "time": 0.2,
                     "userData1": "",
                     "userData2": "",
                     "userData3": ""
                 },
                 {
                     "eventName": "recover",
-                    "time": 0.47,
+                    "time": 0.5,
                     "userData1": "",
                     "userData2": "",
                     "userData3": ""
@@ -160,7 +160,33 @@
             "animationEvents": [
                 {
                     "eventName": "strike_start",
-                    "time": 0.05,
+                    "time": 0.0833,
+                    "userData1": "",
+                    "userData2": "",
+                    "userData3": ""
+                },
+                {
+                    "eventName": "strike_end",
+                    "time": 0.2,
+                    "userData1": "",
+                    "userData2": "",
+                    "userData3": ""
+                },
+                {
+                    "eventName": "recover",
+                    "time": 0.58,
+                    "userData1": "",
+                    "userData2": "",
+                    "userData3": ""
+                }
+            ],
+            "animationName": "FallAttack_Out"
+        },
+        {
+            "animationEvents": [
+                {
+                    "eventName": "strike_start",
+                    "time": 0.15,
                     "userData1": "",
                     "userData2": "",
                     "userData3": ""
@@ -174,33 +200,7 @@
                 },
                 {
                     "eventName": "recover",
-                    "time": 0.5333,
-                    "userData1": "",
-                    "userData2": "",
-                    "userData3": ""
-                }
-            ],
-            "animationName": "FallAttack_Out"
-        },
-        {
-            "animationEvents": [
-                {
-                    "eventName": "strike_start",
-                    "time": 0.1167,
-                    "userData1": "",
-                    "userData2": "",
-                    "userData3": ""
-                },
-                {
-                    "eventName": "strike_end",
-                    "time": 0.2367,
-                    "userData1": "",
-                    "userData2": "",
-                    "userData3": ""
-                },
-                {
-                    "eventName": "recover",
-                    "time": 0.2867,
+                    "time": 0.2667,
                     "userData1": "",
                     "userData2": "",
                     "userData3": ""
@@ -219,14 +219,14 @@
                 },
                 {
                     "eventName": "strike_end",
-                    "time": 0.3667,
+                    "time": 0.3333,
                     "userData1": "",
                     "userData2": "",
                     "userData3": ""
                 },
                 {
                     "eventName": "recover",
-                    "time": 0.4,
+                    "time": 0.3667,
                     "userData1": "",
                     "userData2": "",
                     "userData3": ""

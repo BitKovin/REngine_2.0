@@ -373,6 +373,7 @@
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="Debug\AiTests\AiTestShots.cpp" />
     <ClCompile Include="Entities\Enemy\Debuff.cpp" />
     <ClCompile Include="Entities\Enemy\Debuffs\DisbalanceDebuff.cpp" />
     <ClCompile Include="Entities\Enemy\Debuffs\PoiseBreakDebuff.cpp" />
@@ -466,6 +467,7 @@
     <ClCompile Include="Debug\AiTests\Scenarios\Bodies.cpp" />
     <ClCompile Include="Debug\AiTests\Scenarios\Combat.cpp" />
     <ClCompile Include="Debug\AiTests\Scenarios\Civilians.cpp" />
+    <ClCompile Include="ParticleSystems\Rain.cpp" />
     <ClCompile Include="UI\Player\UiNpcAwareness.cpp" />
     <ClCompile Include="Entities\Enemy\Enemies\NpcHelper.cpp" />
     <ClCompile Include="Entities\Enemy\Enemies\NpcHumanAxe.cpp" />
@@ -572,6 +574,7 @@
   <ItemGroup>
     <ClInclude Include="Ai\NpcTasks\TaskState.h" />
     <ClInclude Include="Debug\AiTests\AiTest.h" />
+    <ClInclude Include="Debug\AiTests\AiTestShots.h" />
     <ClInclude Include="Debug\AiTests\PerfCrowd.h" />
     <ClInclude Include="Entities\Npc\NpcPerf.h" />
     <ClInclude Include="Debug\AiTests\Scenarios\ScenarioKit.h" />

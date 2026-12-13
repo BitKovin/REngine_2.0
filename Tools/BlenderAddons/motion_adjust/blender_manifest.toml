@@ -1,0 +1,18 @@
+schema_version = "1.0.0"
+
+id = "motion_adjust"
+version = "0.1.0"
+name = "Motion Adjust"
+tagline = "Rotate or move the motion of bones around a pivot, with blends"
+maintainer = "BitKovin"
+type = "add-on"
+
+blender_version_min = "5.1.0"
+
+license = ["SPDX:GPL-3.0-or-later"]
+
+[build]
+paths_exclude_pattern = [
+  "tests/",
+  "__pycache__/",
+]

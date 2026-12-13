@@ -83,8 +83,8 @@ same as func_group but isn't part of visibility
         <angle key="angle" name="Yaw Angle" value="0" />
         <string key="targetname" name="Name" />
         <target key="target" name="Start Task" />
-        <string key="profile" name="Profile" value="guard">Role profile in GameData/ai/roles (guard, officer, civilian, vip, bodyguard ...).</string>
-        <string key="squad" name="Squad">NPCs with the same squad name know each other: one that was around and goes missing is looked for. A vip and its bodyguards share a squad.</string>
+        <string key="profile" name="Profile" value="guard">Role profile in GameData/ai/roles (guard, officer, civilian, swordsman ...).</string>
+        <string key="squad" name="Squad">NPCs with the same squad name know each other.</string>
         <string key="faction" name="Faction">The faction of the NPC when it is not the one of its profile (GameData/ai/factions.json).</string>
         <string key="reserve" name="Reserve of">The name of the alarm point that calls this NPC: it comes when that bell rings, wherever it stands. A reserve is called once.</string>
         <string key="classname" name="Classname" value="npc">The classname of the entity.</string>
@@ -98,13 +98,6 @@ same as func_group but isn't part of visibility
         <string key="targetname" name="Name" />
         <real key="radius" name="Alarm Radius" value="0">Metres round the point that are alarmed when it rings (0: the default of GameData/ai/situations.json).</real>
         <string key="classname" name="Classname" value="alarm_point">The classname of the entity.</string>
-        <angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Full rotation: Pitch Yaw Roll in degrees.</angles>
-        <integer key="spawnflags" name="Spawnflags" value="0">Bitmask of spawning flags.</integer>
-    </point>
-    <point name="safe_room" color="0.2 0.8 0.4" box="-8 -8 -8 8 8 8">
-        <string key="targetname" name="Name" />
-        <string key="zone" name="Zone">The name of the area_zone this room belongs to: only a VIP standing in that zone is taken here. No zone: any VIP may be.</string>
-        <string key="classname" name="Classname" value="safe_room">The classname of the entity.</string>
         <angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Full rotation: Pitch Yaw Roll in degrees.</angles>
         <integer key="spawnflags" name="Spawnflags" value="0">Bitmask of spawning flags.</integer>
     </point>
@@ -298,6 +291,11 @@ Entity, which stores regular static map primitives (brushes and patches).
         <flag key="no_dificuly_easy" name="Don't spawn on Easy" bit="0" />
         <flag key="no_dificuly_normal" name="Don't spawn on Normal" bit="1" />
         <flag key="no_dificuly_hard" name="Don't spawn on Hard" bit="2" />
+    </point>
+        <point name="logic_graph" color="0.3 0.7 1" box="-8 -8 -8 8 8 8">
+        <asset key="graph" name="Graph" value="">The graph file (.rgraph.json) the node editor saved, path inside the game data. The game runs the script compiled beside it.</asset>
+        <string key="targetname" name="Name" />
+        <string key="classname" name="Classname" value="logic_graph">The classname of the entity.</string>
     </point>
     <point name="item_key_red" color="1 0 0.023529411764705882" box="-16 -16 -16 16 16 16">
 red key

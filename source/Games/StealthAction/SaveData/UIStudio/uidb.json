@@ -15,7 +15,7 @@
     "worldSurface": true
   },
   "engine": {
-    "buildId": "Nov 28 2026 03:30:45",
+    "buildId": "Dec 13 2026 19:54:45",
     "previewProtocol": 1,
     "version": "1"
   },
@@ -5555,6 +5555,8 @@
           "PLAYER_HUD_ARMOR",
           "PLAYER_HUD_HEALTH",
           "PLAYER_HUD_STAMINA",
+          "PLAYER_HUD_STATUS_COMBAT",
+          "PLAYER_HUD_STATUS_HUNTED",
           "PLAYER_HUD_USE",
           "SETTINGS_APPLY",
           "SETTINGS_BACK",
@@ -5642,7 +5644,7 @@
       {
         "current": true,
         "id": "en",
-        "keyCount": 146,
+        "keyCount": 148,
         "name": "en"
       }
     ],

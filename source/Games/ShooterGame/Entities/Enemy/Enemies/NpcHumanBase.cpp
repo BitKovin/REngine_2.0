@@ -108,6 +108,14 @@ void NpcHumanBase::ResolveTarget()
 void NpcHumanBase::UpdatePerception()
 {
 
+	auto CurrentCluster = Level::Current->BspData.FindClusterAtPosition(Position);
+	auto CameraCluster = Level::Current->BspData.FindClusterAtPosition(Camera::finalizedPosition);
+
+    if(Level::Current->BspData.IsClusterVisible(CurrentCluster, CameraCluster))
+    {
+		DebugDraw::Line(Position, Camera::finalizedPosition - vec3(0, 1, 0), DebugColor::Green, 0.1f);
+    }   
+
     if (IsDead() || aiDisabled) return;
 
     // Create observer lazily so it works after an ownership transfer.

@@ -47,6 +47,8 @@ struct Particle {
 	vec4 UvPositionAndScale = vec4(0, 0, 1, 1);
 
 	vec4 Color = vec4(1);
+
+	float Aspect = 1.0f;
 };
 
 class ParticleEmitter : public IDrawMesh

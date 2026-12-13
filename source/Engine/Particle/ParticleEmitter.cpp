@@ -19,7 +19,7 @@ bgfx::VertexLayout       ParticleEmitter::s_billboardLayout = {};
 // Helpers
 mat4 GetWorldMatrix(const Particle& particle)
 {
-    return translate(particle.position) * MathHelper::GetRotationMatrix(particle.globalRotation) * scale(vec3(particle.Size));
+    return translate(particle.position) * MathHelper::GetRotationMatrix(particle.globalRotation) * scale(vec3(particle.Size * particle.Aspect, particle.Size, particle.Size));
 }
 
 // Spawn / Update
@@ -186,7 +186,7 @@ void ParticleEmitter::BuildInstances(size_t begin, size_t end)
             world = MathHelper::CreateBillboardMatrix(
                 particle.position, earlyCameraPosition,
                 earlyCameraForward, earlyCameraRight, earlyCameraUp,
-                vec3(particle.Size), particle.rotation);
+                vec3(particle.Size * particle.Aspect, particle.Size, particle.Size), particle.rotation);
 
         InstanceData& data = out.data;
         data.model[0] = world[0];  // column 0
