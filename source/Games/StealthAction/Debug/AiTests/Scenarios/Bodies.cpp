@@ -6,7 +6,6 @@
 
 #ifndef DISTRIBUTION
 
-#include "../../../Entities/Enviroment/Door.h"
 #include "../../../Entities/Npc/AlarmPoint.h"
 
 #include <AiPerception/AiPerceptionSystem.h>
@@ -28,11 +27,6 @@ namespace AiTest
 			const NpcDirector* director = NpcDirector::Get();
 			if (director == nullptr) return nullptr;
 			return dynamic_cast<const SearchSituation*>(director->FindSituation(SituationKind::Search, subject));
-		}
-
-		NpcAlert FloorAt(const glm::vec3& position)
-		{
-			return NpcDirector::Get()->FloorAt(position, Time::GameTime);
 		}
 
 		int Barks(const std::string& bark, const std::string& npcId = "")
@@ -99,12 +93,10 @@ namespace AiTest
 			const std::string subject = victim.Id;
 
 			victim.Kill(NpcBodyCause::Blade);
-			const glm::vec3 bodyPlace = victim.Position;
 
 			const double started = Time::GameTime;
 			bool opened = false, tended = false, crouched = false;
 			double endedAt = -1.0;
-			NpcAlert floorWhileWalking = NpcAlert::Combat;
 
 			const double limit = ctx.Now() + 120.0;
 			while (ctx.Now() < limit && (endedAt < 0.0))
@@ -115,7 +107,6 @@ namespace AiTest
 				if (situation != nullptr)
 				{
 					opened = true;
-					if (tended == false && std::string(guard.CurrentSkillId()) == "tend_body") floorWhileWalking = FloorAt(bodyPlace);
 				}
 				else if (opened)
 				{
@@ -135,11 +126,9 @@ namespace AiTest
 			ctx.Check(crouched, "and crouches to it");
 			ctx.Check(Barks("body_dead", guard.Id) >= 1, "it says what it found (body_dead)");
 			ctx.Check(endedAt >= 0.0, "the search ends (%.0f s)", endedAt - started);
-			ctx.Check(static_cast<int>(FloorAt(bodyPlace)) >= static_cast<int>(NpcAlert::Wary), "the area stays wary once the body has been tended (%s)", NpcAlertName(FloorAt(bodyPlace)));
-			ctx.Check(floorWhileWalking == NpcAlert::Calm, "the area was still calm while the guard walked to it (%s)", NpcAlertName(floorWhileWalking));
 		}
 
-		// The finder dies before it has tended the body: nobody else is told and the area stays calm.
+		// The finder dies before it has tended the body: nobody else is told.
 		void BodyFinderKilledFirst(Ctx& ctx)
 		{
 			const Pair pair = SpawnPair(ctx, 7.0f);
@@ -154,13 +143,11 @@ namespace AiTest
 			ctx.Wait(1.0f);
 
 			victim.Kill(NpcBodyCause::Blade);
-			const glm::vec3 bodyPlace = victim.Position;
 
 			ctx.Check(ctx.WaitUntil([&] { return guard.GetMind().memory.Find(subject, NpcRecordKind::Body) != nullptr; }, 8.0f), "the guard finds the body");
 			guard.Kill(NpcBodyCause::Blade);
 
 			ctx.Wait(25.0f);
-			ctx.Check(FloorAt(bodyPlace) == NpcAlert::Calm, "nobody tended it: the area is calm (%s)", NpcAlertName(FloorAt(bodyPlace)));
 			ctx.Check(other.GetMind().alert == NpcAlert::Calm, "and the guard that was far away did not hear of it (%s)", NpcAlertName(other.GetMind().alert));
 		}
 
@@ -230,157 +217,6 @@ namespace AiTest
 			ctx.Check(tended, "the guard tends the body");
 			ctx.Check(woken && Time::GameTime - knockedAt < wakeTime - 3.0, "the body is woken by it, not by itself (%.1f s of %.0f)", Time::GameTime - knockedAt, wakeTime);
 			ctx.Check(Barks("body_unconscious", guard.Id) >= 1, "the guard says what it found");
-		}
-
-		// ── A squadmate that is gone, a door that changed ────────────────────────────────────────────────────
-
-		// Two of a squad stand together for a while, one walks out of sight and out of earshot, the other looks at where it was
-		// and wonders.
-		void MissingAlly(Ctx& ctx)
-		{
-			const NpcMissingTuning& missing = NpcPerceptionTuning::Get().missing;
-
-			const glm::vec3 floor = Kit::CleanRoom(ctx);
-			Kit::SpawnTaskPoint(ctx, "b_post", floor);
-			Npc& watcher = SpawnSquadGuard(ctx, "watcher", floor, 0.0f, "b_post", "alpha");
-			ctx.Wait(2.0f);
-
-			glm::vec3 near, away;
-			if (ctx.world.FindClearSpot(floor, 5.0f, 0.0f, 25.0f, near) == false)
-				ctx.Abort("no open ground 5 m in front of the watcher");
-			if (ctx.world.FindHiddenSpot(watcher.observer->position, missing.areaRadius + 4.0f, missing.areaRadius + 14.0f, away) == false)
-				ctx.Abort("no spot out of the watcher's sight beyond its reach");
-
-			Kit::SpawnTaskPoint(ctx, "a_away", FloorOf(away));
-			Kit::SpawnTaskPoint(ctx, "a_start", FloorOf(near), "a_away", missing.companyTime + 4.0f);
-
-			// The squadmate is in plain clothes (the citizens' faction): a uniform is made out from as far as the sight range (15.1), and a
-			// squadmate that is seen walking off beyond the watcher's reach is not missed from here, only one that goes out of sight near it.
-			std::map<std::string, std::string> mateKeys;
-			mateKeys["profile"] = "guard";
-			mateKeys["target"] = "a_start";
-			mateKeys["squad"] = "alpha";
-			mateKeys["faction"] = "citizen";
-			Npc* matePtr = ctx.world.SpawnNpc("npc", "mate", FloorOf(near) + CentreOffset, 180.0f, mateKeys);
-			if (matePtr == nullptr)
-				ctx.Abort("could not spawn the squadmate");
-			Npc& mate = *matePtr;
-
-			// Where the squadmate was the last time it was in the watcher's sight (a squadmate in plain clothes is made out from the short range).
-			glm::vec3 lastInSight = near;
-			const double started = ctx.Now();
-			const bool wondered = ctx.WaitUntil([&]
-			{
-				for (const SightResult& result : watcher.observer->sightResults)
-				{
-					if (result.target != nullptr && result.target->ownerId == mate.Id)
-						lastInSight = mate.Position;
-				}
-
-				return watcher.GetMind().memory.Find(mate.Id, NpcRecordKind::Person) != nullptr && watcher.GetMind().TopConcern() != nullptr;
-			}, missing.companyTime + 60.0f);
-
-			ctx.Metric("seconds_until_missed", ctx.Now() - started);
-			ctx.Check(wondered, "the watcher misses its squadmate once it has been gone for a while");
-
-			const NpcRecord* record = watcher.GetMind().memory.Find(mate.Id, NpcRecordKind::Person);
-			if (record != nullptr)
-				ctx.Check(Kit::Flat(record->position, lastInSight) < 2.0f, "and wonders about where it last saw it (on its way out) (%.1f m from where it was last in sight)", Kit::Flat(record->position, lastInSight));
-
-			const NpcConcern* concern = watcher.GetMind().TopConcern();
-			ctx.Check(concern != nullptr && concern->type == NpcConcernType::Curious, "curious, not alarmed");
-			ctx.Check(Barks("missing_ally", watcher.Id) >= 1, "it says so");
-			ctx.Check(watcher.GetMind().alert < NpcAlert::Alarmed, "and is not alarmed by it (%s)", NpcAlertName(watcher.GetMind().alert));
-		}
-
-		struct DoorSetup
-		{
-			Npc* guard = nullptr;
-			Door* door = nullptr;
-			glm::vec3 doorFloor;
-		};
-
-		DoorSetup SpawnDoorInView(Ctx& ctx)
-		{
-			DoorSetup setup;
-			const glm::vec3 floor = Kit::CleanRoom(ctx);
-			Kit::SpawnTaskPoint(ctx, "post", floor);
-
-			glm::vec3 spot;
-			if (ctx.world.FindClearSpot(floor, 6.0f, 0.0f, 25.0f, spot) == false)
-				ctx.Abort("no open ground 6 m in front of the guard");
-
-			setup.doorFloor = FloorOf(spot);
-			setup.guard = &Kit::SpawnGuard(ctx, "guard", floor, 0.0f, "post");
-
-			const float doorYaw = World::YawDegrees(floor - setup.doorFloor);
-			setup.door = dynamic_cast<Door*>(ctx.world.SpawnEntity("env_door", "door", setup.doorFloor, doorYaw));
-			if (setup.door == nullptr)
-				ctx.Abort("could not spawn a door");
-			return setup;
-		}
-
-		// A door the guard saw closed is open when it looks again: it is something to look into. One that changes and changes
-		// back within the settle time is not.
-		void DoorChanged(Ctx& ctx)
-		{
-			const NpcObjectsTuning& objects = NpcPerceptionTuning::Get().objects;
-
-			const DoorSetup setup = SpawnDoorInView(ctx);
-			Npc& guard = *setup.guard;
-			const std::string doorId = setup.door->Id;
-
-			ctx.Wait(3.0f);
-			const NpcRecord* seen = guard.GetMind().memory.Find(doorId, NpcRecordKind::Object);
-			ctx.Check(seen != nullptr && seen->detail == "closed", "the guard has seen the door closed");
-			ctx.Check(guard.GetMind().TopConcern() == nullptr, "and thinks nothing of it");
-
-			// Open and shut again within the settle time: nothing.
-			setup.door->OpenFromPosition(guard.Position);
-			ctx.Wait(objects.settleTime * 0.4f);
-			setup.door->CloseDoor();
-			ctx.Wait(objects.settleTime + 3.0f);
-			ctx.Check(guard.GetMind().TopConcern() == nullptr, "a door that is opened and shut again straight away changes nothing");
-
-			// Left open: it counts.
-			setup.door->OpenFromPosition(guard.Position);
-			const double openedAt = ctx.Now();
-			const bool curious = ctx.WaitUntil([&] { return guard.GetMind().TopConcern() != nullptr; }, objects.settleTime + 15.0f);
-
-			ctx.Metric("seconds_until_curious", ctx.Now() - openedAt);
-			ctx.Check(curious, "a door that stays open is noticed");
-			ctx.Check(curious && ctx.Now() - openedAt >= objects.settleTime - 0.5, "but only after it has stayed that way (%.1f s, settle time %.0f)", ctx.Now() - openedAt, objects.settleTime);
-
-			const NpcConcern* concern = guard.GetMind().TopConcern();
-			ctx.Check(concern != nullptr && concern->type == NpcConcernType::Curious, "as something to look into");
-			ctx.Check(guard.GetMind().memory.Find("changed:" + doorId, NpcRecordKind::Event) != nullptr, "it remembers the change as an event");
-		}
-
-		// ── Areas ────────────────────────────────────────────────────────────────────────────────────────────
-
-		void AreaFloors(Ctx& ctx)
-		{
-			const NpcFloorsTuning& floors = NpcSituationTuning::Get().floors;
-			const glm::vec3 floor = Kit::CleanRoom(ctx);
-			NpcDirector& director = NpcDirector::Ensure();
-
-			const glm::vec3 far = floor + glm::vec3(floors.radius + 40.0f, 0.0f, 0.0f);
-
-			director.RaiseAreaEvent(NpcAreaEvent::Noise, floor, Time::GameTime);
-			ctx.Check(FloorAt(floor) == NpcAlert::Calm, "a noise leaves nothing behind (%s)", NpcAlertName(FloorAt(floor)));
-
-			director.RaiseAreaEvent(NpcAreaEvent::BodyFound, floor, Time::GameTime);
-			ctx.Check(FloorAt(floor) == NpcAlert::Wary, "a body leaves the area wary (%s)", NpcAlertName(FloorAt(floor)));
-			ctx.Check(FloorAt(far) == NpcAlert::Calm, "a place beyond the area is not touched (%s)", NpcAlertName(FloorAt(far)));
-
-			ctx.Wait(200.0f);
-			ctx.Check(FloorAt(floor) == NpcAlert::Wary, "and it stays so (%s)", NpcAlertName(FloorAt(floor)));
-
-			director.RaiseAreaEvent(NpcAreaEvent::Alarm, far, Time::GameTime);
-			ctx.Check(FloorAt(far) == NpcAlert::Alarmed, "an alarm leaves its area alarmed (%s)", NpcAlertName(FloorAt(far)));
-
-			ctx.Wait(NpcSituationTuning::Get().floors.alarm.duration + 5.0f);
-			ctx.Check(FloorAt(far) == NpcAlert::Wary, "and wary once it has run its time (%s)", NpcAlertName(FloorAt(far)));
 		}
 
 		// ── Alarms ───────────────────────────────────────────────────────────────────────────────────────────
@@ -557,36 +393,35 @@ namespace AiTest
 			ctx.Wait(2.0f);
 			NpcDirector& director = NpcDirector::Ensure();
 
-			// Two at once, near each other: one is heard, the more important one.
+			// Two at once, near each other: one is heard.
 			const size_t before = director.BarkLog().size();
 			a.TestMind().Bark("notice");
 			b.TestMind().Bark("identify_intruder");
 			ctx.Wait(0.3f);
 			ctx.Check(director.BarkLog().size() == before + 1, "two voices at the same moment close by: one is heard (%d)", static_cast<int>(director.BarkLog().size() - before));
-			ctx.Check(director.BarkLog().size() > before && director.BarkLog().back().npcId == b.Id, "the one that matters more");
 
-			// The same voice again straight away: not heard; after its spacing: heard.
+			// The same line from the same voice straight away: not heard; a new line is, at once; the same line again after its spacing.
 			const size_t afterFirst = director.BarkLog().size();
-			b.TestMind().Bark("notice");
+			a.TestMind().Bark("notice");
 			ctx.Wait(0.3f);
-			ctx.Check(director.BarkLog().size() == afterFirst, "one voice does not speak again within %.1f s", tuning.npcSpacing);
+			ctx.Check(director.BarkLog().size() == afterFirst, "one voice does not say the same line again within %.1f s", tuning.npcSpacing);
+			a.TestMind().Bark("heard_shot");
+			ctx.Wait(0.3f);
+			ctx.Check(director.BarkLog().size() == afterFirst + 1, "but a new line of it is heard at once");
 
 			ctx.Wait(tuning.overlapTime + tuning.npcSpacing);
-			b.TestMind().Bark("notice");
+			a.TestMind().Bark("notice");
 			ctx.Wait(0.3f);
-			ctx.Check(director.BarkLog().size() == afterFirst + 1, "but does after it");
+			ctx.Check(director.BarkLog().size() == afterFirst + 2, "and the same line once the spacing is over");
 
-			// A voice close by keeps a lesser one down, but not a more important one.
+			// A voice close by keeps another one down.
 			ctx.Wait(tuning.overlapTime + tuning.npcSpacing);
 			const size_t quiet = director.BarkLog().size();
 			a.TestMind().Bark("heard_noise");
 			ctx.Wait(0.3f);
 			b.TestMind().Bark("notice");
 			ctx.Wait(0.3f);
-			ctx.Check(director.BarkLog().size() == quiet + 1, "a lesser voice right after another one close by is not heard");
-			b.TestMind().Bark("alarm_raise");
-			ctx.Wait(0.3f);
-			ctx.Check(director.BarkLog().size() == quiet + 2, "a more important one is");
+			ctx.Check(director.BarkLog().size() == quiet + 1, "a voice right after another one close by is not heard");
 
 			// A line said again and again gets another tier.
 			int firstTier = 0, lastTier = 0;
@@ -729,7 +564,6 @@ namespace AiTest
 
 			const bool done = ctx.WaitUntil([&] { return FindSearch(subject) == nullptr; }, 90.0f);
 			ctx.Check(done, "it goes on to its end");
-			ctx.Check(static_cast<int>(FloorAt(victim.Position)) >= static_cast<int>(NpcAlert::Wary), "and the area is wary after it (%s)", NpcAlertName(FloorAt(victim.Position)));
 		}
 	}
 
@@ -746,9 +580,6 @@ namespace AiTest
 			{ "social_body_out_of_sight", BodyOutOfSightNotFound },
 			{ "social_unconscious_wakes", UnconsciousWakesByItself },
 			{ "social_unconscious_woken_by_guard", UnconsciousWokenByGuard },
-			{ "social_missing_ally", MissingAlly },
-			{ "social_door_changed", DoorChanged },
-			{ "social_area_floors", AreaFloors },
 			{ "social_alarm_reaches_area", AlarmRungReachesItsArea },
 			{ "social_alarm_rough_position", AlarmRoughPosition },
 			{ "social_alarm_runner_killed", AlarmRunnerKilled },

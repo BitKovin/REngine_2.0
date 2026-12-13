@@ -14,7 +14,6 @@
 #include "Brain/Skills/SkillFight.h"
 #include "Brain/Mind/NpcSounds.h"
 #include "NpcPerf.h"
-#include <Entities/Player/Weapons/Projectiles/ThrownProjectileBase.h>
 #include "Director/NpcDirector.h"
 
 #include <LevelObjectFactory.h>
@@ -130,12 +129,7 @@ void Npc::FromData(EntityData data)
 	factionKey = data.GetPropertyString("faction");
 	reserve = data.GetPropertyString("reserve");
 
-	acquaintances = Words(data.GetPropertyString("acquaintances"));
 	access = Words(data.GetPropertyString("access"));
-	hasCharacter = data.Properties.count("inCharacter") > 0;
-	character = Words(data.GetPropertyString("inCharacter"));
-	possessable = data.GetPropertyBool("possessable", true);
-	likenessAllowed = data.GetPropertyBool("likenessAllowed", true);
 
 	ResolveProfile();
 }
@@ -168,12 +162,6 @@ void Npc::SetupObserver()
 	observer->searchForTriggeredNpc = false;
 	observer->ownTarget = observationTarget.get();
 	NpcPerceptionTuning::Get().vision.ApplyTo(*observer);
-
-	// Smell and aura go through disguises (5.3, 16.4); walls stop them.
-	if (profile->smell > 0.0f)
-		observer->extraSenses.push_back(ExtraSense{ SenseKind::Smell, profile->smell, true, 1.0f });
-	if (profile->aura > 0.0f)
-		observer->extraSenses.push_back(ExtraSense{ SenseKind::Aura, profile->aura, true, 1.0f });
 }
 
 void Npc::Start()
@@ -220,7 +208,7 @@ void Npc::Start()
 	context = std::make_unique<NpcContext>(NpcContext{ *this, mind, body, *profile });
 	CreateSkills();
 
-	mind.SetSelf(Id, squad, fractionTag);
+	mind.SetSelf(Id, fractionTag);
 
 	NpcDirector::Ensure().Register(this);
 }
@@ -271,17 +259,11 @@ void Npc::OnDamage(float Damage, Entity* DamageCauser, Entity* Weapon)
 {
 	lastDamageCause = CauseOf(Weapon);
 
-	// A kill by the player, or by a body the player is in, is a crime of whoever did it (15.4).
+	// A kill by the player is a crime of his (15.4).
 	if (const Player* player = dynamic_cast<const Player*>(DamageCauser))
 		killerId = player->Id;
-	else if (const Npc* host = dynamic_cast<const Npc*>(DamageCauser); host != nullptr && host->IsPossessed())
-		killerId = host->Id;
 
 	NpcBase::OnDamage(Damage, DamageCauser, Weapon);
-
-	// Hurt, it comes to: a mesmerized NPC is only so until it is hurt (16.5).
-	if (offReason == OffReason::Mesmerized && Damage > 0.0f)
-		offUntil = Time::GameTime;
 
 	if (dead)
 	{
@@ -375,8 +357,8 @@ void Npc::SyncSituations(double now)
 	// The shots of a friend that are still being heard are for SupportSkill; their place is searched once they have stopped.
 	const NpcRecord* friendsShots = FindSkill("support") != nullptr ? mind.AllyFight(now, combat.releaseAfter) : nullptr;
 
-	// A broken NPC takes part in nothing: it runs or gives up, and joins again when its nerve is back (17.10).
-	const bool fights = (FindSkill("fight") != nullptr || FindSkill("melee") != nullptr) && mind.Morale() != NpcMorale::Broken;
+	// A fighter takes part in fights and searches.
+	const bool fights = FindSkill("fight") != nullptr || FindSkill("melee") != nullptr;
 
 	std::vector<std::pair<SituationKind, std::string>> wanted;
 
@@ -431,23 +413,14 @@ void Npc::SyncSituations(double now)
 		}
 	}
 
-	// A broken NPC is in no fight or search; a panicked civilian shares its flight with the others who run from the same danger (14.1).
-	if (mind.Morale() == NpcMorale::Broken)
+	// A panicking civilian is in no fight or search; it shares its flight with the others who run from the same danger (14.1).
+	if (mind.Panicking())
 	{
 		wanted.clear();
 
-		const NpcRecord* danger = profile->morale.panics ? mind.Danger(now) : nullptr;
+		const NpcRecord* danger = mind.Danger(now);
 		if (danger != nullptr)
 			wanted.emplace_back(SituationKind::Panic, NpcMind::DangerSubject(*danger));
-	}
-
-	// A VIP is in its own escort, a bodyguard in the escort of the VIP it knows of (14.3).
-	if (profile->vip)
-		wanted.emplace_back(SituationKind::Escort, Id);
-	else if (profile->bodyguard)
-	{
-		if (const NpcRecord* vip = mind.KnownVip(now))
-			wanted.emplace_back(SituationKind::Escort, vip->subject);
 	}
 
 	for (const auto& want : wanted)
@@ -545,20 +518,6 @@ void Npc::UpdateBrain()
 		body.Apply(context->intent, dt, now);
 		return;
 	}
-
-	// Possessed, disoriented or mesmerized: nothing is perceived, decided or said (4.1 rule 4); a host convulses when the player enters it.
-	if (IsOff())
-	{
-		LetGoOfTheSkill();
-
-		if (offReason == OffReason::Possessed && now - offSince < NpcPerceptionTuning::Get().powers.convulse)
-			context->intent.action = "stun";
-
-		body.Apply(context->intent, dt, now);
-		return;
-	}
-
-	UpdateOff(now);
 
 	if (wokenPending)
 		TellTheMindItWoke(now);
@@ -691,7 +650,7 @@ void Npc::UpdateWeaponPosture()
 	animator->weapon_holds = ragdoll == false && weapon != NpcWeaponState::Holstered;
 	animator->weapon_ready = ragdoll == false && (weapon == NpcWeaponState::Ready || weapon == NpcWeaponState::Aimed || weapon == NpcWeaponState::Sword);
 	animator->weapon_aims = ragdoll == false && weapon == NpcWeaponState::Aimed;
-	animator->scared = body.Scared();
+	animator->scared = panicking;
 
 	float yaw = body.GazeYaw();
 	float pitch = body.GazePitch();
@@ -712,17 +671,6 @@ void Npc::UpdateWeaponPosture()
 	animator->gazePitch = pitch;
 }
 
-void Npc::QueueThrow(const vec3& from, const vec3& velocity, float fuse)
-{
-	PendingThrow request;
-	request.from = from;
-	request.velocity = velocity;
-	request.fuse = fuse;
-
-	std::lock_guard<std::mutex> lock(hitMutex);
-	pendingThrows.push_back(request);
-}
-
 void Npc::LateUpdate()
 {
 	NpcPerf::Scope cost(NpcPerf::Layer::Late);
@@ -732,23 +680,6 @@ void Npc::LateUpdate()
 	// The shots of the last update are heard (once a frame at most: the next shot is a few frames away).
 	if (pendingGunshots.exchange(0) > 0)
 		NpcSounds::Emit(NpcSoundType::Gunshot, Position, Id);
-
-	std::vector<PendingThrow> throws;
-	{
-		std::lock_guard<std::mutex> lock(hitMutex);
-		throws.swap(pendingThrows);
-	}
-
-	// A stick of the game's own dynamite, thrown the way the player's is: this NPC is its owner and the cause of its blast.
-	for (const PendingThrow& request : throws)
-	{
-		ThrownProjectileBase* projectile = dynamic_cast<ThrownProjectileBase*>(Spawn("dynamiteProjectile"));
-		if (projectile == nullptr) continue;
-
-		projectile->Throw(request.from, request.velocity, request.fuse, this);
-		projectile->LoadAssetsIfNeeded();
-		projectile->Start();
-	}
 
 	if (dead)
 		AnnounceDeath();
@@ -790,7 +721,6 @@ NpcBodyInfo Npc::GetBodyInfo() const
 {
 	NpcBodyInfo info;
 	info.hidden = bodyHidden;
-	info.officer = profile->officer;
 
 	if (dead)
 	{
@@ -824,7 +754,7 @@ void Npc::AnnounceDeath()
 
 	// Killed by a player: a crime, seen by whoever was looking at him (15.4).
 	if (killerId.empty() == false)
-		NpcDirector::Ensure().CommitCrime(deathCause == NpcBodyCause::Drained ? "feeding" : "murder", killerId, Id, Position);
+		NpcDirector::Ensure().CommitCrime("murder", killerId, Id, Position);
 }
 
 void Npc::KnockOut()
@@ -857,62 +787,8 @@ void Npc::Kill(NpcBodyCause cause, const Entity* culprit)
 	lastDamageCause = cause;
 	if (dynamic_cast<const Player*>(culprit) != nullptr)
 		killerId = culprit->Id;
-	else if (const Npc* host = dynamic_cast<const Npc*>(culprit); host != nullptr && host->IsPossessed())
-		killerId = host->Id;
 	NpcBase::OnDamage(Health + 1.0f, nullptr, nullptr);
 	AnnounceDeath();
-}
-
-// ── Identity and the player's powers (16) ───────────────────────────────────────────────────────────────────────
-
-bool Npc::IsKnownBySquad(const std::string& squadName) const
-{
-	return squadName.empty() == false && (squadName == squad || std::find(acquaintances.begin(), acquaintances.end(), squadName) != acquaintances.end());
-}
-
-bool Npc::InCharacter(const std::string& what) const
-{
-	const std::vector<std::string>& list = hasCharacter ? character : profile->character;
-	return std::find(list.begin(), list.end(), what) != list.end();
-}
-
-void Npc::BeginPossession(const std::string& playerId)
-{
-	if (dead || possessedBy.empty() == false) return;
-
-	possessedBy = playerId;
-	offReason = OffReason::Possessed;
-	offSince = Time::GameTime;
-}
-
-void Npc::EndPossession()
-{
-	if (IsPossessed() == false) return;
-
-	possessedBy.clear();
-	offReason = OffReason::Disoriented;
-	offSince = Time::GameTime;
-	offUntil = offSince + NpcPerceptionTuning::Get().powers.disoriented;
-}
-
-void Npc::Mesmerize(float seconds)
-{
-	if (dead || IsOff()) return;
-
-	offReason = OffReason::Mesmerized;
-	offSince = Time::GameTime;
-	offUntil = offSince + seconds;
-}
-
-// The NPC is itself again after being off: disoriented, it has lost the time and is wary; mesmerized, it remembers nothing (16.5).
-void Npc::UpdateOff(double now)
-{
-	if (offReason == OffReason::None) return;
-
-	const OffReason reason = offReason;
-	offReason = OffReason::None;
-
-	mind.Dazed(reason == OffReason::Mesmerized, now);
 }
 
 // While the NPC is out cold the ragdoll is kept down, and the timer wakes it (a woken NPC is told on its own thread).
@@ -985,23 +861,14 @@ void Npc::UpdateObservationTarget()
 		else
 			observationTarget->motion = moving ? TargetMotion::Walk : TargetMotion::Still;
 
-		// A drawn weapon is seen from afar, and the aura of a hunter feels what is inside a possessed body (16.4).
+		// A drawn weapon is seen from afar.
 		observationTarget->noticeMaxDistanceMultiplier = body.Weapon() != NpcWeaponState::Holstered
 			? std::max(profile->noticeMultiplier, NpcPerceptionTuning::Get().vision.armedMultiplier) : baseNoticeMultiplier;
-		if (panicking)
-			observationTarget->noticeMaxDistanceMultiplier = std::max(observationTarget->noticeMaxDistanceMultiplier, NpcPerceptionTuning::Get().vision.panicMultiplier);
-
-		if (IsPossessed())
-			observationTarget->tags.insert("possessed");
 
 		if (squad.empty() == false)
 			observationTarget->tags.insert("squad:" + squad);
-		if (profile->officer)
-			observationTarget->tags.insert("officer");
 		if (NpcFactionTable::TraitsOf(fractionTag).authority)
 			observationTarget->tags.insert("authority");
-		if (profile->vip)
-			observationTarget->tags.insert("vip");
 
 		// Panic is seen while it runs: the others who look at it catch it and run the way it runs; one that stands still or hides spreads nothing (14.1).
 		if (panicking && flatSpeed > 1.0f)
@@ -1060,9 +927,6 @@ void Npc::Serialize(json& target)
 	bodyState["hidden"] = bodyHidden;
 	bodyState["deathAge"] = deathTime < 0.0 ? -1.0 : now - deathTime;
 	bodyState["deathCause"] = deathCause;
-	bodyState["possessedBy"] = possessedBy;
-	bodyState["offReason"] = static_cast<int>(offReason);
-	bodyState["offIn"] = offUntil - now;
 	brain["body"] = std::move(bodyState);
 
 	json skillStates = json::object();
@@ -1091,10 +955,6 @@ void Npc::Deserialize(json& source)
 	const double deathAge = bodyState.value("deathAge", -1.0);
 	deathTime = deathAge < 0.0 ? -1.0 : now - deathAge;
 	deathCause = bodyState.value("deathCause", NpcBodyCause::Unknown);
-	possessedBy = bodyState.value("possessedBy", std::string());
-	offReason = static_cast<OffReason>(bodyState.value("offReason", 0));
-	offUntil = now + bodyState.value("offIn", -1.0e9);
-	offSince = now;
 
 	if (dead) return;
 
@@ -1128,7 +988,7 @@ void Npc::UpdateDebugUI()
 	ImGui::Begin("look at npc (new brain)");
 
 	ImGui::Text("%s  profile %s", Id.c_str(), profileId.c_str());
-	ImGui::Text("alert: %s   fear: %.2f", NpcAlertName(mind.alert), mind.fear);
+	ImGui::Text("alert: %s   panicking: %s", NpcAlertName(mind.alert), mind.Panicking() ? "yes" : "no");
 	ImGui::Text("skill: %s", currentSkill ? currentSkill->Id() : "none");
 
 	if (currentSkill)
@@ -1174,7 +1034,7 @@ void Npc::UpdateDebugUI()
 
 	for (const NpcRecord& record : mind.memory.Records())
 	{
-		const char* source = record.source == NpcRecordSource::Saw ? "saw" : (record.source == NpcRecordSource::Heard ? "heard" : (record.source == NpcRecordSource::Told ? "told" : (record.source == NpcRecordSource::Smelled ? "smelled" : "felt")));
+		const char* source = record.source == NpcRecordSource::Saw ? "saw" : (record.source == NpcRecordSource::Heard ? "heard" : (record.source == NpcRecordSource::Told ? "told" : "felt"));
 		ImGui::Text("%s  %s  age %.1fs  certainty %.2f  %s", record.subject.c_str(), source, now - record.time, record.certainty, record.detail.c_str());
 	}
 

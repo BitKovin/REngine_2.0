@@ -3,7 +3,7 @@
 #include "NpcSkill.h"
 
 // Looks after a body (NPC_AI_DESIGN.md §13.1): the one that checks the place of a body search walks to the body, kneels by
-// it for a couple of seconds to read what happened, and then the search spreads out round it. A dead or drained body leaves
+// it for a couple of seconds to read what happened, and then the search spreads out round it. A dead body leaves
 // the area on guard for good; an unconscious one is shaken awake (it stands up, alarmed, and joins the search).
 class TendBodySkill : public NpcSkill
 {

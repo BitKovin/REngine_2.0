@@ -121,8 +121,6 @@ std::string NpcAnimatorBase::PickLocomotionAnimation(bool swordVariants)
 		return swordVariants ? "sword_idle" : "idle";
 	}
 
-	if (swordVariants && !running) return "sword_walk";
-
 	const char* gait = running ? "run" : "walk";
 
 	switch (moveSector)
@@ -130,7 +128,7 @@ std::string NpcAnimatorBase::PickLocomotionAnimation(bool swordVariants)
 	case MoveSector::Right: return std::string(gait) + "_r";
 	case MoveSector::Left:  return std::string(gait) + "_l";
 	case MoveSector::Back:  return std::string(gait) + "_b";
-	default:                return gait;
+	default:                return swordVariants && !running ? std::string("sword_walk") : std::string(gait);
 	}
 }
 

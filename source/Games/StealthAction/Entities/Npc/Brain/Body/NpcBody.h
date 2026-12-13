@@ -77,10 +77,7 @@ struct BodyIntent
 		facingPoint = point;
 	}
 
-	// A throw is due (wind-up and release): the gaze and the body stay on the facing, as they do while the gun is Aimed.
-	bool throwing = false;
-
-	// Gaze: where the head looks, and whether a noticed stimulus may take it for a moment. While the gun is Aimed (or a throw is due) the head
+	// Gaze: where the head looks, and whether a noticed stimulus may take it for a moment. While the gun is Aimed the head
 	// is on what the body faces and neither of these counts.
 	bool hasGaze = false;                // otherwise the head looks where the body faces
 	vec3 gazePoint = vec3();
@@ -98,11 +95,8 @@ struct BodyIntent
 	bool guard = false;
 	float turnRate = -1.0f;
 
-	// A clip played over everything (stun, slide), and the speed every clip plays at.
+	// A clip played over everything (stun).
 	std::string action;
-	float animationSpeed = 1.0f;
-
-	bool scared = false;                 // hands up (surrender)
 };
 
 class NpcBody
@@ -160,15 +154,14 @@ public:
 	// The body is walking a path or steering this frame.
 	bool Travelling() const { return moving || steering; }
 
-	// A blow, a kick or a dodge is on, or just over (the skill faces what it fights while the body slides or steps, and the slide's momentum
-	// runs out): what the run-facing test leaves alone.
+	// A blow or a kick is on, or just over (the skill faces what it fights while the body steps, and the momentum runs out): what the
+	// run-facing test leaves alone.
 	bool Committed() const { return committed; }
 
-	// The body keeps the facing the skill chose while it moves (ApplyFacing: the gun up, a blade drawn, a throw, a slide, `facingHolds`).
+	// The body keeps the facing the skill chose while it moves (ApplyFacing: the gun up, a blow, `facingHolds`).
 	bool FacingHeld() const { return facingHeld; }
 
 	NpcWeaponState Weapon() const { return weapon; }
-	bool Scared() const { return scared; }
 
 	NpcMelee& Melee() { return melee; }
 	const NpcMelee& Melee() const { return melee; }
@@ -206,7 +199,6 @@ private:
 	NpcWeaponState weapon = NpcWeaponState::Holstered;
 
 	NpcMelee melee;
-	bool scared = false;
 	std::string action;             // the clip this body is playing over everything, from the intent
 
 	float PaceFor(const BodyIntent& intent) const;

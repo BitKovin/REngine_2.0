@@ -1,5 +1,4 @@
 {
-  "urgentSkills": [ "avoid_hazard", "flee", "surrender", "afraid" ],
   "closeSkills": [ "fight", "melee" ],
   "closeDistance": 8.0,
   "underFireWindow": 4.0,

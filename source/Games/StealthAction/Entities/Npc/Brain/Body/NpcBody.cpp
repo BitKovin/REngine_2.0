@@ -97,7 +97,7 @@ void NpcBody::Apply(const BodyIntent& requested, float dt, double now)
 		committedUntil = now + profile->body.slideOutTime;
 	committed = now < committedUntil;
 
-	// The clip of the intent (a flinch, a slide) plays over everything until the intent stops asking for it.
+	// The clip of the intent (a stun) plays over everything until the intent stops asking for it.
 	if (intent.action != action)
 	{
 		if (intent.action.empty())
@@ -107,9 +107,6 @@ void NpcBody::Apply(const BodyIntent& requested, float dt, double now)
 
 		action = intent.action;
 	}
-
-	npc.animator->Speed = intent.animationSpeed;
-	scared = intent.scared;
 
 	weapon = profile->armed ? intent.weapon : NpcWeaponState::Holstered;
 
@@ -182,13 +179,13 @@ void NpcBody::ApplyMovement(const BodyIntent& intent)
 //
 // One thing the body decides on its own: with the gun down it goes where it goes. A skill that walks while it looks at something else (a post to
 // reach, a place to search) turns the head to it and leaves the body to its way. The facing the skill chose holds while the body is squared up
-// to something: the gun up, a blade drawn, a stick of dynamite about to go, a slide or a blow under way, or a facing that is the point of the
-// action (`facingHolds`: a civilian giving ground to a gunman it watches, a gunman backing off from a hostile on top of it).
+// to something: the gun up, a blow under way, or a facing that is the point of the action (`facingHolds`: a civilian giving ground to a
+// gunman it watches, a gunman backing off from a hostile on top of it).
 void NpcBody::ApplyFacing(const BodyIntent& intent)
 {
 	const bool travelling = moving || steering;
 	const bool running = travelling && PaceFor(intent) >= profile->body.runPace;
-	const bool squaredUp = weapon == NpcWeaponState::Aimed || weapon == NpcWeaponState::Sword || intent.throwing || committed || intent.facingHolds;
+	const bool squaredUp = weapon == NpcWeaponState::Aimed || committed || intent.facingHolds;
 
 	facingRate = profile->body.turnRateStand;
 	if (travelling)
@@ -232,8 +229,8 @@ void NpcBody::ApplyGaze(const BodyIntent& intent, float dt, double now)
 {
 	hasGazeTarget = false;
 
-	// The gun is up, or a throw is due: the head stays on what it aims at, and nothing else takes the gaze (§9.2).
-	const bool aiming = intent.facing == BodyFacing::Position && (weapon == NpcWeaponState::Aimed || intent.throwing);
+	// The gun is up: the head stays on what it aims at, and nothing else takes the gaze (§9.2).
+	const bool aiming = intent.facing == BodyFacing::Position && weapon == NpcWeaponState::Aimed;
 
 	if (aiming)
 	{

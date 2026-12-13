@@ -2,12 +2,12 @@
 // raise, the meters that decay, and the combat the NPC is pinned in.
 
 #include "NpcMind.h"
+#include "NpcMindHelpers.h"
 
 #include <AiPerception/AiPerceptionSystem.h>
 #include <Level.hpp>
 #include <Physics.h>
 
-#include "../Body/NpcDodge.h"
 #include "../../AreaZone.h"
 #include "../../Npc.h"
 #include "../../Director/NpcDirector.h"
@@ -21,7 +21,7 @@
 bool NpcMind::CanFight() const
 {
 	const auto has = [&](const char* skill) { return std::find(profile->skills.begin(), profile->skills.end(), skill) != profile->skills.end(); };
-	return (has("fight") || has("melee")) && morale != NpcMorale::Broken && surrendered == false;
+	return has("fight") || has("melee");
 }
 
 // In Combat with a subject: the alert is Combat, his meter is full, the NPC knows him to be a hostile and has a threat concern about him (25.20).
@@ -61,19 +61,18 @@ void NpcMind::UpdateShare(double now)
 
 		NpcMessage message;
 		message.kind = NpcMessageKind::Share;
-		message.records = TargetRecords(meter, now);
+		message.records = TargetRecords(meter);
 		outbox.messages.push_back(std::move(message));
 	}
 }
 
 // The panicking kinds share the combat detection too (decision 8, 10.1): while a player is being fought, a civilian that is already
-// uneasy about him and is scared holds its meter of him at full, so the HUD does not draw a half-filled mark over every one of them.
+// panicking holds its meter of him at full, so the HUD does not draw a half-filled mark over every one of them.
 // Only one it knows of already (a meter of him, or a person it has written down); only the meter, what it knows of where he is does not
 // change. Unlike the fighters below, one that is due to report is pinned as well: it is the witness, not the combatant.
-void NpcMind::PinCombatOfPanickers(const NpcPerceptionTuning& tuning)
+void NpcMind::PinCombatOfPanicking(const NpcPerceptionTuning& tuning)
 {
-	if (profile->morale.panics == false) return;
-	if (morale != NpcMorale::Uneasy && morale != NpcMorale::Shaken && morale != NpcMorale::Broken) return;
+	if (panicking == false) return;
 
 	const NpcDirector* director = NpcDirector::Get();
 	if (director == nullptr) return;
@@ -100,12 +99,12 @@ void NpcMind::PinCombat(const NpcPerceptionTuning& tuning)
 	const NpcDirector* director = NpcDirector::Get();
 	if (director == nullptr) return;
 
-	// The scared civilians are pinned before the fighters' early return below: they are not in the fight, and one that has news to tell
+	// The panicking civilians are pinned before the fighters' early return below: they are not in the fight, and one that has news to tell
 	// is still pinned.
-	PinCombatOfPanickers(tuning);
+	PinCombatOfPanicking(tuning);
 
-	// One who gave up (or was spared and has to tell) is out of the fight: what it knows of him fades like any other's.
-	if (surrendered || reportDue) return;
+	// One that has news to tell is out of the fight: what it knows of him fades like any other's.
+	if (reportDue) return;
 
 	std::vector<std::string> subjects;
 	director->CombatSubjectsOf(selfId, subjects);
@@ -176,7 +175,6 @@ void NpcMind::Evaluate(NpcMeter& meter, double now, const NpcPerceptionTuning& t
 	if (meter.previous < meterTuning.identify && identified)
 	{
 		Bark("identify_intruder");
-		RequestAreaEvent(NpcAreaEvent::Fight, meter.position, now); // somebody who is not welcome is a fight (6.4)
 		if (profile->witness)
 			reportDue = true;
 	}
@@ -185,10 +183,7 @@ void NpcMind::Evaluate(NpcMeter& meter, double now, const NpcPerceptionTuning& t
 	const bool offending = meter.offence.empty() == false && meter.sensed;
 	if (offending && meter.previous < meterTuning.suspect && meter.value >= meterTuning.suspect)
 	{
-		RecordCrime(meter.offence, meter.persona.empty() ? meter.subject : meter.persona, meter.position, now);
-
-		if (meter.offence == "trespass")
-			fear = std::min(1.0f, fear + profile->fear.trespass);
+		RecordCrime(meter.offence, meter.subject, meter.position, now);
 
 		// Staff speak to the trespasser first and report only when they are ignored; a guest has nobody to speak to but a guard.
 		if (profile->witness && profile->confront.enabled == false)
@@ -233,8 +228,8 @@ void NpcMind::Evaluate(NpcMeter& meter, double now, const NpcPerceptionTuning& t
 	// Seeing the hostile for sure: call it out so the others know (a record they are told, not a look at the truth).
 	if (meter.previous < meterTuning.identify && identified)
 	{
-		// What it knows of who the hostile really is goes with the call: a false face, a possessed body (16.4).
-		std::vector<NpcRecord> told = TargetRecords(meter, now);
+		// The record of the hostile goes with the call.
+		std::vector<NpcRecord> told = TargetRecords(meter);
 		if (told.empty() == false)
 			Call(std::move(told), now);
 	}
@@ -274,20 +269,71 @@ void NpcMind::UpdateAlert(const vec3& where, float dt, double now, const NpcPerc
 		}
 	}
 
-	// What happened in this area keeps it from calming down below its floor (6.4).
-	if (const NpcDirector* director = NpcDirector::Get())
-		alert = std::max(alert, director->FloorAt(where, now));
+	// A bell rung for this area keeps it alarmed while the alarm lasts.
+	if (const NpcDirector* director = NpcDirector::Get(); director != nullptr && director->InAlarmArea(where, now))
+		alert = std::max(alert, NpcAlert::Alarmed);
+}
 
-	if (hostileSensed == false && armedSeen == false && now - lastHostileTime > tuning.fear.safeAfter)
+// A hostile of another faction that is down (dead or out cold) is a hostile no more, and not a body to be found: a fight is not a crime scene
+// for the one who was in it (17.10).
+void NpcMind::ConfirmDown(const std::string& subject, double now)
+{
+	memory.Forget(subject, NpcRecordKind::Person);
+	Forgive(subject);
+	Resolve(subject);
+
+	// It was the last of what it had on its mind: the alarm is over for it.
+	if (concerns.empty())
+		FinishSearch(now);
+
+	meters.erase(std::remove_if(meters.begin(), meters.end(), [&](const NpcMeter& meter) { return meter.subject == subject; }), meters.end());
+}
+
+// What the NPC makes of somebody in view (6.3, 6.6): a hostile (of a hostile faction, in a hostile zone or where
+// strangers are hostile, or seen doing violence), a trespasser or somebody with a weapon drawn where that is not allowed (a matter for words), or nobody.
+NpcMind::Stance NpcMind::Judge(const NpcMeter& meter, const Npc* who, const ObservationTarget& target, const AreaZone* zone, double now) const
+{
+	const NpcFactionTable& table = NpcFactionTable::Get();
+
+	Stance hostile;
+	hostile.suspicion = table.suspicion.hostile;
+
+	const bool admitted = who != nullptr && (zone == nullptr || zone->Type() == AreaZoneType::Public || zone->Admits(*who));
+
+	// Already past yellow: it knows what this is.
+	if (meter.value > NpcPerceptionTuning::Get().meter.suspect && admitted == false) return hostile;
+
+	if (target.HasTag(TagViolence) && (zone == nullptr || zone->Allows("assault") == false)) return hostile;
+	if (target.HasTag(TagCarrying) && (zone == nullptr || zone->Allows("bodyCarry") == false)) return hostile;
+	if (who != nullptr && NpcDirector::RelationOf(faction, who->GetFractionTag()) == NpcRelation::Hostile) return hostile;
+	if (zone != nullptr && zone->Type() == AreaZoneType::Hostile && admitted == false) return hostile;
+
+	Stance stance;
+
+	if (zone != nullptr && zone->Type() == AreaZoneType::Restricted && admitted == false)
 	{
-		// While the one it fears is still about (fought or hunted: what anybody near would notice, the shots, the shouting, the running guards),
-		// a panicking kind does not calm down (14.2, 25.22).
-		bool stillAbout = false;
-		if (profile->morale.panics)
-			if (const NpcDirector* director = NpcDirector::Get())
-				if (const NpcRecord* danger = Danger(now))
-					stillAbout = director->SubjectActive(DangerSubject(*danger));
-		if (stillAbout == false)
-			fear = std::max(0.0f, fear - tuning.fear.safetyDecay * dt);
+		// Trespass is for words while the NPC is calm (6.6); one that is alarmed has no time for them.
+		if (alert >= NpcAlert::Alarmed) return hostile;
+
+		stance.suspicion = table.suspicion.restricted;
+		stance.offence = "trespass";
 	}
+	else if (zone == nullptr && NpcFactionTable::TraitsOf(faction).strangers == "hostile")
+	{
+		return hostile;
+	}
+	else if (profile->confront.enabled && target.HasTag(TagIllegalWeapon) && (zone == nullptr || zone->Allows("brandish") == false))
+	{
+		stance.suspicion = table.suspicion.brandish;
+		stance.offence = "brandish";
+	}
+
+	// It was warned a moment ago and is at it again: no second warning.
+	if (stance.offence[0] != '\0')
+	{
+		const auto warning = warned.find(target.ownerId);
+		if (warning != warned.end() && (warning->second.left || now - meter.lastSight > 1.0) && now - warning->second.time <= profile->confront.returnWindow) return hostile;
+	}
+
+	return stance;
 }

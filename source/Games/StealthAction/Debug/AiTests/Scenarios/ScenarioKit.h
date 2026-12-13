@@ -78,10 +78,10 @@ namespace AiTest::Kit
 			ctx.Abort("could not spawn the task point %s", name);
 	}
 
-	// The longest a civilian takes to react to something `distance` away (its profile's delay, with the spread and a frame or two).
-	inline float ReactionTime(const NpcReactTuning& react, float distance)
+	// The longest a civilian takes to react to something `distance` away (the panic delay, with the spread and a frame or two).
+	inline float ReactionTime(float distance)
 	{
-		return react.delayBase + react.delayPerMetre * distance + react.delaySpread + 0.1f;
+		return NpcMind::PanicDelayBase + NpcMind::PanicDelayPerMetre * distance + NpcMind::PanicDelaySpread + 0.1f;
 	}
 
 	// The body centre of an NPC is this far above the floor (the helpers of the world hand out centre points).

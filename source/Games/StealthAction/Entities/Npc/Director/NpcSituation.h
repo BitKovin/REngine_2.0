@@ -68,7 +68,7 @@ struct SituationMember
 	// Combat planning (not saved: the next steps plan it again)
 	bool hasPost = false;
 	glm::vec3 post = glm::vec3(0.0f);
-	glm::vec3 postThreat = glm::vec3(0.0f);  // where the target was when the post was chosen (what the cover was against; panic: the danger; escort: the VIP)
+	glm::vec3 postThreat = glm::vec3(0.0f);  // where the target was when the post was chosen (what the cover was against; panic: the danger)
 	double postedAt = -1.0e9;
 	bool replan = false;                     // the post is no good any more: choose another at the next chance
 	double exposedSince = -1.0;              // in the target view at an open post since
@@ -83,7 +83,6 @@ struct SituationMember
 	bool hasRing = false;
 	glm::vec3 ringCentre = glm::vec3(0.0f);
 	float ringAngle = 0.0f;
-	double throwStarted = 0.0;
 
 	// The check (17.7): one member walks to the last known place, or round the cover its shot is blocked by
 	double blockedAt = -1.0e9;               // when a blocked shot was last reported (a second one soon after sends it to walk up)
@@ -330,9 +329,6 @@ public:
 	// The target is somewhere nobody can walk to (off the navigation grid, or without a path): a roof, a ledge, the air (17.7).
 	bool Unreachable() const { return unreachable; }
 
-	// The officer is dead: until this time nobody holds an exclusive role (17.10).
-	bool Individuals(double now) const { return now < individualsUntil; }
-
 	int TokenHolders() const;
 
 	// Where the fight believes the target is (what its members' memories say); false before the first step.
@@ -359,9 +355,6 @@ private:
 	double nextReachAt = 0.0;
 	double unseenFor = 0.0;          // seconds nobody has seen the target
 	double nextAttackAt = 0.0;       // no blade swings before this (17.8)
-	double nextThrowAt = 0.0;        // nor does anybody throw
-	std::string officerId;           // the officer of the fight, while there is one
-	double individualsUntil = -1.0;
 
 	bool lost = false;
 	double newsAt = 0.0;             // the time of the newest news of the target among the members
@@ -387,11 +380,8 @@ private:
 	bool PlanPost(NpcDirector& director, SituationMember& member, double now);
 	void AssignPartners(NpcDirector& director);
 	void UpdateReach(NpcDirector& director, double now);
-	void TrackOfficer(NpcDirector& director, double now);
-	void DropExclusiveRoles();
-	void AssignMelee(NpcDirector& director, double now, bool individuals);
+	void AssignMelee(NpcDirector& director, double now);
 	void AssignRing(NpcDirector& director);
-	void AssignThrower(NpcDirector& director, double now, bool seen);
 	bool PostStillGood(const NpcDirector& director, const SituationMember& member, double now) const;
 };
 
@@ -442,56 +432,4 @@ private:
 	void PushTheDangerFartherOut(NpcDirector& director, const std::string& subject, bool first, const std::vector<Runner>& runners);
 	void ResolveTheCrowdLoad(double now, const std::vector<Runner>& runners);
 	void PushTheRunnersApart(const NpcPanicTuning& tuning, const NpcRecord* freshest, const std::vector<Runner>& runners);
-};
-
-class SafeRoom;
-
-// A VIP and its bodyguards (§14.3). While nothing threatens, each bodyguard has a slot in the formation round the VIP (behind it, to
-// the sides, 1.5 to 3 m out) and covers the sector outward from it. When a member knows of a danger near the VIP the situation
-// evacuates: the VIP runs to a safe room whose way avoids the threat, the nearest bodyguard to the room leads, the nearest to the
-// threat stays between it and the VIP (the rear), the others keep their slots. The VIP's whereabouts are what its bodyguards have
-// seen (their records), never read off the VIP. Searching for a missing VIP is the search situation's (the bodyguards' minds raise
-// it when the VIP is lost, §13.3).
-class EscortSituation : public NpcSituation
-{
-public:
-
-	EscortSituation(const std::string& subject, int id) : NpcSituation(SituationKind::Escort, subject, id) {}
-
-	void Open(NpcDirector& director, double now) override {}
-	void Step(NpcDirector& director, double now, float dt) override;
-
-	std::string Describe(double now) const override;
-
-	bool Evacuating() const { return evacuating; }
-
-	// The safe room it is evacuating to (null before there is one).
-	const SafeRoom* Room() const { return room; }
-
-private:
-
-	bool evacuating = false;
-	double lastThreatAt = -1.0e9;
-	glm::vec3 threat = glm::vec3(0.0f);       // where the danger was last known to be
-	const SafeRoom* room = nullptr;
-	glm::vec3 heading = glm::vec3(0.0f, 0.0f, 1.0f);
-	glm::vec3 headingFrom = glm::vec3(0.0f);
-	bool headingKnown = false;
-	int slotsFor = 0;                         // how many bodyguards the slots were planned for
-
-	bool FindVip(NpcDirector& director, glm::vec3& position) const;
-	bool FindThreat(NpcDirector& director, const glm::vec3& vip, double now);
-	void ChooseRoom(const glm::vec3& vip);
-	void PlanSlot(SituationMember& member, int index, int count, const glm::vec3& vip);
-
-	// The steps of Step, in order.
-	void UpdateTheHeading(const glm::vec3& vip);
-	void PlanTheWayToTheRoom(const glm::vec3& vip, glm::vec3& roomPlace, bool& arrived);
-	std::vector<SituationMember*> GatherTheGuards(NpcDirector& director, SituationMember*& vipMember);
-	void OrderTheVip(SituationMember* vipMember, const glm::vec3& roomPlace);
-	void PickTheLeadAndTheRear(NpcDirector& director, const std::vector<SituationMember*>& guards, const glm::vec3& roomPlace, bool arrived, SituationMember*& lead, SituationMember*& rear);
-	int CountTheSlots(const std::vector<SituationMember*>& guards, const SituationMember* lead, const SituationMember* rear) const;
-	void OrderTheLead(SituationMember* member, const glm::vec3& roomPlace);
-	void OrderTheRear(SituationMember* member, const glm::vec3& vip, const NpcEscortTuning& tuning);
-	void OrderTheEscort(SituationMember& member, int index, int holders, const glm::vec3& vip);
 };

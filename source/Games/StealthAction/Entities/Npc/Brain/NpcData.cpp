@@ -188,12 +188,6 @@ int NpcBarkTuning::TierForUse(int use) const
 	return 3;
 }
 
-float NpcBarkTuning::PriorityOf(const std::string& bark) const
-{
-	const auto found = barks.find(bark);
-	return found == barks.end() ? Bark().priority : found->second.priority;
-}
-
 void NpcFactionTable::Load()
 {
 	std::lock_guard<std::mutex> lock(dataMutex);

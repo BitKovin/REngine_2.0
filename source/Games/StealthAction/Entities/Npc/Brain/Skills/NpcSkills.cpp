@@ -1,10 +1,8 @@
 #include "NpcSkill.h"
 
-#include "SkillAfraid.h"
 #include "SkillAvoidHazard.h"
 #include "SkillChase.h"
 #include "SkillConfront.h"
-#include "SkillEscort.h"
 #include "SkillFlee.h"
 #include "SkillFight.h"
 #include "SkillInvestigate.h"
@@ -30,12 +28,9 @@ std::unique_ptr<NpcSkill> CreateNpcSkill(const std::string& id)
 	if (id == "tend_body") return std::make_unique<TendBodySkill>();
 	if (id == "melee") return std::make_unique<MeleeSkill>();
 	if (id == "flee") return std::make_unique<FleeSkill>();
-	if (id == "surrender") return std::make_unique<SurrenderSkill>();
 	if (id == "avoid_hazard") return std::make_unique<AvoidHazardSkill>();
 	if (id == "raise_alarm") return std::make_unique<RaiseAlarmSkill>();
-	if (id == "afraid") return std::make_unique<AfraidSkill>();
 	if (id == "report") return std::make_unique<ReportSkill>();
-	if (id == "escort") return std::make_unique<EscortSkill>();
 
 	Logger::Warning("Unknown NPC skill '%s'", id.c_str());
 	return nullptr;

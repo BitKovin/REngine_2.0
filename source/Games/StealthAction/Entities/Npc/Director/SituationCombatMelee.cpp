@@ -26,8 +26,8 @@
 // The MeleeAttack tokens (17.8): the blade fighters that can reach the target first, then the ones it is looking at, then the nearest,
 // one (two on hard); nobody swings at a target that cannot be reached. A blade in reach always gets to swing, even when the player is
 // not looking at it. One token holder at a time is let go: the swings are at least the gap apart and no second one starts while one is
-// in its commit. As individuals, every blade fighter swings when it likes.
-void CombatSituation::AssignMelee(NpcDirector& director, double now, bool individuals)
+// in its commit.
+void CombatSituation::AssignMelee(NpcDirector& director, double now)
 {
 	const NpcCombatTuning& tuning = NpcSituationTuning::Get().combat;
 	const int maxTokens = std::max(1, tuning.meleeAttackers + NpcDifficulty::Get().extraAttackers);
@@ -42,16 +42,10 @@ void CombatSituation::AssignMelee(NpcDirector& director, double now, bool indivi
 		if (member.order.role == NpcRole::MeleeAttacker && (blade == false || unreachable))
 			member.order.role = NpcRole::None;
 
-		member.order.attackGo = individuals && member.order.role == NpcRole::MeleeAttacker;
-
-		if (individuals && blade && unreachable == false && member.order.role == NpcRole::None)
-		{
-			member.order.role = NpcRole::MeleeAttacker;
-			member.order.attackGo = true;
-		}
+		member.order.attackGo = false;
 	}
 
-	if (individuals == false && unreachable == false)
+	if (unreachable == false)
 	{
 		// A holder the player no longer faces, and who is not in a blow, gives its token to a blade he does face: no swing starts off-screen,
 		// and the one who would have swung must not hold the fight up from behind him. A blade in reach is the exception - it is at his throat,
@@ -131,7 +125,7 @@ void CombatSituation::AssignMelee(NpcDirector& director, double now, bool indivi
 		member.order.attackUnseen = npc != nullptr && InReach(*npc, belief) && anyInReachInView == false;
 	}
 
-	if (individuals || unreachable) return;
+	if (unreachable) return;
 
 	// The next swing: when the gap since the last start has passed and no blow is on its way to landing.
 	bool busy = false;
@@ -268,71 +262,6 @@ void CombatSituation::AssignRing(NpcDirector& director)
 		member.order.destination = NavGrid::GetCell(cell).floor;
 		taken.push_back(bestAngle);
 	}
-}
-
-// ── Throwers ────────────────────────────────────────────────────────────────────────────────────────────────────
-
-// A thrower is sent when the target hides for long enough (it camps) or sits where nobody can walk to (17.7): the one with the
-// sticks and the nearest range, as long as nobody of the squad stands where the blast would reach. One throw per cooldown.
-void CombatSituation::AssignThrower(NpcDirector& director, double now, bool seen)
-{
-	const NpcCombatTuning& tuning = NpcSituationTuning::Get().combat;
-
-	for (SituationMember& member : members)
-	{
-		if (member.order.role != NpcRole::Thrower) continue;
-
-		if (director.FindActing(member.npcId) == nullptr || now - member.throwStarted > tuning.throwMaxTime)
-		{
-			member.order = NpcOrder();
-			member.hasPost = false;
-		}
-	}
-
-	if (now < nextThrowAt || CountRole(members, NpcRole::Thrower) > 0) return;
-
-	SituationMember* best = nullptr;
-	float bestScore = 1.0e9f;
-
-	for (SituationMember& member : members)
-	{
-		if (member.order.role != NpcRole::None && member.order.role != NpcRole::Released) continue;
-
-		const Npc* npc = director.FindActing(member.npcId);
-		if (npc == nullptr) continue;
-
-		const NpcThrowTuning& throwing = npc->GetProfile().fight.throwing;
-		const NpcFightStats* stats = npc->GetFightStats();
-		if (throwing.enabled == false || (stats != nullptr && stats->throwStock == 0)) continue;
-
-		const bool camping = (hidden && unseenFor >= throwing.campAfter) || (unreachable && seen);
-		if (camping == false) continue;
-
-		// Nobody of the squad where the blast would reach.
-		bool alliesClear = true;
-		for (const SituationMember& other : members)
-		{
-			const Npc* ally = director.FindActing(other.npcId);
-			if (ally != nullptr && Flat(ally->Position, belief) < throwing.blastRadius + throwing.allyMargin)
-				alliesClear = false;
-		}
-		if (alliesClear == false) continue;
-
-		const float score = std::abs(Flat(npc->Position, belief) - (throwing.minRange + throwing.maxRange) * 0.5f);
-		if (score < bestScore)
-		{
-			bestScore = score;
-			best = &member;
-		}
-	}
-
-	if (best == nullptr) return;
-
-	best->order = NpcOrder();
-	best->order.role = NpcRole::Thrower;
-	best->hasPost = false;
-	best->replan = true;
-	best->throwStarted = now;
 }
 
 // Two fights that were apart are one (10.1): the older fight, the newer sight. The belief is the freshest record among the pooled members at the next step.

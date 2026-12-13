@@ -47,42 +47,13 @@ public:
 	// Whether the NPC takes part in anything: it perceives, sends, holds roles. A dead, unconscious or destroyed one does not
 	// (§4.1 rule 4).
 	bool InFight() const override { return hudAlert == NpcAlert::Combat; }
-	bool CanAct() const override { return dead == false && Destroyed == false && unconscious == false && IsOff() == false; }
-
-	// ── Identity (§16.1) ─────────────────────────────────────────────────────────────────────────────────────────────
-	// What the map says of who this NPC is to the others, besides its role (the profile): the squads that know it, the zones it may
-	// enter, whether the player may take its face or its body, and what is in character for it.
-
-	// Whether somebody of this squad knows the NPC: its own squad and the ones its map key `acquaintances` names.
-	bool IsKnownBySquad(const std::string& squadName) const;
-
-	// Whether doing this ("weapon", "run", "crouch", "climb") is nothing odd for the NPC.
-	bool InCharacter(const std::string& what) const;
+	bool CanAct() const override { return dead == false && Destroyed == false && unconscious == false; }
 
 	const std::vector<std::string>& AccessZones() const { return access; }
 
-	// ── The player's powers (§16.5) ─────────────────────────────────────────────────────────────────────────────────
-	// The player's verbs reach these through NpcDirector::UsePower (which asks `Possessable` and `LikenessAllowed`); main thread.
-
-	bool Possessable() const { return possessable; }
-	bool LikenessAllowed() const { return likenessAllowed; }
-
-	// The player enters the NPC: it convulses and is the player's body, off until the player leaves it.
-	void BeginPossession(const std::string& playerId);
-
-	// The player leaves: the NPC stands disoriented for a while, then goes on wary, with no memory of the time.
-	void EndPossession();
-
-	// Mesmerized: off, staring, for this long (or until it is hurt); it remembers nothing afterwards.
-	void Mesmerize(float seconds);
-
-	bool IsPossessed() const { return possessedBy.empty() == false; }
-	const std::string& PossessedBy() const { return possessedBy; }
-	bool IsOff() const { return IsPossessed() || Time::GameTime < offUntil; }
-
 	// ── Bodies (§13.1) ──────────────────────────────────────────────────────────────────────────────────────────────
 	// What lies there when the NPC is dead or out cold, as whoever finds it can tell. The hooks below are what the player's
-	// verbs (takedowns, feeding, hiding places: later) call; nothing else changes an NPC's body state.
+	// verbs (takedowns, hiding places: later) call; nothing else changes an NPC's body state.
 
 	NpcBodyInfo GetBodyInfo() const;
 	bool IsUnconscious() const { return unconscious; }
@@ -93,7 +64,7 @@ public:
 	// Shaken awake (a guard tending it, a verb): it stands up, alarmed, and remembers where it was and what it had seen.
 	void WakeUp();
 
-	// Dies of a cause that is not a hit (feeding); `culprit` is who did it, when somebody did (a crime if it is a player, 15.4).
+	// Dies of a cause that is not a hit; `culprit` is who did it, when somebody did (a crime if it is a player, 15.4).
 	void Kill(NpcBodyCause cause, const Entity* culprit = nullptr);
 
 	// In a hiding spot: nobody sees the body there.
@@ -163,16 +134,15 @@ public:
 	// How the fight skill is doing (what the Combat situation and the tests look at); null for an NPC that cannot fight.
 	const NpcFightStats* GetFightStats() const;
 
-	// How the pain ladder and the blade are doing (what the tests read), and whether it is helpless now (feedable, 17.8).
+	// How the pain ladder and the blade are doing (what the tests read), and whether it is helpless now (17.8).
 	const NpcPainStats& GetPainStats() const { return painStats; }
 	const NpcMeleeStats& GetMeleeStats() const { return body.Melee().Stats(); }
 	bool IsStaggered() const { return painLevel == NpcPainLevel::Stagger && Time::GameTime < painUntil; }
 	bool IsKnockedDown() const { return stunnedRagdoll; }
 
-	// What the NPC's own thread asks of the main thread: a shot is a sound (sounds are emitted there), and a thrown stick of
-	// dynamite is an entity that is spawned there. The shooter is the sound's causer, so its friends know where the fight is.
+	// What the NPC's own thread asks of the main thread: a shot is a sound (sounds are emitted there). The shooter is the
+	// sound's causer, so its friends know where the fight is.
 	void QueueGunshot() { ++pendingGunshots; }
-	void QueueThrow(const vec3& from, const vec3& velocity, float fuse);
 
 	// The blade is out (a swordsman, or a watchman that has drawn it).
 	bool MeleeDrawn() const { return body.Weapon() == NpcWeaponState::Sword; }
@@ -192,13 +162,8 @@ private:
 	std::string squad;                       // map key: NPCs of one squad know each other
 	std::string factionKey;                  // map key: the faction of this NPC when it is not its profile's
 	std::string reserve;                     // map key: the alarm point whose bell calls this NPC (a reserve, 17.11)
-	std::vector<std::string> acquaintances;  // map key: squads that know this NPC besides its own (16.1)
 	std::vector<std::string> access;         // map key: zones this NPC may enter (16.1)
-	std::vector<std::string> character;      // map key `inCharacter`: replaces the profile's list when the key is there
-	bool hasCharacter = false;
 	float baseNoticeMultiplier = 0.3f;       // how far off it is made out while its weapon is away
-	bool possessable = true;                 // map key
-	bool likenessAllowed = true;             // map key
 	const NpcProfile* profile = nullptr;
 
 	NpcMind mind;
@@ -220,17 +185,9 @@ private:
 	std::mutex hitMutex;
 	std::vector<PendingHit> pendingHits;
 
-	// Pain: the ladder is asked on the main thread when the hit arrives; the reaction runs on the NPC's own thread.
-	struct PendingThrow
-	{
-		vec3 from = vec3();
-		vec3 velocity = vec3();
-		float fuse = 0.0f;
-	};
-
 	std::atomic<int> pendingGunshots{ 0 };
-	std::vector<PendingThrow> pendingThrows;     // guarded by hitMutex
 
+	// Pain: the ladder is asked on the main thread when the hit arrives; the reaction runs on the NPC's own thread.
 	NpcPain pain;
 	NpcPainLevel hitPain = NpcPainLevel::None;   // what the hit being applied right now does (KnocksDown reads it)
 	NpcPainLevel painLevel = NpcPainLevel::None;
@@ -244,21 +201,13 @@ private:
 	bool wokenPending = false;               // woken: the Mind is told on its own thread
 	bool bodyHidden = false;
 
-	// Off for a while without being hurt (4.1 rule 4): possessed (until released), disoriented after that, or mesmerized.
-	enum class OffReason : int { None, Possessed, Disoriented, Mesmerized };
-	OffReason offReason = OffReason::None;
-	std::string possessedBy;                 // the player that is in this body, "" when none is
-	double offUntil = -1.0e9;                // game time the NPC is itself again (a possessed one is off until it is released)
-	double offSince = -1.0e9;
-	bool offOver = false;                    // it just came to: the Mind is told on its own thread
-
 	double deathTime = -1.0;                 // game time it was first seen dead; negative while it lives
 	NpcBodyCause deathCause = NpcBodyCause::Unknown;
 	NpcBodyCause lastDamageCause = NpcBodyCause::Unknown;
 	std::string killerId;                    // the player whose hit (or deed) last hurt it, "" when none did: a death by it is a crime (15.4)
 
 	// The body's chest and head hitboxes, found once; their positions are what the observation target publishes (main thread).
-	std::atomic<bool> panicking{ false };   // the mind is broken: set by the brain, read for the observation target on the main thread
+	std::atomic<bool> panicking{ false };   // the mind is panicking: set by the brain, read for the observation target on the main thread
 	Body* chestHitbox = nullptr;
 	Body* headHitbox = nullptr;
 	const Body* SampleHitbox(Body*& cached, const char* bone) const;
@@ -276,7 +225,6 @@ private:
 	void StartPain(NpcPainLevel level, double now);
 	void AnnounceDeath();                    // the first time it is seen dead: when, and the sound it makes falling
 	void UpdateUnconscious(double now);
-	void UpdateOff(double now);
 	void ChooseSkill(double now);
 	NpcSkill* FindSkill(const std::string& id) const;
 

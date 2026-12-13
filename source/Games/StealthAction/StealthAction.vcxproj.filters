@@ -114,16 +114,10 @@
     <ClCompile Include="Entities\Npc\Brain\Mind\NpcMindSenses.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Entities\Npc\Brain\Mind\NpcMindIdentity.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="Entities\Npc\Brain\Mind\NpcMindTalk.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Entities\Npc\Brain\Mind\NpcMindAwareness.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="Entities\Npc\Brain\Mind\NpcMindFear.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Entities\Npc\Brain\Body\NpcBody.cpp">
@@ -150,16 +144,7 @@
     <ClCompile Include="Entities\Npc\Brain\Skills\SkillReport.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Entities\Npc\Brain\Skills\SkillAfraid.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="Entities\Npc\Brain\Skills\SkillEscort.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="Entities\Npc\Director\SituationCivilians.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="Entities\Npc\SafeRoom.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Entities\Npc\AreaZone.cpp">
@@ -169,9 +154,6 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Debug\AiTests\Scenarios\Factions.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="Debug\AiTests\Scenarios\Powers.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Debug\AiTests\Scenarios\Infighting.cpp">
@@ -195,9 +177,6 @@
     <ClCompile Include="Entities\Npc\Brain\Body\NpcMelee.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Entities\Npc\Brain\Body\NpcDodge.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
     <ClCompile Include="Entities\Npc\Brain\Skills\SkillMelee.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -211,9 +190,6 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Entities\Npc\AlarmPoint.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="Entities\Npc\WatchedObject.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Entities\Npc\Director\NpcDirector.cpp">
@@ -400,9 +376,6 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Entities\Player\Weapons\weapon_sword.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="Entities\Npc\Animators\NpcMeleeAnimator.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Entities\Player\Weapons\weapon_cannon.cpp">
@@ -662,15 +635,6 @@
     <ClInclude Include="Entities\Npc\Brain\Skills\SkillReport.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="Entities\Npc\Brain\Skills\SkillAfraid.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="Entities\Npc\Brain\Skills\SkillEscort.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="Entities\Npc\SafeRoom.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
     <ClInclude Include="Entities\Npc\AreaZone.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -687,9 +651,6 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Entities\Npc\Brain\Body\NpcMelee.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="Entities\Npc\Brain\Body\NpcDodge.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Entities\Npc\Brain\Body\NpcPain.h">
@@ -714,9 +675,6 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Entities\Npc\AlarmPoint.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="Entities\Npc\WatchedObject.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Entities\Npc\Director\NpcDirector.h">
@@ -867,9 +825,6 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="ParticleSystems\particle_system_meleeTrail.hpp">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="Entities\Npc\Animators\NpcMeleeAnimator.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Entities\Explosion.h">

@@ -69,7 +69,7 @@ namespace AiTest
 		// A turn takes time: the mesh yaw may not change faster than this many times the profile's fastest body turn rate.
 		constexpr float TurnRateSlack = 1.5f;
 
-		// A bullet and a throw leave along the head: the gaze is within this many degrees of the aim point when one leaves.
+		// A bullet leaves along the head: the gaze is within this many degrees of the aim point when one leaves.
 		constexpr float ShotGazeLimit = 15.0f;
 
 		// The signed angle in degrees from `from` to `to`, in -180..180.
@@ -179,10 +179,10 @@ namespace AiTest
 	//  - an NPC travelling at a run faces within RunFacingLimit degrees of its velocity (the legs run forward, never backwards or sideways);
 	//  - an NPC walking with the gun down faces the way it goes, and its head looks ahead of it (a glance back is a glance, not a habit);
 	//  - no body turns faster than its profile's turn rate allows (no snap turns);
-	//  - no bullet and no throw leaves while the body faces more than the profile's `fireFacingAngle` away from the aim point, nor while the head
+	//  - no bullet leaves while the body faces more than the profile's `fireFacingAngle` away from the aim point, nor while the head
 	//    looks more than ShotGazeLimit degrees away from it (one shoots where one looks);
 	//  - while the gun is up (Aimed) the head is on the place the fight aims at: no glance, no look elsewhere;
-	//  - an NPC of a kind that panics (civilians, servants, VIPs) never asks for a crouch.
+	//  - an NPC of a kind that panics (civilians, servants) never asks for a crouch.
 	void Ctx::CheckNpcBodies()
 	{
 		for (const Npc* npc : world.Npcs())
@@ -197,7 +197,7 @@ namespace AiTest
 			const glm::vec3 flat(velocity.x, 0.0f, velocity.z);
 			const float speed = glm::length(flat);
 
-			// A body committed to a blow, a dodge or a slide, or lying in a ragdoll, is asked nothing of its facing: every check below leaves it alone.
+			// A body committed to a blow, or lying in a ragdoll, is asked nothing of its facing: every check below leaves it alone.
 			const bool posed = body.Committed() == false && npc->mesh != nullptr && npc->mesh->InRagdoll == false;
 
 			// Degrees between the way the body faces and the way it goes (checks 1 and 5).
@@ -228,7 +228,7 @@ namespace AiTest
 			if (facesAway == false)
 				runningOffSince.erase(npc->Id);
 
-			// 5. Walking faces the way it goes: unless the body is squared up to something (FacingHeld: the gun up, a blade drawn, a civilian
+			// 5. Walking faces the way it goes: unless the body is squared up to something (FacingHeld: the gun up, a blow, a civilian
 			// stepping back from a gunman it watches), it goes where it walks. A run is check 1's.
 			const bool walking = posed && body.Travelling() && speed > 1.2f && speed <= profile.body.runPace + 0.5f && body.FacingHeld() == false;
 
@@ -311,7 +311,7 @@ namespace AiTest
 				}
 			}
 
-			// 2. Shots and throws
+			// 2. Shots
 			if (const NpcFightStats* stats = npc->GetFightStats())
 			{
 				const float limit = profile.fight.fireFacingAngle + 1.0f;
@@ -338,7 +338,7 @@ namespace AiTest
 			}
 
 			// 4. The kinds that panic never crouch (14.1, 25.22): not while fleeing, not at rest, not frozen at a shot
-			if (profile.morale.panics && npc->CrouchRequested())
+			if (profile.panics && npc->CrouchRequested())
 			{
 				++bodyFailures;
 				if (bodyFailures <= BodyReports)

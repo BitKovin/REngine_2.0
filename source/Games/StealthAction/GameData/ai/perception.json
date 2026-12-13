@@ -16,7 +16,6 @@
     "litLevel": 0.5,
     "uniformMultiplier": 1.0,
     "armedMultiplier": 1.0,
-    "panicMultiplier": 1.0,
     "rangeScale": [1.0, 1.0, 1.2, 1.6]
   },
   "meter": {
@@ -45,12 +44,6 @@
     "leadMaxAge": 90.0,
     "targetLostAfter": 0.5
   },
-  "fear": {
-    "heavyDamage": 0.2,
-    "heavyDamageThreshold": 20.0,
-    "safetyDecay": 0.05,
-    "safeAfter": 6.0
-  },
   "bodies": {
     "noticeMultiplier": 1.0,
     "fillMotion": 1.0,
@@ -59,52 +52,15 @@
     "darkSeenDistance": 4.0,
     "wakeTime": 45.0
   },
-  "objects": {
-    "settleTime": 6.0,
-    "changedLifetime": 30.0
-  },
-  "missing": {
-    "earshot": 15.0,
-    "companyTime": 10.0,
-    "silentTime": 5.0,
-    "areaRadius": 12.0,
-    "cooldown": 60.0,
-    "vipSilentTime": 10.0
-  },
-  "identity": {
-    "run": 0.2,
-    "crouch": 0.3,
-    "climb": 0.4,
-    "weapon": 0.5,
-    "unanswered": 0.3,
-    "cap": 0.8,
-    "acquaintance": 2.0,
-    "rumoured": 1.5,
-    "greetRadius": 5.0,
-    "greetTime": 2.5,
-    "greetPause": 30.0,
-    "copyMemory": 120.0
-  },
-  "powers": {
-    "fearIgnorant": 0.2,
-    "fearLore": 0.05,
-    "rumourAfter": 2,
-    "convulse": 0.5,
-    "disoriented": 4.0,
-    "scentLife": 20.0,
-    "scentStep": 0.5
-  },
   "sounds": {
     "gunshot":         { "radius": 40.0, "concern": "alarm",   "suspicion": 1.0 },
     "explosion":       { "radius": 60.0, "concern": "alarm",   "suspicion": 1.0 },
     "scream":          { "radius": 15.0, "concern": "alarm",   "suspicion": 1.0 },
     "melee_clash":     { "radius": 15.0, "concern": "alarm",   "suspicion": 1.0 },
     "breaking_glass":  { "radius": 20.0, "concern": "alarm",   "suspicion": 1.0 },
-    "feeding_combat":  { "radius": 15.0, "concern": "alarm",   "suspicion": 1.0 },
     "suppressed_shot": { "radius": 10.0, "concern": "curious", "suspicion": 1.4 },
     "thrown_object":   { "radius": 10.0, "concern": "curious", "suspicion": 1.5 },
     "body_fall":       { "radius": 6.0,  "concern": "curious", "suspicion": 1.4 },
-    "feeding_stealth": { "radius": 4.0,  "concern": "curious", "suspicion": 1.4 },
     "landing":         { "radius": 6.0,  "concern": "curious", "suspicion": 1.0 },
     "door":            { "radius": 6.0,  "concern": "curious", "suspicion": 1.0 },
     "footstep":        { "radius": 8.0,  "concern": "curious", "suspicion": 0.5 },

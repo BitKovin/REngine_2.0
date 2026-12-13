@@ -15,7 +15,6 @@
   "height": 0.9,
   "radius": 0.35,
   "acuity": 1.5,
-  "smell": 10.0,
   "walkSpeed": 3.0,
   "runSpeed": 7.0,
   "glanceTime": 0.8,
@@ -35,8 +34,6 @@
   },
   "investigate": {
     "speed": 3.0,
-    "threatSpeed": 7.0,
-    "holdDistance": 3.0,
     "postMin": 1.0,
     "postMax": 2.5,
     "arriveRadius": 1.0
@@ -58,7 +55,6 @@
     "attacks": {
       "slash": {
         "clip": "attack",
-        "windupScale": 1.0,
         "commit": 0.1,
         "hit": 0.3,
         "activeHalf": 0.1,
@@ -79,12 +75,5 @@
     "staggerDamage": 60.0,
     "knockdownDamage": 1000.0,
     "poise": 80.0
-  },
-  "morale": {
-    "fearless": true,
-    "shakenAt": 0.6,
-    "breakAt": 0.9,
-    "rallyAt": 0.5,
-    "fleeSpeed": 7.0
   }
 }

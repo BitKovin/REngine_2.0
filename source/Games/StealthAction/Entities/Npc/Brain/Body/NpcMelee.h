@@ -5,7 +5,7 @@
 // through the BodyIntent; this class runs it, and also holds the guard stance that stops frontal blows.
 //
 // The times of a swing come from the attack data, in real seconds, so a swing is the same whether or not the model is on
-// screen; the clip is played at the wind-up speed up to the commit and at full speed after (BodyIntent::animationSpeed).
+// screen.
 
 #include "../NpcData.h"
 
@@ -47,7 +47,6 @@ struct NpcMeleeStats
 	int blockedHits = 0;           // blows the NPC itself stopped with its guard
 	int guardBreaks = 0;
 	int guards = 0;                // times it raised its guard
-	int feints = 0;                // steps in and back while waiting its turn
 	double lastStart = -1.0e9;
 	float yawDriftAfterCommit = 0.0f;   // the most the body turned between the commit and the end of the swing (degrees)
 };
@@ -87,7 +86,6 @@ public:
 	Block TryBlock(float damage);
 
 	const NpcMeleeStats& Stats() const { return stats; }
-	void NoteFeint() { ++stats.feints; }
 
 private:
 

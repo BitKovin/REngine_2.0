@@ -1,6 +1,5 @@
 // What the director keeps of the world (NPC_AI_DESIGN.md §6.4, §17 and §18): the areas and the alarms rung in
-// them, the factions with their reputation and their crimes, and the identity of the people and the powers of the
-// player.
+// them, and the factions and their crimes.
 
 #include "NpcDirector.h"
 
@@ -8,7 +7,6 @@
 #include "../AreaZone.h"
 #include "../Npc.h"
 #include "../NpcPerf.h"
-#include "../../Player/Player.hpp"
 
 #include <AiPerception/AiPerceptionSystem.h>
 #include <Level.hpp>
@@ -59,89 +57,25 @@ namespace
 
 		return truth;
 	}
-
-	const NpcFloorRule& RuleFor(const NpcFloorsTuning& tuning, NpcAreaEvent type)
-	{
-		switch (type)
-		{
-		case NpcAreaEvent::BodyFound: return tuning.bodyFound;
-		case NpcAreaEvent::Fight: return tuning.fight;
-		case NpcAreaEvent::Power: return tuning.power;
-		case NpcAreaEvent::Alarm: return tuning.alarm;
-		default: return tuning.noise;
-		}
-	}
 }
 
 // ── Areas and alarms ────────────────────────────────────────────────────────────────────────────────────────────
 
-// What happens in a named zone keeps the whole zone on alert; elsewhere, the circle round it.
-void NpcDirector::RaiseAreaEvent(NpcAreaEvent type, const glm::vec3& position, double now)
+bool NpcDirector::InAlarmArea(const glm::vec3& position, double now) const
 {
-	const AreaZone* zone = AreaZone::At(position);
-
-	RaiseFloor(type, position, NpcSituationTuning::Get().floors.radius, zone != nullptr ? zone->Name : std::string(), now);
-}
-
-void NpcDirector::RaiseFloor(NpcAreaEvent type, const glm::vec3& position, float radius, const std::string& zone, double now)
-{
-	const NpcFloorRule& rule = RuleFor(NpcSituationTuning::Get().floors, type);
-
-	const NpcAlert level = NpcAlertByName(rule.level);
-	if (level == NpcAlert::Calm) return;
-
-	// The same kind of event close by keeps the area it already has; it only holds the floor for longer.
-	for (AreaFloor& floor : floors)
+	for (const AreaAlarm& alarm : alarms)
 	{
-		if (floor.type != type || floor.zone != zone) continue;
-		if (zone.empty() && Flat(floor.center, position) > floor.radius * 0.5f) continue;
-
-		if (rule.duration < 0.0f)
-			floor.until = -1.0;
-		else if (floor.until >= 0.0)
-			floor.until = std::max(floor.until, now + rule.duration);
-
-		return;
+		if (now < alarm.until && glm::distance(alarm.centre, position) <= alarm.radius)
+			return true;
 	}
-
-	AreaFloor floor;
-	floor.type = type;
-	floor.zone = zone;
-	floor.center = position;
-	floor.radius = radius;
-	floor.level = level;
-	floor.then = NpcAlertByName(rule.then);
-	floor.until = rule.duration < 0.0f ? -1.0 : now + rule.duration;
-	floors.push_back(floor);
-}
-
-NpcAlert NpcDirector::FloorAt(const glm::vec3& position, double now) const
-{
-	NpcAlert result = NpcAlert::Calm;
-
-	for (const AreaFloor& floor : floors)
-	{
-		if (floor.zone.empty())
-		{
-			if (glm::distance(floor.center, position) > floor.radius) continue;
-		}
-		else
-		{
-			const AreaZone* zone = AreaZone::Find(floor.zone);
-			if (zone == nullptr || zone->Contains(position) == false) continue;
-		}
-
-		result = std::max(result, floor.until < 0.0 || now < floor.until ? floor.level : floor.then);
-	}
-
-	return result;
+	return false;
 }
 
 bool NpcDirector::AlarmActive(const AlarmPoint& point, double now) const
 {
-	for (const AreaFloor& floor : floors)
+	for (const AreaAlarm& alarm : alarms)
 	{
-		if (floor.type == NpcAreaEvent::Alarm && floor.zone.empty() && glm::distance(floor.center, point.Position) < 1.0f && (floor.until < 0.0 || now < floor.until))
+		if (now < alarm.until && glm::distance(alarm.centre, point.Position) < 1.0f)
 			return true;
 	}
 	return false;
@@ -152,7 +86,7 @@ bool NpcDirector::ReservesCalled(const AlarmPoint& point) const
 	return std::find(bellsCalled.begin(), bellsCalled.end(), point.Name) != bellsCalled.end();
 }
 
-// ── Factions, reputation and crimes ─────────────────────────────────────────────────────────────────────────────
+// ── Factions and crimes ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 NpcRelation NpcDirector::RelationOf(const std::string& from, const std::string& to)
 {
@@ -171,40 +105,6 @@ void NpcDirector::SetRelation(const std::string& from, const std::string& to, Np
 	relations[from + ">" + to] = relation == NpcRelation::Friend ? "friend" : (relation == NpcRelation::Hostile ? "hostile" : "neutral");
 }
 
-float NpcDirector::Reputation(const std::string& player, const std::string& faction) const
-{
-	const auto person = standing.find(player);
-	if (person == standing.end()) return 0.0f;
-
-	const auto found = person->second.find(faction);
-	return found == person->second.end() ? 0.0f : found->second;
-}
-
-void NpcDirector::ChangeReputation(const std::string& player, const std::string& faction, float delta)
-{
-	const float limit = NpcFactionTable::Get().standing.limit;
-	float& value = standing[player][faction];
-	value = std::clamp(value + delta, -limit, limit);
-}
-
-// A faction learned of a crime (it saw it, or was told): the culprit's standing with it changes, once in the crime's cooldown.
-void NpcDirector::ApplyCrime(const std::string& faction, const std::string& culprit, const std::string& crime, double now)
-{
-	const NpcCrimeTuning* tuning = NpcFactionTable::CrimeOf(crime);
-	if (tuning == nullptr) return;
-
-	const std::string key = faction + "|" + culprit + "|" + crime;
-	const auto last = crimesApplied.find(key);
-	if (last != crimesApplied.end() && now - last->second < tuning->cooldown) return;
-
-	crimesApplied[key] = now;
-	ChangeReputation(culprit, faction, tuning->reputation);
-
-	// A power that reaches a faction is a rumour of something unnatural (16.6).
-	if (crime == "powerUse")
-		++unnatural[faction];
-}
-
 void NpcDirector::CommitCrime(const std::string& crime, const std::string& culprit, const std::string& victim, const glm::vec3& where)
 {
 	const AreaZone* zone = AreaZone::At(where);
@@ -213,7 +113,6 @@ void NpcDirector::CommitCrime(const std::string& crime, const std::string& culpr
 	NpcWitnessed seen;
 	seen.crime = crime;
 	seen.culprit = culprit;
-	seen.identity = ApparentOf(culprit);
 	seen.where = where;
 	Witness(seen, victim);
 }
@@ -234,122 +133,6 @@ void NpcDirector::Witness(const NpcWitnessed& seen, const std::string& except)
 	}
 }
 
-// ── Identity and the player's powers ────────────────────────────────────────────────────────────────────────────
-
-const std::string& NpcDirector::ApparentOf(const std::string& id) const
-{
-	const auto face = likeness.find(id);
-	return face == likeness.end() ? id : face->second;
-}
-
-// The player's body leaves its path on the ground: a point every `scentStep` seconds, kept for `scentLife`.
-void NpcDirector::LayScent(double now)
-{
-	const NpcPowerTuning& powers = NpcPerceptionTuning::Get().powers;
-
-	const Player* player = Player::Instance;
-	if (player == nullptr) return;
-
-	std::deque<ScentPoint>& trail = scent[player->Id];
-
-	if (trail.empty() || now - trail.back().time >= powers.scentStep)
-		trail.push_back({ player->Position, now });
-
-	while (trail.empty() == false && now - trail.front().time > powers.scentLife)
-		trail.pop_front();
-}
-
-bool NpcDirector::ScentNear(const std::string& subject, const glm::vec3& from, float radius, double now, glm::vec3& where, double& laid) const
-{
-	const auto found = scent.find(subject);
-	if (found == scent.end()) return false;
-
-	const float life = NpcPerceptionTuning::Get().powers.scentLife;
-	bool any = false;
-
-	for (const ScentPoint& point : found->second)
-	{
-		if (now - point.time > life || Flat(point.position, from) > radius) continue;
-
-		if (any == false || point.time > laid)
-		{
-			where = point.position;
-			laid = point.time;
-			any = true;
-		}
-	}
-	return any;
-}
-
-NpcLore NpcDirector::LoreOf(const std::string& faction)
-{
-	if (NpcFactionTable::TraitsOf(faction).knowsVampires) return NpcLore::Knows;
-
-	if (instance != nullptr)
-	{
-		const auto reached = instance->unnatural.find(faction);
-		if (reached != instance->unnatural.end() && reached->second >= NpcPerceptionTuning::Get().powers.rumourAfter)
-			return NpcLore::Rumoured;
-	}
-
-	return NpcLore::Ignorant;
-}
-
-bool NpcDirector::UsePower(NpcPower power, const std::string& user, const glm::vec3& where, const std::string& victim)
-{
-	Npc* other = nullptr;
-	for (Npc* npc : npcs)
-	{
-		if (npc->Id == victim)
-			other = npc;
-	}
-
-	// What stops it (16.6): the ward of a hunter that stands near, holy water on the one it is for, or a map that does not allow it.
-	bool works = true;
-
-	if (power == NpcPower::Possession || power == NpcPower::Feeding || power == NpcPower::Mesmerize)
-	{
-		for (const Npc* npc : npcs)
-		{
-			if (npc->CanAct() && npc->GetProfile().ward > 0.0f && glm::distance(npc->Position, where) <= npc->GetProfile().ward)
-				works = false;
-		}
-	}
-
-	if ((power == NpcPower::Possession || power == NpcPower::Feeding) && other != nullptr && other->GetProfile().holyWater)
-		works = false;
-	if (power == NpcPower::Possession && (other == nullptr || other->Possessable() == false))
-		works = false;
-	if (power == NpcPower::Likeness && (other == nullptr || other->LikenessAllowed() == false))
-		works = false;
-
-	// It was seen, whether it worked or not.
-	NpcWitnessed seen;
-	seen.crime = "powerUse";
-	seen.culprit = user;
-	seen.identity = ApparentOf(user);
-	seen.where = where;
-	seen.power = power;
-	seen.victim = victim;
-
-	const AreaZone* zone = AreaZone::At(where);
-	if (zone == nullptr || zone->Allows("powerUse") == false)
-		Witness(seen, victim);
-
-	if (works == false) return false;
-
-	switch (power)
-	{
-	case NpcPower::Possession: other->BeginPossession(user); break;
-	case NpcPower::Release: if (other != nullptr) other->EndPossession(); break;
-	case NpcPower::Likeness: likeness[user] = victim; break;
-	case NpcPower::Mesmerize: if (other != nullptr) other->Mesmerize(NpcPerceptionTuning::Get().powers.mesmerize); break;
-	default: break;
-	}
-
-	return true;
-}
-
 // The runner rings the bell it stands at: the area is on alert, and everybody in it is told where the intruder is, roughly.
 void NpcDirector::RingAlarm(Npc& runner, const NpcRequest& request, double now)
 {
@@ -367,7 +150,7 @@ void NpcDirector::RingAlarm(Npc& runner, const NpcRequest& request, double now)
 	if (Flat(runner.Position, point->StandingPlace()) > tuning.arriveRadius + 1.5f) return;
 
 	const float area = point->Radius();
-	RaiseFloor(NpcAreaEvent::Alarm, point->Position, area, std::string(), now);
+	alarms.push_back(AreaAlarm{ point->Position, area, now + AlarmTime });
 
 	NpcRecord rough = request.record;
 	rough.position = RoughPosition(request.record.position, request.record.subject, ++alarmsRung, tuning);

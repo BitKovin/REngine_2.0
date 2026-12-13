@@ -72,14 +72,6 @@ void RoutineSkill::Update(NpcContext& context)
 
 	if (task.HasToMoveToTarget)
 	{
-		// It keeps away from where the trouble was for a while (14.2): it waits where it is until the way is open again.
-		if (context.mind.Avoids(task.TargetLocation, context.now))
-		{
-			intent.hasGaze = true;
-			intent.gazePoint = context.mind.AvoidPlace();
-			return;
-		}
-
 		intent.move = true;
 		intent.destination = task.TargetLocation;
 		intent.acceptRadius = task.AcceptanceRadius;

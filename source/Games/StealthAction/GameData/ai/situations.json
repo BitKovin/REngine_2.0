@@ -74,11 +74,9 @@
     "pairRadius": 6.0,
     "meleeAttackers": 1,
     "attackGap": 1.2,
-    "officerDownTime": 10.0,
     "unreachableHeight": 2.5,
     "unreachableAfter": 2.0,
     "reachInterval": 1.0,
-    "throwMaxTime": 15.0,
     "knowWindow": 1.5,
     "unconfirmedTime": 5.0,
     "regainers": 1,
@@ -110,14 +108,6 @@
     "radiusFresh": 12.0,
     "radiusOld": 5.0
   },
-  "floors": {
-    "radius": 30.0,
-    "noise":     { "level": "calm",    "duration": -1.0,  "then": "calm" },
-    "bodyFound": { "level": "wary",    "duration": -1.0,  "then": "wary" },
-    "fight":     { "level": "wary",    "duration": -1.0,  "then": "wary" },
-    "power":     { "level": "wary",    "duration": -1.0,  "then": "wary" },
-    "alarm":     { "level": "alarmed", "duration": 180.0, "then": "wary" }
-  },
   "alarm": {
     "ringTime": 2.0,
     "arriveRadius": 1.2,
@@ -125,24 +115,6 @@
     "roughRadius": 10.0,
     "roughMinFraction": 0.5,
     "roughCertainty": 0.4
-  },
-  "escort": {
-    "slotMin": 1.5,
-    "slotMax": 3.0,
-    "slotSpread": 70.0,
-    "slotKeep": 1.5,
-    "closeUp": 5.0,
-    "sweepYaw": 35.0,
-    "sweepPeriod": 4.0,
-    "checkPeriod": 3.0,
-    "checkTime": 0.7,
-    "vipMemory": 120.0,
-    "threatAge": 10.0,
-    "threatDistance": 30.0,
-    "avoidRadius": 4.0,
-    "clearAfter": 30.0,
-    "arriveRadius": 1.5,
-    "rearDistance": 2.5
   },
   "panic": {
     "rebuildDistance": 4.0,

@@ -19,8 +19,7 @@ enum class NpcBodyCause : int
 	Blade,
 	Gun,
 	Explosion,
-	Fire,
-	Drained
+	Fire
 };
 
 inline const char* NpcBodyStateName(NpcBodyState state)
@@ -41,7 +40,6 @@ inline const char* NpcBodyCauseName(NpcBodyCause cause)
 	case NpcBodyCause::Gun: return "gun";
 	case NpcBodyCause::Explosion: return "explosion";
 	case NpcBodyCause::Fire: return "fire";
-	case NpcBodyCause::Drained: return "drained";
 	default: return "unknown";
 	}
 }
@@ -52,9 +50,6 @@ struct NpcBodyInfo
 	NpcBodyCause cause = NpcBodyCause::Unknown;
 	double since = 0.0;            // game time it went down
 	bool hidden = false;           // in a hiding spot: not a perception subject
-	bool officer = false;          // it was somebody's officer: finding it dead breaks nerve (6.5)
-
-	bool Drained() const { return state == NpcBodyState::Dead && cause == NpcBodyCause::Drained; }
 
 	// The text a Body record keeps in its `detail`: "dead:blade", "unconscious:unknown".
 	std::string Detail() const { return std::string(NpcBodyStateName(state)) + ":" + NpcBodyCauseName(cause); }
@@ -63,10 +58,5 @@ struct NpcBodyInfo
 	{
 		if (detail.rfind("unconscious", 0) == 0) return NpcBodyState::Unconscious;
 		return NpcBodyState::Dead;
-	}
-
-	static bool DrainedDetail(const std::string& detail)
-	{
-		return detail.size() >= 7 && detail.compare(detail.size() - 7, 7, "drained") == 0;
 	}
 };

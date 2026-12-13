@@ -24,12 +24,6 @@ namespace
 		return range[0] + (range[1] - range[0]) * RandomHelper::RandomFloat();
 	}
 
-	bool IsBlocking(const Player& player)
-	{
-		return (player.currentWeapon != nullptr && player.currentWeapon->Blocking)
-			|| (player.currentOffhandWeapon != nullptr && player.currentOffhandWeapon->Blocking);
-	}
-
 	// Closing in: the target is walked to within this share of the attack range, and run to within this many metres of it.
 	constexpr float CloseInShare = 0.6f;
 	constexpr float RunCloseInOver = 6.0f;
@@ -50,7 +44,7 @@ float MeleeSkill::Want(const NpcContext& context) const
 
 	if (NpcDirector::FindOrder(context.npc.Id, SituationKind::Combat, order, subject))
 	{
-		if (order.role == NpcRole::AlarmRunner || order.role == NpcRole::Thrower) return 0.0f;
+		if (order.role == NpcRole::AlarmRunner) return 0.0f;
 		want = order.role == NpcRole::Released ? 45.0f : 70.0f;
 	}
 	else if (context.mind.SeesHostile())
@@ -84,7 +78,6 @@ void MeleeSkill::Stop(NpcContext& context)
 {
 	drawn = false;
 	guardUntil = -1.0;
-	feintUntil = -1.0;
 	mode = "idle";
 }
 
@@ -108,7 +101,8 @@ void MeleeSkill::Update(NpcContext& context)
 		return;
 	}
 
-	NoteBlocking(frame);
+	// The target itself, when it is the player: a swing never starts outside his view.
+	frame.player = dynamic_cast<const Player*>(Level::Current->FindEntityWithId(frame.subject));
 
 	// Only the one the situation gave the token swings; the rest of the ring waits its turn.
 	const bool token = frame.ordered == false || frame.order.role == NpcRole::MeleeAttacker;
@@ -170,18 +164,6 @@ void MeleeSkill::WalkToTheLastPlace(MeleeFrame& frame)
 	mode = "to the last place";
 }
 
-// Whether the target is hiding behind a shield, and since when it has been. The player itself is kept for the swing's view rule.
-void MeleeSkill::NoteBlocking(MeleeFrame& frame)
-{
-	frame.player = dynamic_cast<const Player*>(Level::Current->FindEntityWithId(frame.subject));
-	frame.blocking = frame.player != nullptr && IsBlocking(*frame.player);
-
-	if (frame.blocking == false)
-		blockingSince = -1.0;
-	else if (blockingSince < 0.0)
-		blockingSince = frame.now;
-}
-
 // The one with the token: it closes in when it is too far, and swings when the target is in view, within reach and in the arc.
 void MeleeSkill::FightWithTheBlade(MeleeFrame& frame)
 {
@@ -215,24 +197,15 @@ void MeleeSkill::FightWithTheBlade(MeleeFrame& frame)
 	// at all and the blade is within reach. Otherwise the view rule stays.
 	const bool outOfView = frame.order.attackUnseen || (frame.ordered == false && inReach);
 
-	if (go && (inView || outOfView) && inReach && angle <= melee.startAngle)
+	if (go && (inView || outOfView) && inReach && angle <= melee.startAngle && frame.context.body.Melee().Ready("slash", frame.now))
 	{
-		const bool turtled = blockingSince >= 0.0 && frame.now - blockingSince >= melee.turtleTime;
-
-		std::string attack = "slash";
-		if (turtled && frame.context.body.Melee().Ready("kick", frame.now)) attack = "kick";
-		else if (frame.blocking && frame.context.body.Melee().Ready("heavy", frame.now)) attack = "heavy";
-
-		if (frame.context.body.Melee().Ready(attack, frame.now))
-		{
-			intent.attack = attack;
-			intent.attackTarget = frame.subject;
-			mode = "attack";
-		}
+		intent.attack = "slash";
+		intent.attackTarget = frame.subject;
+		mode = "attack";
 	}
 }
 
-// Waiting its turn: on its place of the ring, guarded now and then, a feint when trained.
+// Waiting its turn: on its place of the ring, guarded now and then.
 void MeleeSkill::WaitForItsTurn(MeleeFrame& frame)
 {
 	BodyIntent& intent = frame.intent;
@@ -252,16 +225,6 @@ void MeleeSkill::WaitForItsTurn(MeleeFrame& frame)
 		place = frame.believed + away * (melee.ringMin + melee.ringMax) * 0.5f;
 	}
 
-	if (traits.training >= melee.feintMinTraining && now >= nextFeintAt && feintUntil < now)
-	{
-		feintUntil = now + melee.feintTime;
-		nextFeintAt = now + Random(melee.feintInterval) / std::max(0.1f, traits.training * 2.0f);
-		frame.context.body.Melee().NoteFeint();
-	}
-
-	if (now < feintUntil)
-		place += MathHelper::Normalized(MathHelper::XZ(frame.believed - place)) * melee.feintStep;
-
 	if (now >= nextGuardAt && guardUntil < now && frame.distance < melee.ringMax + GuardReach)
 	{
 		guardUntil = now + Random(melee.guardTime) * (0.5f + traits.training);
@@ -277,7 +240,7 @@ void MeleeSkill::WaitForItsTurn(MeleeFrame& frame)
 		intent.acceptRadius = 0.4f;
 		intent.gait = NpcGait::Walk;
 		intent.speed = melee.ringSpeed;
-		mode = now < feintUntil ? "feint" : "circle";
+		mode = "circle";
 	}
 	else
 	{

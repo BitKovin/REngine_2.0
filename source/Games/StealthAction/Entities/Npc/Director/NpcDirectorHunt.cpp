@@ -115,7 +115,7 @@ void NpcDirector::CombatSubjectsOf(const std::string& npcId, std::vector<std::st
 }
 
 // The players that are being fought anywhere in the level: the subjects of every status that is still in the Combat phase, whoever
-// is a member of it. A civilian that is scared of one of them is pinned on him too (NpcMind::PinCombatOfPanickers).
+// is a member of it. A civilian that is panicking over one of them is pinned on him too (NpcMind::PinCombatOfPanicking).
 void NpcDirector::SubjectsInCombat(std::vector<std::string>& out) const
 {
 	out.clear();

@@ -22,8 +22,6 @@ enum class NpcSoundType : int
 	Explosion,
 	BodyFall,
 	Scream,
-	FeedingStealth,
-	FeedingCombat,
 	BreakingGlass
 };
 
@@ -44,8 +42,6 @@ namespace NpcSounds
 		case NpcSoundType::Explosion: return "explosion";
 		case NpcSoundType::BodyFall: return "body_fall";
 		case NpcSoundType::Scream: return "scream";
-		case NpcSoundType::FeedingStealth: return "feeding_stealth";
-		case NpcSoundType::FeedingCombat: return "feeding_combat";
 		case NpcSoundType::BreakingGlass: return "breaking_glass";
 		default: return "unknown";
 		}

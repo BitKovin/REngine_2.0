@@ -2,7 +2,7 @@
   "map": "test3.bsp",
   "count": 500,
   "civilianShare": 0.6,
-  "guardMix": { "guard": 11, "swordsman": 4, "watchman": 2, "officer": 1, "thrower": 2 },
+  "guardMix": { "guard": 13, "swordsman": 4, "watchman": 2, "officer": 1 },
   "spacing": 1.6,
   "maxRadius": 250.0,
   "routeSteps": 10,

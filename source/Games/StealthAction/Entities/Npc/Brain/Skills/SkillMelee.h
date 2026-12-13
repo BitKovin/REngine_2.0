@@ -7,10 +7,9 @@
 class Player;
 
 // Fights a hostile with the blade (NPC_AI_DESIGN.md §17.8). The Combat situation gives one NPC (two on hard) the MeleeAttack
-// token and tells it when it may swing; that one closes in, faces the target and starts a slash (a heavy blow against a
-// blocking target, a kick against one that has turtled for long). Everybody else circles on the ring round the target the
-// situation gave them, now and then standing guarded (a visible stance that stops frontal blows) or, when trained, stepping in
-// and back as a feint. A swing never starts outside the view of the player. The swing itself is the body's (NpcMelee).
+// token and tells it when it may swing; that one closes in, faces the target and starts a slash. Everybody else circles on
+// the ring round the target the situation gave them, now and then standing guarded (a visible stance that stops frontal
+// blows). A swing never starts outside the view of the player. The swing itself is the body's (NpcMelee).
 //
 // A swordsman always fights this way; a gunman with a sword (the watchman) draws it when the hostile is close and puts it
 // away again when it is not.
@@ -35,9 +34,6 @@ private:
 
 	double nextGuardAt = 0.0;
 	double guardUntil = -1.0;
-	double nextFeintAt = 0.0;
-	double feintUntil = -1.0;
-	double blockingSince = -1.0;       // the target has been blocking since
 
 	// What one frame of the melee works from: gathered once at the top of Update and read by the steps below. It is not a member, so
 	// nothing of it outlives the frame it was built for.
@@ -66,14 +62,12 @@ private:
 		float distance = 0.0f;         // how far that is
 
 		const Player* player = nullptr; // the subject itself, when it is a player
-		bool blocking = false;          // and it is hiding behind a shield
 	};
 
 	// The steps of Update, in order.
 	bool BeginFrame(MeleeFrame& frame);
 	void PoseForTheTarget(MeleeFrame& frame);
 	void WalkToTheLastPlace(MeleeFrame& frame);
-	void NoteBlocking(MeleeFrame& frame);
 	void FightWithTheBlade(MeleeFrame& frame);
 	void WaitForItsTurn(MeleeFrame& frame);
 };

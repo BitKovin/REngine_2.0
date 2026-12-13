@@ -87,8 +87,6 @@ void TendBodySkill::Update(NpcContext& context)
 
 	if (unconscious)
 		context.mind.RequestWake(subject);
-	else
-		context.mind.RequestAreaEvent(NpcAreaEvent::BodyFound, place, context.now);
 
 	context.mind.Request(NpcRequestType::Progress, SituationKind::Search, subject, NpcProgress::Checked);
 }

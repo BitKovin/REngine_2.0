@@ -7,7 +7,6 @@
 #include "../AreaZone.h"
 #include "../Npc.h"
 #include "../NpcPerf.h"
-#include "../../Player/Player.hpp"
 
 #include <AiPerception/AiPerceptionSystem.h>
 #include <Level.hpp>
@@ -33,7 +32,6 @@ namespace
 		{
 		case SituationKind::Investigate: return std::make_unique<InvestigateSituation>(subject, id);
 		case SituationKind::Combat: return std::make_unique<CombatSituation>(subject, id);
-		case SituationKind::Escort: return std::make_unique<EscortSituation>(subject, id);
 		case SituationKind::Panic: return std::make_unique<PanicSituation>(subject, id);
 		default: return std::make_unique<SearchSituation>(subject, id);
 		}
@@ -210,16 +208,15 @@ void NpcDirector::Step(double now, float dt)
 {
 	NpcPerf::Scope cost(NpcPerf::Layer::Director);
 
-	LayScent(now);
 	CollectFromNpcs(now);
 	DeliverMessages(now);
 	StepSituations(now, dt);
 	StepStatuses(now);
 	ArbitrateBarks(now);
 
-	// A floor that has run out and leaves nothing behind is gone.
-	floors.erase(std::remove_if(floors.begin(), floors.end(),
-		[&](const AreaFloor& floor) { return floor.until >= 0.0 && now >= floor.until && floor.then == NpcAlert::Calm; }), floors.end());
+	// An alarm that has run out is gone.
+	alarms.erase(std::remove_if(alarms.begin(), alarms.end(),
+		[&](const AreaAlarm& alarm) { return now >= alarm.until; }), alarms.end());
 }
 
 NpcSituation& NpcDirector::OpenSituation(SituationKind kind, const std::string& subject, int statusId)
@@ -254,7 +251,6 @@ void NpcDirector::CollectFromNpcs(double now)
 			PendingBark pending;
 			pending.npc = npc;
 			pending.bark = bark.bark;
-			pending.priority = NpcBarkTuning::Get().PriorityOf(bark.bark);
 			barkQueue.push_back(std::move(pending));
 		}
 
@@ -328,16 +324,8 @@ void NpcDirector::HandleRequest(Npc& npc, const NpcRequest& request, double now)
 			situation->OnProgress(*this, npc.Id, request.progress, now);
 		break;
 
-	case NpcRequestType::AreaEvent:
-		RaiseAreaEvent(request.areaEvent, request.position, now);
-		break;
-
 	case NpcRequestType::RaiseAlarm:
 		RingAlarm(npc, request, now);
-		break;
-
-	case NpcRequestType::Crime:
-		ApplyCrime(npc.GetFractionTag(), request.subject, request.record.detail, now);
 		break;
 
 	case NpcRequestType::WakeBody:
@@ -458,19 +446,16 @@ int NpcDirector::SituationIdOf(const std::string& npcId) const
 	return 0;
 }
 
-// Who says what (18.2): the most important of the barks asked for goes first; a bark is dropped when its speaker or its
-// situation spoke a moment ago, when another voice that began lately is within earshot, or when enough barks have started
-// in the last second already. The use counts of a bark in this level choose the tier of its line.
+// Who says what (18.2): a bark is dropped when its speaker said the same line a moment ago, or when another voice close by began
+// lately. A new line of the same speaker cuts its last one short.
+// The use counts of a bark in this level choose the tier of its line.
 void NpcDirector::ArbitrateBarks(double now)
 {
 	if (barkQueue.empty()) return;
 
 	const NpcBarkTuning& tuning = NpcBarkTuning::Get();
 
-	std::stable_sort(barkQueue.begin(), barkQueue.end(), [](const PendingBark& a, const PendingBark& b) { return a.priority > b.priority; });
-
-	const double keep = std::max({ static_cast<double>(tuning.situationSpacing), static_cast<double>(tuning.npcSpacing),
-		static_cast<double>(tuning.overlapTime), static_cast<double>(tuning.globalWindow) });
+	const double keep = std::max({ static_cast<double>(tuning.npcSpacing), static_cast<double>(tuning.overlapTime) });
 	voices.erase(std::remove_if(voices.begin(), voices.end(), [&](const Voice& voice) { return now - voice.time > keep; }), voices.end());
 
 	for (const PendingBark& request : barkQueue)
@@ -478,23 +463,16 @@ void NpcDirector::ArbitrateBarks(double now)
 		Npc* npc = request.npc;
 		if (npc->CanAct() == false) continue;
 
-		const int situation = SituationIdOf(npc->Id);
-
 		bool allowed = true;
-		int started = 0;
 
 		for (const Voice& voice : voices)
 		{
 			const double age = now - voice.time;
 
-			const bool outranks = request.priority > voice.priority;
-			if (voice.npcId == npc->Id && age < tuning.npcSpacing && outranks == false) allowed = false;
-			if (situation != 0 && voice.situation == situation && age < tuning.situationSpacing && outranks == false) allowed = false;
-			if (voice.npcId != npc->Id && age < tuning.overlapTime && glm::distance(voice.position, npc->Position) <= tuning.overlapRadius && outranks == false) allowed = false;
-			if (age < tuning.globalWindow) ++started;
+			if (voice.npcId == npc->Id && voice.bark == request.bark && age < tuning.npcSpacing) allowed = false;
+			if (voice.npcId != npc->Id && age < tuning.overlapTime && glm::distance(voice.position, npc->Position) <= tuning.overlapRadius) allowed = false;
 		}
 
-		if (started >= tuning.globalCap) allowed = false;
 		if (allowed == false) continue;
 
 		BarkEntry entry;
@@ -508,10 +486,9 @@ void NpcDirector::ArbitrateBarks(double now)
 
 		Voice voice;
 		voice.npcId = npc->Id;
+		voice.bark = request.bark;
 		voice.position = npc->Position;
 		voice.time = now;
-		voice.situation = situation;
-		voice.priority = request.priority;
 		voices.push_back(std::move(voice));
 
 		barkLog.push_back(std::move(entry));
@@ -565,32 +542,20 @@ void NpcDirector::Serialize(json& target)
 	}
 	data["pending"] = std::move(messageList);
 
-	json floorList = json::array();
-	for (const AreaFloor& floor : floors)
+	json alarmList = json::array();
+	for (const AreaAlarm& alarm : alarms)
 	{
 		json item;
-		item["type"] = floor.type;
-		item["zone"] = floor.zone;
-		item["center"] = floor.center;
-		item["radius"] = floor.radius;
-		item["level"] = floor.level;
-		item["then"] = floor.then;
-		item["remaining"] = floor.until < 0.0 ? -1.0 : floor.until - now;
-		floorList.push_back(std::move(item));
+		item["centre"] = alarm.centre;
+		item["radius"] = alarm.radius;
+		item["remaining"] = alarm.until - now;
+		alarmList.push_back(std::move(item));
 	}
-	data["floors"] = std::move(floorList);
+	data["alarms"] = std::move(alarmList);
 	data["alarmsRung"] = alarmsRung;
 	data["barkUses"] = barkUses;
 	data["relations"] = relations;
-	data["standing"] = standing;
-	data["likeness"] = likeness;
-	data["unnatural"] = unnatural;
 	data["bellsCalled"] = bellsCalled;
-
-	json applied = json::object();
-	for (const auto& entry : crimesApplied)
-		applied[entry.first] = now - entry.second;
-	data["crimesApplied"] = std::move(applied);
 
 	target["npcDirector"] = std::move(data);
 }
@@ -602,16 +567,12 @@ void NpcDirector::Deserialize(json& source)
 	situations.clear();
 	statuses.clear();
 	pending.clear();
-	floors.clear();
+	alarms.clear();
 	barkQueue.clear();
 	voices.clear();
 	barkLog.clear();
 	barkUses.clear();
 	relations.clear();
-	standing.clear();
-	likeness.clear();
-	unnatural.clear();
-	crimesApplied.clear();
 	bellsCalled.clear();
 
 	if (source.contains("npcDirector") == false) return;
@@ -624,27 +585,15 @@ void NpcDirector::Deserialize(json& source)
 	alarmsRung = data.value("alarmsRung", 0);
 	barkUses = data.value("barkUses", std::map<std::string, int>());
 	relations = data.value("relations", std::map<std::string, std::string>());
-	standing = data.value("standing", std::map<std::string, std::map<std::string, float>>());
-	likeness = data.value("likeness", std::map<std::string, std::string>());
-	unnatural = data.value("unnatural", std::map<std::string, int>());
 	bellsCalled = data.value("bellsCalled", std::vector<std::string>());
 
-	for (const auto& entry : data.value("crimesApplied", json::object()).items())
-		crimesApplied[entry.key()] = now - entry.value().get<double>();
-
-	for (const json& item : data.value("floors", json::array()))
+	for (const json& item : data.value("alarms", json::array()))
 	{
-		AreaFloor floor;
-		floor.type = item.value("type", NpcAreaEvent::BodyFound);
-		floor.zone = item.value("zone", std::string());
-		floor.center = item.value("center", glm::vec3(0.0f));
-		floor.radius = item.value("radius", 30.0f);
-		floor.level = item.value("level", NpcAlert::Wary);
-		floor.then = item.value("then", NpcAlert::Wary);
-
-		const double remaining = item.value("remaining", -1.0);
-		floor.until = remaining < 0.0 ? -1.0 : now + remaining;
-		floors.push_back(floor);
+		AreaAlarm alarm;
+		alarm.centre = item.value("centre", glm::vec3(0.0f));
+		alarm.radius = item.value("radius", 30.0f);
+		alarm.until = now + item.value("remaining", 0.0);
+		alarms.push_back(alarm);
 	}
 
 	for (const json& item : data.value("situations", json::array()))
@@ -687,7 +636,7 @@ void NpcDirector::Deserialize(json& source)
 
 void NpcDirector::UpdateDebugUI()
 {
-	if (situations.empty() && statuses.empty() && pending.empty() && floors.empty() && barkLog.empty()) return;
+	if (situations.empty() && statuses.empty() && pending.empty() && alarms.empty() && barkLog.empty()) return;
 
 	const double now = Time::GameTime;
 
@@ -695,11 +644,10 @@ void NpcDirector::UpdateDebugUI()
 
 	ImGui::Text("%d NPCs, %d messages on the way", static_cast<int>(npcs.size()), static_cast<int>(pending.size()));
 
-	for (const AreaFloor& floor : floors)
+	for (const AreaAlarm& alarm : alarms)
 	{
-		ImGui::Text("floor %s round %.0f %.0f %.0f (%.0f m): %s%s", floor.type == NpcAreaEvent::Alarm ? "alarm" : (floor.type == NpcAreaEvent::BodyFound ? "body" : "event"),
-			floor.center.x, floor.center.y, floor.center.z, floor.radius, NpcAlertName(floor.level),
-			floor.until < 0.0 ? ", for good" : (std::string(", ") + std::to_string(static_cast<int>(std::max(0.0, floor.until - now))) + " s").c_str());
+		ImGui::Text("alarm round %.0f %.0f %.0f (%.0f m): %.0f s left", alarm.centre.x, alarm.centre.y, alarm.centre.z, alarm.radius,
+			std::max(0.0, alarm.until - now));
 	}
 
 	if (barkLog.empty() == false)

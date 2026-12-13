@@ -1,5 +1,5 @@
 // Tier "tasks": the task points with the new NPC (NPC_AI_DESIGN.md 25.12). Task entities of the map (task_chair, task_smoke, task_chat, nav_point) are
-// spawned in the test world and the NPCs that use them are put through what takes them away: death, a knock-out, possession, being removed, a
+// spawned in the test world and the NPCs that use them are put through what takes them away: death, a knock-out, being removed, a
 // noise, a hit, a fight, a save and load; two NPCs that want one chair, a chat whose partner is gone, a patrol that is cut in two.
 
 #include "ScenarioKit.h"
@@ -100,7 +100,7 @@ namespace AiTest
 
 		// ── The NPC that holds a point is gone ───────────────────────────────────────────────────────────────────
 
-		enum class Gone { Dies, KnockedOut, Destroyed, Possessed, Mesmerized };
+		enum class Gone { Dies, KnockedOut, Destroyed };
 
 		// A holds an exclusive point, B waits for its turn. A is gone (the way `how` says) and B has the point at once; the NPCs that come back find
 		// it taken, and wait their turn: never two at one point.
@@ -128,8 +128,6 @@ namespace AiTest
 			case Gone::Dies: a.Kill(NpcBodyCause::Blade); break;
 			case Gone::KnockedOut: a.KnockOut(); break;
 			case Gone::Destroyed: a.Destroy(); break;
-			case Gone::Possessed: a.BeginPossession(ctx.puppet.Id()); break;
-			case Gone::Mesmerized: a.Mesmerize(5.0f); break;
 			}
 
 			const double goneAt = Time::GameTime;
@@ -150,7 +148,6 @@ namespace AiTest
 			// The others come back: the point is b's, a waits for its turn.
 			ctx.Wait(3.0f);
 			if (how == Gone::KnockedOut) a.WakeUp();
-			if (how == Gone::Possessed) a.EndPossession();
 
 			ctx.Check(ctx.WaitUntil([&] { return a.CanAct() && Waits(a); }, 15.0f), "a is back and waits for its turn (%s)", Stage(a).c_str());
 			ctx.Check(ctx.HoldsFor([&] { return InTask(a) == false && InTask(b); }, 6.0f), "and never takes it from b");
@@ -158,9 +155,7 @@ namespace AiTest
 
 		void ReleaseChairDeath(Ctx& ctx) { Release(ctx, "task_chair", Gone::Dies); }
 		void ReleaseChairDespawn(Ctx& ctx) { Release(ctx, "task_chair", Gone::Destroyed); }
-		void ReleaseChairPossession(Ctx& ctx) { Release(ctx, "task_chair", Gone::Possessed); }
 		void ReleaseSmokeKnockout(Ctx& ctx) { Release(ctx, "task_smoke", Gone::KnockedOut); }
-		void ReleaseSmokeMesmerized(Ctx& ctx) { Release(ctx, "task_smoke", Gone::Mesmerized); }
 		void ReleaseSmokeDespawn(Ctx& ctx) { Release(ctx, "task_smoke", Gone::Destroyed); }
 
 		// ── What takes the body from a seated NPC ────────────────────────────────────────────────────────────────
@@ -388,7 +383,7 @@ namespace AiTest
 			ctx.Check(ctx.WaitUntil([&] { return Stage(*chat.a) == "done"; }, tuning.partnerLookTime + 1.0f), "and it is done after a moment's look (%s)", Stage(*chat.a).c_str());
 		}
 
-		// The partner is killed in front of it: it stops chatting at once, whatever it makes of the body (a fear of its own takes it away).
+		// The partner is killed in front of it: it stops chatting at once, whatever it makes of the body (a panic of its own takes it away).
 		void ChatPartnerKilled(Ctx& ctx)
 		{
 			Chat chat = MakeChat(ctx);
@@ -821,9 +816,7 @@ namespace AiTest
 		const struct { const char* name; ScenarioFn run; } list[] = {
 			{ "tasks_release_chair_death", ReleaseChairDeath },
 			{ "tasks_release_chair_despawn", ReleaseChairDespawn },
-			{ "tasks_release_chair_possession", ReleaseChairPossession },
 			{ "tasks_release_smoke_knockout", ReleaseSmokeKnockout },
-			{ "tasks_release_smoke_mesmerized", ReleaseSmokeMesmerized },
 			{ "tasks_release_smoke_despawn", ReleaseSmokeDespawn },
 			{ "tasks_glance_keeps_sitting", GlanceKeepsSitting },
 			{ "tasks_curious_stands_first", CuriousStandsFirst },

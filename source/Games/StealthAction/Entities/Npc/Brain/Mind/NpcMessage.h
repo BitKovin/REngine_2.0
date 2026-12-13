@@ -53,7 +53,6 @@ enum class SituationKind : int
 	Investigate,   // a noise or a sighting to check: one investigator, the rest glance
 	Search,        // a hostile to find, or a body to look round: chase, then search (target lost, an alarm, a told hostile, a body)
 	Combat,        // a hostile that is in sight or has just been: the fight against it, one per target (§10, §17)
-	Escort,        // a VIP and its bodyguards: slots round the VIP, and the way to a safe room when there is a threat (§14.3)
 	Panic          // the civilians that are running from one danger: where each of them runs to (§14.1)
 };
 
@@ -63,7 +62,6 @@ inline const char* SituationKindName(SituationKind kind)
 	{
 	case SituationKind::Investigate: return "investigate";
 	case SituationKind::Search: return "search";
-	case SituationKind::Escort: return "escort";
 	case SituationKind::Panic: return "panic";
 	default: return "combat";
 	}
@@ -85,12 +83,7 @@ enum class NpcRole : int
 	Approacher,    // pushes forward to a post nearer the target
 	Regainer,      // moves to a post with a view of the last known place of a target that was lost (17.7)
 	MeleeAttacker, // a MeleeAttack token: the one that may swing (17.8)
-	Thrower,       // lobs a stick of dynamite at the place the target hides on or cannot be reached on (17.7)
-	Released,      // has no job in a fight that has lost its target: it goes with the chase (the search situation orders it)
-	Escort,        // a bodyguard's slot round the VIP, with the sector it covers
-	Lead,          // evacuation: goes ahead to the safe room
-	Rear,          // evacuation: stays between the VIP and the threat
-	Evacuee        // evacuation: the VIP, on its way to the safe room
+	Released      // has no job in a fight that has lost its target: it goes with the chase (the search situation orders it)
 };
 
 inline const char* NpcRoleName(NpcRole role)
@@ -109,12 +102,7 @@ inline const char* NpcRoleName(NpcRole role)
 	case NpcRole::Flanker: return "flanker";
 	case NpcRole::Approacher: return "approacher";
 	case NpcRole::MeleeAttacker: return "melee attacker";
-	case NpcRole::Thrower: return "thrower";
 	case NpcRole::Released: return "released";
-	case NpcRole::Escort: return "escort";
-	case NpcRole::Lead: return "lead";
-	case NpcRole::Rear: return "rear";
-	case NpcRole::Evacuee: return "evacuee";
 	default: return "none";
 	}
 }
@@ -126,18 +114,7 @@ enum class NpcProgress : int
 	ChaseArrived,   // got where the chase led and looked round without finding anything
 	Checked,        // looked at the original spot (or tended the body)
 	Reposition,     // a fighter was hit: its post is no good (combat)
-	Blocked,        // a shot was blocked long enough: another post, then the walk up (the check role, 17.7)
-	Threw           // the thrower let go of its dynamite (combat)
-};
-
-// What an event leaves in its area (§6.4). Noise, curiosity and a trespass warning leave nothing.
-enum class NpcAreaEvent : int
-{
-	Noise,
-	BodyFound,
-	Fight,
-	Power,
-	Alarm
+	Blocked         // a shot was blocked long enough: another post, then the walk up (the check role, 17.7)
 };
 
 enum class NpcRequestType : int
@@ -145,9 +122,7 @@ enum class NpcRequestType : int
 	Join,
 	Leave,
 	Progress,
-	AreaEvent,    // something happened here: the area keeps a floor under its alert (`areaEvent`, `position`)
 	RaiseAlarm,   // the runner rings the bell it stands at (`position`: the alarm point, `record`: what it knows of the intruder)
-	Crime,        // it saw a crime (`record`, `subject`: the culprit) or was told of one: the culprit's standing with its faction changes (15.2)
 	WakeBody      // an unconscious NPC (`subject`) is shaken awake
 };
 
@@ -157,7 +132,6 @@ struct NpcRequest
 	SituationKind kind = SituationKind::Investigate;
 	std::string subject;
 	NpcProgress progress = NpcProgress::Resolved;
-	NpcAreaEvent areaEvent = NpcAreaEvent::Noise;
 	vec3 position = vec3();
 	NpcRecord record;
 };
@@ -189,47 +163,12 @@ struct NpcOutbox
 	std::vector<NpcBarkRequest> barks;
 };
 
-// The powers of the player that the others can see (16.5). Teleport is not one: it is unseen in motion, and only where it lands matters.
-enum class NpcPower : int
-{
-	Possession,   // the player enters a host
-	Release,      // the player leaves it
-	Likeness,     // the player takes the face of an unconscious person
-	Feeding,
-	Mesmerize,
-	Mist
-};
-
-inline const char* NpcPowerName(NpcPower power)
-{
-	switch (power)
-	{
-	case NpcPower::Possession: return "possession";
-	case NpcPower::Release: return "release";
-	case NpcPower::Likeness: return "likeness";
-	case NpcPower::Feeding: return "feeding";
-	case NpcPower::Mesmerize: return "mesmerize";
-	default: return "mist";
-	}
-}
-
-// What a faction makes of a power it saw (16.6): ignorant (unnatural: fear, report, an assault), rumoured (it has heard of vampires), or knows.
-enum class NpcLore : int
-{
-	Ignorant,
-	Rumoured,
-	Knows
-};
-
-// The director saw a crime done in front of this NPC (a kill, feeding, a power): the NPC that watches the culprit at the time is a witness (15.4).
+// The director saw a crime done in front of this NPC (a kill): the NPC that watches the culprit at the time is a witness (15.4).
 struct NpcWitnessed
 {
 	std::string crime;
 	std::string culprit;               // who did it: the subject of the NPC's meter
-	std::string identity;              // whose name it is on: the face the culprit wore, or the body it was in (16.1)
 	vec3 where = vec3();
-	NpcPower power = NpcPower::Feeding;  // for the crime "powerUse": which
-	std::string victim;                // the host or the person whose face was taken
 };
 
 struct NpcInbox

@@ -8,7 +8,6 @@
 #include <Level.hpp>
 #include <Physics.h>
 
-#include "../Body/NpcDodge.h"
 #include "../../AreaZone.h"
 #include "../../Npc.h"
 #include "../../Director/NpcDirector.h"
@@ -33,7 +32,6 @@ bool NpcMind::IsNews(const NpcRecord& record, double now) const
 {
 	const bool news = (record.kind == NpcRecordKind::Person && (record.detail == "hostile" || IsOffence(record.detail)))
 		|| record.kind == NpcRecordKind::Crime
-		|| (record.kind == NpcRecordKind::Identity && record.detail != "worn")
 		|| (record.kind == NpcRecordKind::Body && NpcBodyInfo::StateOfDetail(record.detail) != NpcBodyState::Alive);
 
 	return news && now - record.time <= NpcPerceptionTuning::Get().alert.leadMaxAge;
@@ -56,7 +54,7 @@ std::vector<std::string> NpcMind::NewsSubjects(double now) const
 
 	for (const NpcRecord& record : memory.Records())
 	{
-		if (IsNews(record, now) == false || record.kind == NpcRecordKind::Body || record.kind == NpcRecordKind::Identity) continue;
+		if (IsNews(record, now) == false || record.kind == NpcRecordKind::Body) continue;
 
 		// A crime is about its culprit: "crime:<crime>:<culprit>".
 		const std::string subject = record.kind == NpcRecordKind::Crime ? record.subject.substr(std::string("crime:").size() + record.detail.size() + 1) : record.subject;
@@ -109,21 +107,6 @@ const NpcRecord* NpcMind::NearestAuthority(const vec3& from, double now) const
 	return best;
 }
 
-const NpcRecord* NpcMind::KnownVip(double now) const
-{
-	for (const NpcRecord& record : memory.Records())
-	{
-		if (record.kind != NpcRecordKind::Ally || record.detail != "vip" || now - record.time > NpcSituationTuning::Get().escort.vipMemory) continue;
-
-		// A VIP that lies dead is the body's business, not the escort's.
-		const NpcRecord* body = memory.Find(record.subject, NpcRecordKind::Body);
-		if (body != nullptr && NpcBodyInfo::StateOfDetail(body->detail) == NpcBodyState::Dead) continue;
-
-		return &record;
-	}
-	return nullptr;
-}
-
 void NpcMind::Bark(const char* bark)
 {
 	for (const NpcBarkRequest& request : outbox.barks)
@@ -136,37 +119,12 @@ void NpcMind::Bark(const char* bark)
 	outbox.barks.push_back(std::move(request));
 }
 
-void NpcMind::RequestAreaEvent(NpcAreaEvent type, const vec3& position, double now)
-{
-	// The area is told once in a while about the same kind of thing, not on every update of it.
-	const auto last = lastAreaEvent.find(static_cast<int>(type));
-	if (last != lastAreaEvent.end() && now - last->second < NpcSituationTuning::Get().messages.shoutCooldown) return;
-	lastAreaEvent[static_cast<int>(type)] = now;
-
-	NpcRequest request;
-	request.type = NpcRequestType::AreaEvent;
-	request.areaEvent = type;
-	request.position = position;
-	outbox.requests.push_back(std::move(request));
-}
-
-// The record of a target and what the NPC knows of who he really is (a false face, a possessed body, 16.4): what a call or a share carries.
-std::vector<NpcRecord> NpcMind::TargetRecords(const NpcMeter& meter, double now) const
+// The record of a target: what a call or a share carries.
+std::vector<NpcRecord> NpcMind::TargetRecords(const NpcMeter& meter) const
 {
 	std::vector<NpcRecord> records;
-
-	const NpcRecord* seen = memory.Find(meter.subject, NpcRecordKind::Person);
-	if (seen == nullptr) return records;
-	records.push_back(*seen);
-
-	const NpcDirector* director = NpcDirector::Get();
-	const std::string face = director != nullptr ? director->ApparentOf(meter.subject) : meter.subject;
-	for (const std::string& id : { meter.persona, meter.subject, face })
-	{
-		const NpcRecord* identity = memory.Find(id, NpcRecordKind::Identity);
-		if (identity != nullptr && IsNews(*identity, now))
-			records.push_back(*identity);
-	}
+	if (const NpcRecord* seen = memory.Find(meter.subject, NpcRecordKind::Person))
+		records.push_back(*seen);
 	return records;
 }
 
@@ -181,7 +139,7 @@ void NpcMind::Call(const NpcRecord& record, double now)
 void NpcMind::Call(std::vector<NpcRecord> records, double now)
 {
 	const float cooldown = NpcSituationTuning::Get().messages.shoutCooldown;
-	const bool scream = profile->morale.panics;
+	const bool scream = profile->panics;
 
 	const std::string key = scream || records.empty() ? std::string("scream") : records.front().subject;
 	const auto last = lastShout.find(key);
@@ -240,8 +198,7 @@ void NpcMind::Report(const std::string& listener, bool authority, const vec3& at
 	}
 }
 
-// A crime seen (15.4): a record of it (the news for an authority) and the change of the culprit's standing with this NPC's faction. The
-// same crime of the same culprit is noted once in the crime's cooldown.
+// A crime seen (15.4): a record of it, the news for an authority. The same crime of the same culprit is noted once in the crime's cooldown.
 void NpcMind::RecordCrime(const std::string& crime, const std::string& culprit, const vec3& where, double now)
 {
 	const NpcCrimeTuning* tuning = NpcFactionTable::CrimeOf(crime);
@@ -262,17 +219,6 @@ void NpcMind::RecordCrime(const std::string& crime, const std::string& culprit, 
 	record.detail = crime;
 	record.lifetime = NpcPerceptionTuning::Get().alert.leadMaxAge;
 	memory.Remember(record);
-
-	RequestCrime(record);
-}
-
-void NpcMind::RequestCrime(const NpcRecord& crime)
-{
-	NpcRequest request;
-	request.type = NpcRequestType::Crime;
-	request.subject = crime.subject.substr(std::string("crime:").size() + crime.detail.size() + 1); // "crime:<crime>:<culprit>"
-	request.record = crime;
-	outbox.requests.push_back(std::move(request));
 }
 
 void NpcMind::Escalate(const std::string& subject)
@@ -324,20 +270,15 @@ void NpcMind::Receive(const NpcMessage& message, double now)
 		if (record.kind == NpcRecordKind::Person && IsOffence(record.detail) && profile->confront.enabled && alert < NpcAlert::Combat)
 			AddConcern(NpcConcernType::Confront, record.subject, now);
 
-		// A crime told of is a crime this NPC's faction knows of now (15.4).
-		if (record.kind == NpcRecordKind::Crime)
-			RequestCrime(record);
-
 		// A body somebody found: it is looked into, unless the NPC has a fight on its hands (noted only).
 		if (record.kind == NpcRecordKind::Body && alert < NpcAlert::Combat && NpcBodyInfo::StateOfDetail(record.detail) != NpcBodyState::Alive)
 			AddConcern(NpcConcernType::Body, record.subject, now);
 	}
 
-	// A scream frightens those who care, the more the closer it is, and says where something is wrong.
-	if (message.scream && profile->fear.scream > 0.0f)
+	// A scream scares a civilian that hears it and says where something is wrong.
+	if (message.scream)
 	{
-		const float radius = NpcSituationTuning::Get().messages.shout.radius;
-		React(ReactionKind::Scream, message.origin, message.senderId, profile->fear.scream * std::max(0.0f, 1.0f - Flat(position, message.origin) / radius), now);
+		StartPanic(message.origin, now);
 
 		NpcRecord event;
 		event.subject = "scream:" + message.senderId;
@@ -397,15 +338,8 @@ void NpcMind::ProcessInbox(double now)
 	// It was looking at the culprit when it did it: the crime is its own sight, and the culprit a hostile (15.4).
 	for (const NpcWitnessed& crime : witnessed)
 	{
-		// A power is a crime too, and says more of who is who (16.5).
-		if (crime.crime == "powerUse")
-		{
-			ReactToPower(crime, now);
-			continue;
-		}
-
-		RecordCrime(crime.crime, crime.identity, crime.where, now);
-		FearViolence(crime.culprit, crime.where, now);
+		RecordCrime(crime.crime, crime.culprit, crime.where, now);
+		StartPanic(crime.where, now);
 		Escalate(crime.culprit);
 	}
 

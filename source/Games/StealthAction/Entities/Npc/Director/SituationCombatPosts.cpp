@@ -1,5 +1,5 @@
 // The combat situation, the posts: where a member stands and whether its post is still a good one, how the
-// ground round the believed place is reached, and what the officer and the individuals do.
+// ground round the believed place is reached.
 
 #include "NpcSituation.h"
 #include "SituationCombatHelpers.h"
@@ -25,7 +25,7 @@ namespace
 {
 	bool IsFighterRole(NpcRole role)
 	{
-		return role == NpcRole::None || role == NpcRole::Shooter || role == NpcRole::Approacher || role == NpcRole::Thrower || role == NpcRole::Regainer;
+		return role == NpcRole::None || role == NpcRole::Shooter || role == NpcRole::Approacher || role == NpcRole::Regainer;
 	}
 
 	// The check of a target that is in view and cannot be hit from where the gun stands: it is sent to a post with a clear line, round the cover (17.7).
@@ -49,11 +49,10 @@ bool CombatSituation::PostStillGood(const NpcDirector& director, const Situation
 	const NpcFightTuning& fight = npc->GetProfile().fight;
 	const NpcFactionTraits& traits = TraitsOf(*npc);
 
-	const bool throwing = member.order.role == NpcRole::Thrower;
 	const bool checking = ChecksFromPost(member);
 	const bool regaining = member.order.role == NpcRole::Regainer || checking;
-	const float minRange = checking ? tuning.checkBand[0] : regaining ? tuning.regainBand[0] : (member.order.role == NpcRole::Approacher ? tuning.approachBand[0] : (throwing ? fight.throwing.minRange : fight.minRange));
-	const float maxRange = checking ? tuning.checkBand[1] : regaining ? tuning.regainBand[1] : (member.order.role == NpcRole::Approacher ? tuning.approachBand[1] : (throwing ? fight.throwing.maxRange : fight.maxRange));
+	const float minRange = checking ? tuning.checkBand[0] : regaining ? tuning.regainBand[0] : (member.order.role == NpcRole::Approacher ? tuning.approachBand[0] : fight.minRange);
+	const float maxRange = checking ? tuning.checkBand[1] : regaining ? tuning.regainBand[1] : (member.order.role == NpcRole::Approacher ? tuning.approachBand[1] : fight.maxRange);
 
 	const float distance = Flat(member.post, belief);
 	if (distance < minRange * 0.6f || distance > maxRange * 1.3f) return false;
@@ -99,7 +98,7 @@ void CombatSituation::PlanPosts(NpcDirector& director, double now)
 		if (IsFighterRole(member.order.role) == false && ChecksFromPost(member) == false) continue;
 
 		const bool planning = lost == false;
-		if (planning == false && member.order.role != NpcRole::Thrower) continue;
+		if (planning == false) continue;
 
 		const Npc* blade = director.FindActing(member.npcId);
 		if (blade != nullptr && IsBlade(*blade)) continue;
@@ -131,9 +130,8 @@ bool CombatSituation::PlanPost(NpcDirector& director, SituationMember& member, d
 	const bool checking = ChecksFromPost(member);
 	const bool regaining = member.order.role == NpcRole::Regainer || checking;
 	const bool pushing = member.order.role == NpcRole::Approacher;
-	const bool throwing = member.order.role == NpcRole::Thrower;
-	const float minRange = checking ? tuning.checkBand[0] : regaining ? tuning.regainBand[0] : (pushing ? tuning.approachBand[0] : (throwing ? fight.throwing.minRange : fight.minRange));
-	const float maxRange = checking ? tuning.checkBand[1] : regaining ? tuning.regainBand[1] : (pushing ? tuning.approachBand[1] : (throwing ? fight.throwing.maxRange : fight.maxRange));
+	const float minRange = checking ? tuning.checkBand[0] : regaining ? tuning.regainBand[0] : (pushing ? tuning.approachBand[0] : fight.minRange);
+	const float maxRange = checking ? tuning.checkBand[1] : regaining ? tuning.regainBand[1] : (pushing ? tuning.approachBand[1] : fight.maxRange);
 
 	// A post that is asked to be replaced (a hit, no line of fire from it) is not the one to pick again.
 	std::vector<glm::vec3> claimed;
@@ -161,7 +159,7 @@ bool CombatSituation::PlanPost(NpcDirector& director, SituationMember& member, d
 	const NpcFightStats* fightStats = npc->GetFightStats();
 	const bool postGaveNoLine = member.hasPost && member.replan && (fightStats == nullptr || fightStats->lastShotTime < member.postedAt);
 
-	const float open = (pushing || regaining) ? 1.0f : (npc->GetMind().Morale() == NpcMorale::Shaken ? 0.0f : NpcByTrait(tuning.openPost, traits.aggression));
+	const float open = (pushing || regaining) ? 1.0f : NpcByTrait(tuning.openPost, traits.aggression);
 
 	glm::vec3 post;
 	bool found = false;
@@ -278,7 +276,7 @@ void CombatSituation::AssignPartners(NpcDirector& director)
 	}
 }
 
-// ── Reach, officer, individuals ─────────────────────────────────────────────────────────────────────────────────
+// ── Reach ─────────────────────────────────────────────────────────────────────────────────
 
 // Whether the target can be walked to: its believed place is on the navigation grid (not high above it) and somebody has a path
 // there. A target that has not been reachable for a while is on a roof, a ledge, up in the air: it is shot at and flushed out,
@@ -327,39 +325,4 @@ void CombatSituation::UpdateReach(NpcDirector& director, double now)
 		unreachableSince = now;
 
 	unreachable = now - unreachableSince >= tuning.unreachableAfter;
-}
-
-// Killing the officer breaks the squad's order for a while (17.10): noticed when the officer of the fight cannot act any more.
-void CombatSituation::TrackOfficer(NpcDirector& director, double now)
-{
-	if (officerId.empty() == false)
-	{
-		if (director.FindActing(officerId) == nullptr)
-		{
-			individualsUntil = now + NpcSituationTuning::Get().combat.officerDownTime;
-			officerId.clear();
-		}
-		return;
-	}
-
-	for (const SituationMember& member : members)
-	{
-		const Npc* npc = director.FindActing(member.npcId);
-		if (npc != nullptr && npc->GetProfile().officer)
-			officerId = member.npcId;
-	}
-}
-
-void CombatSituation::DropExclusiveRoles()
-{
-	for (SituationMember& member : members)
-	{
-		const NpcRole role = member.order.role;
-		if (role == NpcRole::Shooter || role == NpcRole::Approacher || role == NpcRole::Flanker || role == NpcRole::Thrower)
-		{
-			member.order = NpcOrder();
-			member.hasPost = false;
-			member.replan = true;
-		}
-	}
 }

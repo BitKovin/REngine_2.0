@@ -82,7 +82,6 @@ float FightSkill::Want(const NpcContext& context) const
 
 void FightSkill::Stop(NpcContext& context)
 {
-	stats.throwing = false;
 	stats.ducked = false;
 	stats.aimingUp = false;
 	stats.reloading = false;
@@ -182,9 +181,6 @@ float FightSkill::HitChance(const NpcContext& context, const std::string& subjec
 	case TargetMotion::CrouchWalk: chance *= fight.walkingFactor; break;
 	default: break;
 	}
-
-	if (context.mind.Morale() == NpcMorale::Shaken)
-		chance *= fight.shakenAccuracy;
 
 	const float falloff = std::clamp((distance - fight.falloffNear) / std::max(0.1f, fight.falloffFar - fight.falloffNear), 0.0f, 1.0f);
 	chance *= glm::mix(1.0f, fight.falloffMin, falloff);
@@ -403,119 +399,6 @@ void FightSkill::Fire(NpcContext& context, const vec3& aimPoint, bool hit)
 	static_cast<Npc&>(context.npc).QueueGunshot();
 }
 
-// The launch velocity of a lob at the throw speed that lands on `target` from `from`: the low arc when it clears the world, else
-// the high one. False when it is out of reach or both arcs hit something.
-bool FightSkill::SolveLob(const NpcThrowTuning& tuning, const vec3& from, const vec3& target, vec3& velocity)
-{
-	const float gravity = 9.81f;
-
-	vec3 flat = MathHelper::XZ(target - from);
-	const float distance = glm::length(flat);
-	if (distance < 0.5f) return false;
-	flat /= distance;
-
-	const float height = target.y - from.y;
-	const float speedSquared = tuning.speed * tuning.speed;
-	const float discriminant = speedSquared * speedSquared - gravity * (gravity * distance * distance + 2.0f * height * speedSquared);
-	if (discriminant < 0.0f) return false;
-
-	for (const float sign : { -1.0f, 1.0f })
-	{
-		const float angle = std::atan((speedSquared + sign * std::sqrt(discriminant)) / (gravity * distance));
-		velocity = flat * (tuning.speed * std::cos(angle)) + vec3(0.0f, tuning.speed * std::sin(angle), 0.0f);
-
-		const float flight = distance / (tuning.speed * std::cos(angle));
-		vec3 previous = from;
-		bool clear = true;
-
-		for (float time = 0.1f; time < flight * 0.9f && clear; time += 0.1f)
-		{
-			const vec3 point = from + velocity * time - vec3(0.0f, 0.5f * gravity * time * time, 0.0f);
-			clear = Physics::SphereTrace(previous, point, tuning.lobRadius, BodyType::World).hasHit == false;
-			previous = point;
-		}
-
-		if (clear) return true;
-	}
-
-	return false;
-}
-
-// The thrower (17.7): in range of the place the target is believed to be, with a lob that clears the world, it says so, stands
-// for the wind-up and lets go. False while it is not in a place to throw from (the fight goes on and the situation moves it).
-bool FightSkill::Throw(NpcContext& context, const std::string& subject, const vec3& believed)
-{
-	const NpcThrowTuning& tuning = context.profile.fight.throwing;
-	NpcBase& npc = context.npc;
-	BodyIntent& intent = context.intent;
-	const double now = context.now;
-
-	if (stats.throwStock < 0)
-		stats.throwStock = tuning.stock;
-
-	const vec3 hand = npc.Position + vec3(0.0f, tuning.handHeight, 0.0f);
-	vec3 velocity;
-
-	if (stats.throwing == false)
-	{
-		const float distance = Flat(npc.Position, believed);
-		const bool possible = stats.throwStock > 0 && distance >= tuning.minRange && distance <= tuning.maxRange && SolveLob(tuning, hand, believed, velocity);
-
-		if (possible == false)
-		{
-			// No lob from here: a moment later the situation is asked for another place.
-			if (distance >= tuning.minRange && distance <= tuning.maxRange)
-			{
-				if (throwBlockedSince < 0.0) throwBlockedSince = now;
-				if (now - throwBlockedSince > 1.5)
-				{
-					throwBlockedSince = -1.0;
-					context.mind.Request(NpcRequestType::Progress, SituationKind::Combat, subject, NpcProgress::Reposition);
-				}
-			}
-			return false;
-		}
-
-		throwBlockedSince = -1.0;
-		stats.throwing = true;
-		throwEndsAt = now + tuning.windup;
-		context.mind.Bark("grenade");
-	}
-
-	mode = "throw";
-	intent.throwing = true;
-	intent.weapon = NpcWeaponState::Ready;
-	intent.FacePosition(believed); // a lob at a place
-	intent.hasGaze = true;
-	intent.gazePoint = believed;
-	intent.glanceAllowed = false;
-
-	if (now < throwEndsAt) return true;
-
-	// The stick leaves only with the body turned to the place, and the head on it (9.2): a throw that is due waits for both.
-	if (context.body.FacingError(believed) > context.profile.fight.fireFacingAngle || context.body.GazeError(believed) > FireGazeAngle)
-	{
-		++stats.shotsHeldForTurn;
-		return true;
-	}
-
-	stats.throwing = false;
-
-	// Let go: the same lob, worked out again from where the hand is now.
-	if (SolveLob(tuning, hand, believed, velocity))
-	{
-		stats.worstShotFacing = std::max(stats.worstShotFacing, context.body.FacingError(believed));
-		stats.worstShotGaze = std::max(stats.worstShotGaze, context.body.GazeError(believed));
-		static_cast<Npc&>(npc).QueueThrow(hand, velocity, tuning.fuse);
-		--stats.throwStock;
-		++stats.throws;
-		stats.lastThrowTime = now;
-	}
-
-	context.mind.Request(NpcRequestType::Progress, SituationKind::Combat, subject, NpcProgress::Threw);
-	return true;
-}
-
 // A near miss at the place a target that hid was last seen: it keeps its head down (17.7). Held back when the world would
 // swallow the bullet far short of the place.
 void FightSkill::Suppress(NpcContext& context, const vec3& place)
@@ -557,17 +440,6 @@ void FightSkill::Update(NpcContext& context)
 	crouching = false;
 
 	AskForNewPostWhenHurt(frame);
-
-	// A dodge out of the player's aim, or the throw of a stick of dynamite, takes the body for a moment.
-	if (dodge.Update(context, frame.subject, frame.sees))
-	{
-		stats.dodges = dodge.Count();
-		duckUntil = 0.0;
-		return;
-	}
-
-	if (frame.order.role == NpcRole::Thrower && Throw(context, frame.subject, frame.believed))
-		return;
 
 	const bool wasBackingOff = stats.backingOff;
 	stats.sprinting = false;
@@ -736,7 +608,7 @@ void FightSkill::ChooseStand(FightFrame& frame)
 }
 
 // The duck (17.7): a crouch is held for `fight.duckTime` whatever the target does, so it reads as taking cover and not as a flicker. It starts at a
-// duck between bursts or at the post with the target out of view, and ends early only with a reason that moves the body (a hit, a dodge, a shove,
+// duck between bursts or at the post with the target out of view, and ends early only with a reason that moves the body (a hit, a shove,
 // a post that is gone or must be walked to, a reload). No shot comes from it: the pause between bursts is held to its end.
 void FightSkill::UpdateDuck(FightFrame& frame, bool wasCrouching)
 {

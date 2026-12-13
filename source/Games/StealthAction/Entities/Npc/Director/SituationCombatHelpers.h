@@ -36,7 +36,7 @@ namespace
 	inline NpcFactionTraits SquadTraits(const std::vector<const Npc*>& npcs)
 	{
 		NpcFactionTraits sum;
-		sum.aggression = sum.organisation = sum.training = sum.tech = 0.0f;
+		sum.aggression = sum.organisation = sum.training = 0.0f;
 
 		for (const Npc* npc : npcs)
 		{
@@ -44,14 +44,12 @@ namespace
 			sum.aggression += traits.aggression;
 			sum.organisation += traits.organisation;
 			sum.training += traits.training;
-			sum.tech += traits.tech;
 		}
 
 		const float count = static_cast<float>(std::max<size_t>(1, npcs.size()));
 		sum.aggression /= count;
 		sum.organisation /= count;
 		sum.training /= count;
-		sum.tech /= count;
 		return sum;
 	}
 

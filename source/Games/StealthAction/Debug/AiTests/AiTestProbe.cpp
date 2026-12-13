@@ -98,7 +98,7 @@ namespace AiTest
 				}
 				perceived |= snapshot.perceives || snapshot.hears;
 
-				// What each NPC senses of everybody (sight, smell, aura, sounds): the knowledge watch of the NPC subjects reads it.
+				// What each NPC senses of everybody (sight, sounds): the knowledge watch of the NPC subjects reads it.
 				for (const SightResult& result : npc->observer->sightResults)
 				{
 					if (result.target != nullptr)

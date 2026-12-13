@@ -15,10 +15,8 @@ enum class NpcRecordKind
 	Person,   // someone seen or heard
 	Body,
 	Event,    // a noise, a shot
-	Identity,
 	Hazard,
-	Object,   // a door, an item: the state it was last seen in (§13.3)
-	Ally,     // somebody of its own faction that it knows the whereabouts of: a guard to report to, the VIP it covers (detail "guard", "vip")
+	Ally,     // somebody of its own faction that it knows the whereabouts of: a guard to report to (detail "guard")
 	Crime     // a crime it saw or was told of (15.4): subject "crime:<crime>:<culprit>", detail the crime, position where it happened
 };
 
@@ -27,8 +25,7 @@ enum class NpcRecordSource
 	Saw,
 	Heard,
 	Told,
-	Felt,     // damage
-	Smelled   // a dog on a trail
+	Felt      // damage
 };
 
 struct NpcRecord
@@ -41,7 +38,7 @@ struct NpcRecord
 	double lastSeen = -1.0e9;                    // game time somebody last saw the subject here (kept as-is when told on)
 	NpcRecordSource source = NpcRecordSource::Saw;
 	float certainty = 1.0f;                      // 0..1: seen 1, heard by loudness, told 0.8 of the teller's
-	std::string detail;                          // concern type, apparent identity, body state and cause, object state ...
+	std::string detail;                          // concern type, body state and cause, object state ...
 	float lifetime = 0.0f;                       // an event or hazard record is forgotten after this long; 0 = the default of the alert tuning
 	float radius = 0.0f;                         // a hazard: how far its blast reaches
 
@@ -103,10 +100,10 @@ public:
 			[&](const NpcRecord& r) { return r.subject == subject && r.kind == kind; }), records.end());
 	}
 
-	// The record that says where a subject is, whatever it is: a person, a body, an event, an object (what a concern points at).
+	// The record that says where a subject is, whatever it is: a person, a body, an event (what a concern points at).
 	const NpcRecord* FindPlace(const std::string& subject) const
 	{
-		for (NpcRecordKind kind : { NpcRecordKind::Person, NpcRecordKind::Body, NpcRecordKind::Event, NpcRecordKind::Object })
+		for (NpcRecordKind kind : { NpcRecordKind::Person, NpcRecordKind::Body, NpcRecordKind::Event })
 		{
 			if (const NpcRecord* record = Find(subject, kind))
 				return record;

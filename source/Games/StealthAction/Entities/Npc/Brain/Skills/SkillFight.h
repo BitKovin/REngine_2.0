@@ -1,7 +1,6 @@
 #pragma once
 
 #include "../../Director/NpcSituation.h"
-#include "../Body/NpcDodge.h"
 #include "NpcFightStats.h"
 #include "../Body/NpcGun.h"
 #include "NpcLookAround.h"
@@ -41,7 +40,6 @@ public:
 private:
 
 	NpcGun gun;
-	NpcDodge dodge;
 	NpcFightStats stats;
 	std::string mode = "idle";       // for the debug panel and the tests: what it is doing
 
@@ -70,10 +68,6 @@ private:
 	double nextGlanceAt = 0.0;
 	double glanceUntil = -1.0;
 	vec3 glancePoint = vec3();
-
-	// Throwing
-	double throwEndsAt = 0.0;
-	double throwBlockedSince = -1.0;
 
 	// Shooting
 	double shotBlockedSince = -1.0;  // the world has been between the gun and the target since then
@@ -144,7 +138,6 @@ private:
 
 	void NewAcquisition(const NpcContext& context);
 	bool GiveGround(NpcContext& context, const std::string& subject, const vec3& threat, float distance, bool continuing);
-	bool Throw(NpcContext& context, const std::string& subject, const vec3& believed);
 	void Fire(NpcContext& context, const vec3& aimPoint, bool hit);
 
 	// The steps of Shoot, in order.
@@ -157,6 +150,5 @@ private:
 	void NoteTheShot(NpcContext& context, const NpcFactionTraits& traits);
 	void Suppress(NpcContext& context, const vec3& place);
 	void StartDuck(const NpcContext& context);
-	static bool SolveLob(const NpcThrowTuning& tuning, const vec3& from, const vec3& target, vec3& velocity);
 	float HitChance(const NpcContext& context, const std::string& subject, float distance, bool& offscreen) const;
 };

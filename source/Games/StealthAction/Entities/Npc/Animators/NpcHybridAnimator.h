@@ -1,18 +1,20 @@
 #pragma once
 
-#include "NpcMeleeAnimator.h"
+#include "NpcAnimatorBase.h"
 
 enum class CombatMode { Melee, Ranged };
 
-// Hybrid animator: holds both a melee block layer (from NpcMeleeAnimator) and
-// a ranged pistol layer (from NpcAnimatorBase).  The NPC drives targetCombatMode
-// and combatModeBlend smoothly tracks it, producing a continuous cross-fade
-// rather than a hard cut when the NPC transitions between weapon modes.
-class NpcHybridAnimator : public NpcMeleeAnimator
+// Hybrid animator: holds a sword block layer and a pistol layer, and cross-fades
+// between them.  The NPC drives targetCombatMode and combatModeBlend smoothly
+// tracks it, producing a continuous cross-fade rather than a hard cut when the
+// NPC transitions between weapon modes.
+class NpcHybridAnimator : public NpcAnimatorBase
 {
 public:
 
-	NpcHybridAnimator(Entity* ownerEntity) : NpcMeleeAnimator(ownerEntity) {}
+	NpcHybridAnimator(Entity* ownerEntity) : NpcAnimatorBase(ownerEntity) {}
+
+	bool blocking = false;
 
 	// Written by the NPC every frame; read by the animator to blend.
 	CombatMode targetCombatMode   = CombatMode::Ranged;
@@ -27,4 +29,6 @@ protected:
 
 	void LoadAssets() override;
 	AnimationPose BuildCombatPose() override;
+
+	Animation* blockAnimation = nullptr;
 };

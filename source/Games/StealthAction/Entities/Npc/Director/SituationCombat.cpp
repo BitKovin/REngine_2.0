@@ -119,14 +119,8 @@ void CombatSituation::Step(NpcDirector& director, double now, float dt)
 	if (live == false) return;
 
 	UpdateReach(director, now);
-	TrackOfficer(director, now);
 	UpdateApproachMap(director, now);
 	TrackExposure(director, now);
-
-	// With the officer gone the squad fights as individuals for a while: nobody holds a role that only one may have (17.10).
-	const bool individuals = Individuals(now);
-	if (individuals)
-		DropExclusiveRoles();
 
 	if (hidden == false)
 	{
@@ -136,20 +130,13 @@ void CombatSituation::Step(NpcDirector& director, double now, float dt)
 				member.order.role = NpcRole::None;
 		}
 
-		if (individuals == false)
-		{
-			AssignTokens(director, now);
-			AssignApproach(director, now);
-		}
+		AssignTokens(director, now);
+		AssignApproach(director, now);
 
-		AssignMelee(director, now, individuals);
+		AssignMelee(director, now);
 	}
 
-	if (individuals == false)
-	{
-		AssignFlank(director, now);
-		AssignThrower(director, now, seen);
-	}
+	AssignFlank(director, now);
 
 	StepFlankers(director, now);
 
@@ -225,13 +212,6 @@ void CombatSituation::OnProgress(NpcDirector& director, const std::string& npcId
 			member->replan = true;
 			emptyAt = now;
 		}
-	}
-	else if (progress == NpcProgress::Threw)
-	{
-		const Npc* npc = director.FindActing(npcId);
-		nextThrowAt = now + (npc != nullptr ? npc->GetProfile().fight.throwing.cooldown : 12.0f);
-		member->order = NpcOrder();
-		member->hasPost = false;
 	}
 }
 

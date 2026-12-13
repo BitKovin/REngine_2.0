@@ -6,7 +6,6 @@
     "melee",
     "avoid_hazard",
     "flee",
-    "surrender",
     "report",
     "raise_alarm",
     "fight",
@@ -24,9 +23,6 @@
   "glanceTime": 1.0,
   "eyeHeight": 0.7,
   "armed": true,
-  "character": [
-    "weapon"
-  ],
   "alarmRunner": true,
   "reports": true,
   "radio": false,
@@ -48,9 +44,7 @@
     "lookAroundYaw": 70.0,
     "giveUpAfter": 30.0,
     "arriveRadius": 1.2,
-    "holdDistance": 5.0,
     "speed": 2.2,
-    "threatSpeed": 4.5,
     "retargetDistance": 2.5,
     "backupExtraDistance": 3.0
   },
@@ -143,34 +137,6 @@
       "hitSpread": 0.1,
       "bulletDamage": 5.0,
       "bulletSpeed": 50.0
-    },
-    "shakenAccuracy": 0.7,
-    "dodge": {
-      "enabled": true,
-      "minTraining": 0.5,
-      "aimTime": 0.4,
-      "aimCone": 6.0,
-      "range": 15.0,
-      "cooldown": 4.0,
-      "tell": 0.25,
-      "distance": 2.2,
-      "speed": 7.0
-    },
-    "throwing": {
-      "enabled": false,
-      "minRange": 8.0,
-      "maxRange": 18.0,
-      "speed": 15.0,
-      "windup": 1.0,
-      "fuse": 3.0,
-      "handHeight": 0.5,
-      "lobRadius": 0.1,
-      "stock": 2,
-      "allyMargin": 2.0,
-      "selfMargin": 3.0,
-      "blastRadius": 4.0,
-      "campAfter": 4.0,
-      "cooldown": 12.0
     }
   },
   "tend": {
@@ -200,19 +166,10 @@
       2.0
     ],
     "blocksToBreak": 3,
-    "heavyDamage": 25.0,
-    "turtleTime": 1.5,
-    "feintInterval": [
-      6.0,
-      2.5
-    ],
-    "feintStep": 0.9,
-    "feintTime": 0.6,
-    "feintMinTraining": 0.5,
+    "guardBreakDamage": 25.0,
     "attacks": {
       "slash": {
         "clip": "sword_attack_main",
-        "windupScale": 0.5,
         "commit": 0.45,
         "hit": 0.634,
         "activeHalf": 0.08,
@@ -225,24 +182,8 @@
         "parryable": true,
         "breaksBlock": false
       },
-      "heavy": {
-        "clip": "sword_attack_break",
-        "windupScale": 0.45,
-        "commit": 0.57,
-        "hit": 0.75,
-        "activeHalf": 0.1,
-        "reach": 1.8,
-        "arc": 90.0,
-        "radius": 0.4,
-        "damage": 22.0,
-        "recovery": 0.95,
-        "cooldown": 4.0,
-        "parryable": true,
-        "breaksBlock": true
-      },
       "kick": {
         "clip": "sword_kick",
-        "windupScale": 1.0,
         "commit": 0.42,
         "hit": 0.6,
         "activeHalf": 0.08,
@@ -269,22 +210,6 @@
     "staggerTime": 1.8,
     "poise": 60.0,
     "regenDelay": 2.0
-  },
-  "morale": {
-    "fearless": true,
-    "shakenAt": 0.6,
-    "breakAt": 0.85,
-    "rallyAt": 0.5,
-    "officerRadius": 12.0,
-    "officerCalm": 0.1,
-    "outnumbered": 0.1,
-    "officerKilled": 0.25,
-    "fleeSearch": 25.0,
-    "fleeMinDistance": 14.0,
-    "aimedDistance": 4.0,
-    "aimedCone": 15.0,
-    "spareAfter": 5.0,
-    "fleeSpeed": 5.0
   },
   "hazard": {
     "margin": 2.0,

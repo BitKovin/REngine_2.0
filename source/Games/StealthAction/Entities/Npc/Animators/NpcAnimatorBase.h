@@ -58,7 +58,7 @@ protected:
 
 	// Locomotion clip for the current speed, stance and movement direction:
 	// idle / walk / run, their _l / _r / _b strafe variants, and the crouch_*
-	// set. With swordVariants the idle and walk clips become the sword ones
+	// set. With swordVariants the idle clip and the forward walk become the sword ones
 	// (no strafe variants exist for those).
 	std::string PickLocomotionAnimation(bool swordVariants);
 

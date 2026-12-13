@@ -1,6 +1,6 @@
 // Tier "factions": M5 of NPC_AI_DESIGN.md (§14.2, §15, §17.11, Phase I). Who is a stranger where (zones), what an NPC does about one
-// (warn, escort out, then fight; staff and guests), what the same act is in different zones, what a crime does to the culprit's
-// standing and who is told of it, the reserves a bell calls, the relations between factions and the witness icon.
+// (warn, escort out, then fight; staff and guests), what the same act is in different zones, who learns of a crime, the reserves a bell
+// calls, the relations between factions and the witness icon.
 //
 // Every number a check compares against comes from GameData/ai/*.json, with a tolerance for the update granularity. The map
 // has no zones of its own: each scenario builds the ones it needs (World::SpawnZone), the way a brush of a map would.
@@ -11,7 +11,6 @@
 
 #include "../../../Entities/Npc/AlarmPoint.h"
 #include "../../../Entities/Npc/AreaZone.h"
-#include "../../../Entities/Npc/SafeRoom.h"
 #include "../../../Entities/Player/Player.hpp"
 
 #include <AiPerception/AiPerceptionSystem.h>
@@ -64,9 +63,20 @@ namespace AiTest
 			return NpcDirector::Get()->FindSituation(SituationKind::Combat, ctx.puppet.Id()) != nullptr;
 		}
 
-		float Standing(Ctx& ctx, const char* faction)
+		// Whether an NPC of this faction holds a record of a crime of the player (of this crime, or any when it is empty): what the faction knows of him (15.4).
+		bool KnowsCrime(Ctx& ctx, const char* faction, const std::string& crime = "")
 		{
-			return NpcDirector::Get()->Reputation(ctx.puppet.Id(), faction);
+			const std::string culprit = ":" + ctx.puppet.Id();
+			for (const Npc* npc : ctx.world.Npcs())
+			{
+				if (npc->GetFractionTag() != faction) continue;
+				for (const NpcRecord& record : npc->GetMind().memory.Records())
+				{
+					const bool his = record.subject.size() >= culprit.size() && record.subject.compare(record.subject.size() - culprit.size(), culprit.size(), culprit) == 0;
+					if (record.kind == NpcRecordKind::Crime && his && (crime.empty() || record.detail == crime)) return true;
+				}
+			}
+			return false;
 		}
 
 		// The value of the meter this NPC shows for the puppet (the HUD's), 0 when none.
@@ -245,7 +255,7 @@ namespace AiTest
 			ctx.Check(warning.meterAtWarn >= 0.45f && warning.meterLate > warning.meterAtWarn + 0.1f && warning.meterLate <= 1.0f,
 				"the meter over its head runs from %.2f to %.2f through the countdown", warning.meterAtWarn, warning.meterLate);
 			ctx.Check(Barks("confront_warn", gate.guard->Id) == 1, "it warned once");
-			ctx.Check(Standing(ctx, "watch") <= Table().crimes.at("trespass").reputation + 0.01f, "the watch holds the trespass against him (%.0f)", Standing(ctx, "watch"));
+			ctx.Check(KnowsCrime(ctx, "watch", "trespass"), "the watch knows of the trespass");
 		}
 
 		// He leaves in time: it thanks him and nothing more happens.
@@ -261,7 +271,6 @@ namespace AiTest
 
 			ctx.Check(ctx.HoldsFor([&] { return Fighting(ctx) == false; }, 15.0f), "and there is no fight");
 			ctx.Check(gate.guard->GetMind().alert <= NpcAlert::Wary && gate.guard->GetMind().TopConcern() == nullptr, "it has nothing left to look into (%s)", NpcAlertName(gate.guard->GetMind().alert));
-			ctx.Check(Standing(ctx, "watch") > Table().standing.hostileAt, "he is no outlaw (%.0f)", Standing(ctx, "watch"));
 		}
 
 		// He comes back soon after: no second warning, a fight.
@@ -328,24 +337,7 @@ namespace AiTest
 
 			ctx.Check(ctx.HoldsFor([&] { return Fighting(ctx) == false && Barks("confront_warn") == 0; }, 25.0f), "nothing happens to an unarmed stranger in a public zone");
 			ctx.Check(Meter(ctx, *gate.guard) < Table().suspicion.restricted || Meter(ctx, *gate.guard) <= 0.55f, "the guard has no suspicion of him (%.2f)", Meter(ctx, *gate.guard));
-			ctx.Check(Standing(ctx, "watch") == 0.0f, "and he has no record (%.0f)", Standing(ctx, "watch"));
-		}
-
-		// A bad name makes a hostile of him anywhere: the same stranger is fine with a good one.
-		void StandingMakesHostile(Ctx& ctx)
-		{
-			const Gate gate = StageGate(ctx, "public");
-			NpcDirector::Get()->ChangeReputation(ctx.puppet.Id(), "watch", -20.0f);
-			Enter(ctx, gate);
-			ctx.Check(ctx.HoldsFor([&] { return Fighting(ctx) == false; }, 20.0f), "a small black mark (%.0f) is not enough", Standing(ctx, "watch"));
-
-			ctx.puppet.Park(gate.spot + Kit::FarAway);
-			ctx.Wait(10.0f);
-
-			NpcDirector::Get()->ChangeReputation(ctx.puppet.Id(), "watch", Table().standing.hostileAt - Standing(ctx, "watch") - 10.0f);
-			ctx.puppet.TeleportTo(gate.spot);
-			ctx.puppet.Hold(Posture::Still);
-			ctx.Check(ctx.WaitUntil([&] { return Fighting(ctx); }, 20.0f), "an outlaw (%.0f) is fought on sight", Standing(ctx, "watch"));
+			ctx.Check(KnowsCrime(ctx, "watch") == false, "and he has no record");
 		}
 
 		// ── Crimes ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -370,9 +362,7 @@ namespace AiTest
 			Slay(ctx, victim);
 			ctx.Wait(1.0f);
 
-			const float murder = Table().crimes.at("murder").reputation;
-			ctx.Metric("standing_after_murder", Standing(ctx, "watch"));
-			ctx.Check(Standing(ctx, "watch") <= murder + 0.01f, "the watch holds it against him (%.0f, the data says %.0f)", Standing(ctx, "watch"), murder);
+			ctx.Check(KnowsCrime(ctx, "watch", "murder"), "the watch knows of the murder");
 			ctx.Check(ctx.WaitUntil([&] { return Fighting(ctx); }, 6.0f), "and the guard that saw it fights him");
 		}
 
@@ -401,7 +391,7 @@ namespace AiTest
 			ctx.puppet.Park(gate.spot + Kit::FarAway);
 			ctx.Wait(10.0f);
 
-			ctx.Check(Standing(ctx, "watch") == 0.0f, "nobody saw who did it (%.0f)", Standing(ctx, "watch"));
+			ctx.Check(KnowsCrime(ctx, "watch") == false, "nobody saw who did it");
 			ctx.Check(Fighting(ctx) == false, "so nobody fights him");
 			ctx.Check(NpcDirector::Get()->FindSituation(SituationKind::Search, victim.Id) != nullptr || gate.guard->GetMind().memory.Find(ctx.puppet.Id(), NpcRecordKind::Person) == nullptr,
 				"and the guard does not know who it was");
@@ -417,7 +407,7 @@ namespace AiTest
 			Strike(ctx);
 			const bool fight = ctx.WaitUntil([&] { return Fighting(ctx); }, 6.0f);
 			ctx.Check(fight, "a blow seen makes him a hostile");
-			ctx.Check(Standing(ctx, "watch") <= Table().crimes.at("assault").reputation + 0.01f, "and the watch holds it against him (%.0f)", Standing(ctx, "watch"));
+			ctx.Check(KnowsCrime(ctx, "watch", "assault"), "and the watch knows of it");
 		}
 
 		void CrimeAssaultAllowedInZone(Ctx& ctx)
@@ -428,7 +418,7 @@ namespace AiTest
 
 			Strike(ctx);
 			ctx.Check(ctx.HoldsFor([&] { return Fighting(ctx) == false; }, 8.0f), "a blow in a zone that allows it is no matter to the guard");
-			ctx.Check(Standing(ctx, "watch") == 0.0f, "and not a crime (%.0f)", Standing(ctx, "watch"));
+			ctx.Check(KnowsCrime(ctx, "watch") == false, "and not a crime");
 		}
 
 		// A body on the player's shoulders seen is a crime of the one who carries it (13.1); in a zone that allows it, it is none.
@@ -440,7 +430,7 @@ namespace AiTest
 
 			const bool fight = ctx.WaitUntil([&] { return Fighting(ctx); }, 6.0f);
 			ctx.Check(fight, "a body carried makes him a hostile");
-			ctx.Check(Standing(ctx, "watch") <= Table().crimes.at("bodyCarry").reputation + 0.01f, "and the watch holds it against him (%.0f)", Standing(ctx, "watch"));
+			ctx.Check(KnowsCrime(ctx, "watch", "bodyCarry"), "and the watch knows of it");
 		}
 
 		void CrimeBodyCarryAllowedInZone(Ctx& ctx)
@@ -450,7 +440,7 @@ namespace AiTest
 			ctx.puppet.GetPlayer()->carryingBody = true;
 
 			ctx.Check(ctx.HoldsFor([&] { return Fighting(ctx) == false; }, 8.0f), "a body carried where that is allowed is no matter to the guard");
-			ctx.Check(Standing(ctx, "watch") == 0.0f, "and not a crime (%.0f)", Standing(ctx, "watch"));
+			ctx.Check(KnowsCrime(ctx, "watch") == false, "and not a crime");
 		}
 
 		// ── Weapons (15.3): the same gun is a matter for words in one zone and nothing in another ──────────────────────
@@ -461,30 +451,6 @@ namespace AiTest
 			if (Player* player = ctx.puppet.GetPlayer())
 				player->cameraRotation.y = Yaw(from, to) + 180.0f;
 		}
-
-		// A civilian that sees a gun drawn is afraid, unless the zone it is in allows it.
-		void WeaponFear(Ctx& ctx, const char* allow)
-		{
-			const Gate gate = StageGate(ctx, "public", allow, "civilian");
-			Npc& civilian = *gate.guard;
-			civilian.TestMind().fear = 0.0f;
-
-			Enter(ctx, gate, Loadout::Gun);
-			LookAway(ctx, gate.spot, gate.floor);
-			ctx.Wait(3.0f);
-
-			const NpcFearRules& rules = civilian.GetProfile().fear;
-			const float fear = civilian.GetMind().fear;
-			ctx.Metric("fear_after_3_s", fear);
-
-			if (std::string(allow).empty())
-				ctx.Check(fear >= rules.weaponDrawn, "a gun drawn in a public zone frightens it (%.2f, the data says %.2f at least)", fear, rules.weaponDrawn);
-			else
-				ctx.Check(fear < 0.05f, "a gun drawn where the zone allows it frightens nobody (%.2f)", fear);
-		}
-
-		void WeaponFearPublic(Ctx& ctx) { WeaponFear(ctx, ""); }
-		void WeaponFearAllowed(Ctx& ctx) { WeaponFear(ctx, "brandish"); }
 
 		// A guard sees a gun drawn: a warning, and he puts it away.
 		void BrandishConfronted(Ctx& ctx)
@@ -499,7 +465,7 @@ namespace AiTest
 			ctx.puppet.SetLoadout(Loadout::Unarmed);
 			ctx.Check(ctx.WaitUntil([&] { return BarkTime("confront_thanks", gate.guard->Id) >= 0.0; }, 8.0f), "he puts it away and it thanks him");
 			ctx.Check(ctx.HoldsFor([&] { return Fighting(ctx) == false; }, 15.0f), "and that is the end of it");
-			ctx.Check(Standing(ctx, "watch") <= Table().crimes.at("brandish").reputation + 0.01f && Standing(ctx, "watch") > Table().standing.hostileAt, "it is held against him, lightly (%.0f)", Standing(ctx, "watch"));
+			ctx.Check(KnowsCrime(ctx, "watch", "brandish"), "the watch knows of the brandish");
 		}
 
 		// He keeps it out: the warning runs out and it is a fight.
@@ -526,7 +492,7 @@ namespace AiTest
 			LookAway(ctx, gate.spot, gate.floor);
 
 			ctx.Check(ctx.HoldsFor([&] { return Fighting(ctx) == false && Barks("confront_warn") == 0; }, 20.0f), "a gun drawn where the zone allows it is not mentioned");
-			ctx.Check(Standing(ctx, "watch") == 0.0f, "and it is no crime (%.0f)", Standing(ctx, "watch"));
+			ctx.Check(KnowsCrime(ctx, "watch") == false, "and it is no crime");
 		}
 
 		// ── Staff and guests (14.2) ────────────────────────────────────────────────────────────────────────────────
@@ -547,73 +513,19 @@ namespace AiTest
 			ctx.Metric("seconds_to_report_due", Time::GameTime - warnAt);
 			ctx.Check(Fighting(ctx) == false && servant.GetMind().alert < NpcAlert::Combat, "it does not fight him");
 			ctx.Check(Barks("confront_final", servant.Id) == 1, "it gave him the last warning too");
-			ctx.Check(Standing(ctx, "citizen") <= Table().crimes.at("trespass").reputation + 0.01f, "the citizens hold it against him (%.0f)", Standing(ctx, "citizen"));
+			ctx.Check(KnowsCrime(ctx, "citizen", "trespass"), "the citizens know of the trespass");
 		}
 
-		// A guest has nobody to speak to but a guard: it is uneasy, and tells one.
+		// A guest has nobody to speak to but a guard: it tells one.
 		void GuestFearsAndReports(Ctx& ctx)
 		{
 			const Gate gate = StageGate(ctx, "restricted", "", "civilian");
 			Npc& guest = *gate.guard;
-			guest.TestMind().fear = 0.0f;
 
 			Enter(ctx, gate);
 			ctx.Check(ctx.WaitUntil([&] { return guest.GetMind().ReportDue(); }, 20.0f), "the guest has to tell a guard");
 			ctx.Check(Barks("confront_warn", guest.Id) == 0, "and does not speak to him");
-			ctx.Check(guest.GetMind().fear >= guest.GetProfile().fear.trespass - 0.05f, "it is uneasy (%.2f, the data says %.2f)", guest.GetMind().fear, guest.GetProfile().fear.trespass);
-			ctx.Check(Standing(ctx, "citizen") <= Table().crimes.at("trespass").reputation + 0.01f, "the citizens hold it against him (%.0f)", Standing(ctx, "citizen"));
-		}
-
-		// ── Crimes: counted once in a while ────────────────────────────────────────────────────────────────────────
-
-		void CrimeCooldown(Ctx& ctx)
-		{
-			const Gate gate = StageGate(ctx, "public");
-			const NpcCrimeTuning& assault = Table().crimes.at("assault");
-
-			Enter(ctx, gate, Loadout::Blade);
-			ctx.Wait(0.5f);
-			Strike(ctx);
-			ctx.Wait(3.0f);
-			ctx.Check(std::abs(Standing(ctx, "watch") - assault.reputation) < 0.01f, "one blow, one mark (%.0f, the data says %.0f)", Standing(ctx, "watch"), assault.reputation);
-
-			ctx.Wait(8.0f);
-			Strike(ctx);
-			ctx.Wait(3.0f);
-			ctx.Check(std::abs(Standing(ctx, "watch") - assault.reputation) < 0.01f, "the same crime again within %.0f s counts as the same (%.0f)", assault.cooldown, Standing(ctx, "watch"));
-
-			ctx.Wait(assault.cooldown);
-			Strike(ctx);
-			ctx.Wait(3.0f);
-			ctx.Check(std::abs(Standing(ctx, "watch") - 2.0f * assault.reputation) < 0.01f, "and once the time is up it counts again (%.0f)", Standing(ctx, "watch"));
-		}
-
-		// ── Areas (6.4) ────────────────────────────────────────────────────────────────────────────────────────────
-
-		// A named zone is the area of what happens in it: a long hall is wary from end to end, and the ground next to it is not.
-		void ZoneAlertFloor(Ctx& ctx)
-		{
-			const Gate gate = StageGate(ctx, "", "", "guard");
-			if (ctx.world.SpawnZone("hall", gate.spot, glm::vec3(80.0f, 4.0f, 10.0f), "public") == nullptr)
-				ctx.Abort("could not spawn a zone");
-			ctx.Wait(0.5f);
-
-			const double now = Time::GameTime;
-			const glm::vec3 up(0.0f, 1.0f, 0.0f);
-			const float radius = NpcSituationTuning::Get().floors.radius;
-
-			NpcDirector::Get()->RaiseAreaEvent(NpcAreaEvent::BodyFound, gate.spot + up, now);
-
-			const glm::vec3 farInside = gate.spot + glm::vec3(radius + 8.0f, 0.0f, 0.0f) + up;
-			const glm::vec3 nearOutside = gate.spot + glm::vec3(0.0f, 0.0f, 8.0f) + up;
-			ctx.Check(NpcDirector::Get()->FloorAt(farInside, now) == NpcAlert::Wary, "the far end of the hall (%.0f m) is wary: it is one area (%s)", radius + 8.0f, NpcAlertName(NpcDirector::Get()->FloorAt(farInside, now)));
-			ctx.Check(NpcDirector::Get()->FloorAt(nearOutside, now) == NpcAlert::Calm, "the ground 8 m outside the hall is not (%s)", NpcAlertName(NpcDirector::Get()->FloorAt(nearOutside, now)));
-
-			// Away from every named zone it is a circle.
-			const glm::vec3 open = gate.spot + glm::vec3(0.0f, 0.0f, -(radius + 30.0f));
-			NpcDirector::Get()->RaiseAreaEvent(NpcAreaEvent::BodyFound, open + up, now);
-			ctx.Check(NpcDirector::Get()->FloorAt(open + glm::vec3(radius * 0.5f, 0.0f, 0.0f) + up, now) == NpcAlert::Wary, "outside any named zone it is the circle: wary inside it");
-			ctx.Check(NpcDirector::Get()->FloorAt(open + glm::vec3(radius + 6.0f, 0.0f, 0.0f) + up, now) == NpcAlert::Calm, "and calm beyond it");
+			ctx.Check(KnowsCrime(ctx, "citizen", "trespass"), "the citizens know of the trespass");
 		}
 
 		// ── Factions ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -790,22 +702,17 @@ namespace AiTest
 			{ "factions_trespass_return_late_warns_again", TrespassReturnLateWarnsAgain },
 			{ "factions_zone_hostile_attacks", HostileZoneAttacks },
 			{ "factions_zone_public_is_fine", PublicZoneIsFine },
-			{ "factions_standing_makes_hostile", StandingMakesHostile },
 			{ "factions_crime_murder_seen", CrimeMurderSeen },
 			{ "factions_crime_murder_unseen", CrimeMurderUnseen },
 			{ "factions_crime_assault_seen", CrimeAssaultSeenAndAllowed },
 			{ "factions_crime_assault_allowed_in_zone", CrimeAssaultAllowedInZone },
 			{ "factions_crime_body_carry", CrimeBodyCarry },
 			{ "factions_crime_body_carry_allowed_in_zone", CrimeBodyCarryAllowedInZone },
-			{ "factions_crime_cooldown", CrimeCooldown },
-			{ "factions_weapon_fear_public", WeaponFearPublic },
-			{ "factions_weapon_fear_allowed", WeaponFearAllowed },
 			{ "factions_brandish_confronted", BrandishConfronted },
 			{ "factions_brandish_stays_armed", BrandishStaysArmed },
 			{ "factions_brandish_allowed_in_zone", BrandishAllowedInZone },
 			{ "factions_staff_confronts_then_reports", StaffConfrontsThenReports },
 			{ "factions_guest_fears_and_reports", GuestFearsAndReports },
-			{ "factions_zone_alert_floor", ZoneAlertFloor },
 			{ "factions_relations_runtime", RelationsRuntime },
 			{ "factions_reserves_called", ReservesCalled },
 			{ "factions_reserves_need_a_ring", ReservesNotCalledWithoutRing },

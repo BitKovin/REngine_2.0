@@ -1,7 +1,6 @@
-// Tier "panic": how a crowd of civilians reacts to a shot, a blast and a shooter, and runs (NPC_AI_DESIGN.md §14, §25.15, Phase L). The reaction comes
-// later the farther away it is and is classified by the threat to the civilian (the shooter in view: a flight; a shot or blast heard from afar:
-// a fright); the flight follows one flee field per Panic situation (targets calculated on the navigation grid, never past the danger, never in
-// his line of fire, doorways shared); a witness never goes toward the danger to report; and a crowd of 120 stays inside a frame budget.
+// Tier "panic": how a crowd of civilians reacts to a shot, a blast and a shooter, and runs (NPC_AI_DESIGN.md §14, §25.15, Phase L). The panic
+// comes later the farther away the civilian is from what scares it; the flight follows one flee field per Panic situation (targets calculated
+// on the navigation grid, never past the danger, never in his line of fire, doorways shared); a witness never goes toward the danger to report.
 
 #include "ScenarioKit.h"
 
@@ -54,7 +53,7 @@ namespace AiTest
 			return NpcSituationTuning::Get().panic;
 		}
 
-		// What a civilian that has seen the danger knows of it (a hostile where it stands), and the fright of it.
+		// What a civilian that has seen the danger knows of it (a hostile where it stands), and the panic of it.
 		void Know(Npc& npc, const std::string& subject, const glm::vec3& at)
 		{
 			NpcRecord culprit;
@@ -71,7 +70,7 @@ namespace AiTest
 		void Panic(Npc& npc, const std::string& subject, const glm::vec3& at)
 		{
 			Know(npc, subject, at);
-			npc.TestMind().fear = 1.0f;
+			npc.TestMind().StartPanic(npc.Position, Time::GameTime);
 		}
 
 		// A civilian `distance` from `floor` toward `yaw`, looking away from `floor` (what it sees of the others is not what is measured).
@@ -96,96 +95,36 @@ namespace AiTest
 			}
 		};
 
-		// ── The reaction ─────────────────────────────────────────────────────────────────────────────────────────────
+		// ── The panic ───────────────────────────────────────────────────────────────────────────────────────────────
 
-		// A shot reaches them all at once and they react one after the other, the near ones first: the delay grows with the distance (base, metres
-		// and a random spread, all data), and until it is over each of them stands startled and turned to the shot.
-		void ReactionWave(Ctx& ctx)
-		{
-			const glm::vec3 floor = Room(ctx);
-			const std::vector<float> distances = { 3.0f, 5.0f, 13.0f, 17.0f };
-
-			std::vector<Npc*> crowd;
-			for (size_t i = 0; i < distances.size(); ++i)
-			{
-				glm::vec3 spot;
-				const std::string name = "civilian_" + std::to_string(i);
-				crowd.push_back(&CivilianAt(ctx, name.c_str(), floor, distances[i], 90.0f * static_cast<float>(i), spot));
-			}
-
-			ctx.Wait(2.0f);
-			for (Npc* npc : crowd)
-				npc->TestMind().fear = 0.0f;
-
-			const NpcReactTuning& react = crowd[0]->GetProfile().react;
-			const double shot = ctx.Now();
-			NpcSounds::Emit(NpcSoundType::Gunshot, floor + CentreOffset, "gunman");
-
-			std::vector<Watch> reacted(crowd.size()), startled(crowd.size());
-			while (ctx.Now() - shot < 3.0)
-			{
-				ctx.Step();
-				for (size_t i = 0; i < crowd.size(); ++i)
-				{
-					reacted[i].Note(crowd[i]->GetMind().fear > 0.3f, ctx.Now(), shot);
-					startled[i].Note(Doing(*crowd[i]) == "startled", ctx.Now(), shot);
-				}
-			}
-
-			double near = 0.0, far = 0.0;
-			for (size_t i = 0; i < crowd.size(); ++i)
-			{
-				const std::string metric = "seconds_to_react_at_" + std::to_string(static_cast<int>(distances[i])) + "m";
-				ctx.Metric(metric, reacted[i].at);
-
-				const float latest = Kit::ReactionTime(react, distances[i] + 6.0f);
-				ctx.Check(reacted[i].Seen() && reacted[i].at >= react.delayBase - 0.05 && reacted[i].at <= latest,
-					"%.0f m from the shot it reacts after %.2f s (between %.2f and %.2f s)", distances[i], reacted[i].at, react.delayBase, latest);
-				(i < 2 ? near : far) += reacted[i].at * 0.5;
-			}
-
-			ctx.Check(far > near, "the far ones react later than the near ones (%.2f s against %.2f s, on average)", far, near);
-			ctx.Check(startled[2].Seen() && startled[3].Seen(), "and until then the far ones stand startled, turned to the shot");
-		}
-
-		// A shot it only heard from afar, in range of the alarm: scared, not running. It freezes, looks toward it and does not go nearer.
+		// A shot heard from 16 m away, within the 25 m of a gunshot: it panics and runs.
 		void FarGunfireScares(Ctx& ctx)
 		{
 			const glm::vec3 floor = Room(ctx);
 			Npc& civilian = Spawn(ctx, "civilian", floor, 0.0f, "civilian");
-			const NpcFearRules& rules = civilian.GetProfile().fear;
-			const NpcReactTuning& react = civilian.GetProfile().react;
 
 			glm::vec3 shot;
-			const float distance = (react.nearGunfire + rules.alarmRange) * 0.5f;
+			const float distance = 16.0f;
 			if (ctx.world.FindClearSpot(floor, distance, 0.0f, 180.0f, shot, 1.0f) == false)
 				ctx.Abort("no open ground %.0f m from the civilian", distance);
 			shot = FloorOf(shot);
 
 			ctx.Wait(2.0f);
-			civilian.TestMind().fear = 0.0f;
 
 			const double at = ctx.Now();
 			NpcSounds::Emit(NpcSoundType::Gunshot, shot + CentreOffset, "gunman");
 
-			Watch froze, fled, scared;
-			bool broke = false;
-			float peak = 0.0f;
+			Watch panicked, fled;
 			while (ctx.Now() - at < 8.0)
 			{
 				ctx.Step();
-				peak = std::max(peak, civilian.GetMind().fear);
-				froze.Note(Doing(civilian) == "freeze", ctx.Now(), at);
+				panicked.Note(civilian.GetMind().Panicking(), ctx.Now(), at);
 				fled.Note(Skill(civilian) == "flee", ctx.Now(), at);
-				scared.Note(civilian.GetMind().Morale() == NpcMorale::Shaken, ctx.Now(), at);
-				broke |= civilian.GetMind().Morale() == NpcMorale::Broken;
 			}
 
-			ctx.Metric("seconds_to_scared", scared.at);
-			ctx.Check(scared.Seen(), "it is scared (fear %.2f at the most)", peak);
-			ctx.Check(broke == false && fled.Seen() == false, "and not in a panic: it does not run (skill %s)", Skill(civilian).c_str());
-			ctx.Check(froze.Seen(), "it froze for a moment, looking at the shot");
-			ctx.Check(NpcDirector::Get()->FindSituation(SituationKind::Panic, "gunman") == nullptr, "no Panic situation opens for it");
+			ctx.Metric("seconds_to_panic", panicked.at);
+			ctx.Check(panicked.Seen(), "it panics (%.2f s)", panicked.at);
+			ctx.Check(fled.Seen(), "and it runs (skill %s)", Skill(civilian).c_str());
 			ctx.Check(Flat(civilian.Position, shot) >= Flat(floor, shot) - 0.5f, "and it does not go toward it (%.1f m from it, was %.1f)", Flat(civilian.Position, shot), Flat(floor, shot));
 		}
 
@@ -201,7 +140,6 @@ namespace AiTest
 
 			Npc& civilian = Spawn(ctx, "civilian", floor, Yaw(floor, shooter), "civilian");
 			ctx.Wait(2.0f);
-			civilian.TestMind().fear = 0.0f;
 
 			ctx.puppet.SetLoadout(Loadout::Gun);
 			ctx.puppet.TeleportTo(shooter);
@@ -212,7 +150,6 @@ namespace AiTest
 			const double at = ctx.Now();
 			ctx.puppet.Shoot();
 
-			const NpcReactTuning& react = civilian.GetProfile().react;
 			Watch broke, fled;
 			float closest = 1.0e9f;
 			double runFrom = -1.0;
@@ -220,7 +157,7 @@ namespace AiTest
 			while (ctx.Now() - at < 10.0)
 			{
 				ctx.Step();
-				broke.Note(civilian.GetMind().Morale() == NpcMorale::Broken, ctx.Now(), at);
+				broke.Note(civilian.GetMind().Panicking(), ctx.Now(), at);
 				fled.Note(Skill(civilian) == "flee", ctx.Now(), at);
 				closest = std::min(closest, Flat(civilian.Position, shooter));
 				if (runFrom < 0.0 && fled.Seen())
@@ -231,7 +168,7 @@ namespace AiTest
 			}
 
 			ctx.Metric("seconds_to_panic", broke.at);
-			ctx.Check(broke.Seen() && broke.at <= Kit::ReactionTime(react, 15.0f) + 0.5f, "it breaks at the sight of the shooter (%.2f s)", broke.at);
+			ctx.Check(broke.Seen() && broke.at <= Kit::ReactionTime(15.0f) + 0.5f, "it panics at the sight of the shooter (%.2f s)", broke.at);
 			ctx.Check(fled.Seen(), "and it runs (skill %s)", Skill(civilian).c_str());
 			ctx.Check(NpcDirector::Get()->FindSituation(SituationKind::Panic, ctx.puppet.Id()) != nullptr, "in a Panic situation of the shooter");
 			ctx.Check(closest >= 15.0f - 1.5f, "never nearer to him than where it stood, sideways at the most (%.1f m)", closest);
@@ -241,7 +178,7 @@ namespace AiTest
 			ctx.Check(covered || Flat(civilian.Position, shooter) >= runStart + 8.0f, "it ends out of his line of fire or %.0f m farther from him (%.1f m)", 8.0f, Flat(civilian.Position, shooter));
 		}
 
-		// A blast near it is a flight; one far off it only looks at, scared, and does not run. A real explosion makes the sound.
+		// A blast near it is a flight; one 30 m off, within the 60 m of a blast, is a flight too. A real explosion makes the sound.
 		void BlastNearAndFar(Ctx& ctx)
 		{
 			const glm::vec3 floor = Room(ctx);
@@ -251,36 +188,29 @@ namespace AiTest
 			Npc& farOne = CivilianAt(ctx, "far", floor, 30.0f, 180.0f, farSpot);
 
 			ctx.Wait(2.0f);
-			nearOne.TestMind().fear = 0.0f;
-			farOne.TestMind().fear = 0.0f;
 
 			const double at = ctx.Now();
 			if (ctx.world.SpawnEntity("explosion", "blast", floor + glm::vec3(0.0f, 0.3f, 0.0f), 0.0f, {}) == nullptr)
 				ctx.Abort("could not spawn an explosion");
 
-			Watch nearFled, farFroze, farFled;
+			Watch nearFled, farFled;
 			bool farBroke = false;
-			float farPeak = 0.0f;
 			while (ctx.Now() - at < 10.0)
 			{
 				ctx.Step();
-				farPeak = std::max(farPeak, farOne.GetMind().fear);
 				nearFled.Note(Skill(nearOne) == "flee", ctx.Now(), at);
-				farFroze.Note(Doing(farOne) == "freeze", ctx.Now(), at);
 				farFled.Note(Skill(farOne) == "flee", ctx.Now(), at);
-				farBroke |= farOne.GetMind().Morale() == NpcMorale::Broken;
+				farBroke |= farOne.GetMind().Panicking();
 			}
 
-			ctx.Check(nearFled.Seen() && nearOne.GetMind().Morale() != NpcMorale::Steady, "the blast %.0f m away is a flight (%.2f s)", Flat(floor, nearSpot), nearFled.at);
+			ctx.Check(nearFled.Seen() && nearOne.GetMind().Panicking(), "the blast %.0f m away is a flight (%.2f s)", Flat(floor, nearSpot), nearFled.at);
 			ctx.Check(Flat(nearOne.Position, floor) >= Flat(nearSpot, floor) + 6.0f, "away from it (%.1f m from it)", Flat(nearOne.Position, floor));
-			ctx.Check(farBroke == false && farFled.Seen() == false, "the blast %.0f m away is no flight (skill %s)", Flat(floor, farSpot), Skill(farOne).c_str());
-			ctx.Check(farFroze.Seen(), "it freezes and looks at it");
-			ctx.Check(farPeak >= farOne.GetProfile().fear.alarmSound - 0.1f, "scared (fear %.2f at the most)", farPeak);
+			ctx.Check(farFled.Seen() && farBroke, "the blast %.0f m away is a flight too (%.2f s)", Flat(floor, farSpot), farFled.at);
 		}
 
-		// Panic is catching: a calm civilian that sees others run in terror gets afraid itself, more slowly than from what happened, and runs
-		// the way they run. The crowd is out of the reach of their screams (15 m) and runs from a danger the observer knows nothing of.
-		void ContagionFollowsTheCrowd(Ctx& ctx)
+		// A civilian that sees others run in a panic panics too, a moment later, with no danger of its own. The crowd is out of the reach
+		// of their screams (15 m) and runs from a danger the observer knows nothing of.
+		void ContagionCatches(Ctx& ctx)
 		{
 			const glm::vec3 floor = Room(ctx);
 
@@ -303,42 +233,22 @@ namespace AiTest
 			}
 
 			ctx.Wait(2.0f);
-			observer.TestMind().fear = 0.0f;
 
-			glm::vec3 crowdStart(0.0f);
 			for (Npc* npc : crowd)
-			{
 				Panic(*npc, "gunman", danger);
-				crowdStart += npc->Position / static_cast<float>(runners);
-			}
-			const glm::vec3 observerStart = observer.Position;
 
 			const double at = ctx.Now();
 			Watch broke;
-			float peak = 0.0f;
 			while (ctx.Now() - at < 14.0)
 			{
 				ctx.Step();
-				broke.Note(observer.GetMind().Morale() == NpcMorale::Broken, ctx.Now(), at);
-				peak = std::max(peak, observer.GetMind().fear);
+				broke.Note(observer.GetMind().Panicking(), ctx.Now(), at);
 			}
 
-			glm::vec3 crowdEnd(0.0f);
-			for (Npc* npc : crowd)
-				crowdEnd += npc->Position / static_cast<float>(runners);
-
-			const glm::vec3 theirs = glm::vec3(crowdEnd.x - crowdStart.x, 0.0f, crowdEnd.z - crowdStart.z);
-			const glm::vec3 mine = glm::vec3(observer.Position.x - observerStart.x, 0.0f, observer.Position.z - observerStart.z);
-
 			ctx.Metric("seconds_to_catch", broke.at);
-			ctx.Check(broke.Seen(), "it caught the panic (fear %.2f)", peak);
-			ctx.Check(broke.at >= 1.0, "but not at once: %.1f s of seeing it", broke.at);
+			ctx.Check(broke.Seen(), "it caught the panic");
+			ctx.Check(broke.at >= NpcMind::PanicDelayBase, "but not at once: %.1f s of seeing it", broke.at);
 			ctx.Check(NpcDirector::Get()->IsMember(observer.Id, SituationKind::Panic, "gunman") == false, "it has no danger of its own: no Panic situation");
-			ctx.Check(glm::length(mine) >= 2.5f, "it followed them %.1f m", glm::length(mine));
-
-			const float alignment = glm::length(mine) > 0.1f && glm::length(theirs) > 0.1f ? glm::dot(glm::normalize(mine), glm::normalize(theirs)) : -1.0f;
-			ctx.Metric("alignment_with_the_crowd", alignment);
-			ctx.Check(alignment >= 0.5f, "the way the crowd ran (%.2f)", alignment);
 		}
 
 		// ── The flight ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -631,7 +541,6 @@ namespace AiTest
 
 			Npc& civilian = Spawn(ctx, "civilian", corner.civilian, Yaw(corner.civilian, corner.threat), "civilian");
 			ctx.Wait(2.0f);
-			civilian.TestMind().fear = 0.0f;
 
 			ctx.puppet.SetLoadout(Loadout::Gun);
 			ctx.puppet.TeleportTo(corner.threat);
@@ -653,7 +562,7 @@ namespace AiTest
 			// It ends out of his sight, or where the field cannot take it any farther; standing either way.
 			const FleeStep end = FieldFor(corner.threat).Step(civilian.Position);
 			const bool hidden = SeenFrom(corner.threat, civilian.Position) == false;
-			ctx.Check(civilian.GetMind().Morale() == NpcMorale::Broken, "its nerve is broken");
+			ctx.Check(civilian.GetMind().Panicking(), "it is panicking");
 			ctx.Check(closest >= start - 0.8f, "it does not run past him (%.1f m at the nearest, from %.1f m)", closest, start);
 			ctx.Check(hidden || end.state == FleeStep::State::Trapped || end.state == FleeStep::State::Arrived, "it ends out of his sight or where the field ends (%s, state %d)", hidden ? "hidden" : "in sight", static_cast<int>(end.state));
 			ctx.Check(Doing(civilian) == "hiding" || Doing(civilian) == "rest", "standing (%s)", Doing(civilian).c_str());
@@ -870,8 +779,6 @@ namespace AiTest
 
 			std::vector<Npc*> crowd = CrowdRing(ctx, floor, 6, 9.0f, 0.0f, 60.0f, "civilian_");
 			ctx.Wait(2.0f);
-			for (Npc* npc : crowd)
-				npc->TestMind().fear = 0.0f;
 
 			ctx.puppet.SetLoadout(Loadout::Gun);
 			ctx.puppet.TeleportTo(floor);
@@ -1003,9 +910,9 @@ namespace AiTest
 			ctx.Check(crouched == false, "and never crouches");
 		}
 
-		// A guard is close by and the shooter is behind it: the civilian runs past the guard and on, far away from the shooter, and does not report while its
-		// nerve is broken. Once it has calmed down it goes to tell.
-		void IgnoresGuardWhileBroken(Ctx& ctx)
+		// A guard is close by and the shooter is behind it: the civilian runs past the guard and on, far away from the shooter, and does not report while it is
+		// panicking. Once it has calmed down it goes to tell.
+		void IgnoresGuardWhilePanicking(Ctx& ctx)
 		{
 			const Scene scene = Stage(ctx, 14.0f, 0.0f, 6.0f, 60.0f);
 			Npc& civilian = *scene.civilian;
@@ -1026,8 +933,8 @@ namespace AiTest
 			{
 				ctx.Step();
 				crouched |= civilian.CrouchRequested();
-				const bool broken = civilian.GetMind().Morale() == NpcMorale::Broken;
-				if (broken == false && rallied < 0.0 && civilian.GetMind().fear > 0.0f && ctx.Now() - at > 2.0) rallied = ctx.Now() - at;
+				const bool broken = civilian.GetMind().Panicking();
+				if (broken == false && rallied < 0.0 && ctx.Now() - at > 2.0) rallied = ctx.Now() - at;
 				if (Skill(civilian) == "report")
 				{
 					reportedBroken |= broken;
@@ -1043,7 +950,7 @@ namespace AiTest
 			ctx.Metric("seconds_to_report", reportedAt);
 			ctx.Metric("metres_from_the_shooter_at_15_s", awayAt15);
 			ctx.Check(awayAt15 >= guardFrom + 8.0f, "it does not stop at the guard (%.0f m from the shooter) but runs on: %.1f m from him after 15 s", guardFrom, awayAt15);
-			ctx.Check(reportedBroken == false, "it did not report while its nerve was broken");
+			ctx.Check(reportedBroken == false, "it did not report while it was panicking");
 			ctx.Check(reported, "it went to report once it was calm (%.1f s, calm from %.1f s)", reportedAt, rallied);
 			ctx.Check(crouched == false, "and it did not crouch");
 		}
@@ -1057,8 +964,6 @@ namespace AiTest
 			// A crowd that stays together: they are all on one side of him.
 			std::vector<Npc*> crowd = CrowdRing(ctx, floor, 6, 9.0f, 150.0f, 10.0f, "civilian_");
 			ctx.Wait(2.0f);
-			for (Npc* npc : crowd)
-				npc->TestMind().fear = 0.0f;
 
 			ctx.puppet.SetLoadout(Loadout::Gun);
 			ctx.puppet.TeleportTo(floor);
@@ -1160,8 +1065,6 @@ namespace AiTest
 
 			std::vector<Npc*> crowd = CrowdRing(ctx, floor, 8, 9.0f, 0.0f, 45.0f, "civilian_");
 			ctx.Wait(2.0f);
-			for (Npc* npc : crowd)
-				npc->TestMind().fear = 0.0f;
 
 			ctx.puppet.SetLoadout(Loadout::Gun);
 			ctx.puppet.TeleportTo(floor);
@@ -1222,127 +1125,9 @@ namespace AiTest
 			ctx.Check(comeback <= 6.0f, "and none of them runs back toward him (%.1f m back at the most, allowed 6)", comeback);
 		}
 
-		// ── The budget ───────────────────────────────────────────────────────────────────────────────────────────────
-
-		// 120 civilians panic at once: the Panic situation (one flee field for all of them) and the steps of the civilians stay inside a frame
-		// budget (§25.15: the situation 4 ms on average and 12 ms at the most, a frame with the panic no more than 8 ms over a frame without it),
-		// and nobody is left stuck.
-		void CrowdBudget(Ctx& ctx)
-		{
-			const glm::vec3 floor = Room(ctx);
-			(void)floor;
-
-			std::vector<glm::vec3> places;
-			for (float x = -17.0f; x <= 10.0f; x += 2.5f)
-			{
-				for (float z = -10.0f; z <= 38.0f; z += 2.5f)
-				{
-					const int cell = NavGrid::FindCell(glm::vec3(x, 0.6f, z), 1.0f);
-					if (cell >= 0)
-						places.push_back(NavGrid::GetCell(cell).floor);
-				}
-			}
-
-			std::vector<Npc*> crowd;
-			for (size_t i = 0; i < places.size() && crowd.size() < 120; ++i)
-			{
-				const std::string name = "civilian_" + std::to_string(i);
-				crowd.push_back(&Spawn(ctx, name.c_str(), places[i], static_cast<float>((i * 53) % 360), "civilian"));
-			}
-			ctx.Check(crowd.size() == 120, "%d civilians in the crowd", static_cast<int>(crowd.size()));
-
-			const auto frame = [&ctx]
-			{
-				const auto started = std::chrono::steady_clock::now();
-				ctx.Step();
-				return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
-			};
-
-			ctx.Wait(3.0f);
-			double idle = 0.0;
-			for (int i = 0; i < 90; ++i)
-				idle += frame() / 90.0;
-
-			const glm::vec3 danger(-3.0f, 0.6f, 14.0f);
-			std::vector<glm::vec3> start;
-			for (Npc* npc : crowd)
-			{
-				Panic(*npc, "gunman", danger);
-				start.push_back(npc->Position);
-			}
-
-			double sum = 0.0, worst = 0.0, situationSum = 0.0, situationWorst = 0.0;
-			int frames = 0;
-			float mostStuck = 0.0f;
-			size_t joined = 0;
-			std::vector<float> stuckFor(crowd.size(), 0.0f);
-			const double at = ctx.Now();
-			while (ctx.Now() - at < 20.0)
-			{
-				const double ms = frame();
-				sum += ms;
-				worst = std::max(worst, ms);
-				++frames;
-
-				if (const NpcSituation* situation = NpcDirector::Get()->FindSituation(SituationKind::Panic, "gunman"))
-				{
-					const double cost = static_cast<const PanicSituation*>(situation)->LastStepMs();
-					situationSum += cost;
-					situationWorst = std::max(situationWorst, cost);
-					joined = std::max(joined, situation->Members().size());
-				}
-
-				for (size_t i = 0; i < crowd.size(); ++i)
-				{
-					const Snapshot* snapshot = ctx.probe.Find(crowd[i]->Name);
-					const bool stuck = Doing(*crowd[i]) == "run" && snapshot != nullptr && snapshot->speed < PanicData().stuckSpeed;
-					stuckFor[i] = stuck ? stuckFor[i] + 1.0f / 30.0f : 0.0f;
-					mostStuck = std::max(mostStuck, stuckFor[i]);
-				}
-			}
-
-			const double mean = sum / std::max(1, frames);
-			const double situationMean = situationSum / std::max(1, frames);
-			ctx.Metric("frame_ms_idle", idle);
-			ctx.Metric("frame_ms_panic_mean", mean);
-			ctx.Metric("frame_ms_panic_worst", worst);
-			ctx.Metric("situation_ms_mean", situationMean);
-			ctx.Metric("situation_ms_worst", situationWorst);
-			ctx.Metric("per_civilian_ms", (mean - idle - situationMean) / static_cast<double>(crowd.size()));
-
-			// Those that are out of sight for long enough calm down and leave it (fear fades), so all of them are in it at the most, not at the end.
-			ctx.Check(joined == crowd.size(), "all %d are in one Panic situation", static_cast<int>(joined));
-			ctx.Check(situationMean <= 4.0 && situationWorst <= 12.0, "the situation costs %.2f ms on average, %.2f ms at the most (budget 4 and 12)", situationMean, situationWorst);
-			ctx.Check(mean - idle <= 8.0, "a frame with the panic costs %.2f ms more than one without (%.2f against %.2f; budget 8)", mean - idle, mean, idle);
-
-			int safe = 0, moved = 0;
-			for (size_t i = 0; i < crowd.size(); ++i)
-			{
-				const bool far = Flat(crowd[i]->Position, danger) >= 20.0f;
-				const bool hidden = Physics::LineTrace(danger + glm::vec3(0.0f, 1.5f, 0.0f), crowd[i]->Position + glm::vec3(0.0f, 0.5f, 0.0f), BodyType::WorldOpaque).hasHit;
-				safe += far || hidden ? 1 : 0;
-				moved += Flat(crowd[i]->Position, start[i]) >= 3.0f ? 1 : 0;
-			}
-
-			ctx.Metric("civilians_safe", safe);
-			std::map<std::string, int> modes;
-			int near = 0;
-			for (const Npc* npc : crowd)
-			{
-				++modes[Doing(*npc)];
-				near += Flat(npc->Position, danger) < 10.0f ? 1 : 0;
-			}
-			for (const auto& mode : modes)
-				ctx.Info("%d are in the state '%s'", mode.second, mode.first.c_str());
-			ctx.Info("%d are within 10 m of the danger", near);
-			// The civilian gives up when it has not got 0.6 m on in `stuckTime`; a shuffle in a doorway restarts that window, so twice it is the worst.
-			ctx.Check(mostStuck < PanicData().stuckTime * 2.0f + 0.2f, "nobody is stuck running on the spot (%.1f s at the most)", mostStuck);
-			ctx.Check(safe >= static_cast<int>(crowd.size()) * 8 / 10, "%d of %d ended far from the danger or out of its sight", safe, static_cast<int>(crowd.size()));
-			ctx.Check(moved >= static_cast<int>(crowd.size()) * 8 / 10, "%d of %d ran", moved, static_cast<int>(crowd.size()));
-		}
 	}
 
-		// ── The fear that stays while he is hunted (14.2, 25.22) ─────────────────────────────────────────────────────────────────────────────────────
+		// ── The panic that stays while he is hunted (14.2, 25.22) ─────────────────────────────────────────────────────────────────────────────────────────
 
 		// How many bullets the guards have fired.
 		int ShotsFired(const std::vector<Npc*>& guards)
@@ -1367,8 +1152,8 @@ namespace AiTest
 				ctx.Step();
 		}
 
-		// A fight in the open with civilians 10 to 15 m round it: the shots scare them and they run from it. While the guards fight or hunt the
-		// shooter they stay scared and do not come back toward it; once the hunt is over they calm down.
+		// A fight in the open with civilians 10 to 15 m round it: the shots panic them and they run from it. While the guards fight or hunt the
+		// shooter they stay panicking and do not come back toward it; once the hunt is over they calm down.
 		void StaysScaredWhileHunted(Ctx& ctx)
 		{
 			// The hunt is cut short so that the scenario does not run for a minute; every other rule is the data's own.
@@ -1471,7 +1256,7 @@ namespace AiTest
 			StepFor(ctx, Kit::HideTime());
 			ctx.puppet.Park(hidden + Kit::FarAway);
 
-			// What each civilian did while the status was on: whether it was ever scared, whether it went Steady again, and how far back toward
+			// What each civilian did while the status was on: whether it was ever panicking, whether it calmed again, and how far back toward
 			// the fight it came from the farthest it had got.
 			struct Watched
 			{
@@ -1493,7 +1278,7 @@ namespace AiTest
 
 				for (size_t i = 0; i < crowd.size(); ++i)
 				{
-					const bool scared = crowd[i]->GetMind().Morale() != NpcMorale::Steady;
+					const bool scared = crowd[i]->GetMind().Panicking();
 					watched[i].scared |= scared;
 					watched[i].calmed |= watched[i].scared && scared == false;
 
@@ -1514,20 +1299,19 @@ namespace AiTest
 			ctx.Info("the status was on for %.1f s; %d of %zu were scared, %d went Steady again, the most any came back toward the fight %.1f m",
 				statusAlive, scared, crowd.size(), calmed, returned);
 			for (size_t i = 0; i < crowd.size(); ++i)
-				ctx.Info("%s: scared %s, calm again %s, farthest %.1f m, back %.1f m, now %s (fear %.2f)", crowd[i]->Name,
+				ctx.Info("%s: scared %s, calm again %s, farthest %.1f m, back %.1f m, now %s", crowd[i]->Name,
 					watched[i].scared ? "yes" : "no", watched[i].calmed ? "yes" : "no", watched[i].farthest, watched[i].returned,
-					Doing(*crowd[i]).c_str(), crowd[i]->GetMind().fear);
+					Doing(*crowd[i]).c_str());
 
 			ctx.Check(scared == static_cast<int>(crowd.size()), "every civilian was scared by the fight (%d of %zu)", scared, crowd.size());
 			if (scared < static_cast<int>(crowd.size()))
-				ctx.Abort("the setup did not scare every civilian (%d of %zu): nothing to test the fear against", scared, crowd.size());
+				ctx.Abort("the setup did not panic every civilian (%d of %zu): nothing to test the panic against", scared, crowd.size());
 
 			ctx.Check(calmed == 0, "and none of them settles down while the guards are still after him (%d went Steady again)", calmed);
 			ctx.Check(returned <= 5.0f, "none of them comes back toward the fight (the most any came back %.1f m, 5 m at most)", returned);
 
-			// The hunt is over: fear fades once no hostile has been in sight for `safeAfter`, and a whole meter takes `1 / safetyDecay` seconds.
-			const NpcFearTuning& fear = NpcPerceptionTuning::Get().fear;
-			const double calmWindow = fear.safeAfter + 1.0 / fear.safetyDecay + 5.0;
+			// The hunt is over: the panic ends CalmAfter seconds after the last danger.
+			const double calmWindow = NpcMind::CalmAfter + 5.0;
 
 			const double ended = ctx.Now();
 			bool calm = false;
@@ -1538,7 +1322,7 @@ namespace AiTest
 
 				calm = true;
 				for (const Npc* npc : crowd)
-					calm &= npc->GetMind().Morale() == NpcMorale::Steady;
+					calm &= npc->GetMind().Panicking() == false;
 
 				if (calm)
 				{
@@ -1552,10 +1336,10 @@ namespace AiTest
 			ctx.Metric("closest_return_m", returned);
 			ctx.Check(calm, "once the hunt is over they are all Steady again within %.0f s (%.1f s)", calmWindow, calmAt);
 		}
-		// ── The scared civilians share the combat detection (10.1, decision 8) ─────────────────────────────────────────────────────────────────────
+		// ── The panicking civilians share the combat detection (10.1, decision 8) ───────────────────────────────────────────────────────────────────
 		//
-		// A fight in the open with civilians that can see it: the shots scare them and they run. While the status of the hunt is in Combat the ones
-		// that are scared hold their awareness of the shooter at full, as the fighters do, so the HUD does not draw a half-filled mark over every
+		// A fight in the open with civilians that can see it: the shots panic them and they run. While the status of the hunt is in Combat the ones
+		// that are panicking hold their awareness of the shooter at full, as the fighters do, so the HUD does not draw a half-filled mark over every
 		// one of them. Once he is gone and the status has left Combat, what they know of him fades again.
 		void CiviliansShareCombatDetection(Ctx& ctx)
 		{
@@ -1624,7 +1408,7 @@ namespace AiTest
 			if (combat == false) return;
 
 			// What each civilian's awareness of him was while the status was in Combat: whether it had a meter of him at all, whether it was
-			// scared, and on how many steps its meter was under the level the fighters are held at.
+			// panicking, and on how many steps its meter was under the level the fighters are held at.
 			struct Watched
 			{
 				bool meter = false;
@@ -1650,7 +1434,7 @@ namespace AiTest
 
 					if (value <= 0.0f) continue;
 					watched[i].meter = true;
-					if (crowd[i]->GetMind().Morale() == NpcMorale::Steady) continue;
+					if (crowd[i]->GetMind().Panicking() == false) continue;
 
 					watched[i].scared = true;
 					if (value < meter.identify) ++watched[i].under;
@@ -1727,22 +1511,20 @@ namespace AiTest
 			const char* name;
 			void (*run)(Ctx&);
 		} scenarios[] = {
-			{ "panic_reaction_wave", ReactionWave },
 			{ "panic_far_gunfire_scares", FarGunfireScares },
 			{ "panic_sees_shooter_flees", SeesShooterFlees },
 			{ "panic_blast_near_and_far", BlastNearAndFar },
-			{ "panic_contagion_follows_the_crowd", ContagionFollowsTheCrowd },
+			{ "panic_contagion_catches", ContagionCatches },
 			{ "panic_indoor_flight", IndoorFlight },
 			{ "panic_crowd_spreads", CrowdSpreads },
 			{ "panic_blocked_by_the_shooter_hides", BlockedByTheShooterHides },
 			{ "panic_report_not_toward_the_danger", ReportNotTowardTheDanger },
 			{ "panic_report_once_safe", ReportOnceSafe },
-			{ "panic_crowd_budget", CrowdBudget },
 			{ "panic_flees_far_out_of_sight", FleesFarOutOfSight },
 			{ "panic_scatters_outward", ScattersOutward },
 			{ "panic_keeps_running_while_shooting", KeepsRunningWhileShooting },
 			{ "panic_trapped_hides_standing", TrappedHidesStanding },
-			{ "panic_ignores_guard_while_broken", IgnoresGuardWhileBroken },
+			{ "panic_ignores_guard_while_panicking", IgnoresGuardWhilePanicking },
 			{ "panic_moving_shooter", MovingShooter },
 			{ "panic_stays_scared_while_hunted", StaysScaredWhileHunted },
 			{ "panic_civilians_share_combat_detection", CiviliansShareCombatDetection },

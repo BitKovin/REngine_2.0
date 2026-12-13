@@ -52,7 +52,7 @@ float ReportSkill::Want(const NpcContext& context) const
 
 	// A civilian in a panic runs from the danger and tells nobody: it reports once it has calmed down (14.2, 25.22). Flee owns it until then.
 	// The one exception is a guard that comes to it where it rests or hides: it tells that guard without going anywhere.
-	if (mind.Morale() == NpcMorale::Broken && context.profile.morale.panics) return GuardCameToIt(context) ? 91.0f : 0.0f;
+	if (mind.Panicking()) return GuardCameToIt(context) ? 91.0f : 0.0f;
 
 	// Both stand still while a report is told (7); in a fight nobody does.
 	// A frightened one that has got to a guard stays to tell it: what it has to tell is what it ran for.
@@ -60,7 +60,7 @@ float ReportSkill::Want(const NpcContext& context) const
 	{
 		const NpcRecord* guard = mind.NearestAuthority(context.npc.Position, context.now);
 		const bool withGuard = guard != nullptr && Flat(context.npc.Position, guard->position) <= context.profile.report.arriveRadius * 2.0f;
-		return withGuard && mind.Morale() == NpcMorale::Broken ? 91.0f : 85.0f;
+		return withGuard && mind.Panicking() ? 91.0f : 85.0f;
 	}
 
 	if (mind.ReportDue() == false || mind.HasNews(context.now) == false) return 0.0f;
@@ -70,7 +70,7 @@ float ReportSkill::Want(const NpcContext& context) const
 
 	if (SafeToReport(context, *guard) == false) return 0.0f;
 
-	return mind.Morale() != NpcMorale::Broken ? 55.0f : 91.0f;
+	return mind.Panicking() ? 91.0f : 55.0f;
 }
 
 // It never goes toward the danger to report (14.2, 25.15). It goes once it is safe (far from the danger and out of its sight for a while), when a

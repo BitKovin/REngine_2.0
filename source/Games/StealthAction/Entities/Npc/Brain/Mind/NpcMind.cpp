@@ -1,6 +1,6 @@
 // The mind itself (NPC_AI_DESIGN.md 4 and 6): what the NPC knows, what it cares about, and the frame that
-// turns one into the other. The parts that read the world, that talk, that size up a fight and that take fear
-// live in the files next to this one.
+// turns one into the other. The parts that read the world, that talk and that size up a fight live in the
+// files next to this one.
 
 #include "NpcMind.h"
 #include "NpcMindHelpers.h"
@@ -9,7 +9,6 @@
 #include <Level.hpp>
 #include <Physics.h>
 
-#include "../Body/NpcDodge.h"
 #include "../../AreaZone.h"
 #include "../../Npc.h"
 #include "../../Director/NpcDirector.h"
@@ -153,7 +152,7 @@ const NpcRecord* NpcMind::AllyFight(double now, double window) const
 	return freshest;
 }
 
-// What it is afraid of (14.1): the hostile it knows of, else the freshest body, scream or alarm sound.
+// What scares a civilian (14.1): the hostile it knows of, else the freshest body, scream or alarm sound.
 const NpcRecord* NpcMind::Danger(double now) const
 {
 	const NpcRecord* hostile = nullptr;
@@ -169,16 +168,72 @@ const NpcRecord* NpcMind::Danger(double now) const
 		}
 
 		// A stranger with a weapon drawn is a danger only while it is in view (or just was).
-		const bool armed = record.kind == NpcRecordKind::Person && record.detail == "armed" && now - record.lastSeen <= NpcPerceptionTuning::Get().fear.safeAfter;
+		const bool armed = record.kind == NpcRecordKind::Person && record.detail == "armed" && now - record.lastSeen <= SafeAfter;
 
-		const bool dangerous = armed || (record.kind == NpcRecordKind::Body && NpcBodyInfo::StateOfDetail(record.detail) != NpcBodyState::Alive)
-			|| (record.kind == NpcRecordKind::Event && record.detail != "scream" && NpcPerceptionTuning::Get().SoundFor(record.detail).concern == "alarm");
+		// The shots of a friend (a guard firing: it wrote down the fight) are not what it runs from.
+		const bool alarm = record.kind == NpcRecordKind::Event && record.detail != "scream" && NpcPerceptionTuning::Get().SoundFor(record.detail).concern == "alarm"
+			&& memory.Find("fight:" + DangerSubject(record), NpcRecordKind::Person) == nullptr;
+		const bool dangerous = armed || alarm || (record.kind == NpcRecordKind::Body && NpcBodyInfo::StateOfDetail(record.detail) != NpcBodyState::Alive);
 
 		if (dangerous && (other == nullptr || record.time > other->time))
 			other = &record;
 	}
 
 	return hostile != nullptr ? hostile : other;
+}
+
+// The hostile is its own subject; a sound is the one who made it ("sound:gunshot:<who>"), so what is heard and what is seen of one danger meet.
+std::string NpcMind::DangerSubject(const NpcRecord& record)
+{
+	if (record.kind != NpcRecordKind::Event || record.subject.rfind("sound:", 0) != 0) return record.subject;
+
+	const size_t colon = record.subject.find(':', 6);
+	return colon == std::string::npos ? record.subject : record.subject.substr(colon + 1);
+}
+
+void NpcMind::StartPanic(const vec3& from, double now)
+{
+	if (profile->panics == false) return;
+
+	lastDanger = now;
+	if (panicking) return;
+
+	const double due = now + PanicDelayBase + PanicDelayPerMetre * Flat(position, from) + RandomHelper::RandomFloat() * PanicDelaySpread;
+	panicDue = std::min(panicDue, due);
+}
+
+// The panic starts when it is due, with one scream. It ends CalmAfter seconds after the last danger, which stays fresh while the one it
+// fears is in view or a hunt for him goes on, or while a fight it heard goes on (a body it looks at is no such danger).
+void NpcMind::UpdatePanic(double now)
+{
+	if (panicking == false)
+	{
+		if (now < panicDue) return;
+
+		panicking = true;
+		panicDue = 1.0e9;
+		lastDanger = std::max(lastDanger, now);
+		Scream(now);
+		return;
+	}
+
+	const NpcDirector* director = NpcDirector::Get();
+	const auto active = [&](const std::string& subject) { return director != nullptr && director->SubjectActive(subject); };
+
+	if (const NpcRecord* danger = Danger(now))
+	{
+		const std::string subject = DangerSubject(*danger);
+		if ((danger->kind == NpcRecordKind::Person && InView(subject)) || active(subject))
+			lastDanger = now;
+	}
+
+	// A fight it heard the guards fire in keeps it panicking too, while that fight or the hunt after it goes on.
+	for (const NpcRecord& record : memory.Records())
+		if (record.kind == NpcRecordKind::Person && record.detail == "fight" && active(record.subject.substr(6)))
+			lastDanger = now;
+
+	if (now - lastDanger > CalmAfter)
+		panicking = false;
 }
 
 bool NpcMind::BodyInfoOf(const std::string& id, double now, NpcBodyInfo& info)
@@ -251,16 +306,6 @@ double NpcMind::LastSeen(const std::string& subject) const
 	return record ? record->lastSeen : -1.0e9;
 }
 
-bool NpcMind::CalmingDown(double now) const
-{
-	return profile->calm.calmTime > 0.0f && now - scaredAt < profile->calm.calmTime;
-}
-
-bool NpcMind::Avoids(const vec3& place, double now) const
-{
-	return hasAvoid && now - avoidAt < profile->calm.avoidTime && Flat(place, avoidPlace) <= profile->calm.avoidRadius;
-}
-
 bool NpcMind::HasConcern(const std::string& subject) const
 {
 	return std::any_of(concerns.begin(), concerns.end(), [&](const NpcConcern& concern) { return concern.subject == subject; });
@@ -297,36 +342,6 @@ void NpcMind::Forgive(const std::string& subject)
 	Resolve(subject);
 }
 
-void NpcMind::Dazed(bool wipeMemory, double now)
-{
-	meters.clear();
-	concerns.clear();
-	events.clear();
-	escalations.clear();
-	companions.clear();
-	greetings.clear();
-	warned.clear();
-	outbox = NpcOutbox();
-	inbox = NpcInbox();
-
-	hostileSensed = false;
-	surrendered = false;
-	reportDue = false;
-	lastHostileTime = -1.0e9;
-	lastConcernTime = now;
-
-	if (wipeMemory)
-	{
-		memory.Clear();
-		fear = 0.0f;
-		alert = NpcAlert::Calm;
-	}
-	else
-	{
-		alert = std::max(alert, NpcAlert::Wary);
-	}
-}
-
 void NpcMind::FinishSearch(double now)
 {
 	if (alert == NpcAlert::Alarmed)
@@ -342,12 +357,8 @@ void NpcMind::Update(const Observer& observer, float dt, double now)
 	hostileSensed = false;
 	hostilesSeen = 0;
 	alliesSeen = 0;
-	officerNear = false;
 	inView.clear();
-	aimedAt = false;
-	armedSeenBefore = armedSeen;
 	armedSeen = false;
-	panickersSeen = 0;
 	position = observer.position;
 
 	for (NpcMeter& meter : meters)
@@ -374,18 +385,11 @@ void NpcMind::Update(const Observer& observer, float dt, double now)
 	escalations.clear();
 
 	SenseSight(observer, dt, now, tuning);
-	SenseScent(now);
 	SenseTouch(observer, now);
 	HearSounds(observer, now, tuning);
 	TrackKnown(now, tuning);
 	DecayMeters(dt, now, tuning);
 	PinCombat(tuning);
-	ResolveReactions(now);
-
-	// Panic is catching: the ones it sees run frighten it, a little (weaker than what happened, up to the limit of the profile).
-	const NpcReactTuning& react = profile->react;
-	if (panickersSeen > 0 && fear < react.contagionMax)
-		fear = std::min(react.contagionMax, fear + react.contagion * static_cast<float>(panickersSeen) * dt);
 
 	for (NpcMeter& meter : meters)
 		Evaluate(meter, now, tuning);
@@ -396,19 +400,15 @@ void NpcMind::Update(const Observer& observer, float dt, double now)
 	meters.erase(std::remove_if(meters.begin(), meters.end(),
 		[](const NpcMeter& meter) { return meter.value <= 0.0f && meter.stimulated == false; }), meters.end());
 
-	UpdateMissing(observer, now, tuning);
 	UpdateAlert(observer.position, dt, now, tuning);
-	UpdateMorale(dt, now);
+	UpdatePanic(now);
 }
 
 // ── Damage ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
 void NpcMind::OnDamaged(float amount, const std::string& attackerId, const vec3& origin, double now)
 {
-	const NpcPerceptionTuning& tuning = NpcPerceptionTuning::Get();
-
-	if (amount >= tuning.fear.heavyDamageThreshold)
-		fear = std::min(1.0f, fear + tuning.fear.heavyDamage);
+	StartPanic(origin, now);
 
 	Emit(NpcMindEventType::Hurt, attackerId, origin);
 	lastShotAtTime = now;
@@ -444,7 +444,6 @@ void NpcMind::OnDamaged(float amount, const std::string& attackerId, const vec3&
 	}
 
 	AddConcern(seen ? NpcConcernType::Threat : NpcConcernType::Alarm, subject, now);
-	RequestAreaEvent(NpcAreaEvent::Fight, origin, now);
 }
 
 json NpcMind::Serialize(double now) const
@@ -452,15 +451,13 @@ json NpcMind::Serialize(double now) const
 	json data;
 
 	data["alert"] = alert;
-	data["fear"] = fear;
+	data["panicking"] = panicking;
+	data["panicAge"] = now - lastDanger;
 	data["reportDue"] = reportDue;
 	data["memory"] = memory.Serialize(now);
 	data["lastHostileAge"] = now - lastHostileTime;
 	data["shotAtAge"] = now - lastShotAtTime;
 	data["lastConcernAge"] = now - lastConcernTime;
-	data["scaredAge"] = now - scaredAt;
-	data["avoidAge"] = hasAvoid ? now - avoidAt : -1.0;
-	data["avoidPlace"] = avoidPlace;
 
 	json warnedList = json::object();
 	for (const auto& entry : warned)
@@ -497,31 +494,24 @@ void NpcMind::Deserialize(const json& data, double now)
 	playerCache.clear();
 	lastShout.clear();
 	lastReport.clear();
-	lastAreaEvent.clear();
 	lastCrime.clear();
 	warned.clear();
 	escalations.clear();
-	companions.clear();
-	greetings.clear();
 	inView.clear();
 	outbox = NpcOutbox();
 	inbox = NpcInbox();
 
 	alert = data.value("alert", NpcAlert::Calm);
-	fear = data.value("fear", 0.0f);
+	panicking = data.value("panicking", false);
+	lastDanger = now - data.value("panicAge", 1.0e9);
+	panicDue = 1.0e9;
 	reportDue = data.value("reportDue", false);
 	talkUntil = -1.0e9;
 	armedSeen = false;
-	armedSeenBefore = false;
 	memory.Deserialize(data.value("memory", json::array()), now);
 	lastHostileTime = now - data.value("lastHostileAge", 1.0e9);
 	lastShotAtTime = now - data.value("shotAtAge", 1.0e9);
 	lastConcernTime = now - data.value("lastConcernAge", 1.0e9);
-	scaredAt = now - data.value("scaredAge", 1.0e9);
-	const double avoidAge = data.value("avoidAge", -1.0);
-	hasAvoid = avoidAge >= 0.0;
-	avoidAt = now - avoidAge;
-	avoidPlace = data.value("avoidPlace", vec3());
 
 	for (const auto& entry : data.value("warned", json::object()).items())
 		warned[entry.key()] = Warning{ now - entry.value().value("age", 0.0), entry.value().value("left", false) };

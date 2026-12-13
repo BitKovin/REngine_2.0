@@ -480,7 +480,7 @@ void CombatSituation::ReleaseOrHold(double now)
 	for (SituationMember& member : members)
 	{
 		const NpcRole role = member.order.role;
-		if (role == NpcRole::AlarmRunner || role == NpcRole::Flanker || role == NpcRole::Thrower || role == NpcRole::Released) continue;
+		if (role == NpcRole::AlarmRunner || role == NpcRole::Flanker || role == NpcRole::Released) continue;
 
 		if (release)
 		{

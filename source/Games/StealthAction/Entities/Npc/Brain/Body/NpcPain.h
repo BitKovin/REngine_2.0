@@ -11,7 +11,7 @@ enum class NpcPainLevel : int
 	None,
 	Flinch,      // a short stun that never cancels a committed swing
 	Falter,      // cancels the current action
-	Stagger,     // helpless for a while; a feeding target (player verbs, later)
+	Stagger,     // helpless for a while
 	Knockdown    // ragdoll
 };
 

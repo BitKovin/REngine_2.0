@@ -282,7 +282,7 @@ namespace AiTest
 		int npcLeaks = 0;
 
 		// The invariants of every scenario about how the bodies face (NPC_AI_DESIGN.md 9.2, 25.19): a running NPC faces where it runs, a walking one
-		// faces the way it goes with the gun down and keeps its head ahead, no body turns faster than its turn rate, no shot or throw leaves with
+		// faces the way it goes with the gun down and keeps its head ahead, no body turns faster than its turn rate, no shot leaves with
 		// the body or the head turned away from the aim point, and a gun that is up has the head on its aim point.
 		void CheckNpcBodies();
 		int bodyFailures = 0;

@@ -86,8 +86,8 @@ void NpcMelee::Update(NpcBase& npc, BodyIntent& intent, double now)
 	const NpcMeleeAttack& blow = *attack;
 
 	const float elapsed = static_cast<float>(now - startedAt);
-	const float commitAt = blow.commit / std::max(0.05f, blow.windupScale);
-	const float hitAt = commitAt + std::max(0.0f, blow.hit - blow.commit);
+	const float commitAt = blow.commit;
+	const float hitAt = std::max(commitAt, blow.hit);
 	const float activeFrom = std::max(commitAt, hitAt - blow.activeHalf);
 	const float activeTo = hitAt + blow.activeHalf;
 	const float endAt = activeTo + blow.recovery;
@@ -115,7 +115,6 @@ void NpcMelee::Update(NpcBase& npc, BodyIntent& intent, double now)
 	if (phase == MeleePhase::Windup)
 	{
 		intent.turnRate = profile->melee.windupTurnRate;
-		intent.animationSpeed = blow.windupScale;
 	}
 	else
 	{
@@ -189,7 +188,7 @@ NpcMelee::Block NpcMelee::TryBlock(float damage)
 
 	++stats.blockedHits;
 
-	if (damage >= profile->melee.heavyDamage || ++blockedInGuard >= profile->melee.blocksToBreak)
+	if (damage >= profile->melee.guardBreakDamage || ++blockedInGuard >= profile->melee.blocksToBreak)
 	{
 		guarding = false;
 		blockedInGuard = 0;

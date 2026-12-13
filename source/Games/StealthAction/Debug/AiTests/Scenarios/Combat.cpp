@@ -4,7 +4,7 @@
 //
 // The walkthroughs of §22: case 3 is `combat_target_hides` (suppression at the last place seen, the holders at the chokes,
 // the others on the move, no knowledge without perception), case 8 is `combat_close_in` plus `combat_hit_chance` (aim tell,
-// a running target is harder to hit, the nearest backs off and shoves). Phase E adds the pain ladder, blades, morale, blasts, dodges,
+// a running target is harder to hit, the nearest backs off and shoves). Phase E adds the pain ladder, blades, blasts,
 // targets out of reach, the gunfire of friends and a squad at a doorway.
 
 #include "ScenarioKit.h"
@@ -547,7 +547,7 @@ namespace AiTest
 		};
 
 		// A gunman behind low cover crouches between bursts and when it loses its target, and every crouch is held for the data's duckTime
-		// (17.7): it is not a flicker. A crouch may end early only for a hit, a dodge, a shove, a new post, or a reload. No shot comes out of one.
+		// (17.7): it is not a flicker. A crouch may end early only for a hit, a shove, a new post, or a reload. No shot comes out of one.
 		void DuckHolds(Ctx& ctx)
 		{
 			Pack pack;
@@ -585,7 +585,7 @@ namespace AiTest
 			Episode episode;
 			int episodes = 0, completed = 0, early = 0, shortHolds = 0, shotsInDucks = 0;
 			double shortest = 1.0e9, longest = 0.0;
-			int lastEnds = 0, lastRepositions = 0, lastShoves = 0, lastDodges = 0, lastBackOffs = 0;
+			int lastEnds = 0, lastRepositions = 0, lastShoves = 0, lastBackOffs = 0;
 			glm::vec3 episodePost{};
 
 			const int steps = static_cast<int>(120.0f / StepSeconds);
@@ -596,7 +596,7 @@ namespace AiTest
 
 				const double now = ctx.Now();
 				const bool crouched = guard.CanAct() && guard.CrouchRequested() && std::string(guard.CurrentSkillId()) == "fight";
-				const int ends = stats->repositions + stats->shoves + stats->dodges + stats->backOffs + (stats->reloading ? 1000 : 0);
+				const int ends = stats->repositions + stats->shoves + stats->backOffs + (stats->reloading ? 1000 : 0);
 
 				NpcOrder order;
 				std::string subject;
@@ -947,8 +947,8 @@ namespace AiTest
 			if (detected == false)
 			{
 				for (const Npc* guard : pack.guards)
-					ctx.Info("%s: skill %s (%s), alert %s, morale %d, fear %.2f, %.1f m from him, sees %d, acts %d, gaze %.0f degrees off, line of sight %d", guard->Name.c_str(), guard->CurrentSkillId(), guard->CurrentSkillDescription(ctx.Now()).c_str(), NpcAlertName(guard->GetMind().alert),
-						static_cast<int>(guard->GetMind().Morale()), guard->GetMind().fear, Kit::Flat(guard->Position, ctx.puppet.Position()), guard->GetMind().Sees(ctx.puppet.Id()) ? 1 : 0, guard->CanAct() ? 1 : 0,
+					ctx.Info("%s: skill %s (%s), alert %s, %.1f m from him, sees %d, acts %d, gaze %.0f degrees off, line of sight %d", guard->Name.c_str(), guard->CurrentSkillId(), guard->CurrentSkillDescription(ctx.Now()).c_str(), NpcAlertName(guard->GetMind().alert),
+						Kit::Flat(guard->Position, ctx.puppet.Position()), guard->GetMind().Sees(ctx.puppet.Id()) ? 1 : 0, guard->CanAct() ? 1 : 0,
 						Kit::GazeError(*guard, ctx.puppet.Position() + glm::vec3(0.0f, 1.0f, 0.0f)), ctx.world.HasLineOfSight(guard->observer->position, ctx.puppet.Position() + glm::vec3(0.0f, 1.0f, 0.0f)) ? 1 : 0);
 			}
 
@@ -1207,7 +1207,7 @@ namespace AiTest
 			Fairness(ctx, pack, watch, "two guards");
 		}
 
-		// ── Phase E: pain, blades, morale, blasts, dodges, targets out of reach, gunfire of friends ────────────────────
+		// ── Phase E: pain, blades, blasts, targets out of reach, gunfire of friends ──────────────────────────────────
 
 		// How long `on` stays true (stepping), at most `limit` seconds.
 		double HowLong(Ctx& ctx, const std::function<bool()>& on, float limit)
@@ -1592,66 +1592,6 @@ namespace AiTest
 			ctx.Check(sheathed, "and puts it away when he is over %.0f m off", tuning.sheatheOver);
 		}
 
-		// Fighters are fearless by their role data (17.10): a guard in a fight with its fear pushed past the break level and the player's gun on it
-		// stays in the fight - it never breaks, never gives up, and it goes on shooting.
-		void FightersNeverBreak(Ctx& ctx)
-		{
-			Pack pack = Surround(ctx, 1, { 12.0f, 10.0f });
-			Npc& guard = *pack.guards[0];
-			const NpcMoraleTuning& morale = guard.GetProfile().morale;
-			const NpcFightStats* stats = guard.GetFightStats();
-
-			Watch watch;
-			Appear(ctx, pack);
-			const bool opened = RunUntil(ctx, pack, watch, [&] { return stats->shots >= 3; }, 20.0f);
-			ctx.Check(opened, "the guard is in the fight before it is frightened");
-			if (opened == false) return;
-
-			// He walks up to it with his gun on it (as the surrendering guard had it).
-			glm::vec3 close;
-			if (ctx.world.FindClearSpot(FloorOf(guard.Position), morale.aimedDistance * 0.6f, World::YawDegrees(pack.floor - pack.floors[0]), 40.0f, close, 1.0f) == false)
-				ctx.Abort("no open ground close to the guard");
-			ctx.puppet.TeleportTo(close);
-			ctx.puppet.Hold(Posture::Still);
-
-			// It gives ground and takes the post it fights from again; the fear is pushed the whole time, and the fight goes on while it walks.
-			const double settled = ctx.Now();
-			while (ctx.Now() - settled < 6.0)
-			{
-				guard.TestMind().fear = morale.breakAt + 0.1f;
-				LookAt(ctx, ctx.puppet.Position(), guard.Position);
-				ctx.Step();
-				watch.Observe(ctx, pack);
-			}
-
-			const int shotsAtStart = stats->shots;
-			bool broken = false, surrendered = false;
-			std::string otherSkill;
-			const double at = ctx.Now();
-			while (ctx.Now() - at < 8.0)
-			{
-				// The fear is pushed past the break level on every step: the mind takes it down again on its own.
-				guard.TestMind().fear = morale.breakAt + 0.1f;
-
-				LookAt(ctx, ctx.puppet.Position(), guard.Position);
-				ctx.Step();
-				watch.Observe(ctx, pack);
-
-				broken |= guard.GetMind().Morale() == NpcMorale::Broken;
-				surrendered |= guard.GetMind().Surrendered();
-				if (otherSkill.empty() && std::string(guard.CurrentSkillId()) != "fight") otherSkill = guard.CurrentSkillId();
-			}
-
-			ctx.Metric("fear_pushed_to", morale.breakAt + 0.1f);
-			ctx.Check(morale.fearless, "the guard's role says it is fearless");
-			ctx.Check(broken == false, "with its fear past the break level (%.2f) it is never broken", morale.breakAt);
-			ctx.Check(surrendered == false, "and it never gives up, even with his gun on it");
-			ctx.Check(otherSkill.empty(), "and it stays in the fight the whole 8 s (skill %s)", otherSkill.c_str());
-			ctx.Info("the guard ended %.1f m from him, skill %s (%s), %d blocked, %d held for the turn", Kit::Flat(guard.Position, ctx.puppet.Position()),
-				guard.CurrentSkillId(), guard.CurrentSkillDescription(ctx.Now()).c_str(), stats->blockedReports, stats->shotsHeldForTurn);
-			ctx.Check(stats->shots > shotsAtStart, "and it shoots at least once more (%d shots in the 8 s)", stats->shots - shotsAtStart);
-		}
-
 		// What the blast of a stick of dynamite on its way looks like to the ones close to it: all of them are out of it when it goes
 		// off. Followed through the hazard records the NPCs themselves keep.
 		struct Stick
@@ -1751,108 +1691,6 @@ namespace AiTest
 			ctx.Check(moved >= 0.0 && moved <= 1.2, "the guard runs within a moment of seeing it (%.2f s)", moved);
 			ctx.Check(worst >= 0.0f, "and is %.1f m outside the %.1f m blast when it goes (%.1f m clear)", worst, tracked.radius, worst);
 			ctx.Check(guard.Health >= health, "unhurt (%.0f of %.0f health)", guard.Health, health);
-		}
-
-		// A thrower's stick: the target hides, the thrower lobs a stick at where he was, never within reach of its own friends, and
-		// a bystander at the spot gets out of the blast like it would from a stick the player threw.
-		void BlastFromThrower(Ctx& ctx)
-		{
-			Pack pack = Surround(ctx, 3, { 12.0f, 10.0f, 8.0f }, { "thrower" });
-			Npc& thrower = *pack.guards[0];
-			const NpcThrowTuning& throwing = thrower.GetProfile().fight.throwing;
-
-			glm::vec3 spot;
-			if (ctx.world.FindClearSpot(pack.floor, 2.5f, World::YawDegrees(FloorOf(thrower.Position) - pack.floor) + 90.0f, 80.0f, spot, 1.0f) == false)
-				ctx.Abort("no open ground 2.5 m from the player's start for a bystander");
-			Npc& bystander = Kit::SpawnGuard(ctx, "bystander", spot, 0.0f, "", "civilian");
-
-			std::vector<Npc*> who = pack.guards;
-			who.push_back(&bystander);
-			std::vector<float> health;
-			for (const Npc* npc : who) health.push_back(npc->Health);
-
-			Watch watch;
-			Appear(ctx, pack);
-			const bool opened = RunUntil(ctx, pack, watch, [&] { return Sum(pack).shots >= 4; }, 20.0f);
-			ctx.Check(opened, "the squad is in the fight");
-			if (opened == false) return;
-
-			glm::vec3 hidden;
-			if (HidingPlace(ctx, pack, hidden) == false)
-				ctx.Abort("no place near the start that none of the guards can see");
-			ctx.puppet.TeleportTo(hidden);
-			ctx.puppet.Hold(Posture::Still);
-			const double hiddenAt = ctx.Now();
-
-			// He stays hidden: after a while the thrower is sent to throw.
-			Stick tracked;
-			const NpcFightStats* stats = thrower.GetFightStats();
-			const bool airborne = RunUntil(ctx, pack, watch, [&] { return tracked.Find(who); }, throwing.campAfter + 25.0f);
-			ctx.Metric("seconds_hidden_to_throw", airborne ? ctx.Now() - hiddenAt : -1.0);
-			ctx.Check(airborne && stats->throws >= 1, "after %.0f s without sight of him the thrower lobs a stick at the place (%d thrown)", throwing.campAfter, stats->throws);
-			if (airborne == false) return;
-
-			const double thrownAt = ctx.Now();
-			while (ctx.Now() - thrownAt < 8.0)
-			{
-				if (tracked.Observe(who) == false) break;
-				ctx.Step();
-				watch.Observe(ctx, pack);
-			}
-
-			const float worst = Worst(tracked.clearance);
-			ctx.Metric("blast_clearance", worst);
-			ctx.Check(tracked.exploded, "the stick goes off");
-			ctx.Check(worst >= 0.0f, "everybody, the bystander too, is outside the %.1f m blast when it goes (%.1f m clear)", tracked.radius, worst);
-			ctx.Check(Kit::Flat(tracked.where, hidden) <= 8.0f, "it lands at the place they last knew him: where he went in the know window (%.1f m from it, %.1f m from where he was first seen)", Kit::Flat(tracked.where, hidden), Kit::Flat(tracked.where, pack.floor));
-			bool unhurt = true;
-			for (size_t i = 0; i < who.size(); ++i)
-				unhurt = unhurt && who[i]->Health >= health[i];
-			ctx.Check(unhurt, "and nobody of them is hurt by it");
-			ctx.puppet.Park(hidden + Kit::FarAway);
-			Fairness(ctx, pack, watch, "thrower");
-		}
-
-		// A gunman whose gun is aimed at it dodges: not when it is not aimed at, and not more often than the data allows.
-		void Dodges(Ctx& ctx)
-		{
-			Pack pack = Surround(ctx, 1, { 12.0f, 10.0f });
-			Npc& guard = *pack.guards[0];
-			const NpcFightStats* stats = guard.GetFightStats();
-			const NpcDodgeTuning& dodge = guard.GetProfile().fight.dodge;
-
-			Watch watch;
-			Appear(ctx, pack);
-
-			// He looks away: nothing to dodge.
-			const double lookAway = ctx.Now();
-			while (ctx.Now() - lookAway < 15.0)
-			{
-				LookAt(ctx, guard.Position, ctx.puppet.Position());
-				ctx.Step();
-				watch.Observe(ctx, pack);
-			}
-			ctx.Check(stats->dodges == 0, "a player who looks elsewhere is not dodged (%d dodges)", stats->dodges);
-
-			float fastest = 0.0f;
-			const double aimedAt = ctx.Now();
-			const double seconds = 30.0;
-			while (ctx.Now() - aimedAt < seconds)
-			{
-				LookAt(ctx, ctx.puppet.Position(), guard.Position);
-				ctx.Step();
-				watch.Observe(ctx, pack);
-				const Snapshot* snapshot = ctx.probe.Find(guard.Name);
-				if (snapshot != nullptr) fastest = std::max(fastest, snapshot->speed);
-			}
-
-			const int most = static_cast<int>(seconds / dodge.cooldown) + 1;
-			ctx.Metric("dodges", stats->dodges);
-			ctx.Metric("dodge_speed", fastest);
-			ctx.Check(stats->dodges >= 1, "with his gun aimed at it, it dodges (%d dodges)", stats->dodges);
-			ctx.Check(stats->dodges <= most, "but not more than once in %.0f s (%d in %.0f s)", dodge.cooldown, stats->dodges, seconds);
-			ctx.Check(fastest >= dodge.speed * 0.5f, "the dodge is a quick step (%.1f m/s at best, the data says %.0f)", fastest, dodge.speed);
-			Fairness(ctx, pack, watch, "dodge");
 		}
 
 		// He is out of reach, in view: the squad shoots what it sees, nobody paths to where he cannot be reached, and when he
@@ -4051,15 +3889,15 @@ namespace AiTest
 				taken.push_back(spots[i]);
 			}
 
-			// The hunters are friends of the watch in the faction table; here their faction is made no friend of it (neutral, which means no fight between them).
-			NpcDirector::Get()->SetRelation("hunter", "watch", NpcRelation::Neutral);
-			NpcDirector::Get()->SetRelation("watch", "hunter", NpcRelation::Neutral);
+			// The outsiders are a faction of their own; here it is made neutral to the watch both ways (no fight between them).
+			NpcDirector::Get()->SetRelation("outsider", "watch", NpcRelation::Neutral);
+			NpcDirector::Get()->SetRelation("watch", "outsider", NpcRelation::Neutral);
 
 			Npc& mate = ShareNpc(ctx, "mate_open", spots[0], stage.away);
 			stage.pack.guards.push_back(&mate);
 			stage.pack.floors.push_back(spots[0]);
 			Npc& civilian = ShareNpc(ctx, "witness", spots[1], stage.away, "civilian");
-			Npc& neutral = ShareNpc(ctx, "stranger", spots[2], stage.away, "hunter");
+			Npc& neutral = ShareNpc(ctx, "stranger", spots[2], stage.away, "guard", "outsider");
 			ctx.Wait(3.0f);
 
 			Pack& pack = stage.pack;
@@ -4094,7 +3932,7 @@ namespace AiTest
 			ctx.Metric("stranger_saw_him", watched[1].sawHim ? 1 : 0);
 
 			// A bandit comes into the group, calm and in sight of the spotter: the share would not reach it. Nothing else decides that but the factions.
-			Npc& bandit = ShareNpc(ctx, "bandit", spots[3], stage.away, "hunter", "bandit");
+			Npc& bandit = ShareNpc(ctx, "bandit", spots[3], stage.away, "guard", "bandit");
 			ctx.Wait(0.2f);
 
 			const NpcRecord* held = PlayerRecord(spotter, player);
@@ -4105,8 +3943,8 @@ namespace AiTest
 			message.records.push_back(*held);
 
 			const NpcDirector& director = *NpcDirector::Get();
-			NpcDirector::Get()->SetRelation("hunter", "watch", NpcRelation::Friend);
-			NpcDirector::Get()->SetRelation("watch", "hunter", NpcRelation::Friend);
+			NpcDirector::Get()->SetRelation("outsider", "watch", NpcRelation::Friend);
+			NpcDirector::Get()->SetRelation("watch", "outsider", NpcRelation::Friend);
 			ctx.Check(NpcDirector::RelationOf(bandit.GetFractionTag(), spotter.GetFractionTag()) == NpcRelation::Hostile, "the bandit's faction is hostile to the spotter's");
 			ctx.Check(director.ShareReaches(message, spotter, bandit) == false, "the share does not reach the bandit, which is within the radius with a clear line (%.1f m)", Kit::Flat(bandit.Position, spotter.Position));
 
@@ -4147,10 +3985,7 @@ namespace AiTest
 			{ "combat_melee_in_reach_swings", MeleeInReachSwings },
 			{ "combat_gunmen_shoot_beside_melee", GunmenShootBesideMelee },
 			{ "combat_watchman_draws", WatchmanDraws },
-			{ "combat_fighters_never_break", FightersNeverBreak },
 			{ "combat_blast_from_player", BlastFromPlayer },
-			{ "combat_blast_from_thrower", BlastFromThrower },
-			{ "combat_dodges", Dodges },
 			{ "combat_out_of_reach", OutOfReach },
 			{ "combat_ally_gunfire", AllyGunfire },
 			{ "combat_doorway_squad", DoorwaySquad },

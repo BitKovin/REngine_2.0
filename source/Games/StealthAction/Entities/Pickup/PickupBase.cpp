@@ -12,15 +12,11 @@ void PickupBase::Start()
 	LeadBody = triggerBody;
 
 	SaveGame = true;
-
-	watched.Start(*this);
 }
 
 void PickupBase::Update()
 {
 	Entity::Update();
-
-	watched.Update(Position, pickedUp ? "gone" : "present", false);
 }
 
 void PickupBase::OnBodyEntered(Body* body, Entity* entity)

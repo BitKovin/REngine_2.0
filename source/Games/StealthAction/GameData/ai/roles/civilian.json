@@ -5,8 +5,6 @@
   "skills": [
     "avoid_hazard",
     "flee",
-    "surrender",
-    "afraid",
     "report",
     "investigate",
     "routine"
@@ -18,9 +16,7 @@
   "eyeHeight": 0.7,
   "armed": false,
   "investigate": {
-    "speed": 1.9,
-    "threatSpeed": 3.0,
-    "holdDistance": 8.0
+    "speed": 1.9
   },
   "pain": {
     "flinchDamage": 3.0,
@@ -40,38 +36,7 @@
     "maxSearch": 16.0
   },
   "witness": true,
-  "fear": {
-    "alarmSound": 0.6,
-    "alarmRange": 25.0,
-    "body": 0.8,
-    "bodyDrained": 1.0,
-    "weaponDrawn": 0.4,
-    "weaponDrawnRate": 0.1,
-    "aimed": 0.6,
-    "aimedDistance": 10.0,
-    "aimedCone": 15.0,
-    "violence": 1.0,
-    "scream": 1.5,
-    "trespass": 0.35
-  },
-  "calm": {
-    "calmBelow": 0.2,
-    "calmTime": 30.0,
-    "avoidRadius": 12.0,
-    "avoidTime": 120.0
-  },
-  "morale": {
-    "panics": true,
-    "uneasyAt": 0.3,
-    "shakenAt": 0.55,
-    "breakAt": 0.95,
-    "rallyAt": 0.5,
-    "fleeSearch": 25.0,
-    "fleeMinDistance": 14.0,
-    "aimedDistance": 4.0,
-    "spareAfter": 5.0,
-    "fleeSpeed": 4.5
-  },
+  "panics": true,
   "report": {
     "guardMemory": 120.0,
     "arriveRadius": 1.8,
@@ -80,25 +45,5 @@
     "guardComes": 6.0,
     "routeReach": 15.0,
     "routeAvoid": 6.0
-  },
-  "react": {
-    "delayBase": 0.25,
-    "delayPerMetre": 0.03,
-    "delaySpread": 0.35,
-    "seenWindow": 2.0,
-    "nearGunfire": 8.0,
-    "blastReach": 4.0,
-    "blastMargin": 4.0,
-    "explosionRange": 60.0,
-    "freezeTime": 1.5,
-    "contagion": 0.13,
-    "contagionMax": 0.97,
-    "herdMemory": 2.0
-  },
-  "afraid": {
-    "step": 2.5,
-    "speed": 1.8,
-    "uneasyDistance": 6.0,
-    "scaredDistance": 10.0
   }
 }

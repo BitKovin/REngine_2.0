@@ -844,7 +844,7 @@ void NpcBase::UpdateAnimations(bool forceFullUpdate)
 		mesh->PasteAnimationPoseWithCloth(pose, Time::DeltaTime);
 	}
 
-	// Nothing here reacts to the clips' events (blows run on their own timeline): drained so they don't pile up.
+	// Nothing here reacts to the clips' events (blows run on their own timeline): emptied so they don't pile up.
 	animator->PullAnimationEvents();
 	//if (forceFullUpdate == false)
 		//animator->UsePrecomputedFrames = true;
@@ -880,7 +880,6 @@ void NpcBase::LoadAssets()
 
 	// Entities NPCs spawn at run time: create them now so their assets are read during the level load.
 	PreloadEntityType("bullet");
-	PreloadEntityType("dynamiteProjectile");
 	PreloadEntityType("npc_director");
 
 	//mesh->ColorTexture = AssetRegistry::GetTextureFromFile("GameData/cat.png");

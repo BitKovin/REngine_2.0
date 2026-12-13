@@ -2,16 +2,10 @@
 
 #include "../../Director/NpcSituation.h"
 #include "NpcSkill.h"
-#include "SkillRaiseAlarm.h"
 
-// Break and flee (NPC_AI_DESIGN.md §17.10). An NPC whose fear has passed the break level of its profile runs: to a bell when
-// there is one in reach (it rings it: the runner is a target worth catching), else to a place out of sight of the hostile and
-// far from it. With no such place, or a hostile close by that aims at it, it surrenders instead (SurrenderSkill). The fear
-// falling to the rally level steadies it again and the fight is its business once more.
-//
-// A panic (14.1, 25.22) is a crowd's flight: a civilian runs from the danger it knows of (a hostile, a body, a shot) the way the Panic situation's
-// flee field says (away, out of its sight, never past it), and stands where the field ends. It never crouches; the shooter in its sight, or near,
-// sends it on again.
+// Flight (NPC_AI_DESIGN.md §14.1, §25.22): a panicking civilian runs from the danger it knows of (a hostile, a body, a shot) the way the
+// Panic situation's flee field says (away, out of its sight, never past it), and stands where the field ends. It never crouches; the shooter
+// in its sight, or near, sends it on again.
 class FleeSkill : public NpcSkill
 {
 public:
@@ -21,21 +15,13 @@ public:
 	float Want(const NpcContext& context) const override;
 	void Start(NpcContext& context) override;
 	void Update(NpcContext& context) override;
-	void Stop(NpcContext& context) override { ring.Reset(); hasPlace = false; stuckAt = -1.0; breakOutUntil = -1.0; }
+	void Stop(NpcContext& context) override { stuckAt = -1.0; breakOutUntil = -1.0; }
 
-	json Serialize(double now) const override { return ring.Serialize(now); }
-	void Deserialize(const json& data, double now) override { ring.Deserialize(data, now); }
 	std::string Describe(double now) const override { return mode; }
 
 private:
 
-	bool hasPlace = false;
-	bool atBell = false;
-	vec3 place = vec3();
-	vec3 bell = vec3();
-	double plannedAt = -1.0e9;
 	std::string mode = "idle";
-	BellRinging ring;
 
 	double stuckAt = -1.0;
 	vec3 stuckFrom = vec3();
@@ -61,7 +47,7 @@ private:
 	struct FleeFrame
 	{
 		FleeFrame(NpcContext& context, const NpcRecord* threat, const vec3& from)
-			: context(context), tuning(context.profile.morale), pursuit(context.profile.pursuit),
+			: context(context), pursuit(context.profile.pursuit),
 			  panic(NpcSituationTuning::Get().panic), npc(context.npc), intent(context.intent), now(context.now),
 			  threat(threat), from(from)
 		{
@@ -69,7 +55,6 @@ private:
 
 		NpcContext& context;             // the frame this belongs to, for the calls that take the whole thing
 
-		const NpcMoraleTuning& tuning;
 		const NpcPursuitTuning& pursuit;
 		const NpcPanicTuning& panic;
 		NpcBase& npc;
@@ -86,7 +71,6 @@ private:
 		bool sees = false;                 // and it is in view
 	};
 
-	bool Plan(NpcContext& context, const vec3& threat);
 	void RunFromDanger(NpcContext& context, const NpcRecord* threat, const vec3& from);
 	bool BreakOut(NpcContext& context, const vec3& from);
 
@@ -98,20 +82,4 @@ private:
 	bool HasItGotAway(FleeFrame& frame);
 	bool BreakOutWhenStuck(FleeFrame& frame);
 	void RunTheWay(FleeFrame& frame, const vec3& way, bool jog);
-};
-
-// Hands up, weapon down (17.10): the NPC stands where it is, out of the fight, until the hostile has left it alone for long
-// enough (the mind lets it go then: it flees and the player has spared it) or it is knocked out or killed.
-class SurrenderSkill : public NpcSkill
-{
-public:
-
-	const char* Id() const override { return "surrender"; }
-
-	float Want(const NpcContext& context) const override;
-	void Update(NpcContext& context) override;
-
-private:
-
-	double lastBark = -1.0e9;
 };
