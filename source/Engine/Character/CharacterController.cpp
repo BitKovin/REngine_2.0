@@ -534,9 +534,11 @@ void CharacterController::Crouch()
 	float delta = oldHeight - newHeight;
 	vec3 deltaPos(0.0f);
 
+	// On the ground the feet stay where they are: the ground snap holds the body centre stepHeight / 2 + height / 2 above them,
+	// and the crouched step is smaller, so the centre moves by both changes (else the snap moves it back and it is seen to sink).
 	if (onGround)
 	{
-		deltaPos.y = -delta / 2.0f;
+		deltaPos.y = -delta / 2.0f + (0.25f - stepHeight) / 2.0f;
 	}
 	else
 	{
@@ -585,9 +587,10 @@ void CharacterController::UnCrouch()
 	float delta = newHeight - oldHeight;
 	vec3 deltaPos(0.0f);
 
+	// On the ground the feet stay where they are (see Crouch).
 	if (onGround)
 	{
-		deltaPos.y = delta / 2.0f;
+		deltaPos.y = delta / 2.0f + (0.4f - stepHeight) / 2.0f;
 	}
 	else
 	{
