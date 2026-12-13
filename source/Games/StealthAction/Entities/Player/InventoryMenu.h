@@ -5,6 +5,8 @@
 class InventoryMenu : public Entity
 {
 
+	void LoadAssets() override;
+
 	void Finalize() override;
 
 	void Start() override;

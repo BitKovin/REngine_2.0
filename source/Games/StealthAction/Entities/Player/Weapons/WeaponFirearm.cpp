@@ -138,6 +138,7 @@ void WeaponFirearm::LoadAssets()
 	thirdPersonModel->TexturesLocation = params.texturesLocationTp;
 
 	PreloadEntityType("bullet");
+	PreloadEntityType("weapon_smoke");
 
 	// Initialize left models as hidden if akimbo off
 	viewmodelLeft->Visible = false;

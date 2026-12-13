@@ -39,6 +39,8 @@ class NpcSimulationManager : public Entity
 public:
 	NpcSimulationManager();
 
+	void LoadAssets() override;
+
 	void Finalize() override;
 
 	void UpdateDebugUI() override;

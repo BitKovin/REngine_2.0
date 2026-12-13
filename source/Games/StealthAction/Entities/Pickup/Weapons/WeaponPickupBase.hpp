@@ -28,6 +28,10 @@ public:
 	void LoadAssets() override
 	{
 		PickupBase::LoadAssets();
+
+		// The weapon this pickup gives: its assets are read during the level load, not when it is picked up.
+		if (!weaponName.empty())
+			PreloadEntityType(weaponName);
 		auto mesh = new StaticMesh(this);
 		mesh->LoadFromFile(modelPath);
 		mesh->TexturesLocation = modelPath+"/";

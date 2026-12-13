@@ -22,6 +22,7 @@
 
 #include "../../Gore/GoreSkeletalMesh.h"
 #include "../../Gore/StealthGoreAdapter.h"
+#include "../../Gore/GoreProfile.h"
 
 NpcBase::NpcBase()
 {
@@ -857,6 +858,7 @@ void NpcBase::LoadAssets()
 	SoundManager::LoadBankFromPath("GameData/sounds/banks/Desktop/VO.bank");
 
 	StealthGore::LoadAssets();
+	Gore::PreloadProfile(modelPath);
 
 	mesh->LoadFromFile(modelPath);
 	mesh->DepthPrePath = false;
@@ -875,6 +877,11 @@ void NpcBase::LoadAssets()
 	getFromRagdollAnimation->LoadFromFile("GameData/animations/npc/standUp.glb");
 
 	animator->LoadAssetsIfNeeded();
+
+	// Entities NPCs spawn at run time: create them now so their assets are read during the level load.
+	PreloadEntityType("bullet");
+	PreloadEntityType("dynamiteProjectile");
+	PreloadEntityType("npc_director");
 
 	//mesh->ColorTexture = AssetRegistry::GetTextureFromFile("GameData/cat.png");
 

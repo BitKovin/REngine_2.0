@@ -10,6 +10,8 @@ namespace
 {
 	std::mutex dataMutex;
 
+	bool loadedAll = false;   // set by NpcData::LoadAll; a lazy load before it is an error (dev builds say so)
+
 	NpcPerceptionTuning perception;
 	bool perceptionLoaded = false;
 
@@ -34,6 +36,10 @@ namespace
 	template <typename T>
 	bool LoadJsonFile(const std::string& path, T& value)
 	{
+#ifndef DISTRIBUTION
+		if (loadedAll == false)
+			Logger::Error("NPC tuning read outside LoadAssets: %s", path.c_str());
+#endif
 		const std::string text = FileSystemEngine::ReadFile(path);
 		if (text.empty())
 		{
@@ -249,4 +255,30 @@ const NpcDifficultyLevel& NpcDifficulty::Get()
 
 	const auto found = difficulty.levels.find(difficulty.current);
 	return found == difficulty.levels.end() ? fallback : found->second;
+}
+
+namespace NpcData
+{
+	void LoadAll()
+	{
+		if (loadedAll) return;
+		loadedAll = true;
+
+		NpcPerceptionTuning::Get();
+		NpcSituationTuning::Get();
+		NpcTaskTuning::Get();
+		NpcBarkTuning::Get();
+		NpcFactionTable::Get();
+		NpcDifficulty::Get();
+
+		// Every role profile now, not on first use.
+		for (const std::string& file : FileSystemEngine::GetFilesInPath("GameData/ai/roles/"))
+		{
+			std::string id = file;
+			const size_t dot = id.rfind('.');
+			if (dot != std::string::npos)
+				id = id.substr(0, dot);
+			NpcProfile::Get(id);
+		}
+	}
 }

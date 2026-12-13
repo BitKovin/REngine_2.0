@@ -142,6 +142,7 @@ void Npc::FromData(EntityData data)
 
 void Npc::LoadAssets()
 {
+	NpcData::LoadAll();
 	ResolveProfile();
 	NpcBase::LoadAssets();
 }

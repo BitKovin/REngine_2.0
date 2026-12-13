@@ -24,6 +24,7 @@
 #include <set>
 
 #include "../../Entities/Npc/Npc.h"
+#include "../../Entities/Npc/Brain/NpcData.h"
 #include "../../Entities/Npc/Director/NpcDirector.h"
 #include "../../Entities/Player/Player.hpp"
 
@@ -818,6 +819,9 @@ namespace AiTest
 		if (argument == engine->Arguments.end()) return;
 
 		g_active = true;
+
+		// The scenarios read NPC tuning before any NPC exists: load it once here, not lazily mid-test.
+		NpcData::LoadAll();
 
 		RegisterAllScenarios();
 

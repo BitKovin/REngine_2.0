@@ -116,6 +116,10 @@ namespace Gore
     // Game thread only. A model without geometry yet is not cached: try again next time.
     const Profile& GetProfile(const std::string& modelPath, const roj::SkinnedModel& model);
 
+    // Reads the .gore text of a model (and the text of the "extends" base it names) into a cache, so GetProfile
+    // does not read from disk during play. Call during level load (LoadAssets), main thread.
+    void PreloadProfile(const std::string& modelPath);
+
     // Dev hot reload. Waits for the worker first. Not needed on a level change: a profile holds nothing of a level but the texture
     // pointers, and GetProfile renews those.
     void ClearProfiles();

@@ -40,6 +40,8 @@ public:
 
 	static ItemDbEntry GetItemData(const std::string& itemID);
 
+	static const std::map<std::string, ItemDbEntry>& All() { return itemsMap; }
+
 private:
 
 	static void loadFromCSV(const std::string& csvText);

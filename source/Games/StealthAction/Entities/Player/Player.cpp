@@ -3750,6 +3750,9 @@ void Player::LoadAssets()
 
 	bodyAnimator.LoadAssetsIfNeeded();
 
+	// The inventory menu is spawned when it opens: preload it at level load so its models are read now.
+	PreloadEntityType("inventory_menu");
+
 }
 
 void Player::OnLevelEnd()

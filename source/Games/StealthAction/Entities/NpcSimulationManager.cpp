@@ -9,6 +9,11 @@
 NpcSimulationManager::NpcSimulationManager()
 {
 
+}
+
+void NpcSimulationManager::LoadAssets()
+{
+
 	if (LoadedSchedule)
 	{
 

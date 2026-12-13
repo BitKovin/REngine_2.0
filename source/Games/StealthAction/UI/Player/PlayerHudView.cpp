@@ -33,8 +33,9 @@ namespace
 	constexpr float kLowStamina = 0.25f;
 	constexpr float kMaxStamina = 3.0f;
 
-	// Icons present in the running GameData, re-read whenever the grid is rebuilt
-	// (the development icon baker bumps the grid revision after writing one).
+	// Icons present in the running GameData, scanned once when the view is built (level load);
+	// in development builds the grid rebuild re-reads them (the icon baker bumps the grid revision
+	// after writing one).
 	std::set<std::string> iconFiles;
 
 	void ScanIcons()
@@ -100,6 +101,10 @@ PlayerHudView::PlayerHudView()
 	if (gridArea) gridArea->SetClass("hidden", true);   // markup classes can't be removed from code, so the start state is set here
 	if (message) message->SetAttribute("visible", "false");
 	if (minor) minor->SetAttribute("visible", "false");
+
+	// The icon folder is scanned once here (the view is built during the level load); the grid rebuilds
+	// during play use this list.
+	ScanIcons();
 }
 
 void PlayerHudView::ShowMessage(const std::string& text, float duration)
@@ -179,7 +184,9 @@ void PlayerHudView::RefreshGrid(Player* player)
 
 		if (grid != nullptr)
 		{
-			ScanIcons();
+#ifndef DISTRIBUTION
+			ScanIcons();   // the development icon baker bumps the grid revision after writing one
+#endif
 			grid->ClearChildren();
 			columns.clear();
 			cells.clear();

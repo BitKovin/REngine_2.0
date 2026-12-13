@@ -21,6 +21,7 @@ namespace Gore
         std::unordered_map<std::string, Profile> g_profiles;
         std::unordered_map<std::string, bool> g_logged;   // model path -> already reported
         std::unordered_map<std::string, int> g_coreWaits;   // model path -> GetProfile calls spent waiting for the core body
+        std::unordered_map<std::string, std::string> g_textCache;   // path -> .gore text, filled by PreloadProfile at level load
         constexpr int kCoreWaitCalls = 3000;
         const Profile g_invalid;
         const Profile g_loading = [] { Profile p; p.loading = true; return p; }();
@@ -101,6 +102,25 @@ namespace Gore
         g_logged.clear();
     }
 
+    void PreloadProfile(const std::string& modelPath)
+    {
+        const std::string path = modelPath + ".gore";
+        if (g_textCache.count(path) != 0)
+            return;
+
+        const std::string text = FileSystemEngine::ReadFile(path);
+        g_textCache[path] = text;
+
+        // The "extends" base text is cached too (only the key is read here, nothing else is parsed).
+        const nlohmann::json j = nlohmann::json::parse(text, nullptr, false);
+        if (!j.is_discarded() && j.is_object() && j.contains("extends") && j["extends"].is_string())
+        {
+            const std::string basePath = j["extends"].get<std::string>();
+            if (g_textCache.count(basePath) == 0)
+                g_textCache[basePath] = FileSystemEngine::ReadFile(basePath);
+        }
+    }
+
     const Profile& GetProfile(const std::string& modelPath, const roj::SkinnedModel& model)
     {
         auto cached = g_profiles.find(modelPath);
@@ -139,7 +159,17 @@ namespace Gore
             }
         }
 
-        const std::string text = FileSystemEngine::ReadFile(modelPath + ".gore");
+        std::string text;
+        const auto cachedText = g_textCache.find(modelPath + ".gore");
+        if (cachedText != g_textCache.end())
+            text = cachedText->second;
+        else
+        {
+#ifndef DISTRIBUTION
+            Logger::Error("Gore profile read outside LoadAssets: %s", (modelPath + ".gore").c_str());
+#endif
+            text = FileSystemEngine::ReadFile(modelPath + ".gore");
+        }
         if (text.empty())
             return Fail(modelPath, "no .gore file next to the model");
 
@@ -151,7 +181,18 @@ namespace Gore
         if (j.contains("extends") && j["extends"].is_string())
         {
             const std::string basePath = j["extends"].get<std::string>();
-            nlohmann::json base = nlohmann::json::parse(FileSystemEngine::ReadFile(basePath), nullptr, false);
+            std::string baseText;
+            const auto cachedBase = g_textCache.find(basePath);
+            if (cachedBase != g_textCache.end())
+                baseText = cachedBase->second;
+            else
+            {
+#ifndef DISTRIBUTION
+                Logger::Error("Gore profile read outside LoadAssets: %s", basePath.c_str());
+#endif
+                baseText = FileSystemEngine::ReadFile(basePath);
+            }
+            nlohmann::json base = nlohmann::json::parse(baseText, nullptr, false);
             if (base.is_discarded() || !base.is_object())
                 return Fail(modelPath, "the shared profile it extends is missing or not valid JSON");
             for (auto it = j.begin(); it != j.end(); ++it)

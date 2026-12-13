@@ -6,6 +6,29 @@
 
 #include <ItemsDataBase.h>
 
+void InventoryMenu::LoadAssets()
+{
+	// The menu is spawned when it opens; Player::LoadAssets preloads this type at level load, so the models are read from disk
+	// then (the asset cache keeps them, as Weapon::LoadAssets relies on) and not while the menu is open.
+	StaticMesh* background = new StaticMesh(this);
+	background->LoadFromFile("GameData/models/engine/invSphere.obj");
+	background->PreloadAssets();
+	delete background;
+
+	for (const auto& entry : ItemsDataBase::All())
+	{
+		const std::string& modelPath = entry.second.modelPath;
+		if (modelPath.empty())
+			continue;
+
+		SkeletalMesh* mesh = new SkeletalMesh(this);
+		mesh->LoadFromFile(modelPath);
+		mesh->TexturesLocation = modelPath + "/";
+		mesh->PreloadAssets();
+		delete mesh;
+	}
+}
+
 void InventoryMenu::Finalize()
 {
 	Entity::Finalize();

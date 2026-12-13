@@ -15,6 +15,12 @@
 
 class Observer;
 
+namespace NpcData
+{
+	// Reads every tuning file and every role profile once (level load), so no file is read lazily during play.
+	void LoadAll();
+}
+
 // How loud a kind of sound is and what it means to a listener. Names are the keys of "sounds" in perception.json.
 struct NpcSoundTuning
 {
