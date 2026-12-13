@@ -258,6 +258,11 @@ public:
                 es += std::string(es.empty() ? "" : ",") + "{\"class\":" + Q(kv.first) + ",\"name\":" + Q(e.name) + ",\"params\":" + params(e.params, "") + "}";
         }
         for (const MethodInfo& m : functions_) fs += (fs.empty() ? "" : ",") + fn(m, "");
+        for (const auto& kv : classes_) {   // `entity.As<Door>()`: a cast to every other class, null when the entity is not one (ScriptHost registers the natives)
+            if (kv.first == "Entity") continue;
+            fs += (fs.empty() ? "" : ",") + std::string("{\"name\":\"Entity.As<") + kv.first + ">\",\"ret\":\"Entity<" + kv.first + ">\",\"method\":true,\"pure\":true,\"category\":\"Cast\",\"title\":\"Cast To " + kv.first +
+                  "\",\"doc\":\"The entity as a " + kv.first + ", or null when it is not one\",\"params\":[{\"name\":\"self\",\"type\":\"Entity\"}]}";
+        }
         return "{\"functions\":[" + fs + "],\"events\":[" + es + "]}";
     }
 
@@ -390,12 +395,14 @@ inline bool RegisterEventInfo(const char* cls, EventInfo (*describe)()) {
 #define RS_CLASS(Self, Base) \
     using RsSelf = Self; \
     static const char* RsClassName() { return #Self; } \
+    virtual const char* RsDynamicClassName() const { return #Self; } \
     static inline const bool RS_CAT(rs_class_, Self) = ::rs::RegisterClass(#Self, #Base)
 
 // Same, with a script name different from the C++ class: RS_CLASS_AS(MovebleBrush, Door, Entity) is `Door` in scripts.
 #define RS_CLASS_AS(Self, ScriptName, Base) \
     using RsSelf = Self; \
     static const char* RsClassName() { return #ScriptName; } \
+    virtual const char* RsDynamicClassName() const { return #ScriptName; } \
     static inline const bool RS_CAT(rs_class_, ScriptName) = ::rs::RegisterClass(#ScriptName, #Base)
 
 // An event without payload. (RS_EVENT with an empty list breaks the traditional MSVC preprocessor, hence a separate name.)

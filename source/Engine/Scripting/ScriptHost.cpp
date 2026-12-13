@@ -9,6 +9,34 @@
 #include "../Entity.h"
 #include "../Level.hpp"
 #include "../Entities/Editor/LogicGraph.h"
+#include "../Entities/Editor/Counter.h"
+#include "../Logger.hpp"
+#include "../Time.hpp"
+#include "../RandomHelper.h"
+
+// ---- free functions every script can call (they show up as nodes in the node editor) --------------------------------------------------------
+namespace {
+void Print(std::string text) { Logger::Log(text); }
+void PrintWarning(std::string text) { Logger::Warning("%s", text.c_str()); }
+void PrintError(std::string text) { Logger::Error("%s", text.c_str()); }
+float GetGameTime() { return static_cast<float>(Time::GameTime); }
+float GetDeltaTime() { return Time::DeltaTimeF; }
+int32_t RandomInt(int32_t min, int32_t max) {
+    if (max <= min) return min;
+    const int64_t span = static_cast<int64_t>(max) - static_cast<int64_t>(min) + 1;
+    return static_cast<int32_t>(min + RandomHelper::RandomInt() % span);
+}
+float RandomFloat(float min, float max) { return min + RandomHelper::RandomFloat() * (max - min); }
+Entity* FindEntityByName(std::string name) { return Level::Current ? Level::Current->FindEntityWithName(name) : nullptr; }
+}
+RS_FUNCTION(Print, "text", "Writes a line to the game's log");
+RS_FUNCTION(PrintWarning, "text", "Writes a warning to the game's log");
+RS_FUNCTION(PrintError, "text", "Writes an error to the game's log");
+RS_PURE_FUNCTION(GetGameTime, "", "Seconds since the level started");
+RS_PURE_FUNCTION(GetDeltaTime, "", "Seconds the last frame took");
+RS_FUNCTION(RandomInt, "min, max", "A random whole number from min to max (both included)");
+RS_FUNCTION(RandomFloat, "min, max", "A random number from min up to max");
+RS_PURE_FUNCTION(FindEntityByName, "name", "The entity with this name (targetname in the level), or null");
 
 namespace rs {
 
@@ -63,6 +91,24 @@ bool FindByIdThunk(void (*)(), rscript::NativeCall& call, const rscript::Slot* a
     const std::string id(call.Str(args[0]));
     Entity* e = Level::Current ? Level::Current->FindEntityWithId(id) : nullptr;
     *ret = rscript::Slot::FromU(ScriptHost::HandleOf(e));
+    return true;
+}
+
+// entity.As<Class>(): the same entity typed as `Class`, or null when it is not one. `fn` is the address of the class name (a std::string).
+bool AsThunk(void (*fn)(), rscript::NativeCall&, const rscript::Slot* args, rscript::Slot* ret) {
+    const std::string& target = *reinterpret_cast<const std::string*>(fn);
+    bool ok = false;
+    if (Entity* e = ScriptHost::Resolve(args[0].U())) {
+        const auto& classes = Registry::Get().Classes();
+        std::string cls = e->RsDynamicClassName();   // the most derived class that is a script class, then up through the script bases
+        for (int guard = 0; guard < 32 && !cls.empty(); ++guard) {
+            if (cls == target) { ok = true; break; }
+            auto it = classes.find(cls);
+            if (it == classes.end() || it->second.base == cls) break;
+            cls = it->second.base;
+        }
+    }
+    *ret = rscript::Slot::FromU(ok ? args[0].U() : 0ull);
     return true;
 }
 
@@ -303,6 +349,13 @@ ScriptHost::ScriptHost() : engine_(std::make_unique<rscript::Engine>()) {
     for (const auto& kv : classes)
         en.RegisterRaw("FindEntityByLevelId<" + kv.first + ">", {"string"}, TypeFor(kv.first), &FindByIdThunk, nullptr, rscript::NativeInfo(),
                        rscript::NativeDecl().Params("id").Doc("The entity the level editor exported under this id (null when absent)"), false);
+    static std::deque<std::string> castTargets;   // addresses must stay valid for the life of the program
+    for (const auto& kv : classes) {
+        if (kv.first == "Entity") continue;
+        castTargets.push_back(kv.first);
+        en.RegisterRaw("Entity.As<" + kv.first + ">", {"Entity"}, TypeFor(kv.first), &AsThunk, reinterpret_cast<void (*)()>(&castTargets.back()), rscript::NativeInfo::Pure(),
+                       rscript::NativeDecl().Doc("The entity as a " + kv.first + ", or null when it is not one"), true);
+    }
     en.RegisterRaw("Self", {}, "Entity", &SelfThunk, nullptr, rscript::NativeInfo(), rscript::NativeDecl().Doc("The entity that hosts this script"), false);
     en.RegisterRaw("GraphTrace", {"string"}, "void", &TraceThunk, nullptr, rscript::NativeInfo(), rscript::NativeDecl().Params("node").Doc("Counts one run of a node (the node editor adds these to published graph scripts)"), false);
 }
@@ -485,6 +538,19 @@ std::string ScriptHost::SelfTest() {
         if (who->Position.x != 7.0f || who->Position.y != 8.0f) return "an event's entity payload did not reach the handler";
         if (e->Position.x != 1.0f) return "a plain Entity handler parameter received the source entity instead of the payload";
         ReleaseSubscriptions(inst5.get());
+    }
+    {   // entity.As<Class>(): the entity typed as its class, null for any other
+        std::unique_ptr<Counter> counter(new Counter());
+        auto m6 = host.Compile(
+            "global int32 asCounter = -1; global int32 asDoor = -1; global int32 asSelf = -1;\n"
+            "void Check(Entity e) { asCounter = e.As<Counter>() != null ? 1 : 0; asDoor = e.As<Door>() != null ? 1 : 0; Entity<Counter> c = e.As<Counter>(); asSelf = c == e ? 1 : 0; }", &err);
+        if (!m6) return "cast script: compile failed: " + err;
+        auto inst6 = host.Instantiate(m6, e.get(), "selftest-cast");
+        if (!inst6 || !inst6->Call("Check", rscript::ScriptValue::Handle(HandleOf(counter.get()))).Ok()) return "cast script faulted";
+        if (inst6->GetGlobal<int32_t>("asCounter").Get() != 1 || inst6->GetGlobal<int32_t>("asDoor").Get() != 0) return "As<Class> did not tell a Counter from a Door";
+        if (inst6->GetGlobal<int32_t>("asSelf").Get() != 1) return "As<Class> did not keep the entity";
+        if (!inst6->Call("Check", rscript::ScriptValue::Handle(HandleOf(e.get()))).Ok()) return "cast script faulted on a plain entity";
+        if (inst6->GetGlobal<int32_t>("asCounter").Get() != 0) return "As<Counter> accepted a plain entity";
     }
     // Wait
     auto m3 = host.Compile(

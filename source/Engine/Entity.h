@@ -194,6 +194,16 @@ public:
 	std::string GetName() const { return Name; }
 	RS_PURE_METHOD(GetName, "", "The entity's name (targetname in the level)");
 
+	vec3 GetRotation() const { return Rotation; }
+	RS_PURE_METHOD(GetRotation, "", "The entity's rotation (euler angles)");
+
+	vec3 GetScale() const { return Scale; }
+	RS_PURE_METHOD(GetScale, "", "The entity's scale");
+
+	std::string GetEntityClass() const { return ClassName; }
+	RS_PURE_METHOD(GetEntityClass, "", "The entity's class name in the level (door, trigger ...)");
+	RS_PURE_METHOD(HasTag, "tag", "True when the entity carries this tag");
+
 	// The engine's own level I/O (Door "open", Spawner "spawn", ...): a script can send the same actions the level editor's targets send.
 	void Fire(std::string action) { OnAction(action); }
 	RS_METHOD(Fire, "action", "Sends a level action (like open or spawn) to this entity");
