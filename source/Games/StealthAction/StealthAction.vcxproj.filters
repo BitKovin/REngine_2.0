@@ -105,6 +105,21 @@
     <ClCompile Include="Entities\Npc\Npc.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="Entities\Npc\NpcGuard.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Entities\Npc\NpcCivilian.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Entities\Npc\NpcDog.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Entities\Npc\Factions\NpcWatch.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Entities\Npc\Factions\NpcBandit.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="Entities\Npc\Brain\NpcData.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -127,6 +142,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Entities\Npc\Brain\Skills\SkillRoutine.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Entities\Npc\Brain\Skills\SkillFollowOwner.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Entities\Npc\Brain\Skills\SkillInvestigate.cpp">
@@ -656,6 +674,15 @@
     <ClInclude Include="Entities\Npc\Npc.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="Entities\Npc\NpcGuard.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Entities\Npc\NpcCivilian.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Entities\Npc\NpcDog.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="Entities\Npc\Brain\NpcData.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -678,6 +705,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Entities\Npc\Brain\Skills\SkillRoutine.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Entities\Npc\Brain\Skills\SkillFollowOwner.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Entities\Npc\Brain\Skills\SkillInvestigate.h">

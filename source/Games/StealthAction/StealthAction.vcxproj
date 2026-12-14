@@ -420,6 +420,11 @@
     <ClCompile Include="Gore\GoreTypes.cpp" />
     <ClCompile Include="Gore\StealthGoreAdapter.cpp" />
     <ClCompile Include="Entities\Npc\Npc.cpp" />
+    <ClCompile Include="Entities\Npc\NpcGuard.cpp" />
+    <ClCompile Include="Entities\Npc\NpcCivilian.cpp" />
+    <ClCompile Include="Entities\Npc\NpcDog.cpp" />
+    <ClCompile Include="Entities\Npc\Factions\NpcWatch.cpp" />
+    <ClCompile Include="Entities\Npc\Factions\NpcBandit.cpp" />
     <ClCompile Include="Entities\Npc\Brain\NpcData.cpp" />
     <ClCompile Include="Entities\Npc\Brain\Mind\NpcMind.cpp" />
     <ClCompile Include="Entities\Npc\Brain\Mind\NpcMindSenses.cpp" />
@@ -428,6 +433,7 @@
     <ClCompile Include="Entities\Npc\Brain\Body\NpcBody.cpp" />
     <ClCompile Include="Entities\Npc\Brain\Skills\NpcSkills.cpp" />
     <ClCompile Include="Entities\Npc\Brain\Skills\SkillRoutine.cpp" />
+    <ClCompile Include="Entities\Npc\Brain\Skills\SkillFollowOwner.cpp" />
     <ClCompile Include="Entities\Npc\Brain\Skills\SkillInvestigate.cpp" />
     <ClCompile Include="Entities\Npc\Brain\Skills\SkillChase.cpp" />
     <ClCompile Include="Entities\Npc\Brain\Skills\SkillSearch.cpp" />
@@ -597,6 +603,9 @@
     <ClInclude Include="Entities\Npc\Animators\NpcHybridAnimator.h" />
     <ClInclude Include="Entities\Npc\NpcBase.h" />
     <ClInclude Include="Entities\Npc\Npc.h" />
+    <ClInclude Include="Entities\Npc\NpcGuard.h" />
+    <ClInclude Include="Entities\Npc\NpcCivilian.h" />
+    <ClInclude Include="Entities\Npc\NpcDog.h" />
     <ClInclude Include="Entities\Npc\Brain\NpcData.h" />
     <ClInclude Include="Entities\Npc\Brain\Mind\NpcMemory.h" />
     <ClInclude Include="Entities\Npc\Brain\Mind\NpcMind.h" />
@@ -605,6 +614,7 @@
     <ClInclude Include="Entities\Npc\Brain\Skills\NpcSkill.h" />
     <ClInclude Include="Entities\Npc\Brain\Mind\NpcSounds.h" />
     <ClInclude Include="Entities\Npc\Brain\Skills\SkillRoutine.h" />
+    <ClInclude Include="Entities\Npc\Brain\Skills\SkillFollowOwner.h" />
     <ClInclude Include="Entities\Npc\Brain\Skills\SkillInvestigate.h" />
     <ClInclude Include="Entities\Npc\Brain\Mind\NpcMessage.h" />
     <ClInclude Include="Entities\Npc\Brain\Skills\SkillChase.h" />

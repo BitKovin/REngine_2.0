@@ -66,7 +66,7 @@ bool AreaZone::Admits(const Npc& who) const
 	if (Name.empty() == false && std::find(zones.begin(), zones.end(), Name) != zones.end()) return true;
 
 	return std::any_of(access.begin(), access.end(), [&](const std::string& token)
-		{ return token == who.GetFractionTag() || token == who.GetProfile().id || token == who.Name; });
+		{ return token == who.GetFractionTag() || token == who.Name; });
 }
 
 bool AreaZone::Contains(const glm::vec3& point) const

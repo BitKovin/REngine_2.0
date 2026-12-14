@@ -106,7 +106,7 @@ namespace AiTest
 		void FearGunshot(Ctx& ctx)
 		{
 			const glm::vec3 floor = Room(ctx);
-			Npc& civilian = Spawn(ctx, "civilian", floor, 0.0f, "civilian");
+			Npc& civilian = Spawn(ctx, "civilian", floor, 0.0f, "npc_civilian");
 			ctx.Wait(2.0f);
 
 			const float panicRange = 25.0f;
@@ -192,8 +192,8 @@ namespace AiTest
 			if (FindBodySpot(ctx, floor, 5.0f, 0.0f, 180.0f, spot) == false)
 				ctx.Abort("no place 5 m from the civilian where a body lies in plain view");
 
-			Npc& civilian = Spawn(ctx, "civilian", floor, Yaw(floor, spot), "civilian");
-			Npc& victim = Spawn(ctx, "victim", spot, 0.0f, "guard");
+			Npc& civilian = Spawn(ctx, "civilian", floor, Yaw(floor, spot), "npc_civilian");
+			Npc& victim = Spawn(ctx, "victim", spot, 0.0f, "npc_guard");
 			ctx.Wait(2.0f);
 
 			const glm::vec3 body = victim.Position;
@@ -226,8 +226,8 @@ namespace AiTest
 			if (FindBodySpot(ctx, floor, 5.0f, 0.0f, 180.0f, spot) == false)
 				ctx.Abort("no place 5 m from the civilian where a body lies in plain view");
 
-			Npc& civilian = Spawn(ctx, "civilian", floor, Yaw(floor, spot), "civilian");
-			Npc& sleeper = Spawn(ctx, "sleeper", spot, 0.0f, "guard");
+			Npc& civilian = Spawn(ctx, "civilian", floor, Yaw(floor, spot), "npc_civilian");
+			Npc& sleeper = Spawn(ctx, "sleeper", spot, 0.0f, "npc_guard");
 			ctx.Wait(2.0f);
 
 			sleeper.KnockOut();
@@ -242,7 +242,7 @@ namespace AiTest
 		void ScreamByDistance(Ctx& ctx)
 		{
 			const glm::vec3 floor = Room(ctx);
-			Npc& screamer = Spawn(ctx, "screamer", floor, 0.0f, "civilian");
+			Npc& screamer = Spawn(ctx, "screamer", floor, 0.0f, "npc_civilian");
 
 			const float radius = NpcSituationTuning::Get().messages.shout.radius;
 			const float delay = NpcSituationTuning::Get().messages.shout.delay; // a shout reaches the others this long after it is made
@@ -258,14 +258,14 @@ namespace AiTest
 
 				const std::string name = "listener_" + std::to_string(i);
 				// They look away from the screamer: what they see of a panic is not what is measured here (it is catching, 25.15).
-				listeners.push_back(&Spawn(ctx, name.c_str(), FloorOf(spot), Yaw(floor, FloorOf(spot)), "civilian"));
+				listeners.push_back(&Spawn(ctx, name.c_str(), FloorOf(spot), Yaw(floor, FloorOf(spot)), "npc_civilian"));
 				startDistance.push_back(Flat(FloorOf(spot), floor));
 			}
 
 			glm::vec3 guardSpot;
 			if (ctx.world.FindClearSpot(floor, 5.0f, 200.0f, 90.0f, guardSpot, 1.0f) == false)
 				ctx.Abort("no open ground 5 m from the screamer for a guard");
-			Npc& guard = Spawn(ctx, "guard", FloorOf(guardSpot), Yaw(FloorOf(guardSpot), floor), "guard");
+			Npc& guard = Spawn(ctx, "guard", FloorOf(guardSpot), Yaw(FloorOf(guardSpot), floor), "npc_guard");
 
 			ctx.Wait(2.0f);
 
@@ -325,7 +325,7 @@ namespace AiTest
 					spot = floor + CentreOffset;
 
 				const std::string name = "civilian_" + std::to_string(i);
-				crowd.push_back(&Spawn(ctx, name.c_str(), i == 0 ? floor : FloorOf(spot), Yaw(floor, danger), "civilian"));
+				crowd.push_back(&Spawn(ctx, name.c_str(), i == 0 ? floor : FloorOf(spot), Yaw(floor, danger), "npc_civilian"));
 			}
 			ctx.Wait(2.0f);
 
@@ -435,7 +435,7 @@ namespace AiTest
 			glm::vec3 victimSpot;
 			if (ctx.world.FindClearSpot(scene.puppetFloor, 3.0f, 0.0f, 180.0f, victimSpot, 1.0f) == false)
 				ctx.Abort("no open ground beside the player for a victim");
-			Npc& victim = Spawn(ctx, "victim", FloorOf(victimSpot), 0.0f, "guard");
+			Npc& victim = Spawn(ctx, "victim", FloorOf(victimSpot), 0.0f, "npc_guard");
 			victim.Position = victim.Position; // placed by the spawn
 			ctx.Wait(1.0f);
 
@@ -646,7 +646,7 @@ namespace AiTest
 					ctx.Abort("no open ground %.0f m from the start", 4.0f + 3.0f * static_cast<float>(index));
 
 				const std::string name = "npc_" + std::to_string(index++);
-				Npc& npc = Spawn(ctx, name.c_str(), FloorOf(spot), 0.0f, "guard");
+				Npc& npc = Spawn(ctx, name.c_str(), FloorOf(spot), 0.0f, "npc_guard");
 				ctx.Wait(age);
 				const glm::vec3 stood = npc.Position;
 				npc.Kill(NpcBodyCause::Blade);

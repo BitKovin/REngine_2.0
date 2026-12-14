@@ -270,7 +270,7 @@ namespace AiTest
 		// The noise, from the first glance to the guard back on its post, against the numbers of the profile (§12).
 		void InvestigateNoise(Ctx& ctx)
 		{
-			const NpcInvestigateTuning tuning = NpcProfile::Get("guard").investigate;
+			const NpcInvestigateTuning tuning;   // a guard's: the defaults
 
 			const glm::vec3 floor = Kit::CleanRoom(ctx);
 			const PostedGuard posted = SpawnPostedGuard(ctx, floor, 0.0f);
@@ -414,7 +414,7 @@ namespace AiTest
 		// investigation has to go on to its end.
 		void SaveLoadMidInvestigation(Ctx& ctx)
 		{
-			const NpcInvestigateTuning tuning = NpcProfile::Get("guard").investigate;
+			const NpcInvestigateTuning tuning;   // a guard's: the defaults
 
 			const glm::vec3 floor = Kit::CleanRoom(ctx);
 			const PostedGuard posted = SpawnPostedGuard(ctx, floor, 0.0f);
@@ -593,7 +593,7 @@ namespace AiTest
 		void WalkthroughSpottedThenGone(Ctx& ctx)
 		{
 			const NpcMeterTuning meter = NpcPerceptionTuning::Get().meter;
-			const NpcInvestigateTuning tuning = NpcProfile::Get("guard").investigate;
+			const NpcInvestigateTuning tuning;   // a guard's: the defaults
 
 			const glm::vec3 floor = Kit::CleanRoom(ctx);
 
@@ -745,7 +745,7 @@ namespace AiTest
 
 		void InvestigateCornerPeek(Ctx& ctx)
 		{
-			const NpcInvestigateTuning tuning = NpcProfile::Get("guard").investigate;
+			const NpcInvestigateTuning tuning;   // a guard's: the defaults
 
 			const glm::vec3 floor = Kit::CleanRoom(ctx);
 

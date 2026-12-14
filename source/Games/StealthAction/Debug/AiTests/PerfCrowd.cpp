@@ -135,21 +135,21 @@ namespace AiTest
 
 		const int civilians = static_cast<int>(std::round(static_cast<float>(tuning.count) * tuning.civilianShare));
 		const int guards = tuning.count - civilians;
-		std::vector<std::string> profiles;
+		std::vector<std::string> classes;
 		for (int i = 0; i < tuning.count; ++i)
 		{
 			if (i >= guards)
 			{
-				profiles.push_back("civilian");
+				classes.push_back("npc_civilian");
 				continue;
 			}
 
-			// The guards are the mix of roles in proportion: the next one whose share of the guards so far is the furthest short.
+			// The guards are the mix of classes in proportion: the next one whose share of the guards so far is the furthest short.
 			std::string best;
 			float bestShort = -1.0e9f;
 			for (const auto& entry : tuning.guardMix)
 			{
-				const int have = static_cast<int>(std::count(profiles.begin(), profiles.end(), entry.first));
+				const int have = static_cast<int>(std::count(classes.begin(), classes.end(), entry.first));
 				const float shortBy = static_cast<float>(i + 1) * entry.second / mixTotal - static_cast<float>(have);
 				if (shortBy > bestShort)
 				{
@@ -157,11 +157,11 @@ namespace AiTest
 					best = entry.first;
 				}
 			}
-			profiles.push_back(best);
+			classes.push_back(best);
 		}
 
-		// The guards stand nearest the player, the civilians round them; the roles are mixed among the guards.
-		std::shuffle(profiles.begin(), profiles.begin() + guards, random);
+		// The guards stand nearest the player, the civilians round them; the classes are mixed among the guards.
+		std::shuffle(classes.begin(), classes.begin() + guards, random);
 
 		for (int i = 0; i < tuning.count; ++i)
 		{
@@ -187,7 +187,7 @@ namespace AiTest
 
 			const std::string from = "perf_from_" + std::to_string(i);
 			const std::string to = "perf_to_" + std::to_string(i);
-			const bool guard = profiles[static_cast<size_t>(i)] != "civilian";
+			const bool guard = classes[static_cast<size_t>(i)] != "npc_civilian";
 			const bool post = guard && (random() % 2 == 0);
 
 			// A post is where it stands; the rest walk between their two points and wait at each.
@@ -213,11 +213,10 @@ namespace AiTest
 			}
 
 			std::map<std::string, std::string> npcKeys;
-			npcKeys["profile"] = profiles[static_cast<size_t>(i)];
 			npcKeys["target"] = from;
-			if (world.SpawnNpc("npc", "perf_npc_" + std::to_string(i), start.floor + glm::vec3(0.0f, CentreHeight, 0.0f), unit(random) * 360.0f, npcKeys) == nullptr)
+			if (world.SpawnNpc(classes[static_cast<size_t>(i)], "perf_npc_" + std::to_string(i), start.floor + glm::vec3(0.0f, CentreHeight, 0.0f), unit(random) * 360.0f, npcKeys) == nullptr)
 			{
-				problem = "could not spawn an NPC of the profile " + profiles[static_cast<size_t>(i)];
+				problem = "could not spawn an NPC of the class " + classes[static_cast<size_t>(i)];
 				return false;
 			}
 		}

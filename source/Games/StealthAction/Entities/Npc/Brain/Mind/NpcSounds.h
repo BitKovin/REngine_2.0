@@ -1,7 +1,7 @@
 #pragma once
 
 // The sounds NPCs listen for (NPC_AI_DESIGN.md §5.4). The game emits them through NpcSounds::Emit; the radius and
-// what a sound means come from the "sounds" table of GameData/ai/perception.json.
+// what a sound means come from the "sounds" table of the perception tuning.
 
 #include <AiPerception/AiPerceptionSystem.h>
 
@@ -27,7 +27,7 @@ enum class NpcSoundType : int
 
 namespace NpcSounds
 {
-	// The key of a sound type in perception.json.
+	// The key of a sound type in the "sounds" table.
 	inline const char* Name(NpcSoundType type)
 	{
 		switch (type)

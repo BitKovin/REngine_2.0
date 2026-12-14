@@ -81,7 +81,7 @@ namespace AiTest
 				ctx.Abort("no open ground %.0f m from the start", distance);
 
 			spotOut = FloorOf(spot);
-			return Spawn(ctx, name, spotOut, Yaw(floor, spotOut), "civilian");
+			return Spawn(ctx, name, spotOut, Yaw(floor, spotOut), "npc_civilian");
 		}
 
 		// The first time `condition` holds while the scenario steps, as seconds from `from` (-1 when it does not within `window`).
@@ -101,7 +101,7 @@ namespace AiTest
 		void FarGunfireScares(Ctx& ctx)
 		{
 			const glm::vec3 floor = Room(ctx);
-			Npc& civilian = Spawn(ctx, "civilian", floor, 0.0f, "civilian");
+			Npc& civilian = Spawn(ctx, "civilian", floor, 0.0f, "npc_civilian");
 
 			glm::vec3 shot;
 			const float distance = 16.0f;
@@ -138,7 +138,7 @@ namespace AiTest
 				ctx.Abort("no open ground 15 m from the civilian");
 			shooter = FloorOf(shooter);
 
-			Npc& civilian = Spawn(ctx, "civilian", floor, Yaw(floor, shooter), "civilian");
+			Npc& civilian = Spawn(ctx, "civilian", floor, Yaw(floor, shooter), "npc_civilian");
 			ctx.Wait(2.0f);
 
 			ctx.puppet.SetLoadout(Loadout::Gun);
@@ -223,13 +223,13 @@ namespace AiTest
 			const glm::vec3 sideways(-along.z, 0.0f, along.x);
 			const glm::vec3 danger = centre - along * 3.0f;
 
-			Npc& observer = Spawn(ctx, "observer", floor, Yaw(floor, centre), "civilian");
+			Npc& observer = Spawn(ctx, "observer", floor, Yaw(floor, centre), "npc_civilian");
 			std::vector<Npc*> crowd;
 			const int runners = 8;
 			for (int i = 0; i < runners; ++i)
 			{
 				const std::string name = "runner_" + std::to_string(i);
-				crowd.push_back(&Spawn(ctx, name.c_str(), centre + sideways * (0.9f * (static_cast<float>(i) - 0.5f * (runners - 1))), Yaw(danger, centre), "civilian"));
+				crowd.push_back(&Spawn(ctx, name.c_str(), centre + sideways * (0.9f * (static_cast<float>(i) - 0.5f * (runners - 1))), Yaw(danger, centre), "npc_civilian"));
 			}
 
 			ctx.Wait(2.0f);
@@ -338,7 +338,7 @@ namespace AiTest
 				ctx.Abort("no walled place with a wall behind the civilian on the map (%d pairs tried)", tried);
 			ctx.Info("flight from %.1f,%.1f with the danger at %.1f,%.1f (%d pairs tried)", flight.civilian.x, flight.civilian.z, flight.danger.x, flight.danger.z, tried);
 
-			Npc& civilian = Spawn(ctx, "civilian", flight.civilian, Yaw(flight.civilian, flight.danger), "civilian");
+			Npc& civilian = Spawn(ctx, "civilian", flight.civilian, Yaw(flight.civilian, flight.danger), "npc_civilian");
 			ctx.Wait(2.0f);
 			Panic(civilian, "gunman", flight.danger);
 
@@ -490,7 +490,7 @@ namespace AiTest
 			{
 				const std::string name = "civilian_" + std::to_string(i);
 				const glm::vec3 spot = split.positions[i % split.positions.size()] + glm::vec3(0.4f * static_cast<float>(i / split.positions.size()), 0.0f, 0.0f);
-				crowd.push_back(&Spawn(ctx, name.c_str(), spot, Yaw(split.centre, split.danger), "civilian"));
+				crowd.push_back(&Spawn(ctx, name.c_str(), spot, Yaw(split.centre, split.danger), "npc_civilian"));
 			}
 
 			ctx.Wait(2.0f);
@@ -539,7 +539,7 @@ namespace AiTest
 			if (FindCorner(ctx, floor, corner, tried) == false)
 				ctx.Abort("no cornered place on the map (%d pairs tried)", tried);
 
-			Npc& civilian = Spawn(ctx, "civilian", corner.civilian, Yaw(corner.civilian, corner.threat), "civilian");
+			Npc& civilian = Spawn(ctx, "civilian", corner.civilian, Yaw(corner.civilian, corner.threat), "npc_civilian");
 			ctx.Wait(2.0f);
 
 			ctx.puppet.SetLoadout(Loadout::Gun);
@@ -849,7 +849,7 @@ namespace AiTest
 				ctx.Abort("no dead end out of the shooter's sight on the map (%d pairs tried)", tried);
 			ctx.Info("trapped at %.1f,%.1f, the shooter at %.1f,%.1f (%d pairs tried)", spot.x, spot.z, threat.x, threat.z, tried);
 
-			Npc& civilian = Spawn(ctx, "civilian", spot, Yaw(spot, threat), "civilian");
+			Npc& civilian = Spawn(ctx, "civilian", spot, Yaw(spot, threat), "npc_civilian");
 			ctx.Wait(2.0f);
 			Panic(civilian, "gunman", threat);
 
@@ -1209,7 +1209,7 @@ namespace AiTest
 				if (clear == false) continue;
 
 				places.push_back(spot);
-				crowd.push_back(&Spawn(ctx, ("civilian_" + std::to_string(crowd.size())).c_str(), spot, Yaw(spot, floor), "civilian"));
+				crowd.push_back(&Spawn(ctx, ("civilian_" + std::to_string(crowd.size())).c_str(), spot, Yaw(spot, floor), "npc_civilian"));
 			}
 			if (static_cast<int>(crowd.size()) < 4)
 				ctx.Abort("only %zu civilians on the navigation grid 10 to 15 m from the start", crowd.size());
@@ -1388,7 +1388,7 @@ namespace AiTest
 				if (clear == false) continue;
 
 				places.push_back(spot);
-				crowd.push_back(&Spawn(ctx, ("civilian_" + std::to_string(crowd.size())).c_str(), spot, Yaw(spot, floor), "civilian"));
+				crowd.push_back(&Spawn(ctx, ("civilian_" + std::to_string(crowd.size())).c_str(), spot, Yaw(spot, floor), "npc_civilian"));
 			}
 			if (static_cast<int>(crowd.size()) < 3)
 				ctx.Abort("only %zu civilians on the navigation grid 6 to 14 m from the start with a view of it", crowd.size());

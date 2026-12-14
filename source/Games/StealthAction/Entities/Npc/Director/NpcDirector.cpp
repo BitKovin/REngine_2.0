@@ -365,6 +365,7 @@ void NpcDirector::Deliver(const NpcMessage& message)
 {
 	const NpcMessageTuning& tuning = NpcSituationTuning::Get().messages;
 	const Npc* sender = FindActing(message.senderId);
+	if (sender == nullptr) return;
 
 	for (Npc* receiver : npcs)
 	{
@@ -372,15 +373,19 @@ void NpcDirector::Deliver(const NpcMessage& message)
 
 		const glm::vec3 ear = receiver->observer->position;
 		bool heard = false;
+		bool newsToo = true;   // false: only the sound of it reaches the receiver (a scream of the other side), not what it says
 
 		switch (message.kind)
 		{
+		// What one side calls out is news only to its friends: a bandit's "there he is" does not make the watch guard he means a hostile
+		// to the watch dog that overhears it. A scream is heard by everybody, but only as a sound.
 		case NpcMessageKind::Shout:
-			heard = AiPerceptionSystem::MuffledDistance(message.origin, ear) <= tuning.shout.radius;
+			newsToo = Friends(*sender, *receiver);
+			heard = (newsToo || message.scream) && AiPerceptionSystem::MuffledDistance(message.origin, ear) <= tuning.shout.radius;
 			break;
 
 		case NpcMessageKind::Report:
-			heard = glm::distance(message.origin, ear) <= tuning.report.radius;
+			heard = Friends(*sender, *receiver) && glm::distance(message.origin, ear) <= tuning.report.radius;
 			break;
 
 		case NpcMessageKind::Radio:
@@ -396,12 +401,24 @@ void NpcDirector::Deliver(const NpcMessage& message)
 			break;
 		}
 
-		if (heard)
+		if (heard && newsToo)
 		{
 			receiver->mind.inbox.messages.push_back(message);
 			LinkStatuses(message, *receiver);
 		}
+		else if (heard)
+		{
+			NpcMessage sound = message;
+			sound.records.clear();
+			receiver->mind.inbox.messages.push_back(std::move(sound));
+		}
 	}
+}
+
+// The two factions are friends of each other (a faction is its own friend; neutral and hostile ones are not).
+bool NpcDirector::Friends(const Npc& a, const Npc& b)
+{
+	return RelationOf(a.GetFractionTag(), b.GetFractionTag()) == NpcRelation::Friend && RelationOf(b.GetFractionTag(), a.GetFractionTag()) == NpcRelation::Friend;
 }
 
 // A fight that `sender` passes on (25.20) reaches `receiver` when: they are within the share radius (eye to eye), the receiver can fight (a skill of
@@ -421,9 +438,7 @@ bool NpcDirector::ShareReaches(const NpcMessage& message, const Npc& sender, con
 	const NpcMind& mind = receiver.GetMind();
 	if (mind.CanFight() == false) return false;
 
-	const std::string& a = sender.GetFractionTag();
-	const std::string& b = receiver.GetFractionTag();
-	if (RelationOf(a, b) != NpcRelation::Friend || RelationOf(b, a) != NpcRelation::Friend) return false;
+	if (Friends(sender, receiver) == false) return false;
 
 	for (const NpcRecord& record : message.records)
 	{

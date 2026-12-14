@@ -1,10 +1,9 @@
 #pragma once
 
-// Data the NPC brain plays by (NPC_AI_DESIGN.md §19): perception and awareness tuning
-// (GameData/ai/perception.json) and one profile per role (GameData/ai/roles/<role>.json).
-// Every number has a default here, so a missing file or a missing key changes nothing but the data.
+// Data the NPC brain plays by (NPC_AI_DESIGN.md §19): the perception and awareness tuning and the profile of each kind of NPC
+// (set in code by its class).
+// Every number has a default here, so nothing is read from a file during play.
 
-#include <Helpers/JsonHelper.hpp>
 #include <Helpers/StringHelper.h> // the global `json` alias
 
 #include <algorithm>
@@ -15,20 +14,12 @@
 
 class Observer;
 
-namespace NpcData
-{
-	// Reads every tuning file and every role profile once (level load), so no file is read lazily during play.
-	void LoadAll();
-}
-
-// How loud a kind of sound is and what it means to a listener. Names are the keys of "sounds" in perception.json.
+// How loud a kind of sound is and what it means to a listener. Names are the keys of the "sounds" table.
 struct NpcSoundTuning
 {
 	float radius = 10.0f;            // metres at which it is just heard (EmitSound loudness)
 	std::string concern = "curious"; // "curious": adds awareness, may be investigated; "alarm": something is wrong, go there
 	float suspicion = 0.5f;          // how much awareness it adds per unit of loudness (design 6.2: loudness x 0.5 x this)
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcSoundTuning, radius, concern, suspicion)
 };
 
 struct NpcVisionTuning
@@ -61,10 +52,6 @@ struct NpcVisionTuning
 	// Gives an observer these eyes (the vision profile of every NPC class) and turns the profile on.
 	// The owner sets VisionProfile::rangeScale from its state each frame.
 	void ApplyTo(Observer& observer) const;
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcVisionTuning, focusRange, focusHalfAngle, focusWideRange, focusWideHalfAngle,
-		peripheralRange, peripheralHalfAngle, peripheralFactor, nearRange, nearFactor, hysteresis, closeDistance, farFactor,
-		darkFactor, litLevel, uniformMultiplier, armedMultiplier, rangeScale)
 };
 
 struct NpcMeterTuning
@@ -87,17 +74,12 @@ struct NpcMeterTuning
 
 	// Per alert level (Calm, Wary, Alarmed, Combat).
 	std::array<float, 4> stateMul = { 1.0f, 1.5f, 2.0f, 6.0f };
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcMeterTuning, fillRate, notice, suspect, identify, hold, decay, decayAlerted, soundFill,
-		motionStill, motionWalk, motionRun, motionCrouchWalk, motionCrouchStill, stateMul)
 };
 
 // The awareness markers of the HUD (NPC_AI_DESIGN.md 18.1).
 struct NpcHudTuning
 {
 	float fadeTime = 0.6f; // seconds a marker takes to fade out once its meter stops rising
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcHudTuning, fadeTime)
 };
 
 struct NpcAlertTuning
@@ -107,8 +89,6 @@ struct NpcAlertTuning
 	float eventLifetime = 60.0f;  // an event record (a noise) is forgotten after this long
 	float leadMaxAge = 90.0f;     // a lead older than this is not followed
 	float targetLostAfter = 0.5f; // a hostile that is not sensed for this long is lost (the chase starts)
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcAlertTuning, combatToAlarmed, wearyToCalm, eventLifetime, leadMaxAge, targetLostAfter)
 };
 
 // Bodies as things to be found (13.1).
@@ -120,11 +100,8 @@ struct NpcBodiesTuning
 	float darkLevel = 0.25f;         // light at the body below this is dark...
 	float darkSeenDistance = 4.0f;   // ...and a body in the dark is seen from this close only
 	float wakeTime = 45.0f;          // an unconscious NPC stands up on its own after this long
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcBodiesTuning, noticeMultiplier, fillMotion, suspicion, darkLevel, darkSeenDistance, wakeTime)
 };
 
-// GameData/ai/perception.json
 struct NpcPerceptionTuning
 {
 	NpcVisionTuning vision;
@@ -132,12 +109,22 @@ struct NpcPerceptionTuning
 	NpcHudTuning hud;
 	NpcAlertTuning alert;
 	NpcBodiesTuning bodies;
-	std::map<std::string, NpcSoundTuning> sounds;
+	std::map<std::string, NpcSoundTuning> sounds =
+	{
+		{ "body_fall", { 6.0f, "curious", 1.4f } },
+		{ "breaking_glass", { 20.0f, "alarm", 1.0f } },
+		{ "door", { 6.0f, "curious", 1.0f } },
+		{ "explosion", { 60.0f, "alarm", 1.0f } },
+		{ "footstep", { 8.0f, "curious", 0.5f } },
+		{ "gunshot", { 40.0f, "alarm", 1.0f } },
+		{ "landing", { 6.0f, "curious", 1.0f } },
+		{ "melee_clash", { 15.0f, "alarm", 1.0f } },
+		{ "scream", { 15.0f, "alarm", 1.0f } },
+		{ "suppressed_shot", { 10.0f, "curious", 1.4f } },
+		{ "thrown_object", { 10.0f, "curious", 1.5f } },
+		{ "unknown", { 10.0f, "curious", 0.5f } }
+	};
 
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcPerceptionTuning, vision, meter, hud, alert, bodies, sounds)
-
-	// Loads the file once (later calls do nothing); defaults when it is missing.
-	static void Load();
 	static const NpcPerceptionTuning& Get();
 
 	const NpcSoundTuning& SoundFor(const std::string& name) const;
@@ -156,9 +143,6 @@ struct NpcInvestigateTuning
 	float retargetDistance = 2.5f; // news of the same subject this far from the point being checked re-plans the approach
 	float backupExtraDistance = 3.0f; // the backup covers from this much farther than the investigator looks from
 	float lookReach = 5.0f;      // on arrival the investigator looks round for where the target could have gone, within this reach of the point
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcInvestigateTuning, reactionTime, postMin, postMax, lookAroundTime, lookAroundYaw,
-		giveUpAfter, arriveRadius, speed, retargetDistance, backupExtraDistance, lookReach)
 };
 
 // How one NPC moves and looks while it chases and searches (NPC_AI_DESIGN.md 11.3 to 11.5, 12).
@@ -183,9 +167,6 @@ struct NpcPursuitTuning
 	// body's own rates.
 	float searchHeadSpeed = 90.0f;
 	float searchTurnRate = 90.0f;
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcPursuitTuning, chaseSpeed, chaseLookTime, searchSpeed, searchLookPeriod, arriveRadius,
-		lookDirections, lookMinOpen, lookRange, glanceInterval, glanceOpen, glanceTime, searchHeadSpeed, searchTurnRate)
 };
 
 // Going to the help of a friend whose gunfire was heard (17.7): the post it takes is near the shots, with a view of the place.
@@ -195,19 +176,15 @@ struct NpcSupportTuning
 	float postMax = 9.0f;            // ...to this far
 	float retargetDistance = 3.0f;   // shots from this much farther than the place the post was chosen for plan another post
 	float arriveRadius = 0.8f;
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcSupportTuning, postMin, postMax, retargetDistance, arriveRadius)
 };
 
-// GameData/ai/situations.json: how NPCs tell each other and how a group plans around one subject (NPC_AI_DESIGN.md 7, 10, 11).
+// How NPCs tell each other and how a group plans around one subject (NPC_AI_DESIGN.md 7, 10, 11).
 
 // One kind of message: how far it carries and how long it takes to get there.
 struct NpcMessageKindTuning
 {
 	float radius = 15.0f;  // metres (shout: walls count like they do for sounds; report and radio: straight distance)
 	float delay = 0.0f;    // seconds from speaking to being heard: the sender must still be able to act when it ends
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcMessageKindTuning, radius, delay)
 };
 
 struct NpcMessageTuning
@@ -219,16 +196,12 @@ struct NpcMessageTuning
 	float shoutCooldown = 6.0f;   // an NPC shouts about the same subject at most this often
 	float reportCooldown = 20.0f; // an NPC tells the same squadmate what it knows at most this often
 	NpcMessageKindTuning alarm{ 60.0f, 0.0f }; // the area of an alarm point without a radius of its own; the bell is heard at once
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcMessageTuning, shout, report, radio, toldCertainty, shoutCooldown, reportCooldown, alarm)
 };
 
 struct NpcInvestigateRolesTuning
 {
 	int investigators = 1;
 	int backupsWhenWary = 1; // extra NPCs that cover the investigator when somebody in the situation is Wary or worse
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcInvestigateRolesTuning, investigators, backupsWhenWary)
 };
 
 // The chase flood (11.3).
@@ -245,9 +218,6 @@ struct NpcChaseTuning
 	int maxReruns = 3;              // new evidence re-runs the flood this many times in one chase
 	float rerunDistance = 3.0f;     // ... when it is this far from where the flood started
 	float maxTime = 40.0f;          // a chase that has not ended after this long turns into the search
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcChaseTuning, heat, heatFalloff, maxHeatedPerStep, maxSteps, stepsPerFrame, barrierDot,
-		minVelocity, chaseWindow, maxReruns, rerunDistance, maxTime)
 };
 
 // The search map (11.4) and what the searchers do with it.
@@ -272,10 +242,6 @@ struct NpcSearchTuning
 	float frontierInterval = 0.5f;   // seconds between gaze points being chosen
 	float gazeRange = 25.0f;
 	float saveRelative = 0.01f;      // a saved search map keeps the cells above this part of its peak
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcSearchTuning, maxCells, spreadSpeed, spreadInterval, uncertaintyRadius, raysPerFrame,
-		clearHeight, visibleHold, endMass, timeout, claimInterval, claimSpacing, claimDwell, maxWatchers, chokeWidth, watchRadius, watchSpacing, frontierInterval,
-		gazeRange, saveRelative)
 };
 
 // A search round a body (13.1): the killer is more likely close to a fresh kill.
@@ -285,8 +251,6 @@ struct NpcBodySearchTuning
 	float oldAge = 120.0f;         // one older than this gets `radiusOld`; in between the radius shrinks evenly
 	float radiusFresh = 12.0f;
 	float radiusOld = 5.0f;
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcBodySearchTuning, freshAge, oldAge, radiusFresh, radiusOld)
 };
 
 // Alarm points (17.11): who runs, how long ringing takes, how well the area is told where the intruder is.
@@ -298,8 +262,6 @@ struct NpcAlarmTuning
 	float roughRadius = 10.0f;     // the area is told a position this far off at most...
 	float roughMinFraction = 0.5f; // ...and at least this part of that
 	float roughCertainty = 0.4f;   // what the area makes of it (the search is spread wider the lower it is)
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcAlarmTuning, ringTime, arriveRadius, maxRunDistance, roughRadius, roughMinFraction, roughCertainty)
 };
 
 // How the ground round a place is reached (the ways into its sight): the lanes a flank goes through (17.7). Built from the
@@ -315,9 +277,6 @@ struct ApproachTuning
 	float stackBehind = 2.0f;         // metres behind the entry the stack spot sits at most
 	double rebuildInterval = 1.5;
 	float rebuildMoveDistance = 3.0f;
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(ApproachTuning, radius, maxVisibleCost, bodyHeight, laneAngleDegrees, laneMergeDistance,
-		minHiddenNodes, stackBehind, rebuildInterval, rebuildMoveDistance)
 };
 
 // The Combat situation (17.4 to 17.7): the roles of a fight against one target and how they are given out. Counts are per
@@ -329,7 +288,7 @@ struct NpcCombatTuning
 	float joinWindow = 3.0f;            // a hostile seen (or told of as seen) this long ago is fought, not searched for
 	float hiddenAfter = 1.5f;           // nobody saw the target for this long: it is hiding (a duck in cover is not that)
 	float releaseAfter = 3.0f;          // nobody saw it for this long: whoever has no job in the fight goes to the chase
-	float liveTime = 14.0f;             // ... and after this the fight is over for good, the search goes on
+	float liveTime = 20.0f;             // ... and after this the fight is over for good, the search goes on
 	float damagePerSecond = 12.0f;      // the most all the shooters together may do to one player in a second
 	float postInterval = 1.0f;          // seconds before a post is looked at again
 	int postsPerFrame = 2;              // posts planned a frame (the rays are spread out)
@@ -378,12 +337,6 @@ struct NpcCombatTuning
 	std::array<float, 2> openPost = { 0.0f, 0.9f };
 
 	ApproachTuning approach;
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcCombatTuning, accurateShooters, tokenStealAfter, joinWindow, hiddenAfter, releaseAfter,
-		liveTime, damagePerSecond, postInterval, postsPerFrame, postSpacing, flankers, flankMinMembers, flankOrganisation, flankMinAngle,
-		flankAfter, flankCooldown, flankMaxTime, flankArrive, approachers, approachMinMembers, approachAggression, approachAfter,
-		approachBand, meleeAttackers, attackGap, unreachableHeight, unreachableAfter, reachInterval, knowWindow, unconfirmedTime,
-		regainers, regainBand, checkBand, checkAfter, checkMoveDistance, checkLook, checkMaxTime, checkBlockedWindow, checkStandoffAfter, npcFightMinTime, pairOrganisation, pairRadius, openPost, approach)
 };
 
 // The Panic situation (14.1, 25.22): the flight of the civilians of one danger is shared, so they do not all run to the same place.
@@ -405,8 +358,8 @@ struct NpcPanicTuning
 	float farStart = 35.0f;            // metres of walking from the danger that are far enough, at the first shot...
 	float farPerShot = 10.0f;          // ...and this many more with every shot of the danger that is heard after
 	float trappedBelow = 20.0f;        // arrived this near to the danger: it could not get away (it keeps out of sight and still)
-	int chokeLinks = 3;                // a cell with this many links or fewer is a doorway or a narrow passage...
-	float congestion = 1.2f;           // ...and each civilian on the way to one makes it cost this many times more (a crowd takes another way)
+	int chokeLinks = 5;                // a cell with this many links or fewer is a doorway or a narrow passage...
+	float congestion = 2.5f;           // ...and each civilian on the way to one makes it cost this many times more (a crowd takes another way)
 	float congestionLookAhead = 8.0f;  // cells of its way ahead that count as taken by a civilian
 	float loadKeep = 0.5f;             // the load of the last solve that stays in the next (the crowd does not swing between two ways)
 	float resolveInterval = 0.5f;      // seconds between solves with the crowd's load
@@ -423,10 +376,6 @@ struct NpcPanicTuning
 	// The glance back at the danger while it runs (the head only): a person in a hurry looks back briefly, now and then.
 	float glanceTime = 0.7f;                    // how long the head stays on the danger
 	std::array<float, 2> glanceInterval = { 3.0f, 6.0f };  // ...and how often it looks back
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcPanicTuning, rebuildDistance, maxRadius, blockRadius, nearRadius, fleeWeight, exposedPenalty,
-		exposedStep, exposedRouteCost, nearRouteCost, nearPenalty, farStart, farPerShot, trappedBelow, chokeLinks, congestion, congestionLookAhead, loadKeep, resolveInterval, raysPerFrame,
-		cellsPerFrame, separationRadius, separationWeight, stuckTime, stuckSpeed, breakOutStep, breakOutTime, startleTime, glanceTime, glanceInterval)
 };
 
 // The status a player has with the NPCs that fight him (4.1, 10): Combat (held for `combatHold` after the target is lost), then Hunting,
@@ -443,19 +392,15 @@ struct NpcStatusTuning
 	float huntWalkScale = 40.0f;      // a hunting searcher weighs a walk of this length (metres) as halving the worth of a place
 	float huntClaimSpacing = 10.0f;   // hunting searchers claim places at least this far (metres) apart
 	float huntStuckTime = 2.5f;       // a hunting searcher that has come no nearer its claim for this long gives the claim up (it cannot get there)
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcStatusTuning, combatHold, huntTime, huntBias, huntBiasRange, huntNoCloserThan, huntRadius, huntDrift, huntWalkScale, huntClaimSpacing, huntStuckTime)
 };
 
 // What a fight tells the ones round it (7, 10.1, 25.20): an NPC that has been in Combat with a target for more than `combatAfter` seconds
 // passes the target to the friendly fighters within `radius` of it that it has a line of sight to, `interval` seconds apart.
 struct NpcShareTuning
 {
-	float radius = 15.0f;       // metres between the two NPCs (eye to eye)
+	float radius = 7.0f;        // metres between the two NPCs (eye to eye)
 	float combatAfter = 1.0f;   // seconds in Combat with the target before it is shared (a meter that is still rising shares nothing)
 	float interval = 0.5f;      // seconds between two shares of one NPC
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcShareTuning, radius, combatAfter, interval)
 };
 
 struct NpcSituationTuning
@@ -471,19 +416,15 @@ struct NpcSituationTuning
 	NpcStatusTuning status;
 	NpcShareTuning share;
 
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcSituationTuning, messages, investigate, chase, search, bodySearch, alarm, combat, panic, status, share)
-
-	// Loads the file once (later calls do nothing); defaults when it is missing.
-	static void Load();
 	static const NpcSituationTuning& Get();
 
 #ifndef DISTRIBUTION
-	// The AI tests only: the loaded values to change for one scenario that is laid out against fixed numbers (it puts them back after).
+	// The AI tests only: the values to change for one scenario that is laid out against fixed numbers (it puts them back after).
 	static NpcSituationTuning& ForTests();
 #endif
 };
 
-// What a task point does when something else wants the NPC's body (GameData/ai/tasks.json, NPC_AI_DESIGN.md 25.12). A skill that takes
+// What a task point does when something else wants the NPC's body (NPC_AI_DESIGN.md 25.12). A skill that takes
 // over lets the task finish what it must first (a seated NPC stands up), unless it is urgent: then the task is cut at once.
 struct NpcTaskTuning
 {
@@ -496,11 +437,6 @@ struct NpcTaskTuning
 	float queueTimeout = 20.0f;      // seconds of waiting before it gives the point up and goes on to the point's `target`
 	float partnerLookTime = 1.5f;    // a chat partner whose partner is gone looks toward where it stood for this long, then moves on
 
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcTaskTuning, urgentSkills, closeSkills, closeDistance, underFireWindow, queueDistance, queueRadius,
-		queueTimeout, partnerLookTime)
-
-	// Loads the file once (later calls do nothing); defaults when it is missing.
-	static void Load();
 	static const NpcTaskTuning& Get();
 };
 
@@ -511,8 +447,6 @@ struct NpcTendTuning
 	float unconsciousTime = 3.0f;  // crouched at an unconscious one, waking it
 	float speed = 2.4f;            // pace of the walk to it
 	float arriveRadius = 1.0f;
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcTendTuning, deadTime, unconsciousTime, speed, arriveRadius)
 };
 
 // How the body turns (§9.2).
@@ -526,8 +460,6 @@ struct NpcBodyTuning
 	float turnRateRun = 240.0f;    // body turn, running (it must keep up with the way it runs)
 	float runPace = 3.0f;          // m/s: from this pace on the legs run, and the body faces where it goes (§9.2)
 	float slideOutTime = 0.5f;     // seconds after a blow that its momentum runs out (nothing is asked of the facing then)
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcBodyTuning, headYawLimit, headPitchLimit, headSpeed, turnRateStand, turnRateWalk, turnRateRun, runPace, slideOutTime)
 };
 
 // What a bullet and a magazine are like (shared by every shooter).
@@ -541,9 +473,6 @@ struct NpcGunTuning
 	float hitSpread = 0.1f;            // metres of scatter on a hitting shot
 	float bulletDamage = 5.0f;
 	float bulletSpeed = 50.0f;
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcGunTuning, magazineSize, reloadTime, idleRefillDelay, missMin, missMax, hitSpread,
-		bulletDamage, bulletSpeed)
 };
 
 // How a gunman fights (17.5, 17.7). Values written as two numbers run from a faction trait of 0 to one of 1 (the faction table:
@@ -592,12 +521,6 @@ struct NpcFightTuning
 	float glanceTime = 0.9f;
 
 	NpcGunTuning gun;
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcFightTuning, shoots, minRange, maxRange, reactTime, backOffDistance, shoveDistance,
-		backOffStep, backOffSpeed, sprintDistance, postSpeed, maxFireSpeed, fireFacingAngle, arriveRadius, exposedLimit, flankedAngle, blindLimit,
-		reacquireAfter, aimUp, peekAimUp, shotInterval, burstShots, burstPause, duckTime, accuracy, walkingFactor, runningFactor,
-		falloffNear, falloffFar, falloffMin, offscreenAngle, suppressInterval, suppressMaxBlock, blockedAfter, lineRadius, lineTolerance, glanceInterval, glanceTime,
-		gun)
 };
 
 // How a faction regards another, and how it regards a stranger (15.1).
@@ -608,7 +531,7 @@ enum class NpcRelation : int
 	Hostile
 };
 
-// What a faction is like (17.2, Division 2) and how it treats others (15.1): GameData/ai/factions.json.
+// What a faction is like (17.2, Division 2) and how it treats others (15.1).
 struct NpcFactionTraits
 {
 	float aggression = 0.5f;     // closes distance, long bursts, stays in the open  <->  holds range, short bursts, relocates rarely
@@ -618,8 +541,6 @@ struct NpcFactionTraits
 	bool authority = false;      // its members wear its uniform and enforce its law: witnesses of friendly factions report to them (14.2)
 	std::string strangers = "neutral"; // what a stranger is to it where no zone says (15.2): "hostile" or "neutral"
 	std::map<std::string, std::string> relations; // by faction id: "friend", "neutral", "hostile" (a faction is friend to itself)
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcFactionTraits, aggression, organisation, training, authority, strangers, relations)
 };
 
 // How suspicious a stranger looks to an observer (6.3), by what the observer makes of it.
@@ -628,59 +549,63 @@ struct NpcSuspicionTuning
 	float hostile = 1.0f;        // a known hostile, a stranger in a hostile zone, where strangers are hostile
 	float restricted = 0.8f;     // a stranger in a restricted zone
 	float brandish = 0.6f;       // a weapon drawn where that is not allowed
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcSuspicionTuning, hostile, restricted, brandish)
 };
 
 // What a crime costs a culprit with the faction that learns of it (15.4).
 struct NpcCrimeTuning
 {
 	float cooldown = 30.0f;      // the same crime by the same culprit counts once in this many seconds for one faction
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcCrimeTuning, cooldown)
 };
 
 struct NpcFactionTable
 {
 	NpcFactionTraits fallback;
 	NpcSuspicionTuning suspicion;
-	std::map<std::string, NpcCrimeTuning> crimes;
-	std::map<std::string, NpcFactionTraits> factions;
+	std::map<std::string, NpcCrimeTuning> crimes =
+	{
+		{ "trespass", { 30.0f } },
+		{ "brandish", { 30.0f } },
+		{ "assault", { 30.0f } },
+		{ "murder", { 30.0f } },
+		{ "bodyCarry", { 30.0f } }
+	};
+	std::map<std::string, NpcFactionTraits> factions =
+	{
+		{ "citizen", { 0.5f, 0.7f, 0.5f, false, "neutral", { { "watch", "friend" } } } },
+		{ "watch", { 0.5f, 0.7f, 0.5f, true, "hostile", { { "citizen", "friend" }, { "bandit", "hostile" } } } },
+		{ "bandit", { 0.9f, 0.1f, 0.2f, false, "hostile", { { "watch", "hostile" } } } }
+	};
 
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcFactionTable, fallback, suspicion, crimes, factions)
-
-	static void Load();
 	static const NpcFactionTable& Get();
 
-	// The traits of a faction (the fallback ones for a faction the file does not know).
+	// The traits of a faction (the fallback ones for a faction the table does not know).
 	static const NpcFactionTraits& TraitsOf(const std::string& faction);
 
 	// How `from` regards `to` by the table alone (the director's runtime changes are on top: NpcDirector::RelationOf).
 	static NpcRelation RelationOf(const std::string& from, const std::string& to);
 
-	// The crime of this name, or null for one the file does not know.
+	// The crime of this name, or null for one the table does not know.
 	static const NpcCrimeTuning* CrimeOf(const std::string& crime);
 };
 
-// How hard the level is (GameData/ai/difficulty.json): multipliers the brains apply where they have a number to scale.
+// How hard the level is: multipliers the brains apply where they have a number to scale.
 struct NpcDifficultyLevel
 {
 	float aggression = 1.0f;     // bursts and pauses: the pause between bursts is divided by this
 	float lethality = 1.0f;      // hit chances and the damage cap per second are multiplied by this
 	int extraShooters = 0;       // accurate shooters on top of the situation's count
 	int extraAttackers = 0;      // melee attackers on top of the situation's count
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcDifficultyLevel, aggression, lethality, extraShooters, extraAttackers)
 };
 
 struct NpcDifficulty
 {
 	std::string current = "normal";
-	std::map<std::string, NpcDifficultyLevel> levels;
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcDifficulty, current, levels)
-
-	static void Load();
+	std::map<std::string, NpcDifficultyLevel> levels =
+	{
+		{ "easy", { 0.8f, 0.7f, -1, 0 } },
+		{ "normal", { 1.0f, 1.0f, 0, 0 } },
+		{ "hard", { 1.2f, 1.2f, 1, 1 } }
+	};
 
 	// The level the game is set to.
 	static const NpcDifficultyLevel& Get();
@@ -704,9 +629,6 @@ struct NpcMeleeAttack
 	float lift = 0.0f;
 	bool parryable = true;             // the kick can only be dodged
 	bool breaksBlock = false;          // goes through a block (a kick)
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcMeleeAttack, clip, commit, hit, activeHalf, reach, arc, radius, damage,
-		recovery, cooldown, knockback, lift, parryable, breaksBlock)
 };
 
 // How a blade fighter fights (17.8). Values written as two numbers run from a faction training of 0 to one of 1.
@@ -728,9 +650,6 @@ struct NpcMeleeTuning
 	std::array<float, 2> guardPause = { 4.0f, 2.0f };     // seconds between guards
 	int blocksToBreak = 3;             // a guard breaks after this many blocked hits...
 	float guardBreakDamage = 25.0f;    // ...or one hit of this much damage
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcMeleeTuning, attacks, drawSwordUnder, sheatheOver, ringMin, ringMax, attackRange,
-		startAngle, approachSpeed, ringSpeed, windupTurnRate, viewAngle, blockAngle, guardTime, guardPause, blocksToBreak, guardBreakDamage)
 };
 
 // Pain (17.8): a hit does a reaction by its damage, and poise that runs out staggers. Poise comes back after a pause.
@@ -745,9 +664,6 @@ struct NpcPainTuning
 	float staggerTime = 1.8f;
 	float poise = 60.0f;               // damage it takes in a row before it staggers
 	float regenDelay = 2.0f;           // seconds without a hit before poise comes back (all of it)
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcPainTuning, flinchDamage, falterDamage, staggerDamage, knockdownDamage, flinchTime,
-		falterTime, staggerTime, poise, regenDelay)
 };
 
 // Something that is about to blow up (a lit stick of dynamite): where to be when it does.
@@ -757,8 +673,6 @@ struct NpcHazardTuning
 	float reactTime = 0.2f;            // from seeing it to the first step
 	float speed = 5.5f;
 	float maxSearch = 16.0f;           // how far it looks for a place that is clear
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcHazardTuning, margin, reactTime, speed, maxSearch)
 };
 
 // How a witness (or a spared NPC) goes to tell a guard what it knows (14.2).
@@ -775,8 +689,6 @@ struct NpcWitnessTuning
 	float guardComes = 6.0f;
 	float routeReach = 15.0f;
 	float routeAvoid = 6.0f;
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcWitnessTuning, guardMemory, arriveRadius, safeDistance, safeSightTime, guardComes, routeReach, routeAvoid)
 };
 
 // Speaking to a stranger who is not welcome (15.3): a trespasser, or somebody with a weapon drawn where that is not allowed. A guard
@@ -793,9 +705,6 @@ struct NpcConfrontTuning
 	float speed = 2.2f;
 	float returnWindow = 30.0f;      // coming back within this long of a warning is a fight at once
 	float giveUpAfter = 20.0f;       // it lost the one it was to warn and finds no trace of him
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcConfrontTuning, enabled, escalates, reactionTime, speakDistance, leaveTime, finalWarnAt,
-		followDistance, speed, returnWindow, giveUpAfter)
 };
 
 // The value a pair of numbers gives at a trait of `t` (0 gives the first, 1 the second).
@@ -805,12 +714,11 @@ inline T NpcByTrait(const std::array<T, 2>& range, float t)
 	return static_cast<T>(static_cast<float>(range[0]) + (static_cast<float>(range[1]) - static_cast<float>(range[0])) * std::clamp(t, 0.0f, 1.0f));
 }
 
-// GameData/ai/roles/<id>.json
+// The profile of each kind of NPC (set in code by its class).
 struct NpcProfile
 {
-	std::string id = "guard";
 	std::string model = "GameData/models/npc/guard.glb";
-	std::string faction = "citizen";                   // its faction (GameData/ai/factions.json); a map key `faction` overrides it
+	std::string faction = "citizen";                   // its faction (NpcFactionTable)
 	std::string voice = "Guard1";                      // FMOD voice folder
 	std::vector<std::string> skills = { "investigate", "routine" };
 
@@ -828,10 +736,9 @@ struct NpcProfile
 	bool witness = false;            // what it saw of a crime or a body it tells an authority in person (14.2)
 	bool panics = false;             // a civilian: it panics instead of fighting (14.1)
 
-	// The body: a capsule of this size, the animator of this kind ("human" or "dog").
+	// The body: a capsule of this size.
 	float height = 1.8f;
 	float radius = 0.45f;
-	std::string animator = "human";
 
 	NpcBodyTuning body;
 	NpcInvestigateTuning investigate;
@@ -844,17 +751,9 @@ struct NpcProfile
 	NpcHazardTuning hazard;
 	NpcWitnessTuning report;
 	NpcConfrontTuning confront;
-
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcProfile, id, model, faction, voice, skills, acuity, walkSpeed,
-		runSpeed, glanceTime, eyeHeight, noticeMultiplier, armed, radio, reports, alarmRunner, witness, panics, height, radius, animator,
-		body, investigate,
-		pursuit, support, tend, fight, melee, pain, hazard, report, confront)
-
-	// The profile of a role id, loaded on first use (a default profile when the file is missing).
-	static const NpcProfile& Get(const std::string& id);
 };
 
-// GameData/ai/barks.json: what NPCs say and how the voices are kept from talking over each other (18.2).
+// What NPCs say and how the voices are kept from talking over each other (18.2).
 struct NpcBarkTuning
 {
 	float npcSpacing = 1.5f;         // the same line from one speaker once per this long
@@ -862,9 +761,6 @@ struct NpcBarkTuning
 	float overlapTime = 2.0f;        // ...that began less than this long ago
 	std::array<int, 2> tierUses = { 2, 6 }; // uses of a bark in a level: up to the first number the specific line (_t1), up to the second the generic (_t2), then _t3
 
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcBarkTuning, npcSpacing, overlapRadius, overlapTime, tierUses)
-
-	static void Load();
 	static const NpcBarkTuning& Get();
 
 	// The FMOD event of a bark said by a voice: event:/Character/<Voice>/<bark>_t<tier>.

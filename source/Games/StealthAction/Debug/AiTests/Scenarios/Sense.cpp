@@ -1,5 +1,5 @@
 // Tier "sense": what a single NPC sees and hears (NPC_AI_DESIGN.md §5, §6.2), and what the HUD shows. The checks are
-// derived from GameData/ai/perception.json and the formulas of the Mind, with tolerances for the update granularity:
+// derived from the perception tuning and the formulas of the Mind, with tolerances for the update granularity:
 //
 //   strength = zone factor x distance factor x visibility x light            (Observer, the vision profile)
 //   fill/s   = fillRate x strength x motion x state x acuity x suspicion     (NpcMind::SenseSight)
@@ -28,7 +28,7 @@ namespace AiTest
 {
 	namespace
 	{
-		constexpr const char* NpcClass = "npc";
+		constexpr const char* NpcClass = "npc_guard";
 		constexpr const char* GuardName = "test_guard";
 
 		constexpr float FillTolerance = 0.15f;     // meter rise against the formula
@@ -717,19 +717,20 @@ namespace AiTest
 
 		// ── Map classes ──────────────────────────────────────────────────────────────────────────────────────
 
-		// The class names the maps and saves of the old NPCs use make an Npc with the profile they stand for.
+		// Every NPC class name makes an NPC of its faction that stands in the level and runs its brain.
 		void MapClasses(Ctx& ctx)
 		{
 			struct Mapping
 			{
 				const char* className;
-				const char* profile;
+				const char* faction;
 			};
 
 			const Mapping mappings[] =
 			{
-				{ "npc", "guard" }, { "npc_guard", "guard" }, { "npc_guard_melee", "swordsman" }, { "npc_guard_hybrid", "watchman" },
-				{ "npc_officer", "officer" }, { "npc_civilian", "civilian" },
+				{ "npc_guard", "watch" }, { "npc_guard_melee", "watch" }, { "npc_guard_hybrid", "watch" }, { "npc_officer", "watch" },
+				{ "npc_bandit", "bandit" }, { "npc_bandit_melee", "bandit" }, { "npc_bandit_hybrid", "bandit" },
+				{ "npc_civilian", "citizen" }, { "npc_guard_dog", "watch" },
 			};
 
 			ctx.world.RemoveNpcs();
@@ -747,7 +748,7 @@ namespace AiTest
 				ctx.Check(npc != nullptr, "%s makes an Npc", mapping.className);
 				if (npc == nullptr) continue;
 
-				ctx.Check(npc->GetProfile().id == mapping.profile, "%s has the profile %s (%s)", mapping.className, mapping.profile, npc->GetProfile().id.c_str());
+				ctx.Check(npc->GetFractionTag() == mapping.faction, "%s is of the faction %s (%s)", mapping.className, mapping.faction, npc->GetFractionTag().c_str());
 				ctx.Check(npc->ClassName == mapping.className, "and keeps its class name (%s)", npc->ClassName.c_str());
 			}
 

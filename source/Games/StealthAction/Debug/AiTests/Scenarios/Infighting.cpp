@@ -33,7 +33,7 @@ namespace AiTest
 			Npc* b = nullptr;
 		};
 
-		Duel MakeDuel(Ctx& ctx, const char* profileA, const char* factionA, const char* profileB, const char* factionB, float distance, bool inView = true)
+		Duel MakeDuel(Ctx& ctx, const char* classA, const char* classB, float distance, bool inView = true)
 		{
 			Duel duel;
 			duel.floorA = Kit::CleanRoom(ctx);
@@ -76,8 +76,8 @@ namespace AiTest
 			}
 			duel.floorB = FloorOf(spot);
 
-			duel.a = ctx.world.SpawnNpc("npc", "a", duel.floorA + Kit::CentreOffset, Yaw(duel.floorA, duel.floorB), { { "profile", profileA }, { "faction", factionA } });
-			duel.b = ctx.world.SpawnNpc("npc", "b", duel.floorB + Kit::CentreOffset, Yaw(duel.floorB, duel.floorA), { { "profile", profileB }, { "faction", factionB } });
+			duel.a = ctx.world.SpawnNpc(classA, "a", duel.floorA + Kit::CentreOffset, Yaw(duel.floorA, duel.floorB));
+			duel.b = ctx.world.SpawnNpc(classB, "b", duel.floorB + Kit::CentreOffset, Yaw(duel.floorB, duel.floorA));
 			if (duel.a == nullptr || duel.b == nullptr)
 				ctx.Abort("could not spawn the npcs");
 
@@ -114,7 +114,7 @@ namespace AiTest
 		// The duel ends: one goes down, and the one that is left goes back to its routine.
 		void EnemiesFight(Ctx& ctx)
 		{
-			const Duel duel = MakeDuel(ctx, "guard", "watch", "guard", "bandit", 14.0f);
+			const Duel duel = MakeDuel(ctx, "npc_guard", "npc_bandit", 14.0f);
 			const double start = Time::GameTime;
 			const float healthA = duel.a->Health;
 			const float healthB = duel.b->Health;
@@ -169,7 +169,7 @@ namespace AiTest
 		// Blades settle it: one of them goes down, and the one that is left has nothing more to do about it.
 		void MeleeEnemiesFight(Ctx& ctx)
 		{
-			const Duel duel = MakeDuel(ctx, "swordsman", "watch", "swordsman", "bandit", 8.0f);
+			const Duel duel = MakeDuel(ctx, "npc_guard_melee", "npc_bandit_melee", 8.0f);
 			const double start = Time::GameTime;
 
 			const bool ended = ctx.WaitUntil([&] { return Down(*duel.a) || Down(*duel.b); }, 120.0f);
@@ -187,24 +187,109 @@ namespace AiTest
 		}
 
 
+		// A dog with an owner: it keeps close behind the guard while he walks his round, and when a bandit opens up on them it goes for him.
+		void DogFollowsOwner(Ctx& ctx)
+		{
+			const glm::vec3 floor = Kit::CleanRoom(ctx);
+			if (ctx.world.SpawnZone("", floor, glm::vec3(120.0f, 12.0f, 120.0f), "public") == nullptr)
+				ctx.Abort("could not spawn the ground zone");
+
+			glm::vec3 spot;
+			float yaw = 0.0f;
+			bool foundEnd = false;
+			for (float tryYaw = 0.0f; tryYaw < 360.0f; tryYaw += 45.0f)
+			{
+				glm::vec3 candidate;
+				if (ctx.world.FindClearSpot(floor + Kit::CentreOffset, 20.0f, tryYaw, 30.0f, candidate, 1.5f) == false) continue;
+				if (Kit::Flat(floor, Kit::FloorOf(candidate)) < 15.0f) continue;
+				spot = candidate;
+				yaw = tryYaw;
+				foundEnd = true;
+				break;
+			}
+			if (foundEnd == false)
+				ctx.Abort("no open ground 20 m from the start to walk to");
+
+			Kit::SpawnTaskPoint(ctx, "dog_a", floor, "dog_b", 1.0f);
+			Kit::SpawnTaskPoint(ctx, "dog_b", Kit::FloorOf(spot), "", 1.0f);
+
+			Npc& owner = Kit::SpawnGuard(ctx, "handler", floor, yaw, "dog_a");
+
+			Npc* dog = ctx.world.SpawnNpc("npc_guard_dog", "rex", floor + glm::vec3(-1.5f, 0.0f, 0.0f) + Kit::CentreOffset, yaw,
+				{ { "owner", "handler" } });
+			if (dog == nullptr)
+				ctx.Abort("could not spawn the dog");
+
+			float worst = 0.0f;
+			bool followed = false;
+			const bool walked = ctx.WaitUntil([&]
+			{
+				worst = std::max(worst, Kit::Flat(dog->Position, owner.Position));
+				followed = followed || std::string(dog->CurrentSkillId()) == "follow_owner";
+				return Kit::Flat(owner.Position, Kit::FloorOf(spot)) < 1.5f;
+			}, 40.0f);
+
+			ctx.Check(walked, "the guard walked his round (%.1f s)", ctx.Now());
+			ctx.Check(worst <= 5.0f, "the dog stayed within 5 m of him all the way (worst %.1f m)", worst);
+			ctx.Check(followed, "the dog ran its follow skill");
+
+			// A bandit in the guard's view, 12 to 16 m from him: the dog's owner's fight reaches it through the news friendly fighters share.
+			glm::vec3 banditSpot;
+			bool found = false;
+			for (float step = 0.0f; step < 360.0f && found == false; step += 45.0f)
+			{
+				const float tryYaw = owner.Rotation.y + step;   // in the guard's view first
+				glm::vec3 candidate;
+				if (ctx.world.FindClearSpot(owner.Position, 12.5f, tryYaw, 30.0f, candidate, 1.5f) == false) continue;
+				if (Kit::Flat(owner.Position, candidate) < 12.0f || Kit::Flat(owner.Position, candidate) > 16.0f) continue;
+				if (ctx.world.HasLineOfSight(owner.Position, candidate) == false) continue;
+
+				// Not straight past the guard's shoulder: the dog does not have to go round him.
+				const glm::vec3 way = candidate - dog->Position;
+				const float length = glm::length(way);
+				const float along = std::min(std::max(glm::dot(owner.Position - dog->Position, way / length), 0.0f), length);
+				if (glm::length(owner.Position - dog->Position - (way / length) * along) < 2.0f) continue;
+				if (ctx.world.HasLineOfSight(dog->Position, candidate) == false) continue;
+
+				banditSpot = candidate;
+				found = true;
+			}
+			if (found == false)
+				ctx.Abort("no open ground with a view of the guard to put the bandit on");
+
+			const float banditYaw = World::YawDegrees(owner.Position - banditSpot);
+			Npc& bandit = Kit::SpawnGuard(ctx, "bandit", Kit::FloorOf(banditSpot), banditYaw, "", "npc_bandit");
+			// The clock runs from his first shot: until then the dog has nothing to go for.
+			const bool shot = ctx.WaitUntil([&] { const NpcFightStats* stats = bandit.GetFightStats(); return stats != nullptr && stats->shots > 0; }, 15.0f);
+			ctx.Check(shot, "the bandit opens fire on them");
+			if (shot == false) return;
+			const double start = ctx.Now();
+
+			const bool reached = ctx.WaitUntil([&] { return Kit::Flat(dog->Position, bandit.Position) < 2.0f || bandit.IsDead(); }, 6.0f);
+			ctx.Check(reached, "the dog is on him within 6 s of the first shot (%.1f s)", ctx.Now() - start);
+
+			const bool bit = ctx.WaitUntil([&] { return dog->GetMeleeStats().hits > 0 || bandit.IsDead(); }, 6.0f);
+			ctx.Check(bit, "and bites him (%d bites)", dog->GetMeleeStats().hits);
+		}
+
 		// ── Who does not ─────────────────────────────────────────────────────────────────────────────────────────────
 
 		void FriendsDoNotFight(Ctx& ctx)
 		{
-			const Duel duel = MakeDuel(ctx, "guard", "watch", "civilian", "citizen", 10.0f);
+			const Duel duel = MakeDuel(ctx, "npc_guard", "npc_civilian", 10.0f);
 			ctx.Check(ctx.HoldsFor([&] { return FightsOver(duel.a->Id) == false && FightsOver(duel.b->Id) == false; }, 30.0f), "the watch and a citizen, friends, do not fight");
 		}
 
 		void NeutralsDoNotFight(Ctx& ctx)
 		{
-			const Duel duel = MakeDuel(ctx, "civilian", "citizen", "guard", "bandit", 10.0f);
+			const Duel duel = MakeDuel(ctx, "npc_civilian", "npc_bandit", 10.0f);
 			ctx.Check(ctx.HoldsFor([&] { return FightsOver(duel.a->Id) == false && FightsOver(duel.b->Id) == false; }, 30.0f), "a citizen and a bandit owe each other nothing: no fight");
 		}
 
 		// An enemy that cannot be seen or heard is not known of: nothing finds it for them.
 		void EnemiesOutOfSightAreNotKnown(Ctx& ctx)
 		{
-			const Duel duel = MakeDuel(ctx, "guard", "watch", "guard", "bandit", 10.0f, false);
+			const Duel duel = MakeDuel(ctx, "npc_guard", "npc_bandit", 10.0f, false);
 
 			ctx.Check(ctx.HoldsFor([&] { return FightsOver(duel.a->Id) == false && FightsOver(duel.b->Id) == false; }, 30.0f), "enemies behind a wall do not fight");
 			ctx.Check(duel.a->GetMind().memory.Find(duel.b->Id, NpcRecordKind::Person) == nullptr && duel.b->GetMind().memory.Find(duel.a->Id, NpcRecordKind::Person) == nullptr,
@@ -224,7 +309,8 @@ namespace AiTest
 			{ "infighting_melee_enemies_fight", MeleeEnemiesFight },
 			{ "infighting_friends_do_not", FriendsDoNotFight },
 			{ "infighting_neutrals_do_not", NeutralsDoNotFight },
-			{ "infighting_unseen_enemies_are_not_known", EnemiesOutOfSightAreNotKnown }
+			{ "infighting_unseen_enemies_are_not_known", EnemiesOutOfSightAreNotKnown },
+			{ "dog_follows_owner", DogFollowsOwner }
 		};
 
 		for (const auto& item : list)

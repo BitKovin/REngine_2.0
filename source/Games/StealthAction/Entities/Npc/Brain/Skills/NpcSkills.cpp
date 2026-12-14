@@ -5,6 +5,7 @@
 #include "SkillConfront.h"
 #include "SkillFlee.h"
 #include "SkillFight.h"
+#include "SkillFollowOwner.h"
 #include "SkillInvestigate.h"
 #include "SkillMelee.h"
 #include "SkillRaiseAlarm.h"
@@ -19,6 +20,7 @@
 std::unique_ptr<NpcSkill> CreateNpcSkill(const std::string& id)
 {
 	if (id == "routine") return std::make_unique<RoutineSkill>();
+	if (id == "follow_owner") return std::make_unique<FollowOwnerSkill>();
 	if (id == "investigate") return std::make_unique<InvestigateSkill>();
 	if (id == "chase") return std::make_unique<ChaseSkill>();
 	if (id == "confront") return std::make_unique<ConfrontSkill>();

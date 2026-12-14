@@ -43,7 +43,7 @@ public:
 
 	AreaZoneType Type() const { return type; }
 
-	// Whether the act (a crime of GameData/ai/factions.json) is no crime in this zone.
+	// Whether the act (a crime of the faction table) is no crime in this zone.
 	bool Allows(const std::string& crime) const;
 
 	// Whether this person (an NPC) is let into the zone: by faction, by role, by name, or because its own map key says so.

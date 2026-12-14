@@ -820,9 +820,6 @@ namespace AiTest
 
 		g_active = true;
 
-		// The scenarios read NPC tuning before any NPC exists: load it once here, not lazily mid-test.
-		NpcData::LoadAll();
-
 		RegisterAllScenarios();
 
 		int runs = 1;

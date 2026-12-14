@@ -45,22 +45,22 @@ namespace AiTest
 			glm::vec3 floor{};               // where the player stands to start the fight
 		};
 
-		// `profiles` names the role of each guard in turn; the ones it does not name are plain guards.
-		void Place(Ctx& ctx, Pack& pack, const std::vector<glm::vec3>& floors, const std::vector<const char*>& profiles = {})
+		// `classes` names the class of each guard in turn; the ones it does not name are plain guards.
+		void Place(Ctx& ctx, Pack& pack, const std::vector<glm::vec3>& floors, const std::vector<const char*>& classes = {})
 		{
 			for (size_t i = 0; i < floors.size(); ++i)
 			{
 				const std::string post = "post_" + std::to_string(i);
 				Kit::SpawnTaskPoint(ctx, post.c_str(), floors[i], "", 0.0f, World::YawDegrees(pack.floor - floors[i])); // the post faces the player's start, as the guard does
 				const std::string name = "gunman_" + std::to_string(i);
-				pack.guards.push_back(&Kit::SpawnGuard(ctx, name.c_str(), floors[i], World::YawDegrees(pack.floor - floors[i]), post, i < profiles.size() ? profiles[i] : "guard"));
+				pack.guards.push_back(&Kit::SpawnGuard(ctx, name.c_str(), floors[i], World::YawDegrees(pack.floor - floors[i]), post, i < classes.size() ? classes[i] : "npc_guard"));
 				pack.floors.push_back(floors[i]);
 			}
 		}
 
 		// `count` guards round the spot the player starts on, each with a view of it and its own post, facing it. `together`: neighbours within earshot of
 		// each other (a shout reaches the next, so they hunt him as one; the scenarios that count what one hunt may do need it).
-		Pack Surround(Ctx& ctx, int count, const std::vector<float>& distances = { 12.0f, 10.0f, 8.0f }, const std::vector<const char*>& profiles = {}, bool together = false)
+		Pack Surround(Ctx& ctx, int count, const std::vector<float>& distances = { 12.0f, 10.0f, 8.0f }, const std::vector<const char*>& classes = {}, bool together = false)
 		{
 			Pack pack;
 			pack.floor = Kit::CleanRoom(ctx);
@@ -79,7 +79,7 @@ namespace AiTest
 			if (found == false)
 				ctx.Abort("no open ground with a view for %d guards round the player's start", count);
 
-			Place(ctx, pack, floors, profiles);
+			Place(ctx, pack, floors, classes);
 			ctx.Wait(3.0f); // let them settle on their posts
 			return pack;
 		}
@@ -1313,7 +1313,7 @@ namespace AiTest
 		void SwordsmenAttack(Ctx& ctx)
 		{
 			const NpcCombatTuning& combat = NpcSituationTuning::Get().combat;
-			Pack pack = Surround(ctx, 3, { 12.0f, 10.0f, 8.0f }, { "swordsman", "swordsman", "swordsman" }, true);
+			Pack pack = Surround(ctx, 3, { 12.0f, 10.0f, 8.0f }, { "npc_guard_melee", "npc_guard_melee", "npc_guard_melee" }, true);
 			const NpcMeleeTuning& tuning = pack.guards[0]->GetProfile().melee;
 			Player* player = ctx.puppet.GetPlayer();
 
@@ -1432,7 +1432,7 @@ namespace AiTest
 		// so the one behind him is in reach and out of his view; one of them starts a swing soon after.
 		void MeleeInReachSwings(Ctx& ctx)
 		{
-			Pack pack = Surround(ctx, 3, { 12.0f, 10.0f, 8.0f }, { "swordsman", "swordsman", "swordsman" }, true);
+			Pack pack = Surround(ctx, 3, { 12.0f, 10.0f, 8.0f }, { "npc_guard_melee", "npc_guard_melee", "npc_guard_melee" }, true);
 			const NpcMeleeTuning& tuning = pack.guards[0]->GetProfile().melee;
 			const NpcCombatTuning& combat = NpcSituationTuning::Get().combat;
 
@@ -1508,7 +1508,7 @@ namespace AiTest
 		// The shooters are not changed by the blades (17.8): a swordsman in reach swings and the gunmen go on shooting beside him.
 		void GunmenShootBesideMelee(Ctx& ctx)
 		{
-			Pack pack = Surround(ctx, 3, { 12.0f, 10.0f, 8.0f }, { "swordsman", "guard", "guard" }, true);
+			Pack pack = Surround(ctx, 3, { 12.0f, 10.0f, 8.0f }, { "npc_guard_melee", "npc_guard", "npc_guard" }, true);
 			const NpcMeleeTuning& tuning = pack.guards[0]->GetProfile().melee;
 			Npc& swordsman = *pack.guards[0];
 
@@ -1557,7 +1557,7 @@ namespace AiTest
 		// The watchman is a gunman until the player is close: then the sword is out; it goes back when he is away.
 		void WatchmanDraws(Ctx& ctx)
 		{
-			Pack pack = Surround(ctx, 1, { 12.0f, 10.0f }, { "watchman" });
+			Pack pack = Surround(ctx, 1, { 12.0f, 10.0f }, { "npc_guard_hybrid" });
 			Npc& guard = *pack.guards[0];
 			const NpcMeleeTuning& tuning = guard.GetProfile().melee;
 
@@ -1898,7 +1898,7 @@ namespace AiTest
 			const glm::vec3 start = Kit::CleanRoom(ctx);
 
 			glm::vec3 floor;
-			if (FindLowWall(ctx, start, NpcProfile::Get("guard").fight, pack.floor, floor) == false)
+			if (FindLowWall(ctx, start, NpcFightTuning{}, pack.floor, floor) == false)
 				ctx.Abort("no place where a low wall hides a crouching player from a gun and not from the eyes");
 
 			Place(ctx, pack, { floor });
@@ -3069,7 +3069,7 @@ namespace AiTest
 				const std::string post = "far_post_" + std::to_string(i);
 				Kit::SpawnTaskPoint(ctx, post.c_str(), floors[i]);
 				const std::string name = "far_gunman_" + std::to_string(i);
-				apart.guards.push_back(&Kit::SpawnGuard(ctx, name.c_str(), floors[i], World::YawDegrees(farCentre - floors[i]), post, "guard"));
+				apart.guards.push_back(&Kit::SpawnGuard(ctx, name.c_str(), floors[i], World::YawDegrees(farCentre - floors[i]), post, "npc_guard"));
 				apart.floors.push_back(floors[i]);
 			}
 			ctx.Wait(3.0f);
@@ -3166,7 +3166,7 @@ namespace AiTest
 			if (officerFound == false)
 				ctx.Abort("no open ground with a view of the player for an officer beyond the share radius of the second group");
 			Kit::SpawnTaskPoint(ctx, "officer_post", officerFloor, "", 0.0f, World::YawDegrees(farCentre - officerFloor)); // it stays where it is until it has made him out
-			Npc& officer = Kit::SpawnGuard(ctx, "officer", officerFloor, World::YawDegrees(farCentre - officerFloor), "officer_post", "officer");
+			Npc& officer = Kit::SpawnGuard(ctx, "officer", officerFloor, World::YawDegrees(farCentre - officerFloor), "officer_post", "npc_officer");
 			ctx.WaitUntil([&] { return NpcDirector::Get()->Statuses().size() == 1; }, 15.0f);
 
 			const TargetStatus* joined = StatusOf(ctx);
@@ -3375,21 +3375,22 @@ namespace AiTest
 			return false;
 		}
 
-		// An NPC of its own on a post at `floor`, standing the way `yaw` says (so it keeps its back to the fight), of this profile and faction.
-		Npc& ShareNpc(Ctx& ctx, const char* name, const glm::vec3& floor, float yaw, const char* profile = "guard", const char* faction = "")
+		// An NPC of its own on a post at `floor`, standing the way `yaw` says (so it keeps its back to the fight), of this class and, when
+		// `faction` says so, of a faction that has no class of its own.
+		Npc& ShareNpc(Ctx& ctx, const char* name, const glm::vec3& floor, float yaw, const char* className = "npc_guard", const char* faction = "")
 		{
 			const std::string post = std::string("post_") + name;
 			Kit::SpawnTaskPoint(ctx, post.c_str(), floor, "", 0.0f, yaw);
 
 			std::map<std::string, std::string> keys;
-			keys["profile"] = profile;
 			keys["target"] = post;
-			if (faction[0] != '\0')
-				keys["faction"] = faction;
 
-			Npc* npc = dynamic_cast<Npc*>(ctx.world.SpawnNpc("npc", name, floor + Kit::CentreOffset, yaw, keys));
+			Npc* npc = dynamic_cast<Npc*>(ctx.world.SpawnNpc(className, name, floor + Kit::CentreOffset, yaw, keys));
 			if (npc == nullptr)
 				ctx.Abort("could not spawn the npc %s", name);
+
+			if (faction[0] != '\0')
+				npc->SetFactionForTests(faction);
 			return *npc;
 		}
 
@@ -3896,8 +3897,8 @@ namespace AiTest
 			Npc& mate = ShareNpc(ctx, "mate_open", spots[0], stage.away);
 			stage.pack.guards.push_back(&mate);
 			stage.pack.floors.push_back(spots[0]);
-			Npc& civilian = ShareNpc(ctx, "witness", spots[1], stage.away, "civilian");
-			Npc& neutral = ShareNpc(ctx, "stranger", spots[2], stage.away, "guard", "outsider");
+			Npc& civilian = ShareNpc(ctx, "witness", spots[1], stage.away, "npc_civilian");
+			Npc& neutral = ShareNpc(ctx, "stranger", spots[2], stage.away, "npc_guard", "outsider");
 			ctx.Wait(3.0f);
 
 			Pack& pack = stage.pack;
@@ -3932,7 +3933,7 @@ namespace AiTest
 			ctx.Metric("stranger_saw_him", watched[1].sawHim ? 1 : 0);
 
 			// A bandit comes into the group, calm and in sight of the spotter: the share would not reach it. Nothing else decides that but the factions.
-			Npc& bandit = ShareNpc(ctx, "bandit", spots[3], stage.away, "guard", "bandit");
+			Npc& bandit = ShareNpc(ctx, "bandit", spots[3], stage.away, "npc_bandit");
 			ctx.Wait(0.2f);
 
 			const NpcRecord* held = PlayerRecord(spotter, player);

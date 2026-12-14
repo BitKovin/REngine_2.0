@@ -132,6 +132,7 @@ public:
 	// Whether a shared fight (NpcMessageKind::Share, 25.20) from `sender` would reach `receiver` now: within the share radius, a fighter, friends of each
 	// other, not in Combat with the target already, a clear line between the eyes. Deliver asks it for every receiver; the tests ask it too.
 	bool ShareReaches(const NpcMessage& message, const Npc& sender, const Npc& receiver) const;
+	static bool Friends(const Npc& a, const Npc& b);
 
 	// Messages sent but not delivered yet (the tests look at them).
 	int PendingMessages() const { return static_cast<int>(pending.size()); }

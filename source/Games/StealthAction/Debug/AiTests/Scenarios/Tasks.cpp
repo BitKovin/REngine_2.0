@@ -67,9 +67,9 @@ namespace AiTest
 			return floor;
 		}
 
-		Npc& Person(Ctx& ctx, const char* name, const glm::vec3& floor, const std::string& task, const char* profile = "civilian")
+		Npc& Person(Ctx& ctx, const char* name, const glm::vec3& floor, const std::string& task, const char* className = "npc_civilian")
 		{
-			return Kit::SpawnGuard(ctx, name, floor, 0.0f, task, profile);
+			return Kit::SpawnGuard(ctx, name, floor, 0.0f, task, className);
 		}
 
 		// The player makes a noise (a thrown object, 20 m) at a floor point `distance` from `from`, and is gone. Returns the floor of the noise.
@@ -278,7 +278,7 @@ namespace AiTest
 		{
 			const glm::vec3 floor = Room(ctx);
 			Point(ctx, "task_chair", "chair", floor, { { "duration", "200" } });
-			Npc& seated = Person(ctx, "seated", floor, "chair", "guard");
+			Npc& seated = Person(ctx, "seated", floor, "chair", "npc_guard");
 
 			if (WaitStage(ctx, seated, "loop", 20.0f) == false)
 			{
@@ -780,7 +780,7 @@ namespace AiTest
 
 			const glm::vec3 floor = Room(ctx);
 			Point(ctx, "task_smoke", "smoke", floor, { { "duration", "10" } });
-			Npc& guard = Person(ctx, "guard", floor, "smoke", "guard");
+			Npc& guard = Person(ctx, "guard", floor, "smoke", "npc_guard");
 
 			ctx.Check(WaitStage(ctx, guard, "acting", 20.0f), "the calm guard smokes");
 

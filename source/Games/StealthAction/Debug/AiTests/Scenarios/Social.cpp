@@ -224,7 +224,7 @@ namespace AiTest
 
 			Npc* officer = nullptr;
 			if (ctx.world.FindHiddenSpot(teller.observer->position, 18.0f, 45.0f, hidden))
-				officer = &Kit::SpawnGuard(ctx, "officer", FloorOf(hidden), 0.0f, "", "officer");
+				officer = &Kit::SpawnGuard(ctx, "officer", FloorOf(hidden), 0.0f, "", "npc_officer");
 			else
 				ctx.Abort("no spot 18 to 45 m from the teller out of its sight for the officer");
 

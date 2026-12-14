@@ -116,7 +116,7 @@ namespace AiTest
 		const glm::vec3 ZoneSize(8.0f, 4.0f, 8.0f);
 
 		// `zoneType` "" for no zone at all. `guardDistance` is how far the guard stands from the place.
-		Gate StageGate(Ctx& ctx, const char* zoneType, const char* allow = "", const char* profile = "guard", float guardDistance = 9.0f, const char* zoneName = "")
+		Gate StageGate(Ctx& ctx, const char* zoneType, const char* allow = "", const char* className = "npc_guard", float guardDistance = 9.0f, const char* zoneName = "")
 		{
 			Gate gate;
 			gate.floor = Kit::CleanRoom(ctx);
@@ -159,7 +159,7 @@ namespace AiTest
 			}
 
 			// No post: it stands where it is and looks (a guard that walks back to a post turns its back on the place).
-			gate.guard = &Kit::SpawnGuard(ctx, "guard", gate.floor, Yaw(gate.floor, gate.spot), "", profile);
+			gate.guard = &Kit::SpawnGuard(ctx, "guard", gate.floor, Yaw(gate.floor, gate.spot), "", className);
 			ctx.Wait(3.0f);
 			return gate;
 		}
@@ -348,7 +348,7 @@ namespace AiTest
 			glm::vec3 near;
 			if (ctx.world.FindClearSpot(gate.spot, 3.0f, Yaw(gate.spot, gate.floor), 90.0f, near, 1.0f) == false)
 				ctx.Abort("no place next to the player for a victim");
-			return Kit::SpawnGuard(ctx, "victim", FloorOf(near), 0.0f, "", "guard");
+			return Kit::SpawnGuard(ctx, "victim", FloorOf(near), 0.0f, "", "npc_guard");
 		}
 
 		// A murder in front of a guard: it is remembered against him, and he is a hostile.
@@ -379,7 +379,7 @@ namespace AiTest
 			if (ctx.world.FindClearSpot(FloorOf(hidden), 3.0f, 0.0f, 180.0f, corner, 1.0f) == false || ctx.world.HasLineOfSight(gate.floor + glm::vec3(0.0f, 1.6f, 0.0f), corner))
 				corner = hidden;
 
-			Npc& victim = Kit::SpawnGuard(ctx, "victim", FloorOf(corner), 0.0f, "", "guard");
+			Npc& victim = Kit::SpawnGuard(ctx, "victim", FloorOf(corner), 0.0f, "", "npc_guard");
 			ctx.Wait(1.0f);
 
 			ctx.puppet.SetLoadout(Loadout::Blade);
@@ -497,29 +497,10 @@ namespace AiTest
 
 		// ── Staff and guests (14.2) ────────────────────────────────────────────────────────────────────────────────
 
-		// Staff speak to a stranger in a restricted zone and, when he stays, tell a guard; they never fight.
-		void StaffConfrontsThenReports(Ctx& ctx)
-		{
-			const Gate gate = StageGate(ctx, "restricted", "", "servant");
-			Npc& servant = *gate.guard;
-			const NpcConfrontTuning& confront = servant.GetProfile().confront;
-
-			Enter(ctx, gate);
-			ctx.Check(ctx.WaitUntil([&] { return BarkTime("confront_warn", servant.Id) >= 0.0; }, 20.0f), "the servant warns him");
-			ctx.Check(servant.GetMind().ReportDue() == false, "it has nothing to report while he can still leave");
-
-			const double warnAt = BarkTime("confront_warn", servant.Id);
-			ctx.Check(ctx.WaitUntil([&] { return servant.GetMind().ReportDue(); }, confront.leaveTime + 3.0f), "it has to tell a guard when he stays (%.1f s after the warning)", Time::GameTime - warnAt);
-			ctx.Metric("seconds_to_report_due", Time::GameTime - warnAt);
-			ctx.Check(Fighting(ctx) == false && servant.GetMind().alert < NpcAlert::Combat, "it does not fight him");
-			ctx.Check(Barks("confront_final", servant.Id) == 1, "it gave him the last warning too");
-			ctx.Check(KnowsCrime(ctx, "citizen", "trespass"), "the citizens know of the trespass");
-		}
-
 		// A guest has nobody to speak to but a guard: it tells one.
 		void GuestFearsAndReports(Ctx& ctx)
 		{
-			const Gate gate = StageGate(ctx, "restricted", "", "civilian");
+			const Gate gate = StageGate(ctx, "restricted", "", "npc_civilian");
 			Npc& guest = *gate.guard;
 
 			Enter(ctx, gate);
@@ -561,11 +542,10 @@ namespace AiTest
 		Npc& SpawnReserve(Ctx& ctx, const char* name, const glm::vec3& floor, const char* bell)
 		{
 			std::map<std::string, std::string> keys;
-			keys["profile"] = "guard";
 			if (bell[0] != '\0')
 				keys["reserve"] = bell;
 
-			Npc* npc = ctx.world.SpawnNpc("npc", name, floor + CentreOffset, 0.0f, keys);
+			Npc* npc = ctx.world.SpawnNpc("npc_guard", name, floor + CentreOffset, 0.0f, keys);
 			if (npc == nullptr)
 				ctx.Abort("could not spawn the npc %s", name);
 			return *npc;
@@ -657,7 +637,7 @@ namespace AiTest
 
 		// ── Who is an authority ──────────────────────────────────────────────────────────────────────────────────────
 
-		// A guard's uniform is the faction's, not the profile's: the same profile in the bandits' colours is nobody a civilian turns to.
+		// A guard's uniform is the faction's, not the class's: the same guard in the bandits' colours is nobody a civilian turns to.
 		void AuthorityIsTheFactions(Ctx& ctx)
 		{
 			const glm::vec3 floor = Kit::CleanRoom(ctx);
@@ -670,9 +650,9 @@ namespace AiTest
 			if (ctx.world.FindClearSpot(floor, 10.0f, Yaw(floor, watchSpot) + 90.0f, 50.0f, banditSpot, 1.5f) == false)
 				ctx.Abort("no open ground for the second guard");
 
-			Npc* civilian = ctx.world.SpawnNpc("npc", "civilian", floor + CentreOffset, Yaw(floor, watchSpot), { { "profile", "civilian" } });
-			Npc* watch = ctx.world.SpawnNpc("npc", "watch", FloorOf(watchSpot) + CentreOffset, Yaw(watchSpot, floor), { { "profile", "guard" } });
-			Npc* bandit = ctx.world.SpawnNpc("npc", "bandit", FloorOf(banditSpot) + CentreOffset, Yaw(banditSpot, floor), { { "profile", "guard" }, { "faction", "bandit" } });
+			Npc* civilian = ctx.world.SpawnNpc("npc_civilian", "civilian", floor + CentreOffset, Yaw(floor, watchSpot));
+			Npc* watch = ctx.world.SpawnNpc("npc_guard", "watch", FloorOf(watchSpot) + CentreOffset, Yaw(watchSpot, floor));
+			Npc* bandit = ctx.world.SpawnNpc("npc_bandit", "bandit", FloorOf(banditSpot) + CentreOffset, Yaw(banditSpot, floor));
 			if (civilian == nullptr || watch == nullptr || bandit == nullptr)
 				ctx.Abort("could not spawn the npcs");
 
@@ -711,7 +691,6 @@ namespace AiTest
 			{ "factions_brandish_confronted", BrandishConfronted },
 			{ "factions_brandish_stays_armed", BrandishStaysArmed },
 			{ "factions_brandish_allowed_in_zone", BrandishAllowedInZone },
-			{ "factions_staff_confronts_then_reports", StaffConfrontsThenReports },
 			{ "factions_guest_fears_and_reports", GuestFearsAndReports },
 			{ "factions_relations_runtime", RelationsRuntime },
 			{ "factions_reserves_called", ReservesCalled },

@@ -259,7 +259,7 @@ void Explosion::Start()
     SoundPlayer::PlayOneshot("event:/Weapons/Explosion", Lifetime + 2.0f, 1.0f, false, Position);
 	WeaponFireFlash::CreateAt(Position, Lifetime, Radius * 10, 2.5f);
 
-	// The NPCs hear it, from far (the radius is perception.json's): a flight for those it is near, a fright for the others.
+	// The NPCs hear it, from far (the radius is the explosion sound's): a flight for those it is near, a fright for the others.
 	NpcSounds::Emit(NpcSoundType::Explosion, Position, damageCauser != nullptr ? damageCauser->Id : std::string());
 
 

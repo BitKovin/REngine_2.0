@@ -51,16 +51,15 @@ namespace AiTest::Kit
 	// (NPC_AI_DESIGN.md 4.1), and a teleport is not a thing he can do.
 	inline float HideTime() { return NpcSituationTuning::Get().combat.knowWindow + 0.5f; }
 
-	// A guard of the new class standing on the floor at `floor`, turned to `yaw`; `task` is the task point it starts on
+	// An NPC of the class `className` standing on the floor at `floor`, turned to `yaw`; `task` is the task point it starts on
 	// (its post). The caller lets it settle.
-	inline Npc& SpawnGuard(Ctx& ctx, const char* name, const glm::vec3& floor, float yaw, const std::string& task = "", const char* profile = "guard")
+	inline Npc& SpawnGuard(Ctx& ctx, const char* name, const glm::vec3& floor, float yaw, const std::string& task = "", const char* className = "npc_guard")
 	{
 		std::map<std::string, std::string> keys;
-		keys["profile"] = profile;
 		if (task.empty() == false)
 			keys["target"] = task;
 
-		Npc* npc = dynamic_cast<Npc*>(ctx.world.SpawnNpc("npc", name, floor + glm::vec3(0.0f, 1.4f, 0.0f), yaw, keys));
+		Npc* npc = dynamic_cast<Npc*>(ctx.world.SpawnNpc(className, name, floor + glm::vec3(0.0f, 1.4f, 0.0f), yaw, keys));
 		if (npc == nullptr)
 			ctx.Abort("could not spawn the npc %s", name);
 		return *npc;
@@ -134,17 +133,16 @@ namespace AiTest::Kit
 
 	// ── The stage of the civilian scenarios ─────────────────────────────────────────────────────────────────────────
 
-	// A civilian-kind NPC of a profile, with the squad and the start task the map keys would give it.
-	inline Npc& Spawn(Ctx& ctx, const char* name, const glm::vec3& floor, float yaw, const char* profile, const char* squad = "", const std::string& task = "")
+	// An NPC of the class `className`, with the squad and the start task the map keys would give it.
+	inline Npc& Spawn(Ctx& ctx, const char* name, const glm::vec3& floor, float yaw, const char* className, const char* squad = "", const std::string& task = "")
 	{
 		std::map<std::string, std::string> keys;
-		keys["profile"] = profile;
 		if (squad[0] != '\0')
 			keys["squad"] = squad;
 		if (task.empty() == false)
 			keys["target"] = task;
 
-		Npc* npc = dynamic_cast<Npc*>(ctx.world.SpawnNpc("npc", name, floor + CentreOffset, yaw, keys));
+		Npc* npc = dynamic_cast<Npc*>(ctx.world.SpawnNpc(className, name, floor + CentreOffset, yaw, keys));
 		if (npc == nullptr)
 			ctx.Abort("could not spawn the npc %s", name);
 		return *npc;
@@ -235,8 +233,8 @@ namespace AiTest::Kit
 		if (found == false)
 			ctx.Abort("no open ground with a view for a guard %.0f m and the player %.0f m from the civilian", guardDistance, puppetDistance);
 
-		scene.civilian = &Spawn(ctx, "civilian", scene.floor, scene.yaw, "civilian");
-		scene.guard = &Spawn(ctx, "guard", scene.guardFloor, Yaw(scene.floor, scene.guardFloor), "guard");
+		scene.civilian = &Spawn(ctx, "civilian", scene.floor, scene.yaw, "npc_civilian");
+		scene.guard = &Spawn(ctx, "guard", scene.guardFloor, Yaw(scene.floor, scene.guardFloor), "npc_guard");
 
 		ctx.Wait(3.0f);
 
@@ -246,7 +244,7 @@ namespace AiTest::Kit
 			glm::vec3 bodySpot;
 			if (FindBodySpot(ctx, scene.floor, 5.0f, scene.yaw, 30.0f, bodySpot) == false)
 				ctx.Abort("no place 5 m ahead of the civilian where a body lies in plain view");
-			scene.victim = &Spawn(ctx, "victim", bodySpot, 0.0f, "guard");
+			scene.victim = &Spawn(ctx, "victim", bodySpot, 0.0f, "npc_guard");
 		}
 
 		ctx.Wait(1.0f);

@@ -1,13 +1,9 @@
 #pragma once
 
-// The NPC (NPC_AI_DESIGN.md): one class for every role, picked by a profile (GameData/ai/roles/<id>.json).
-// NpcBase keeps the body (damage, ragdoll, animation, task points, doors, the controller); this class is the brain: Mind (what it
-// perceives and makes of it) -> Skills (what it does) -> Body (how it moves and looks).
-//
-// Map entity "npc": keyvalues `profile` (role id), `target` (start task point) and `squad` (NPCs with the same squad name know
-// each other: one that was around and goes missing is looked for). The class names of the older maps and saves are the same
-// entity with a profile of their own: npc_guard (guard), npc_guard_melee (swordsman), npc_guard_hybrid (watchman), npc_officer
-// (officer), npc_civilian (civilian); a `profile` key still wins (Npc.cpp, MapClasses).
+// The NPC (NPC_AI_DESIGN.md). NpcBase keeps the body (damage, ragdoll, animation, task points, doors, the controller); this class is
+// the brain: Mind (what it perceives and makes of it) -> Skills (what it does) -> Body (how it moves and looks). What kind of NPC it
+// is comes from the archetype classes (NpcGuard.h, NpcCivilian.h, NpcDog.h) and the faction classes (Factions/).
+// Map keyvalues: `target` (start task point), `squad` (NPCs with the same squad name know each other), `reserve`, `access`.
 
 #include "NpcBase.h"
 
@@ -124,7 +120,7 @@ public:
 	const NpcMind& GetMind() const { return mind; }
 	NpcMind& TestMind() { return mind; }
 	const NpcBody& GetBody() const { return body; }
-	const NpcProfile& GetProfile() const { return *profile; }
+	const NpcProfile& GetProfile() const { return profile; }
 	const std::string& ReserveOf() const { return reserve; }
 
 	// Whether it has made this person out to be a hostile (what its shots may hurt, 15.1, 16.4); read between the NPCs' updates.
@@ -148,7 +144,15 @@ public:
 	bool MeleeDrawn() const { return body.Weapon() == NpcWeaponState::Sword; }
 	std::string CurrentSkillDescription(double now) const { return currentSkill ? currentSkill->Describe(now) : std::string(); }
 
+#ifndef DISTRIBUTION
+	// The AI tests only: an NPC of a faction that has no class of its own (a neutral stranger).
+	void SetFactionForTests(const std::string& faction) { profile.faction = faction; ApplyProfile(); }
+#endif
+
 protected:
+
+	// What kind of NPC this is: the archetype and faction classes set it in their constructors.
+	NpcProfile profile;
 
 	void LoadAssets();
 	void UpdateBrain() override;
@@ -158,13 +162,10 @@ protected:
 
 private:
 
-	std::string profileId;                   // from the map key, else from the class the NPC was made as
 	std::string squad;                       // map key: NPCs of one squad know each other
-	std::string factionKey;                  // map key: the faction of this NPC when it is not its profile's
 	std::string reserve;                     // map key: the alarm point whose bell calls this NPC (a reserve, 17.11)
 	std::vector<std::string> access;         // map key: zones this NPC may enter (16.1)
 	float baseNoticeMultiplier = 0.3f;       // how far off it is made out while its weapon is away
-	const NpcProfile* profile = nullptr;
 
 	NpcMind mind;
 	NpcBody body;
@@ -217,7 +218,7 @@ private:
 	vec3 hudPosition = vec3();
 	NpcAlert hudAlert = NpcAlert::Calm;
 
-	void ResolveProfile();
+	void ApplyProfile();
 	void SetupObserver();
 	void CreateSkills();
 

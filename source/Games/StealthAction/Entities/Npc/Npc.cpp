@@ -8,7 +8,6 @@
 
 #include "../Player/Player.hpp"
 
-#include "Animators/NpcDogAnimator.h"
 #include "Animators/NpcHybridAnimator.h"
 #include "Brain/Skills/SkillConfront.h"
 #include "Brain/Skills/SkillFight.h"
@@ -16,52 +15,12 @@
 #include "NpcPerf.h"
 #include "Director/NpcDirector.h"
 
-#include <LevelObjectFactory.h>
 
 #include <algorithm>
 #include <sstream>
 
 namespace
 {
-	// The map classes: the names maps, saves and the schedule tables spawn NPCs by, and the profile each one stands for. "npc"
-	// is the plain class (its profile is the map's `profile` key, guard when there is none).
-	struct MapClass
-	{
-		const char* className;
-		const char* profile;
-	};
-
-	constexpr MapClass MapClasses[] =
-	{
-		{ "npc", "guard" },
-		{ "npc_guard", "guard" },
-		{ "npc_guard_melee", "swordsman" },
-		{ "npc_guard_hybrid", "watchman" },
-		{ "npc_officer", "officer" },
-		{ "npc_civilian", "civilian" },
-	};
-
-	const char* ProfileOfClass(const std::string& className)
-	{
-		for (const MapClass& entry : MapClasses)
-		{
-			if (className == entry.className)
-				return entry.profile;
-		}
-		return "guard";
-	}
-
-	struct MapClassRegistrator
-	{
-		MapClassRegistrator()
-		{
-			for (const MapClass& entry : MapClasses)
-				LevelObjectFactory::instance().registerType(entry.className, []() -> Entity* { return new Npc(); });
-		}
-	};
-
-	const MapClassRegistrator mapClassRegistrator;
-
 	// The words of a map key ("kitchen cellar").
 	std::vector<std::string> Words(const std::string& text)
 	{
@@ -91,53 +50,36 @@ Npc::Npc() : NpcBase(), body(*this)
 	animator = std::make_unique<NpcHybridAnimator>(this);
 }
 
-// The profile of this NPC and what follows from it. Safe to call again.
-void Npc::ResolveProfile()
+// What follows from the profile the constructors set: the model, the faction tag, the mind and the body. Safe to call again.
+void Npc::ApplyProfile()
 {
-	if (profileId.empty())
-		profileId = ProfileOfClass(ClassName);
+	modelPath = profile.model;
 
-	if (profile != nullptr && profile->id == profileId) return;
-
-	profile = &NpcProfile::Get(profileId);
-
-	modelPath = profile->model;
-
-	if (profile->animator == "dog")
-		animator = std::make_unique<NpcDogAnimator>(this);
-
-	const std::string& faction = factionKey.empty() ? profile->faction : factionKey;
-	if (fractionTag != faction)
+	if (fractionTag != profile.faction)
 	{
-		std::replace(Tags.begin(), Tags.end(), fractionTag, faction);
-		fractionTag = faction;
+		std::replace(Tags.begin(), Tags.end(), fractionTag, profile.faction);
+		fractionTag = profile.faction;
 	}
 
-	mind.Setup(profile);
-	body.Setup(profile);
+	mind.Setup(&profile);
+	body.Setup(&profile);
 }
 
 void Npc::FromData(EntityData data)
 {
 	NpcBase::FromData(data);
 
-	const std::string requested = data.GetPropertyString("profile");
-	if (requested.empty() == false)
-		profileId = requested;
-
 	squad = data.GetPropertyString("squad");
-	factionKey = data.GetPropertyString("faction");
 	reserve = data.GetPropertyString("reserve");
 
 	access = Words(data.GetPropertyString("access"));
 
-	ResolveProfile();
+	ApplyProfile();
 }
 
 void Npc::LoadAssets()
 {
-	NpcData::LoadAll();
-	ResolveProfile();
+	ApplyProfile();
 	NpcBase::LoadAssets();
 }
 
@@ -146,7 +88,7 @@ void Npc::CreateSkills()
 	skills.clear();
 	currentSkill = nullptr;
 
-	for (const std::string& id : profile->skills)
+	for (const std::string& id : profile.skills)
 	{
 		if (std::unique_ptr<NpcSkill> skill = CreateNpcSkill(id))
 			skills.push_back(std::move(skill));
@@ -156,7 +98,7 @@ void Npc::CreateSkills()
 // What the observer sees with (§5.1); its eye and gaze are set every frame by the Body.
 void Npc::SetupObserver()
 {
-	observer = AiPerceptionSystem::CreateObserver(Position + vec3(0.0f, profile->eyeHeight, 0.0f), movingDirection, 90);
+	observer = AiPerceptionSystem::CreateObserver(Position + vec3(0.0f, profile.eyeHeight, 0.0f), movingDirection, 90);
 	observer->owner = Id;
 	observer->ownerPtr = this;
 	observer->searchForTriggeredNpc = false;
@@ -166,7 +108,7 @@ void Npc::SetupObserver()
 
 void Npc::Start()
 {
-	ResolveProfile();
+	ApplyProfile();
 
 	desiredDirection = MathHelper::XZ(MathHelper::GetForwardVector(Rotation));
 	movingDirection = desiredDirection;
@@ -180,7 +122,7 @@ void Npc::Start()
 
 	// A person is noticed from as far as its profile says; an authority's uniform is made out from the normal sight range (15.1).
 	baseNoticeMultiplier = NpcFactionTable::TraitsOf(fractionTag).authority
-		? std::max(profile->noticeMultiplier, NpcPerceptionTuning::Get().vision.uniformMultiplier) : profile->noticeMultiplier;
+		? std::max(profile.noticeMultiplier, NpcPerceptionTuning::Get().vision.uniformMultiplier) : profile.noticeMultiplier;
 	observationTarget->noticeMaxDistanceMultiplier = baseNoticeMultiplier;
 
 	SetupObserver();
@@ -191,7 +133,7 @@ void Npc::Start()
 
 	controller = new CharacterController();
 	controller->movementQuality = CharacterControllerMovementQuality::NpcGeneric;
-	controller->Init(this, Position, profile->radius, profile->height, 90);
+	controller->Init(this, Position, profile.radius, profile.height, 90);
 
 	mesh->Position = Position - vec3(0, controller->height / 2.0f, 0);
 	mesh->Rotation = Rotation;
@@ -205,7 +147,7 @@ void Npc::Start()
 
 	pathFollow.allowPartialPath = true;
 
-	context = std::make_unique<NpcContext>(NpcContext{ *this, mind, body, *profile });
+	context = std::make_unique<NpcContext>(NpcContext{ *this, mind, body, profile });
 	CreateSkills();
 
 	mind.SetSelf(Id, fractionTag);
@@ -231,7 +173,7 @@ void Npc::OnPointDamage(float Damage, vec3 Point, vec3 Direction, string bone, E
 		const vec3 toCauser = MathHelper::XZ(DamageCauser->Position - Position);
 
 		if (glm::length(toCauser) > 0.01f
-			&& glm::degrees(std::acos(std::clamp(glm::dot(glm::normalize(forward), glm::normalize(toCauser)), -1.0f, 1.0f))) <= profile->melee.blockAngle)
+			&& glm::degrees(std::acos(std::clamp(glm::dot(glm::normalize(forward), glm::normalize(toCauser)), -1.0f, 1.0f))) <= profile.melee.blockAngle)
 		{
 			const NpcMelee::Block block = body.Melee().TryBlock(Damage);
 
@@ -271,7 +213,7 @@ void Npc::OnDamage(float Damage, Entity* DamageCauser, Entity* Weapon)
 		return;
 	}
 
-	hitPain = pain.Hit(profile->pain, Damage, Time::GameTime);
+	hitPain = pain.Hit(profile.pain, Damage, Time::GameTime);
 
 	PendingHit hit;
 	hit.pain = hitPain;
@@ -334,7 +276,7 @@ void Npc::StartPain(NpcPainLevel level, double now)
 	default: ++painStats.knockdowns; break;
 	}
 
-	const double until = now + NpcPain::Duration(profile->pain, level);
+	const double until = now + NpcPain::Duration(profile.pain, level);
 	if (until > painUntil)
 	{
 		painUntil = until;
@@ -824,7 +766,7 @@ void Npc::UpdateObservationTarget()
 	observationTarget->tags.clear();
 	observationTarget->active = true;
 	observationTarget->isTriggeredNpc = false;
-	observationTarget->position = Position + vec3(0.0f, profile->height * 0.28f, 0.0f);
+	observationTarget->position = Position + vec3(0.0f, profile.height * 0.28f, 0.0f);
 
 	const NpcBodyInfo info = GetBodyInfo();
 
@@ -848,7 +790,7 @@ void Npc::UpdateObservationTarget()
 		if (controller != nullptr || chest != nullptr)
 		{
 			const vec3 center = controller != nullptr ? controller->GetSmoothPosition() : Position;
-			const float halfHeight = controller != nullptr ? controller->height * 0.5f : profile->height * 0.5f;
+			const float halfHeight = controller != nullptr ? controller->height * 0.5f : profile.height * 0.5f;
 			observationTarget->chestPoint = chest != nullptr ? FromPhysics(chest->GetPosition()) : center + vec3(0.0f, halfHeight * 0.25f, 0.0f);
 			observationTarget->headPoint = head != nullptr ? FromPhysics(head->GetPosition()) : center + vec3(0.0f, halfHeight - 0.15f, 0.0f);
 			observationTarget->hasSamplePoints = true;
@@ -856,14 +798,14 @@ void Npc::UpdateObservationTarget()
 
 		if (crouched)
 			observationTarget->motion = moving ? TargetMotion::CrouchWalk : TargetMotion::CrouchStill;
-		else if (flatSpeed > profile->walkSpeed * 1.5f)
+		else if (flatSpeed > profile.walkSpeed * 1.5f)
 			observationTarget->motion = TargetMotion::Run;
 		else
 			observationTarget->motion = moving ? TargetMotion::Walk : TargetMotion::Still;
 
 		// A drawn weapon is seen from afar.
 		observationTarget->noticeMaxDistanceMultiplier = body.Weapon() != NpcWeaponState::Holstered
-			? std::max(profile->noticeMultiplier, NpcPerceptionTuning::Get().vision.armedMultiplier) : baseNoticeMultiplier;
+			? std::max(profile.noticeMultiplier, NpcPerceptionTuning::Get().vision.armedMultiplier) : baseNoticeMultiplier;
 
 		if (squad.empty() == false)
 			observationTarget->tags.insert("squad:" + squad);
@@ -915,7 +857,6 @@ void Npc::Serialize(json& target)
 	const double now = Time::GameTime;
 
 	json brain;
-	brain["profile"] = profileId;
 	brain["mind"] = mind.Serialize(now);
 	brain["skill"] = currentSkill ? currentSkill->Id() : "";
 
@@ -987,7 +928,7 @@ void Npc::UpdateDebugUI()
 
 	ImGui::Begin("look at npc (new brain)");
 
-	ImGui::Text("%s  profile %s", Id.c_str(), profileId.c_str());
+	ImGui::Text("%s  %s", Id.c_str(), ClassName.c_str());
 	ImGui::Text("alert: %s   panicking: %s", NpcAlertName(mind.alert), mind.Panicking() ? "yes" : "no");
 	ImGui::Text("skill: %s", currentSkill ? currentSkill->Id() : "none");
 

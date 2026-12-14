@@ -144,8 +144,8 @@ namespace AiTest
 		// Removes every NPC the map came with (a clean room), returns how many.
 		int RemoveNpcs();
 
-		// A new entity of the class `className` ("npc", "nav_point"...) standing at `position`, looking along `yawDegrees`,
-		// as if the map had it with these keyvalues ("target", "profile", "waitTime"...). `Entity::Name` is set to `name`.
+		// A new entity of the class `className` ("npc_guard", "nav_point"...) standing at `position`, looking along `yawDegrees`,
+		// as if the map had it with these keyvalues ("target", "squad", "waitTime"...). `Entity::Name` is set to `name`.
 		Entity* SpawnEntity(const std::string& className, const std::string& name, const glm::vec3& position, float yawDegrees,
 			const std::map<std::string, std::string>& properties = {});
 

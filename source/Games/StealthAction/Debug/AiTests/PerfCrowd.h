@@ -29,7 +29,7 @@ namespace AiTest
 		std::string map = "test3.bsp";    // in GameData/maps (-map picks another)
 		int count = 500;                  // NPCs
 		float civilianShare = 0.6f;       // of them: the rest are guards
-		std::map<std::string, float> guardMix = { { "guard", 13.0f }, { "swordsman", 4.0f }, { "watchman", 2.0f }, { "officer", 1.0f } };
+		std::map<std::string, float> guardMix = { { "npc_guard", 13.0f }, { "npc_guard_melee", 4.0f }, { "npc_guard_hybrid", 2.0f }, { "npc_officer", 1.0f } };
 		float spacing = 1.6f;             // metres between two NPCs at the start
 		float maxRadius = 250.0f;         // the crowd is spread over the map no further from the player than this
 		int routeSteps = 10;              // a route is the walk of this many cells from where the NPC stands

@@ -6,7 +6,7 @@
 
 namespace
 {
-	// A takeover that does not wait for the task (GameData/ai/tasks.json): these skills, combat at close range, and anything while being shot at.
+	// A takeover that does not wait for the task: these skills, combat at close range, and anything while being shot at.
 	bool Urgent(const NpcContext& context, const NpcSkill& next)
 	{
 		const NpcTaskTuning& tuning = NpcTaskTuning::Get();

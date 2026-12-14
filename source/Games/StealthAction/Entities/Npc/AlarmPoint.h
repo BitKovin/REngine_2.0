@@ -1,7 +1,7 @@
 #pragma once
 
 // A bell or a siren a guard can run to and ring (NPC_AI_DESIGN.md §17.11). Map entity "alarm_point", keyvalues:
-//   radius   the area the alarm reaches, in metres (default: the alarm message of GameData/ai/situations.json)
+//   radius   the area the alarm reaches, in metres (default: the alarm message of the situation tuning)
 // The runner is chosen by a search situation; ringing alarms the area (NpcDirector) and tells it roughly where the intruder is.
 
 #include <Entity.h>

@@ -39,16 +39,15 @@ namespace AiTest
 			return count;
 		}
 
-		// A guard of a squad, as the map keys say it.
-		Npc& SpawnSquadGuard(Ctx& ctx, const char* name, const glm::vec3& floor, float yaw, const std::string& task, const char* squad, const char* profile = "guard")
+		// An NPC of the class `className` in a squad, as the map keys say it.
+		Npc& SpawnSquadGuard(Ctx& ctx, const char* name, const glm::vec3& floor, float yaw, const std::string& task, const char* squad, const char* className = "npc_guard")
 		{
 			std::map<std::string, std::string> keys;
-			keys["profile"] = profile;
 			keys["squad"] = squad;
 			if (task.empty() == false)
 				keys["target"] = task;
 
-			Npc* npc = dynamic_cast<Npc*>(ctx.world.SpawnNpc("npc", name, floor + CentreOffset, yaw, keys));
+			Npc* npc = dynamic_cast<Npc*>(ctx.world.SpawnNpc(className, name, floor + CentreOffset, yaw, keys));
 			if (npc == nullptr)
 				ctx.Abort("could not spawn the npc %s", name);
 			return *npc;
@@ -484,7 +483,7 @@ namespace AiTest
 
 			const glm::vec3 floor = Kit::CleanRoom(ctx);
 			Kit::SpawnTaskPoint(ctx, "post", floor);
-			Npc& officer = Kit::SpawnGuard(ctx, "officer", floor, 0.0f, "post", "officer");
+			Npc& officer = Kit::SpawnGuard(ctx, "officer", floor, 0.0f, "post", "npc_officer");
 			ctx.Wait(3.0f);
 
 			glm::vec3 spot, farSpot;
