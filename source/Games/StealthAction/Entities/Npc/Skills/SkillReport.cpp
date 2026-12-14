@@ -4,6 +4,7 @@
 #include "../Spatial/PostQuery.h"
 #include "../Combat/CombatCoordinator.h"
 #include "../Combat/NpcSituation.h"
+#include "PanicCrowd.h"
 
 #include <algorithm>
 
@@ -36,10 +37,9 @@ namespace
 		if (guard == nullptr || context.now - guard->lastSeen > 1.0 || Flat(context.npc.Position, guard->position) > context.profile.report.guardComes) return false;
 		if (mind.Talking(context.now)) return true;
 		if (mind.ReportDue() == false || mind.HasNews(context.now) == false) return false;
-		NpcOrder order;
-		std::string subject;
-		if (CombatCoordinator::FindOrder(context.npc.Id, SituationKind::Panic, order, subject) == false) return false;
-		const FleeStep::State state = order.flee.state;
+		const FleeStep* step = PanicCrowd::StepFor(context.npc.Id);
+		if (step == nullptr) return false;
+		const FleeStep::State state = step->state;
 		return state == FleeStep::State::Arrived || state == FleeStep::State::Trapped || state == FleeStep::State::Outside;
 	}
 }

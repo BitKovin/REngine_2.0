@@ -9,7 +9,6 @@
 #include "../Detection/NpcMessage.h"
 #include "../Spatial/ApproachMap.h"
 #include "../Spatial/ChaseFlood.h"
-#include "../Spatial/FleeField.h"
 #include "../Spatial/SearchMap.h"
 
 #include <glm.h>
@@ -46,10 +45,6 @@ struct NpcOrder
 
 	// Search: the fight's search presses on (runs to its places and does not stop to look round); a hunt walks (4.6).
 	bool press = false;
-
-	// Panic: what the flee field says to this member (None: it has no field to follow, the skill runs straight away from the danger), with the
-	// push of its neighbours already in the direction.
-	FleeStep flee;
 };
 
 struct SituationMember
@@ -71,7 +66,7 @@ struct SituationMember
 	// Combat planning (not saved: the next steps plan it again)
 	bool hasPost = false;
 	glm::vec3 post = glm::vec3(0.0f);
-	glm::vec3 postThreat = glm::vec3(0.0f);  // where the target was when the post was chosen (what the cover was against; panic: the danger)
+	glm::vec3 postThreat = glm::vec3(0.0f);  // where the target was when the post was chosen (what the cover was against)
 	double postedAt = -1.0e9;
 	bool replan = false;                     // the post is no good any more: choose another at the next chance
 	double exposedSince = -1.0;              // in the target view at an open post since
@@ -370,51 +365,3 @@ private:
 	bool PostStillGood(const CombatCoordinator& director, const SituationMember& member, double now) const;
 };
 
-// The civilians that run from one danger (§14.1, §25.22): the Panic situation keeps ONE flee field for all of them (a safety map over the NavGrid:
-// far from the danger and out of its sight is good) and tells each member which way is downhill, with the push of its neighbours. It holds no roles.
-// The danger is what the members know of it: the shooter before a body, by kind and then by freshness; the field is built again only when it has
-// moved far, and the building is time-sliced. "Far enough" grows with every shot of the danger that a member hears. The members' skills run that
-// way (FleeSkill) and stand where it ends; nobody crouches.
-class PanicSituation : public NpcSituation
-{
-public:
-
-	PanicSituation(const std::string& subject, int id) : NpcSituation(SituationKind::Panic, subject, id) {}
-
-	void Open(CombatCoordinator& director, double now) override {}
-	void Step(CombatCoordinator& director, double now, float dt) override;
-
-	std::string Describe(double now) const override;
-
-	const FleeField& Field() const { return field; }
-
-	// What the last Step cost in milliseconds (the field work and the members): the debug line and the budget test.
-	double LastStepMs() const { return stepMs; }
-
-private:
-
-	FleeField field;
-	bool begun = false;
-	double resolvedAt = -1.0e9;
-	double stepMs = 0.0;
-
-	// How far is far enough: it starts at the tuning's `farStart` and grows with every shot of the danger heard after the field was begun (it never
-	// shrinks in a panic); `shotHandled` is the time of the last shot counted.
-	float farEnough = 0.0f;
-	double shotHandled = -1.0e9;
-	std::string dangerSubject;
-
-	// One of the crowd that is running: the situation's record of it, and where it is now.
-	struct Runner
-	{
-		SituationMember* member;
-		glm::vec3 position;
-	};
-
-	// The steps of Step, in order.
-	void GatherTheRunners(CombatCoordinator& director, double now, std::vector<Runner>& runners, const NpcRecord*& freshest);
-	glm::vec3 WhereTheDangerIs(CombatCoordinator& director, const NpcRecord* freshest, const std::string& subject, const std::vector<Runner>& runners);
-	void PushTheDangerFartherOut(CombatCoordinator& director, const std::string& subject, bool first, const std::vector<Runner>& runners);
-	void ResolveTheCrowdLoad(double now, const std::vector<Runner>& runners);
-	void PushTheRunnersApart(const NpcPanicTuning& tuning, const NpcRecord* freshest, const std::vector<Runner>& runners);
-};

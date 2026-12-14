@@ -267,6 +267,9 @@ public:
 	bool InFight() const { return hudAlert == NpcAlert::Combat; }
 	bool CanAct() const { return dead == false && Destroyed == false && unconscious == false; }
 
+	// The mind is panicking (set by the brain on its own thread): the PanicCrowd gathers its runners with it (14.1).
+	bool IsPanicking() const { return panicking; }
+
 	const std::vector<std::string>& AccessZones() const { return access; }
 
 	// ── Messages (§7) ────────────────────────────────────────────────────────────────────────────────────────────────

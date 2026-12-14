@@ -1,8 +1,8 @@
 #include "SkillFlee.h"
 
 #include "../NpcBase.h"
-#include "../Combat/CombatCoordinator.h"
 #include "../Spatial/PostQuery.h"
+#include "PanicCrowd.h"
 
 #include <RandomHelper.h>
 
@@ -81,7 +81,7 @@ bool FleeSkill::BreakOut(NpcContext& context, const vec3& from)
 	return true;
 }
 
-// A civilian's flight (14.1, 25.22): a crowd in a panic. It runs the way the flee field of its Panic situation says (one field for the whole crowd:
+// A civilian's flight (14.1, 25.22): a crowd in a panic. It runs the way the flee field of the PanicCrowd says (one field for the whole crowd:
 // away from the danger, out of its sight, never past it), slows to a jog over the last part when the shooter cannot see it, and glances back now and
 // then. It stands where the field ends, facing the danger: "rest" far away, "hiding" where it could not get away. It never crouches. When the
 // shooter comes into its sight or close, or it cannot get on, it runs on straight away from it for a few seconds and takes the field again. With no
@@ -91,9 +91,9 @@ void FleeSkill::RunFromDanger(NpcContext& context, const NpcRecord* threat, cons
 {
 	FleeFrame frame(context, threat, from);
 
-	// What the crowd's flee field says of this NPC (State::None when it is in no Panic situation).
-	frame.member = CombatCoordinator::FindOrder(frame.npc.Id, SituationKind::Panic, frame.shared, frame.sharedSubject);
-	frame.state = frame.member ? frame.shared.flee.state : FleeStep::State::None;
+	// What the crowd's flee field says of this NPC (State::None when it runs in no crowd).
+	frame.step = PanicCrowd::StepFor(frame.npc.Id);
+	frame.state = frame.step != nullptr ? frame.step->state : FleeStep::State::None;
 
 	frame.intent.weapon = NpcWeaponState::Held;
 	frame.intent.glanceAllowed = false;
@@ -174,7 +174,7 @@ bool FleeSkill::RestWhereTheFieldEnds(FleeFrame& frame)
 // Along the field of the crowd. True when it has stood or run on instead and the frame is settled.
 bool FleeSkill::FollowTheField(FleeFrame& frame, vec3& way, bool& jog)
 {
-	way = frame.shared.flee.direction;
+	way = frame.step->direction;
 
 	// One that has got away (it has rested, it started this flight most of `farStart` from him, or it is well farther from him than where it
 	// started) goes on only away from him, never back toward him for a better hiding place when the shooting goes on and the field changes:
@@ -196,7 +196,7 @@ bool FleeSkill::FollowTheField(FleeFrame& frame, vec3& way, bool& jog)
 	if (BreakOutWhenStuck(frame)) return true;
 
 	// The last part of the way, out of the shooter's sight, is a jog.
-	jog = frame.sees == false && frame.shared.flee.exposed == false && frame.shared.flee.away > JogOverShare * frame.shared.flee.far;
+	jog = frame.sees == false && frame.step->exposed == false && frame.step->away > JogOverShare * frame.step->far;
 	mode = jog ? "jog" : "run";
 
 	return false;

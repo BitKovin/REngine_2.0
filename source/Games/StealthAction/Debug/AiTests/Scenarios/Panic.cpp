@@ -3,6 +3,7 @@
 // on the navigation grid, never past the danger, never in his line of fire, doorways shared); a witness never goes toward the danger to report.
 
 #include "ScenarioKit.h"
+#include "../../../Entities/Npc/Skills/PanicCrowd.h"
 
 #ifndef DISTRIBUTION
 
@@ -170,7 +171,7 @@ namespace AiTest
 			ctx.Metric("seconds_to_panic", broke.at);
 			ctx.Check(broke.Seen() && broke.at <= Kit::ReactionTime(15.0f) + 0.5f, "it panics at the sight of the shooter (%.2f s)", broke.at);
 			ctx.Check(fled.Seen(), "and it runs (skill %s)", Skill(civilian).c_str());
-			ctx.Check(CombatCoordinator::Get()->FindSituation(SituationKind::Panic, ctx.puppet.Id()) != nullptr, "in a Panic situation of the shooter");
+			ctx.Check(PanicCrowd::Find(ctx.puppet.Id()) != nullptr, "in a Panic situation of the shooter");
 			ctx.Check(closest >= 15.0f - 1.5f, "never nearer to him than where it stood, sideways at the most (%.1f m)", closest);
 
 			// In the open there is nowhere far to hide that is out of his sight within reach: it takes the nearest cover out of his line of fire.
@@ -248,7 +249,8 @@ namespace AiTest
 			ctx.Metric("seconds_to_catch", broke.at);
 			ctx.Check(broke.Seen(), "it caught the panic");
 			ctx.Check(broke.at >= NpcMind::PanicDelayBase, "but not at once: %.1f s of seeing it", broke.at);
-			ctx.Check(CombatCoordinator::Get()->IsMember(observer.Id, SituationKind::Panic, "gunman") == false, "it has no danger of its own: no Panic situation");
+			const PanicCrowd* gunmanCrowd = PanicCrowd::Find("gunman");
+			ctx.Check(gunmanCrowd == nullptr || PanicCrowd::CrowdOf(observer.Id) != gunmanCrowd, "it has no danger of its own: no Panic situation");
 		}
 
 		// ── The flight ───────────────────────────────────────────────────────────────────────────────────────────────

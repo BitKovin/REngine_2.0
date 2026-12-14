@@ -4,6 +4,7 @@
 // tier (no knowledge without perception) is checked by the runner.
 
 #include "ScenarioKit.h"
+#include "../../../Entities/Npc/Skills/PanicCrowd.h"
 
 #ifndef DISTRIBUTION
 
@@ -343,11 +344,11 @@ namespace AiTest
 				npc->TestMind().StartPanic(npc->Position, Time::GameTime);
 			}
 
-			ctx.Check(ctx.WaitUntil([&] { return CombatCoordinator::Get()->FindSituation(SituationKind::Panic, "intruder_1") != nullptr; }, 2.0f), "a Panic situation opens");
+			ctx.Check(ctx.WaitUntil([&] { return PanicCrowd::Find("intruder_1") != nullptr; }, 2.0f), "a Panic situation opens");
 
 			ctx.Wait(1.5f);
-			const NpcSituation* situation = CombatCoordinator::Get()->FindSituation(SituationKind::Panic, "intruder_1");
-			ctx.Check(situation != nullptr && situation->Members().size() == 3, "all %d are in it", situation ? static_cast<int>(situation->Members().size()) : 0);
+			const PanicCrowd* panicCrowd = PanicCrowd::Find("intruder_1");
+			ctx.Check(panicCrowd != nullptr && panicCrowd->Runners() == 3, "all %d are in it", panicCrowd ? panicCrowd->Runners() : 0);
 
 			// Where each of them ends up.
 			ctx.Wait(8.0f);

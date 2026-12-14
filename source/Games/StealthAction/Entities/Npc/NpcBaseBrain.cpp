@@ -11,6 +11,7 @@
 #include "Combat/CombatCoordinator.h"
 #include "Detection/NpcSounds.h"
 #include "NpcPerf.h"
+#include "Skills/PanicCrowd.h"
 #include "Skills/SkillConfront.h"
 #include "Skills/SkillFight.h"
 
@@ -200,15 +201,9 @@ void NpcBase::SyncSituations(double now)
 		}
 	}
 
-	// A panicking civilian is in no fight or search; it shares its flight with the others who run from the same danger (14.1).
+	// A panicking civilian is in no fight or search: it shares its flight with the others who run from the same danger in the PanicCrowd (14.1).
 	if (mind.Panicking())
-	{
 		wanted.clear();
-
-		const NpcRecord* danger = mind.Danger(now);
-		if (danger != nullptr)
-			wanted.emplace_back(SituationKind::Panic, NpcMind::DangerSubject(*danger));
-	}
 
 	for (const auto& want : wanted)
 	{
@@ -570,6 +565,7 @@ void NpcBase::LateUpdate()
 		{
 			messagesSteppedAt = Time::GameTime;
 			StepMessages(Time::GameTime);
+			PanicCrowd::StepAll(Time::GameTime, Time::DeltaTimeF);
 		}
 	}
 

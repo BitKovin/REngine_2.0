@@ -332,10 +332,10 @@ struct NpcCombatTuning
 	ApproachTuning approach;
 };
 
-// The Panic situation (14.1, 25.22): the flight of the civilians of one danger is shared, so they do not all run to the same place.
+// The PanicCrowd (14.1, 25.22): the flight of the civilians of one danger is shared, so they do not all run to the same place.
 struct NpcPanicTuning
 {
-	// One flee field per Panic situation: a safety map over the NavGrid that every fleeing civilian of it follows downhill. Every cell starts at
+	// One flee field per PanicCrowd: a safety map over the NavGrid that every fleeing civilian of it follows downhill. Every cell starts at
 	// -`fleeWeight` x its walking distance from the danger (counted up to `farEnough`, which starts at `farStart` and grows by `farPerShot` with every
 	// shot of the danger), plus `exposedPenalty` in its line of sight and up to `nearPenalty` near it; a step then costs at most 0.9 x `fleeWeight`.
 	float rebuildDistance = 4.0f;      // the field is built again when the danger has moved this far from where it was built against

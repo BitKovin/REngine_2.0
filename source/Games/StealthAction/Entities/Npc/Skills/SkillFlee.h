@@ -1,10 +1,10 @@
 #pragma once
 
-#include "../Combat/NpcSituation.h"
 #include "NpcSkill.h"
+#include "PanicCrowd.h"
 
 // Flight (NPC_AI_DESIGN.md §14.1, §25.22): a panicking civilian runs from the danger it knows of (a hostile, a body, a shot) the way the
-// Panic situation's flee field says (away, out of its sight, never past it), and stands where the field ends. It never crouches; the shooter
+// PanicCrowd's flee field says (away, out of its sight, never past it), and stands where the field ends. It never crouches; the shooter
 // in its sight, or near, sends it on again.
 class FleeSkill : public NpcSkill
 {
@@ -61,9 +61,7 @@ private:
 		BodyIntent& intent;
 		double now;
 
-		NpcOrder shared;                 // what the Panic situation told the crowd (and this NPC in it)
-		std::string sharedSubject;
-		bool member = false;
+		const FleeStep* step = nullptr;  // what the PanicCrowd's field says of this NPC (null when it runs in no crowd)
 		FleeStep::State state = FleeStep::State::None;
 
 		const NpcRecord* threat = nullptr; // the danger it runs from, when it knows of one

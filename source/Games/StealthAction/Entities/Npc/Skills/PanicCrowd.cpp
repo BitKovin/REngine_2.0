@@ -1,9 +1,11 @@
-// The situations of the civilians (NPC_AI_DESIGN.md §14): Panic, the flight of those who run from one danger.
+// The crowd of the civilians that run from one danger (NPC_AI_DESIGN.md §14): the flight of those who run from one danger.
 
-#include "NpcSituation.h"
+#include "PanicCrowd.h"
 
-#include "CombatCoordinator.h"
+#include "../Combat/CombatCoordinator.h"
+#include "../Detection/NpcMind.h"
 #include "../NpcBase.h"
+#include "../NpcTuning.h"
 
 #include <MathHelper.hpp>
 
@@ -35,9 +37,91 @@ namespace
 	}
 }
 
-// ── Panic ───────────────────────────────────────────────────────────────────────────────────────────────────────
+std::map<std::string, PanicCrowd> PanicCrowd::crowds;
 
-void PanicSituation::Step(CombatCoordinator& director, double now, float dt)
+// ── The registry ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+void PanicCrowd::StepAll(double now, float dt)
+{
+	CombatCoordinator* director = CombatCoordinator::Get();
+	if (director == nullptr) return;
+
+	// Who is running: every NPC that can act, is panicking and knows of a danger, under the subject of that danger.
+	std::map<std::string, std::vector<std::string>> gathered;
+	for (NpcBase* npc : director->Npcs())
+	{
+		if (npc->CanAct() == false || npc->IsPanicking() == false) continue;
+
+		const NpcRecord* danger = npc->GetMind().Danger(now);
+		if (danger == nullptr) continue;
+
+		gathered[NpcMind::DangerSubject(*danger)].push_back(npc->Id);
+	}
+
+	// The runners a crowd no longer has are out of it, and a crowd with no runners is gone.
+	for (auto it = crowds.begin(); it != crowds.end();)
+	{
+		const auto found = gathered.find(it->first);
+		if (found == gathered.end())
+		{
+			it = crowds.erase(it);
+			continue;
+		}
+
+		const std::vector<std::string>& runners = found->second;
+		for (auto step = it->second.steps.begin(); step != it->second.steps.end();)
+		{
+			if (std::find(runners.begin(), runners.end(), step->first) == runners.end())
+				step = it->second.steps.erase(step);
+			else
+				++step;
+		}
+		++it;
+	}
+
+	// A danger that has runners and no crowd yet gets one.
+	for (const auto& entry : gathered)
+	{
+		PanicCrowd& crowd = crowds[entry.first];
+		for (const std::string& npcId : entry.second)
+			crowd.steps[npcId];
+	}
+
+	for (auto& entry : crowds)
+		entry.second.Step(*director, now, dt);
+}
+
+const FleeStep* PanicCrowd::StepFor(const std::string& npcId)
+{
+	for (const auto& entry : crowds)
+	{
+		const auto found = entry.second.steps.find(npcId);
+		if (found != entry.second.steps.end()) return &found->second;
+	}
+	return nullptr;
+}
+
+const PanicCrowd* PanicCrowd::CrowdOf(const std::string& npcId)
+{
+	for (const auto& entry : crowds)
+		if (entry.second.steps.count(npcId) > 0) return &entry.second;
+	return nullptr;
+}
+
+const PanicCrowd* PanicCrowd::Find(const std::string& dangerSubject)
+{
+	const auto found = crowds.find(dangerSubject);
+	return found == crowds.end() ? nullptr : &found->second;
+}
+
+void PanicCrowd::Clear()
+{
+	crowds.clear();
+}
+
+// ── One crowd ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+void PanicCrowd::Step(CombatCoordinator& director, double now, float dt)
 {
 	const auto started = std::chrono::steady_clock::now();
 	const NpcPanicTuning& tuning = NpcSituationTuning::Get().panic;
@@ -79,18 +163,18 @@ void PanicSituation::Step(CombatCoordinator& director, double now, float dt)
 	stepMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
 }
 
-// Who is running: the members that are still acting and where they are, and the freshest danger any of them knows of.
-void PanicSituation::GatherTheRunners(CombatCoordinator& director, double now, std::vector<Runner>& runners, const NpcRecord*& freshest)
+// Who is running: the runners of the crowd that are still acting and where they are, and the freshest danger any of them knows of.
+void PanicCrowd::GatherTheRunners(CombatCoordinator& director, double now, std::vector<Runner>& runners, const NpcRecord*& freshest)
 {
-	for (SituationMember& member : members)
+	for (auto& entry : steps)
 	{
-		const NpcBase* npc = director.FindActing(member.npcId);
+		const NpcBase* npc = director.FindActing(entry.first);
 		if (npc == nullptr) continue;
 
-		runners.push_back({ &member, npc->Position });
+		runners.push_back({ entry.first, &entry.second, npc->Position });
 
 		// Where the danger is: the shooter (a hostile, then an armed stranger, then a shot heard, then a body), the freshest record of that kind that
-		// any member holds.
+		// any runner holds.
 		const NpcRecord* danger = npc->GetMind().Danger(now);
 		if (danger != nullptr && (freshest == nullptr || DangerRank(*danger) > DangerRank(*freshest)
 			|| (DangerRank(*danger) == DangerRank(*freshest) && danger->time > freshest->time)))
@@ -98,11 +182,11 @@ void PanicSituation::GatherTheRunners(CombatCoordinator& director, double now, s
 	}
 }
 
-// Where it is: the newest that any member knows of that same danger, seen or only heard, so a shooter that walks on while it fires is
-// followed. A shot heard is placed off by a part of the distance (the farther, the more), so of what the members took in at about the same
+// Where it is: the newest that any runner knows of that same danger, seen or only heard, so a shooter that walks on while it fires is
+// followed. A shot heard is placed off by a part of the distance (the farther, the more), so of what the runners took in at about the same
 // moment the crowd goes by the surest: a sighting, else the one who heard it from nearest. Otherwise every shot would move the danger by
 // the blur alone, and the field and the crowd with it.
-glm::vec3 PanicSituation::WhereTheDangerIs(CombatCoordinator& director, const NpcRecord* freshest, const std::string& subject, const std::vector<Runner>& runners)
+glm::vec3 PanicCrowd::WhereTheDangerIs(CombatCoordinator& director, const NpcRecord* freshest, const std::string& subject, const std::vector<Runner>& runners)
 {
 	const std::string sound = "sound:gunshot:" + subject;
 
@@ -118,7 +202,7 @@ glm::vec3 PanicSituation::WhereTheDangerIs(CombatCoordinator& director, const Np
 
 	for (const Runner& runner : runners)
 	{
-		const NpcBase* npc = director.FindActing(runner.member->npcId);
+		const NpcBase* npc = director.FindActing(runner.npcId);
 		if (npc == nullptr) continue;
 
 		for (const NpcRecord& record : npc->GetMind().memory.Records())
@@ -144,17 +228,17 @@ glm::vec3 PanicSituation::WhereTheDangerIs(CombatCoordinator& director, const Np
 	return dangerAt;
 }
 
-// The shooting goes on: every shot of the danger that a member hears after this moves "far enough" out, and the crowd on with it. The shots
+// The shooting goes on: every shot of the danger that a runner hears after this moves "far enough" out, and the crowd on with it. The shots
 // there already were when the danger was first known do not count (the start is `farStart`), and neither do the ones of a danger that is
-// new to the situation.
-void PanicSituation::PushTheDangerFartherOut(CombatCoordinator& director, const std::string& subject, bool first, const std::vector<Runner>& runners)
+// new to the crowd.
+void PanicCrowd::PushTheDangerFartherOut(CombatCoordinator& director, const std::string& subject, bool first, const std::vector<Runner>& runners)
 {
 	const NpcPanicTuning& tuning = NpcSituationTuning::Get().panic;
 
 	std::vector<double> shots;
 	for (const Runner& runner : runners)
 	{
-		const NpcBase* npc = director.FindActing(runner.member->npcId);
+		const NpcBase* npc = director.FindActing(runner.npcId);
 		if (npc == nullptr) continue;
 
 		for (const NpcRecord& record : npc->GetMind().memory.Records())
@@ -186,7 +270,7 @@ void PanicSituation::PushTheDangerFartherOut(CombatCoordinator& director, const 
 }
 
 // The load of the crowd on the narrow ways, so that the next solve sends part of it another way.
-void PanicSituation::ResolveTheCrowdLoad(double now, const std::vector<Runner>& runners)
+void PanicCrowd::ResolveTheCrowdLoad(double now, const std::vector<Runner>& runners)
 {
 	const NpcPanicTuning& tuning = NpcSituationTuning::Get().panic;
 
@@ -202,7 +286,7 @@ void PanicSituation::ResolveTheCrowdLoad(double now, const std::vector<Runner>& 
 }
 
 // Neighbours push each other apart: the field says where each of them goes, this keeps them from running through one another.
-void PanicSituation::PushTheRunnersApart(const NpcPanicTuning& tuning, const NpcRecord* freshest, const std::vector<Runner>& runners)
+void PanicCrowd::PushTheRunnersApart(const NpcPanicTuning& tuning, const NpcRecord* freshest, const std::vector<Runner>& runners)
 {
 	std::unordered_map<int64_t, std::vector<int>> grid;
 	const float square = std::max(0.1f, tuning.separationRadius);
@@ -216,11 +300,11 @@ void PanicSituation::PushTheRunnersApart(const NpcPanicTuning& tuning, const Npc
 
 	for (size_t i = 0; i < runners.size(); ++i)
 	{
-		SituationMember& member = *runners[i].member;
+		FleeStep& step = *runners[i].step;
 		const glm::vec3& position = runners[i].position;
 
-		member.order.flee = freshest != nullptr ? field.Step(position) : FleeStep();
-		if (member.order.flee.state != FleeStep::State::Flow) continue;
+		step = freshest != nullptr ? field.Step(position) : FleeStep();
+		if (step.state != FleeStep::State::Flow) continue;
 
 		glm::vec3 push = glm::vec3(0.0f);
 		const int cx = static_cast<int>(std::floor(position.x / square));
@@ -245,20 +329,20 @@ void PanicSituation::PushTheRunnersApart(const NpcPanicTuning& tuning, const Npc
 			}
 		}
 
-		const glm::vec3 direction = member.order.flee.direction + push * tuning.separationWeight;
+		const glm::vec3 direction = step.direction + push * tuning.separationWeight;
 		if (glm::length(direction) > 0.01f)
-			member.order.flee.direction = glm::normalize(direction);
+			step.direction = glm::normalize(direction);
 	}
 }
 
-std::string PanicSituation::Describe(double now) const
+std::string PanicCrowd::Describe(double now) const
 {
 	int flowing = 0;
-	for (const SituationMember& member : members)
-		flowing += member.order.flee.state == FleeStep::State::Flow ? 1 : 0;
+	for (const auto& entry : steps)
+		flowing += entry.second.state == FleeStep::State::Flow ? 1 : 0;
 
 	char text[128];
-	snprintf(text, sizeof(text), "%d running, %d on the field (%d cells, far enough %.0f m), %.2f ms", static_cast<int>(members.size()), flowing,
+	snprintf(text, sizeof(text), "%d running, %d on the field (%d cells, far enough %.0f m), %.2f ms", static_cast<int>(steps.size()), flowing,
 		field.Cells(), field.Far(), stepMs);
 	return text;
 }

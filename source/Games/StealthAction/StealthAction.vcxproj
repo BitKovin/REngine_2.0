@@ -443,7 +443,7 @@
     <ClCompile Include="Entities\Npc\Skills\SkillSearch.cpp" />
     <ClCompile Include="Entities\Npc\Skills\SkillSupport.cpp" />
     <ClCompile Include="Entities\Npc\Skills\SkillReport.cpp" />
-    <ClCompile Include="Entities\Npc\Combat\SituationCivilians.cpp" />
+    <ClCompile Include="Entities\Npc\Skills\PanicCrowd.cpp" />
     <ClCompile Include="Entities\Npc\AreaZone.cpp" />
     <ClCompile Include="Entities\Npc\Skills\SkillConfront.cpp" />
     <ClCompile Include="Debug\AiTests\Scenarios\Factions.cpp" />
@@ -634,6 +634,7 @@
     <ClInclude Include="Entities\Npc\Body\NpcMelee.h" />
     <ClInclude Include="Entities\Npc\Skills\SkillMelee.h" />
     <ClInclude Include="Entities\Npc\Skills\SkillFlee.h" />
+    <ClInclude Include="Entities\Npc\Skills\PanicCrowd.h" />
     <ClInclude Include="Entities\Npc\Skills\SkillAvoidHazard.h" />
     <ClInclude Include="Entities\Npc\Body\NpcGun.h" />
     <ClInclude Include="Entities\Npc\Skills\NpcFightStats.h" />

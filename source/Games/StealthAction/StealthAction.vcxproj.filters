@@ -174,7 +174,7 @@
     <ClCompile Include="Entities\Npc\Skills\SkillReport.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="Entities\Npc\Combat\SituationCivilians.cpp">
+    <ClCompile Include="Entities\Npc\Skills\PanicCrowd.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Entities\Npc\AreaZone.cpp">
@@ -765,6 +765,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Entities\Npc\Skills\SkillFlee.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Entities\Npc\Skills\PanicCrowd.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Entities\Npc\Skills\SkillAvoidHazard.h">

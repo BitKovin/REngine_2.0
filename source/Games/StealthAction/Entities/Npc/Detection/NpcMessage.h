@@ -51,8 +51,7 @@ struct NpcMessage
 enum class SituationKind : int
 {
 	Search,        // a hostile to find, or a body to look round: chase, then search (target lost, an alarm, a told hostile, a body)
-	Combat,        // a hostile that is in sight or has just been: the fight against it, one per target (§10, §17)
-	Panic          // the civilians that are running from one danger: where each of them runs to (§14.1)
+	Combat         // a hostile that is in sight or has just been: the fight against it, one per target (§10, §17)
 };
 
 inline const char* SituationKindName(SituationKind kind)
@@ -60,7 +59,6 @@ inline const char* SituationKindName(SituationKind kind)
 	switch (kind)
 	{
 	case SituationKind::Search: return "search";
-	case SituationKind::Panic: return "panic";
 	default: return "combat";
 	}
 }

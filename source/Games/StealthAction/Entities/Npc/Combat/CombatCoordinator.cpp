@@ -7,6 +7,7 @@
 #include "../AreaZone.h"
 #include "../NpcBase.h"
 #include "../NpcPerf.h"
+#include "../Skills/PanicCrowd.h"
 
 #include <AiPerception/AiPerceptionSystem.h>
 #include <Level.hpp>
@@ -31,7 +32,6 @@ namespace
 		switch (kind)
 		{
 		case SituationKind::Combat: return std::make_unique<CombatSituation>(subject, id);
-		case SituationKind::Panic: return std::make_unique<PanicSituation>(subject, id);
 		default: return std::make_unique<SearchSituation>(subject, id);
 		}
 	}
@@ -44,6 +44,9 @@ CombatCoordinator::CombatCoordinator()
 
 	// No message of the level before this one is on its way.
 	NpcBase::SetPendingMessages({});
+
+	// No crowd of the level before this one runs: the crowds are not saved.
+	PanicCrowd::Clear();
 }
 
 CombatCoordinator::~CombatCoordinator()
@@ -497,6 +500,7 @@ void CombatCoordinator::Deserialize(json& source)
 	situations.clear();
 	statuses.clear();
 	NpcBase::SetPendingMessages({});
+	PanicCrowd::Clear();
 	alarms.clear();
 	barkQueue.clear();
 	voices.clear();
@@ -570,7 +574,7 @@ void CombatCoordinator::UpdateDebugUI()
 {
 	const std::vector<NpcMessage>& pending = NpcBase::PendingMessages();
 
-	if (situations.empty() && statuses.empty() && pending.empty() && alarms.empty() && barkLog.empty()) return;
+	if (situations.empty() && statuses.empty() && pending.empty() && alarms.empty() && barkLog.empty() && PanicCrowd::Crowds().empty()) return;
 
 	const double now = Time::GameTime;
 
@@ -604,6 +608,12 @@ void CombatCoordinator::UpdateDebugUI()
 
 		for (const SituationMember& member : situation->Members())
 			ImGui::Text("  %s: %s", member.npcId.c_str(), NpcRoleName(member.order.role));
+	}
+
+	for (const auto& entry : PanicCrowd::Crowds())
+	{
+		ImGui::Separator();
+		ImGui::Text("panic of %s: %s", entry.first.c_str(), entry.second.Describe(now).c_str());
 	}
 
 	ImGui::End();

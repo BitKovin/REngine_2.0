@@ -233,7 +233,7 @@ public:
 	// It is panicking. The mind belongs to the worker thread, the others read this through the tag of its observation target.
 	bool Panicking() const { return panicking; }
 
-	// Who a danger is, for the Panic situation that groups its witnesses: the hostile itself, and for a sound the one who made it.
+	// Who a danger is, for the PanicCrowd that groups its runners: the hostile itself, and for a sound the one who made it.
 	static std::string DangerSubject(const NpcRecord& record);
 
 	// What scares a civilian (14.1): the freshest hostile it knows of, else the freshest body, armed stranger or alarm sound (a shot, a blast) it
