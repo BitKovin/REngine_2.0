@@ -646,6 +646,11 @@ void FightSkill::MoveToPost(FightFrame& frame)
 	intent.gait = sprint ? NpcGait::Run : NpcGait::Walk;
 	intent.speed = sprint ? 0.0f : frame.fight.postSpeed;
 
+	// The way to the post is looked where it goes: the head is not held on the target while the body runs or walks to it
+	// (a run faces its way, 9.2; a head pinned at its limit while the body runs reads as broken). The gun coming up at the
+	// target (ChooseGunAction) takes the gaze back when it aims.
+	intent.hasGaze = false;
+
 	stats.sprinting = sprint;
 
 	mode = frame.checking ? (frame.sees ? "walk up" : "check") : (sprint ? "sprint to post" : "walk to post");
