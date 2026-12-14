@@ -105,10 +105,23 @@ void CombatSituation::Step(CombatCoordinator& director, double now, float dt)
 	unseenFor = unseen;
 	hidden = seen == false && holding == false && unseen > tuning.hiddenAfter;
 
+	// A member walks to the last known place to look at it (a Checker that is not a blocked-shot walk-up and has not run out of
+	// `checkMaxTime`): a check of the place is under way.
+	checking = false;
+	for (const SituationMember& member : members)
+	{
+		if (member.order.role == NpcRole::Checker && member.blockedCheck == false && now - member.checkStarted <= tuning.checkMaxTime)
+		{
+			checking = true;
+			break;
+		}
+	}
+
 	// The place is as old as the newest news of it (a sight, or a sound, or a word of it, each one confirms it again); not confirmed
-	// for `unconfirmedTime`, or looked at and found empty, the target is lost (17.7).
+	// for `unconfirmedTime`, or looked at and found empty, the target is lost (17.7). The time does not run out while a check of the
+	// place is under way: the fight waits for the check to end (Checked, or the place found empty) or for `checkMaxTime`.
 	newsAt = freshest->time;
-	lost = seen == false && holding == false && (now - newsAt >= tuning.unconfirmedTime || emptyAt >= newsAt);
+	lost = seen == false && holding == false && ((now - newsAt >= tuning.unconfirmedTime && checking == false) || emptyAt >= newsAt);
 
 	// A sound or a word that puts it far from where it was seen: it moved, somebody goes and looks at once.
 	const bool moved = hidden && lost == false && freshest->source != NpcRecordSource::Saw && hasSeenAt && Flat(belief, seenAt) >= tuning.checkMoveDistance;

@@ -209,7 +209,9 @@ It holds:
 - **The hunt statuses.** One `TargetStatus` per group of NPCs in contact about a subject: Combat while
   it is fought and for `combatHold` 15 s after the target is lost, then Hunting, then Rest after
   `huntTime` 60 s without a sign. A shout, report, radio or alarm about the subject links the statuses
-  of the sender and the receiver; two groups that never spoke keep theirs apart.
+  of the sender and the receiver; two groups that never spoke keep theirs apart. The last known place
+  does not run out while a checker is on its way to look at it: the fight waits for the check to end
+  (Checked, or the place found empty), at most `checkMaxTime` 20 s.
 - **The share.** An NPC in Combat with a target for more than 1 s passes the target to the friendly
   fighters within 7 m that it has a clear eye-to-eye line to, 0.5 s apart. The receiver joins Combat at
   full detection with the sender's records as they are. Shouts and reports reach friends only
@@ -364,3 +366,6 @@ One line per change, from the plan's Update sections and the commit dates.
   in the coordinator and the LookAt for the others (ed47d780a).
 - 2026-12-14 — Phase 3C/3D decided not done: moving the messages and the panic situation, and an
   ordered decision list, are large structural changes left for the user to decide.
+- 2026-12-14 — The fight no longer gives up the last known place on the 5 s unconfirmed time while a
+  checker is on its way to it: it waits for the check to end (Checked, or the place found empty) or
+  for `checkMaxTime` 20 s, whichever is first.

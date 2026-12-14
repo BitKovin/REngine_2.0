@@ -300,6 +300,9 @@ public:
 	// Nobody has seen the target for `unconfirmedTime`, or the last known place was looked at and was empty: the fight has lost it (17.7).
 	bool Lost() const { return lost; }
 
+	// A check of the last known place is under way: a Checker walks to it and has not run out of `checkMaxTime` (17.7).
+	bool Checking() const { return checking; }
+
 	// When the last known place was found empty by the member that went to look.
 	double EmptyAt() const { return emptyAt; }
 
@@ -337,6 +340,7 @@ private:
 	double nextAttackAt = 0.0;       // no blade swings before this (17.8)
 
 	bool lost = false;
+	bool checking = false;           // a checker is on its way to look at the last known place (17.7)
 	double newsAt = 0.0;             // the time of the newest news of the target among the members
 	double emptyAt = -1.0e9;         // the check found the last known place empty at this time
 	bool hasSeenAt = false;

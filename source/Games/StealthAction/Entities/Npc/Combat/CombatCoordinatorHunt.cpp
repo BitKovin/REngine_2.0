@@ -251,8 +251,17 @@ void CombatCoordinator::StepStatuses(double now)
 		const CombatSituation* fight = dynamic_cast<const CombatSituation*>(FindSituation(SituationKind::Combat, status.subject, status.id));
 		const double emptyAt = fight != nullptr ? fight->EmptyAt() : -1.0e9;
 
+		// While a check of the place is under way (a checker of any Combat situation of this status on its way, 17.7), the time
+		// does not run out.
+		bool checking = false;
+		for (const std::unique_ptr<NpcSituation>& situation : situations)
+		{
+			if (situation->Kind() != SituationKind::Combat || situation->StatusId() != status.id) continue;
+			checking |= static_cast<const CombatSituation*>(situation.get())->Checking();
+		}
+
 		status.seen = seen;
-		status.lost = seen == false && (now - status.newsAt >= combat.unconfirmedTime || emptyAt >= status.newsAt);
+		status.lost = seen == false && ((now - status.newsAt >= combat.unconfirmedTime && checking == false) || emptyAt >= status.newsAt);
 
 		if (seen && status.phase != TargetPhase::Combat)
 		{
