@@ -1979,7 +1979,8 @@ namespace AiTest
 		{
 			const NpcCombatTuning& combat = NpcSituationTuning::Get().combat;
 
-			Pack pack = Surround(ctx, 2);
+			// Side by side, so both are in one fight: far apart each opens a fight of its own, and the test would hold the other one's.
+			Pack pack = Surround(ctx, 2, { 12.0f, 10.0f, 8.0f }, {}, true);
 			Watch watch;
 			Appear(ctx, pack);
 
