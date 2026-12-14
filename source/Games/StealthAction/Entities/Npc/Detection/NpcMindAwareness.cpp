@@ -114,6 +114,22 @@ void NpcMind::PinCombat(const NpcPerceptionTuning& tuning)
 		NpcMeter& meter = MeterOf(subject);
 		meter.value = std::max(meter.value, tuning.meter.identify);
 	}
+
+	// The fight has turned into a hunt: what it knows of him is a lead, no longer a sight. The meter drops to yellow (held there while the
+	// search lasts) and the alert from Combat to Alarmed, so a glimpse in the hunt has to be made out like any other; only a fight's
+	// search knows him at once.
+	for (const std::string& subject : pinned)
+	{
+		if (std::find(subjects.begin(), subjects.end(), subject) != subjects.end() || director->HuntsFor(selfId, subject) == false) continue;
+
+		NpcMeter& meter = MeterOf(subject);
+		meter.value = std::min(meter.value, tuning.meter.suspect);
+		meter.searching = true;
+		if (alert == NpcAlert::Combat)
+			alert = NpcAlert::Alarmed;
+	}
+
+	pinned = std::move(subjects);
 }
 
 void NpcMind::DecayMeters(float dt, double now, const NpcPerceptionTuning& tuning)
@@ -289,44 +305,89 @@ void NpcMind::ConfirmDown(const std::string& subject, double now)
 	meters.erase(std::remove_if(meters.begin(), meters.end(), [&](const NpcMeter& meter) { return meter.subject == subject; }), meters.end());
 }
 
-// What the NPC makes of somebody in view (6.3, 6.6): a hostile (of a hostile faction, in a hostile zone or where
-// strangers are hostile, or seen doing violence), a trespasser or somebody with a weapon drawn where that is not allowed (a matter for words), or nobody.
+namespace
+{
+	// The old crimes' reach (NpcCrimes.h): whoever stands this close to a body it can see; to where it was shot at from, so soon after;
+	// to a shot it heard, so soon after.
+	constexpr float NearBodyRadius = 8.0f;
+	constexpr float AttackedRadius = 10.0f;
+	constexpr double AttackedWindow = 25.0;
+	constexpr float ShotHeardRadius = 6.0f;
+	constexpr double ShotHeardWindow = 10.0;
+}
+
+// The worst crime the NPC sees this stranger at (the old crimes, NpcCrimes.h). The zone (one that counts for its faction) can allow
+// an act: then it is no crime there.
+Crime NpcMind::WorstCrime(const ObservationTarget& target, const AreaZone* zone, bool admitted, double now) const
+{
+	const vec3& at = target.position;
+	auto allowed = [&](const char* act) { return zone != nullptr && zone->Allows(act); };
+
+	if (target.HasTag(TagViolence) && allowed("assault") == false) return Crime::WeaponFire;
+	if (target.HasTag(TagCarrying) && allowed("bodyCarry") == false) return Crime::NearBody;
+
+	// Beside a body it can see now: whoever stands over the dead is blamed for them.
+	for (const NpcRecord& record : memory.Records())
+	{
+		if (record.kind == NpcRecordKind::Body && now - record.lastSeen < 1.0 && Flat(record.position, at) < NearBodyRadius)
+			return Crime::NearBody;
+	}
+
+	// Seen near where it was shot at from, soon after: he is the one who did it.
+	if (target.ownerId == hurtBy && now - lastShotAtTime < AttackedWindow && Flat(hurtFrom, at) < AttackedRadius)
+		return Crime::WeaponFireAttack;
+
+	// Beside a shot it heard a moment ago.
+	for (const NpcRecord& record : memory.Records())
+	{
+		if (record.kind != NpcRecordKind::Event || (record.detail != "gunshot" && record.detail != "suppressed_shot")) continue;
+		if (now - record.time < ShotHeardWindow && Flat(record.position, at) < ShotHeardRadius)
+			return Crime::WeaponFireSound;
+	}
+
+	if (profile->confront.enabled && target.HasTag(TagIllegalWeapon) && allowed("brandish") == false) return Crime::WeaponHolding;
+
+	const bool restricted = zone != nullptr && zone->Type() == AreaZoneType::Restricted && admitted == false;
+	if (restricted || target.HasTag(TagTrespassing)) return Crime::Trespassing;
+
+	return Crime::None;
+}
+
+// What the NPC makes of somebody in view (6.3, 6.6, 15.4): a hostile (of a hostile faction, a stranger to a faction hostile to
+// strangers, in a hostile zone of its own faction, one it already knows is hostile), or what the worst crime it sees him at makes
+// him: a hostile, a matter for words, or nobody (a neutral stranger who does nothing wrong does not fill the meter at all).
 NpcMind::Stance NpcMind::Judge(const NpcMeter& meter, const NpcBase* who, const ObservationTarget& target, const AreaZone* zone, double now) const
 {
-	const NpcFactionTable& table = NpcFactionTable::Get();
-
 	Stance hostile;
-	hostile.suspicion = table.suspicion.hostile;
+	hostile.suspicion = NpcFactionTable::Get().suspicion.hostile;
 
 	const bool admitted = who != nullptr && (zone == nullptr || zone->Type() == AreaZoneType::Public || zone->Admits(*who));
 
 	// Already past yellow: it knows what this is.
 	if (meter.value > NpcPerceptionTuning::Get().meter.suspect && admitted == false) return hostile;
 
-	if (target.HasTag(TagViolence) && (zone == nullptr || zone->Allows("assault") == false)) return hostile;
-	if (target.HasTag(TagCarrying) && (zone == nullptr || zone->Allows("bodyCarry") == false)) return hostile;
 	if (who != nullptr && CombatCoordinator::RelationOf(faction, who->GetFractionTag()) == NpcRelation::Hostile) return hostile;
+	if (who == nullptr && NpcFactionTable::TraitsOf(faction).strangers == "hostile") return hostile;
 	if (zone != nullptr && zone->Type() == AreaZoneType::Hostile && admitted == false) return hostile;
 
+	// Known to be a hostile (it saw him for one before, or a friend told it).
+	const NpcRecord* known = memory.Find(target.ownerId, NpcRecordKind::Person);
+	if (known != nullptr && known->detail == "hostile") return hostile;
+
+	const Crime crime = WorstCrime(target, zone, admitted, now);
+
 	Stance stance;
+	stance.suspicion = CrimeDetectionSpeed(crime);
 
-	if (zone != nullptr && zone->Type() == AreaZoneType::Restricted && admitted == false)
-	{
-		// Trespass is for words while the NPC is calm (6.6); one that is alarmed has no time for them.
-		if (alert >= NpcAlert::Alarmed) return hostile;
+	if (CrimeIsViolent(crime)) return stance;
 
-		stance.suspicion = table.suspicion.restricted;
+	// Trespass is for words while the NPC is calm (6.6); one that is alarmed has no time for them.
+	if (crime == Crime::Trespassing && alert >= NpcAlert::Alarmed) return hostile;
+
+	if (crime == Crime::Trespassing)
 		stance.offence = "trespass";
-	}
-	else if (zone == nullptr && NpcFactionTable::TraitsOf(faction).strangers == "hostile")
-	{
-		return hostile;
-	}
-	else if (profile->confront.enabled && target.HasTag(TagIllegalWeapon) && (zone == nullptr || zone->Allows("brandish") == false))
-	{
-		stance.suspicion = table.suspicion.brandish;
+	else if (crime == Crime::WeaponHolding)
 		stance.offence = "brandish";
-	}
 
 	// It was warned a moment ago and is at it again: no second warning.
 	if (stance.offence[0] != '\0')

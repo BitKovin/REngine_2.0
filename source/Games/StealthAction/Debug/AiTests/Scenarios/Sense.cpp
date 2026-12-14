@@ -840,7 +840,9 @@ namespace AiTest
 
 		scenario.name = "sense_sight_distances";
 		scenario.run = SightDistances;
+		scenario.watchHostile = true;
 		Register(scenario);
+		scenario.watchHostile = false;
 
 		scenario.name = "sense_sight_zones";
 		scenario.run = SightZones;
@@ -848,27 +850,39 @@ namespace AiTest
 
 		scenario.name = "sense_sight_motion";
 		scenario.run = SightMotion;
+		scenario.watchHostile = true;
 		Register(scenario);
+		scenario.watchHostile = false;
 
 		scenario.name = "sense_sight_identify";
 		scenario.run = SightIdentify;
+		scenario.watchHostile = true;
 		Register(scenario);
+		scenario.watchHostile = false;
 
 		scenario.name = "sense_red_full_against_legacy_10m";
 		scenario.run = [](Ctx& ctx) { SightRedFullAgainstLegacy(ctx, 10.0f); };
+		scenario.watchHostile = true;
 		Register(scenario);
+		scenario.watchHostile = false;
 
 		scenario.name = "sense_red_full_against_legacy_15m";
 		scenario.run = [](Ctx& ctx) { SightRedFullAgainstLegacy(ctx, 15.0f); };
+		scenario.watchHostile = true;
 		Register(scenario);
+		scenario.watchHostile = false;
 
 		scenario.name = "sense_red_full_against_legacy_20m";
 		scenario.run = [](Ctx& ctx) { SightRedFullAgainstLegacy(ctx, 20.0f); };
+		scenario.watchHostile = true;
 		Register(scenario);
+		scenario.watchHostile = false;
 
 		scenario.name = "sense_yellow_full_investigates";
 		scenario.run = SightYellowFullInvestigates;
+		scenario.watchHostile = true;
 		Register(scenario);
+		scenario.watchHostile = false;
 
 		scenario.name = "sense_hud_markers";
 		scenario.run = HudMarkers;

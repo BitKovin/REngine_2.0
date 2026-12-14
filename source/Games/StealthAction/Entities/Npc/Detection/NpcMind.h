@@ -8,6 +8,7 @@
 #include <AiPerception/ObservationTarget.h>
 
 #include "NpcBodyInfo.h"
+#include "NpcCrimes.h"
 #include "../NpcTuning.h"
 #include "NpcMemory.h"
 #include "NpcMessage.h"
@@ -347,6 +348,7 @@ private:
 	std::map<std::string, bool> playerCache;
 
 	std::vector<NpcMeter> meters;
+	std::vector<std::string> pinned;   // the subjects PinCombat held at identify last update (not saved: a loaded hunt starts as it was saved)
 	std::vector<NpcConcern> concerns;
 	std::vector<NpcMindEvent> events;
 
@@ -362,6 +364,8 @@ private:
 	double lastHostileTime = -1.0e9;
 	double lastHurtTime = -1.0e9;
 	double lastShotAtTime = -1.0e9;
+	std::string hurtBy;              // who last hurt it, and from where: seen near there soon after, he is the one (Crime::WeaponFireAttack)
+	vec3 hurtFrom = vec3();
 	double lastConcernTime = -1.0e9;
 	struct Warning
 	{
@@ -397,6 +401,7 @@ private:
 	};
 
 	Stance Judge(const NpcMeter& meter, const NpcBase* who, const ObservationTarget& target, const class AreaZone* zone, double now) const;
+	Crime WorstCrime(const ObservationTarget& target, const class AreaZone* zone, bool admitted, double now) const;
 
 	void SenseSubject(const SightResult& result, const NpcBase* who, float dt, double now, const NpcPerceptionTuning& tuning);
 	void ConfirmDown(const std::string& subject, double now);

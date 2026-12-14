@@ -19,6 +19,13 @@ namespace
 		return glm::degrees(std::atan2(direction.x, direction.z));
 	}
 
+	// The blow is committed (no more turning) this long before it lands.
+	constexpr float CommitLead = 0.18f;
+
+	// Half the window the blade can land in round the clip's hit event, and what is left after it when the clip cannot be measured.
+	constexpr float ActiveHalf = 0.1f;
+	constexpr float FallbackRecovery = 0.75f;
+
 	float AngleDifference(float from, float to)
 	{
 		float difference = std::fmod(to - from, 360.0f);
@@ -53,10 +60,65 @@ void NpcMelee::Start(NpcBase& npc, const BodyIntent& intent, double now)
 	nextUse[attackKey] = now + attack->cooldown;
 
 	npc.PlayActionAnimation(attack->clip, false, 0.1f, 0.25f);
+	TimeTheBlow(npc);
 
 	++stats.attacks;
 	stats.lastStart = now;
 	stats.yawDriftAfterCommit = 0.0f;
+}
+
+// The blow keeps to its clip, played at its own speed: the blade lands on the clip's hit frame (the first event named attack_...),
+// or between attack_start and attack_end when the clip marks both (the dog's bite); it commits a moment before and is over when
+// the clip is. A clip with no such event lands at the attack's `hit`.
+void NpcMelee::TimeTheBlow(NpcBase& npc)
+{
+	float hitAt = attack->hit;
+	activeFrom = hitAt - ActiveHalf;
+	activeTo = hitAt + ActiveHalf;
+
+	const AnimationData* clip = npc.ActionClipData();
+	const AnimationEvent* first = nullptr;
+	const AnimationEvent* start = nullptr;
+	const AnimationEvent* end = nullptr;
+	if (clip != nullptr)
+	{
+		for (const AnimationEvent& event : clip->animationEvents)
+		{
+			if (event.eventName == "attack_start") start = &event;
+			else if (event.eventName == "attack_end") end = &event;
+			else if (event.eventName.rfind("attack_", 0) == 0 && (first == nullptr || event.time < first->time)) first = &event;
+		}
+	}
+
+	if (start != nullptr && end != nullptr && end->time > start->time)
+	{
+		hitAt = start->time;
+		activeFrom = start->time;
+		activeTo = end->time;
+	}
+	else if (first != nullptr)
+	{
+		hitAt = first->time;
+		activeFrom = hitAt - ActiveHalf;
+		activeTo = hitAt + ActiveHalf;
+	}
+#ifndef DISTRIBUTION
+	else
+	{
+		static bool warned = false;
+		if (warned == false)
+		{
+			warned = true;
+			Logger::Log("NPC " + npc.Name + ": the clip " + attack->clip + " has no attack event, the blow lands at its `hit` time");
+		}
+	}
+#endif
+
+	commitAt = std::max(0.0f, hitAt - CommitLead);
+	activeFrom = std::max(commitAt, activeFrom);
+
+	const float clipLength = npc.GetActionAnimationRemainingTime();
+	endAt = clipLength > activeTo ? clipLength : activeTo + FallbackRecovery;
 }
 
 void NpcMelee::Cancel(NpcBase& npc)
@@ -83,14 +145,7 @@ void NpcMelee::Update(NpcBase& npc, BodyIntent& intent, double now)
 
 	if (phase == MeleePhase::Idle) return;
 
-	const NpcMeleeAttack& blow = *attack;
-
 	const float elapsed = static_cast<float>(now - startedAt);
-	const float commitAt = blow.commit;
-	const float hitAt = std::max(commitAt, blow.hit);
-	const float activeFrom = std::max(commitAt, hitAt - blow.activeHalf);
-	const float activeTo = hitAt + blow.activeHalf;
-	const float endAt = activeTo + blow.recovery;
 
 	if (elapsed >= endAt)
 	{
@@ -150,7 +205,7 @@ void NpcMelee::Sweep(NpcBase& npc, double activeFraction)
 	Land(npc, hit.shapePosition, hit.hitboxName);
 }
 
-// The blade reaches the target: a parry staggers the attacker, a block stops the blow unless it is one that goes through, and
+// The blade reaches the target: a parry stuns the attacker, a block stops the blow unless it is one that goes through, and
 // the rest is damage (queued: it is applied on the main thread).
 void NpcMelee::Land(NpcBase& npc, const vec3& point, const std::string& bone)
 {

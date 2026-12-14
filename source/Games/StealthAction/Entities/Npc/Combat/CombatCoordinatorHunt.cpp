@@ -114,6 +114,12 @@ void CombatCoordinator::CombatSubjectsOf(const std::string& npcId, std::vector<s
 	}
 }
 
+bool CombatCoordinator::HuntsFor(const std::string& npcId, const std::string& subject) const
+{
+	return std::any_of(statuses.begin(), statuses.end(), [&](const TargetStatus& status)
+		{ return status.subject == subject && status.phase == TargetPhase::Hunting && status.Has(npcId); });
+}
+
 // The players that are being fought anywhere in the level: the subjects of every status that is still in the Combat phase, whoever
 // is a member of it. A civilian that is panicking over one of them is pinned on him too (NpcMind::PinCombatOfPanicking).
 void CombatCoordinator::SubjectsInCombat(std::vector<std::string>& out) const

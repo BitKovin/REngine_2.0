@@ -698,6 +698,9 @@
     <ClInclude Include="Entities\Npc\Detection\NpcMindHelpers.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="Entities\Npc\Detection\NpcCrimes.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="Entities\Npc\Body\NpcBody.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -747,9 +750,6 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Entities\Npc\Body\NpcMelee.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="Entities\Npc\Body\NpcPain.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Entities\Npc\Skills\SkillMelee.h">

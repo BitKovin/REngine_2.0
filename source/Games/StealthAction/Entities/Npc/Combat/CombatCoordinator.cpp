@@ -188,12 +188,15 @@ const NpcRecord* CombatCoordinator::Freshest(const NpcSituation& situation) cons
 		NpcBase* npc = FindActing(member.npcId);
 		if (npc == nullptr) continue;
 
-		// A person, or the body that is what the situation is round: whichever the member knows of, the newest.
+		// A person, or the body that is what the situation is round: whichever the member knows of, the newest. Else the event it is
+		// round (a friend in trouble).
 		const NpcMemory& memory = npc->GetMind().memory;
 		const NpcRecord* record = memory.Find(situation.Subject(), NpcRecordKind::Person);
 		const NpcRecord* body = memory.Find(situation.Subject(), NpcRecordKind::Body);
 		if (body != nullptr && (record == nullptr || body->time > record->time))
 			record = body;
+		if (record == nullptr)
+			record = memory.Find(situation.Subject(), NpcRecordKind::Event);
 
 		if (record != nullptr && (best == nullptr || record->time > best->time))
 			best = record;

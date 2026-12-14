@@ -261,7 +261,7 @@ vec3 ConfrontSkill::StandOffTheStranger(NpcContext& context, const vec3& point)
 	const NpcConfrontTuning& tuning = context.profile.confront;
 
 	vec3 stand = point;
-	const AreaZone* zone = AreaZone::At(point);
+	const AreaZone* zone = AreaZone::At(point, context.profile.faction);
 	const vec3 toMe = MathHelper::XZ(context.npc.Position - point);
 
 	if (zone != nullptr && zone->Type() == AreaZoneType::Restricted)

@@ -22,12 +22,19 @@ namespace
 	}
 }
 
+namespace
+{
+	// A scratch is no reaction.
+	constexpr float PainDamage = 3.0f;
+
+	// The stun when the clip cannot be measured (none by that name on the model).
+	constexpr float StunFallbackTime = 1.0f;
+}
+
 // A blade that arrives from the front while the guard is up is stopped; the third one, or one heavy blow, breaks the guard and
-// the NPC falters (17.8). Everything else goes to the body.
+// the NPC is stunned (17.8). Everything else goes to the body.
 void NpcBase::OnPointDamage(float Damage, vec3 Point, vec3 Direction, string bone, Entity* DamageCauser, Entity* Weapon)
 {
-	hitPain = NpcPainLevel::None;
-
 	if (dead == false && DamageCauser != nullptr && CauseOf(Weapon) == NpcBodyCause::Blade && body.Melee().Guarding())
 	{
 		const vec3 forward = MathHelper::XZ(MathHelper::GetForwardVector(mesh->Rotation));
@@ -43,7 +50,7 @@ void NpcBase::OnPointDamage(float Damage, vec3 Point, vec3 Direction, string bon
 				if (block == NpcMelee::Block::Broken)
 				{
 					PendingHit broken;
-					broken.pain = NpcPainLevel::Falter;
+					broken.stun = true;
 					broken.attackerId = DamageCauser->Id;
 					broken.origin = DamageCauser->Position;
 
@@ -73,10 +80,9 @@ void NpcBase::OnDamage(float Damage, Entity* DamageCauser, Entity* Weapon)
 		return;
 	}
 
-	hitPain = pain.Hit(profile.pain, Damage, Time::GameTime);
-
+	// A bullet does nothing to the body but the ragdoll of a calf shot or a heavy one (KnocksDown); a blade, a blast or a blow stuns.
 	PendingHit hit;
-	hit.pain = hitPain;
+	hit.stun = lastDamageCause != NpcBodyCause::Gun && Damage >= PainDamage;
 	hit.amount = Damage;
 	hit.attackerId = DamageCauser ? DamageCauser->Id : std::string();
 	hit.origin = DamageCauser ? DamageCauser->Position : Position;
@@ -110,37 +116,56 @@ void NpcBase::TakeHits(double now)
 		if (hit.attackerId.empty() == false || hit.amount > 0.0f)
 			mind.OnDamaged(hit.amount, hit.attackerId, hit.origin, now);
 
-		if (hit.pain != NpcPainLevel::None)
-			StartPain(hit.pain, now);
+		if (hit.knockdown)
+		{
+			++painStats.knockdowns;
+			painStats.lastTime = now;
+		}
+		else if (hit.stun)
+		{
+			StartPain(now);
+		}
 	}
 }
 
-// The reaction to a hit (17.8): a flinch never cancels a committed swing; a falter or worse drops the action; a knockdown is the
-// ragdoll, which the hit itself started on the main thread. Several reactions: the longest one stands.
-void NpcBase::StartPain(NpcPainLevel level, double now)
+// The one reaction to a hit (17.8): the action is dropped and the stun clip plays whole. A hit while it plays does not start it
+// again. A knockdown is the ragdoll instead, which the hit itself started on the main thread.
+void NpcBase::StartPain(double now)
 {
-	if (level == NpcPainLevel::Flinch && body.Melee().Committed()) return;
+	if (IsKnockedDown()) return;
 
-	if (level >= NpcPainLevel::Falter)
-		body.Melee().Cancel(*this);
+	body.Melee().Cancel(*this);
 
-	painStats.last = level;
+	++painStats.stuns;
 	painStats.lastTime = now;
 
-	switch (level)
+	if (now >= painUntil)
 	{
-	case NpcPainLevel::Flinch: ++painStats.flinches; break;
-	case NpcPainLevel::Falter: ++painStats.falters; break;
-	case NpcPainLevel::Stagger: ++painStats.staggers; break;
-	default: ++painStats.knockdowns; break;
+		painUntil = now + StunFallbackTime;
+		painClipPending = true;
+	}
+}
+
+// Right after the body started the stun clip: the pain lasts as long as the clip does.
+void NpcBase::MeasurePainClip(double now)
+{
+	painClipPending = false;
+
+	const float remaining = GetActionAnimationRemainingTime();
+	if (remaining > 0.0f)
+	{
+		painUntil = now + remaining;
+		return;
 	}
 
-	const double until = now + NpcPain::Duration(profile.pain, level);
-	if (until > painUntil)
+#ifndef DISTRIBUTION
+	static bool warned = false;
+	if (warned == false)
 	{
-		painUntil = until;
-		painLevel = level;
+		warned = true;
+		Logger::Log("NPC " + Name + " has no stun clip: the pain lasts " + std::to_string(StunFallbackTime) + " s");
 	}
+#endif
 }
 
 // ── Bodies (13.1) ───────────────────────────────────────────────────────────────────────────────────────────────

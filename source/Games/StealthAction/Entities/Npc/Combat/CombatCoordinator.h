@@ -126,6 +126,9 @@ public:
 	// The players that this NPC is after in a status that is still Combat: its detection of them is full (decision 8).
 	void CombatSubjectsOf(const std::string& npcId, std::vector<std::string>& out) const;
 
+	// Whether the NPC is a member of a hunt for the subject (its status is Hunting).
+	bool HuntsFor(const std::string& npcId, const std::string& subject) const;
+
 	// Every player that is being fought somewhere in the level: the subjects of all the statuses that are in the Combat phase.
 	void SubjectsInCombat(std::vector<std::string>& out) const;
 

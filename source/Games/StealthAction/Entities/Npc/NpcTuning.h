@@ -392,6 +392,13 @@ struct NpcStatusTuning
 	float huntWalkScale = 40.0f;      // a hunting searcher weighs a walk of this length (metres) as halving the worth of a place
 	float huntClaimSpacing = 10.0f;   // hunting searchers claim places at least this far (metres) apart
 	float huntStuckTime = 2.5f;       // a hunting searcher that has come no nearer its claim for this long gives the claim up (it cannot get there)
+
+	// The search while the fight is still Combat presses on: the searchers can guess where he went. Its claims lean toward where he
+	// really is by up to this (fading over `pressBiasRange` metres beyond `pressNoCloserThan`), and a searcher moves on after a short look.
+	float pressBias = 8.0f;
+	float pressBiasRange = 20.0f;
+	float pressNoCloserThan = 3.0f;
+	float pressDwell = 0.5f;
 };
 
 // What a fight tells the ones round it (7, 10.1, 25.20): an NPC that has been in Combat with a target for more than `combatAfter` seconds
@@ -539,16 +546,14 @@ struct NpcFactionTraits
 	float training = 0.5f;       // fast aim-up, good aim  <->  slow and poor
 
 	bool authority = false;      // its members wear its uniform and enforce its law: witnesses of friendly factions report to them (14.2)
-	std::string strangers = "neutral"; // what a stranger is to it where no zone says (15.2): "hostile" or "neutral"
+	std::string strangers = "neutral"; // what a stranger (the player, or a faction it has no word for) is to it: "hostile" or "neutral"
 	std::map<std::string, std::string> relations; // by faction id: "friend", "neutral", "hostile" (a faction is friend to itself)
 };
 
 // How suspicious a stranger looks to an observer (6.3), by what the observer makes of it.
 struct NpcSuspicionTuning
 {
-	float hostile = 1.0f;        // a known hostile, a stranger in a hostile zone, where strangers are hostile
-	float restricted = 0.8f;     // a stranger in a restricted zone
-	float brandish = 0.6f;       // a weapon drawn where that is not allowed
+	float hostile = 1.0f;        // a known hostile, a stranger in a hostile zone, where strangers are hostile (crimes: NpcCrimes.h)
 };
 
 // What a crime costs a culprit with the faction that learns of it (15.4).
@@ -572,7 +577,7 @@ struct NpcFactionTable
 	std::map<std::string, NpcFactionTraits> factions =
 	{
 		{ "citizen", { 0.5f, 0.7f, 0.5f, false, "neutral", { { "watch", "friend" } } } },
-		{ "watch", { 0.5f, 0.7f, 0.5f, true, "hostile", { { "citizen", "friend" }, { "bandit", "hostile" } } } },
+		{ "watch", { 0.5f, 0.7f, 0.5f, true, "neutral", { { "citizen", "friend" }, { "bandit", "hostile" } } } },
 		{ "bandit", { 0.9f, 0.1f, 0.2f, false, "hostile", { { "watch", "hostile" } } } }
 	};
 
@@ -615,15 +620,12 @@ struct NpcDifficulty
 // turns; the blade is live from `hit` - `activeHalf` to `hit` + `activeHalf`, sweeping an arc in front of it each frame.
 struct NpcMeleeAttack
 {
-	std::string clip = "sword_attack_main";
-	float commit = 0.45f;
-	float hit = 0.634f;
-	float activeHalf = 0.08f;
+	std::string clip = "sword_attack_main";   // the blow is timed by the clip's events (NpcMelee::Start)
+	float hit = 0.634f;                // seconds to the blow when the clip has no event for it
 	float reach = 1.7f;                // metres from the NPC to the tip of the blade
 	float arc = 100.0f;                // degrees the blade sweeps across the active window
 	float radius = 0.35f;              // of the swept sphere
 	float damage = 15.0f;
-	float recovery = 0.75f;            // seconds after the blow, open to punishment
 	float cooldown = 0.0f;             // seconds before the same NPC may use it again
 	float knockback = 0.0f;            // m/s given to a player it hits (a kick)
 	float lift = 0.0f;
@@ -635,7 +637,7 @@ struct NpcMeleeAttack
 struct NpcMeleeTuning
 {
 	std::map<std::string, NpcMeleeAttack> attacks;   // "slash" for a blade, "kick" for a gunman's shove
-	float drawSwordUnder = 0.0f;       // a gunman that draws a blade when the hostile is this close (0: never; the watchman 4 m)
+	float drawSwordUnder = 0.0f;       // a gunman that draws a blade when the hostile is this close (0: never; the hybrid guard 4 m)
 	float sheatheOver = 6.0f;          // and puts it away again beyond this
 	float ringMin = 2.5f;              // waiting attackers circle between these distances
 	float ringMax = 3.5f;
@@ -650,20 +652,6 @@ struct NpcMeleeTuning
 	std::array<float, 2> guardPause = { 4.0f, 2.0f };     // seconds between guards
 	int blocksToBreak = 3;             // a guard breaks after this many blocked hits...
 	float guardBreakDamage = 25.0f;    // ...or one hit of this much damage
-};
-
-// Pain (17.8): a hit does a reaction by its damage, and poise that runs out staggers. Poise comes back after a pause.
-struct NpcPainTuning
-{
-	float flinchDamage = 3.0f;         // a hit of at least this much: a flinch (never cancels a committed swing)
-	float falterDamage = 20.0f;        // cancels the current action
-	float staggerDamage = 40.0f;       // stagger (feedable)
-	float knockdownDamage = 60.0f;     // ragdoll
-	float flinchTime = 0.25f;
-	float falterTime = 0.6f;
-	float staggerTime = 1.8f;
-	float poise = 60.0f;               // damage it takes in a row before it staggers
-	float regenDelay = 2.0f;           // seconds without a hit before poise comes back (all of it)
 };
 
 // Something that is about to blow up (a lit stick of dynamite): where to be when it does.
@@ -735,6 +723,7 @@ struct NpcProfile
 	bool alarmRunner = false;        // runs to an alarm point when it has seen an intruder (NPC_AI_DESIGN.md 17.11)
 	bool witness = false;            // what it saw of a crime or a body it tells an authority in person (14.2)
 	bool panics = false;             // a civilian: it panics instead of fighting (14.1)
+	bool knockedDown = true;         // a shot in the calf or a heavy hit throws it to the ground (the dog keeps its feet)
 
 	// The body: a capsule of this size.
 	float height = 1.8f;
@@ -747,7 +736,6 @@ struct NpcProfile
 	NpcTendTuning tend;
 	NpcFightTuning fight;
 	NpcMeleeTuning melee;
-	NpcPainTuning pain;
 	NpcHazardTuning hazard;
 	NpcWitnessTuning report;
 	NpcConfrontTuning confront;

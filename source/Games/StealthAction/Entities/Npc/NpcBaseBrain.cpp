@@ -316,7 +316,7 @@ void NpcBase::UpdateBrain()
 	TakeHits(now);
 
 	if (body.Melee().TakeParried())
-		StartPain(NpcPainLevel::Stagger, now);
+		StartPain(now);
 
 	// The simulation's schedule picks the task point.
 	UpdateScheduledTask();
@@ -334,6 +334,9 @@ void NpcBase::UpdateBrain()
 	FaceWhatItWasAskedToFace();
 
 	body.Apply(context->intent, dt, now);
+
+	if (hurting && painClipPending)
+		MeasurePainClip(now);
 
 	body.UpdateObserver(*observer, mind.VisionRangeScale());
 	observer->traceHead = mind.alert == NpcAlert::Combat;
@@ -566,6 +569,10 @@ void NpcBase::UpdateObservationTarget()
 			observationTarget->tags.insert("squad:" + squad);
 		if (NpcFactionTable::TraitsOf(fractionTag).authority)
 			observationTarget->tags.insert("authority");
+
+		// Down, or reeling from a blow: a friend who sees it comes to see what happened (the old in_trouble tag).
+		if (stunnedRagdoll || Time::GameTime < painUntil)
+			observationTarget->tags.insert("in_trouble");
 
 		// Panic is seen while it runs: the others who look at it catch it and run the way it runs; one that stands still or hides spreads nothing (14.1).
 		if (panicking && flatSpeed > 1.0f)

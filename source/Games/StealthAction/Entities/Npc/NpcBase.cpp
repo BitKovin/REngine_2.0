@@ -127,9 +127,14 @@ void NpcBase::ApplyPointDamage(float Damage, vec3 Point, vec3 Direction, string 
 
 	StealthGore::OnNpcPointDamage(this, Damage, Point, Direction, bone, DamageCauser, Weapon, wasAliveBeforeHit);
 
-	if (KnocksDown(bone, Damage))
+	if (dead == false && KnocksDown(bone, Damage))
 	{
 		StartStunnedRagdoll();
+
+		PendingHit down;
+		down.knockdown = true;
+		std::lock_guard<std::mutex> lock(hitMutex);
+		pendingHits.push_back(std::move(down));
 	}
 
 	GlobalParticleSystem::SpawnParticleAt("hit_flesh", Point, MathHelper::FindLookAtRotation(vec3(0), Direction), vec3(Damage / 20.0f));
@@ -1225,6 +1230,11 @@ void NpcBase::StopActionAnimation()
 bool NpcBase::IsPlayingActionAnimation() const
 {
 	return animator && animator->IsPlayingActionAnimation();
+}
+
+const AnimationData* NpcBase::ActionClipData() const
+{
+	return animator && animator->actionAnimation ? animator->actionAnimation->currentAnimationData : nullptr;
 }
 
 float NpcBase::GetActionAnimationRemainingTime() const

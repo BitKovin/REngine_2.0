@@ -1224,8 +1224,9 @@ namespace AiTest
 			if (player != nullptr) player->cameraRotation.y = World::YawDegrees(to - from);
 		}
 
-		// What a hit does to a guard, by the damage (17.8): flinch, falter, stagger, knockdown; a run of hits wears the poise down.
-		void PainLadder(Ctx& ctx)
+		// What a hit does to a guard (17.8): a bullet in the calf, or any hit of over 50 damage, throws it down; any other bullet does nothing to
+		// the body; a blow (a blade, a blast) plays the whole stun clip once, and a second blow while it plays does not start it again.
+		void PainRules(Ctx& ctx)
 		{
 			const glm::vec3 floor = Kit::CleanRoom(ctx);
 
@@ -1233,83 +1234,82 @@ namespace AiTest
 			bool found = false;
 			for (float distance : { 7.0f, 5.0f, 9.0f })
 			{
-				found = Ring(ctx, floor, 6, distance, 0.0f, floors);
+				found = Ring(ctx, floor, 4, distance, 0.0f, floors);
 				if (found) break;
 			}
 			if (found == false)
-				ctx.Abort("no open ground for six guards round the start");
+				ctx.Abort("no open ground for four guards round the start");
 
-			NpcBase* guards[6];
-			for (int i = 0; i < 6; ++i)
+			NpcBase* guards[4];
+			for (int i = 0; i < 4; ++i)
 			{
 				const std::string name = "victim_" + std::to_string(i);
 				guards[i] = &Kit::SpawnGuard(ctx, name.c_str(), floors[static_cast<size_t>(i)], World::YawDegrees(floor - floors[static_cast<size_t>(i)]));
 			}
 			ctx.Wait(3.0f);
 
-			const NpcPainTuning& tuning = guards[0]->GetProfile().pain;
+			// What a hit by a gun is to the NPC: the weapon entity says it was a bullet.
+			Entity bullet;
+			bullet.ClassName = "bullet";
+			const glm::vec3 forward(0.0f, 0.0f, 1.0f);
 
-			auto total = [](const NpcBase& guard) {
-				const NpcPainStats& stats = guard.GetPainStats();
-				return stats.flinches + stats.falters + stats.staggers + stats.knockdowns;
-			};
+			guards[0]->OnPointDamage(10.0f, guards[0]->Position, forward, "calf_l", nullptr, &bullet);
+			ctx.Check(ctx.WaitUntil([&] { return guards[0]->IsKnockedDown(); }, 1.0f), "a bullet in the calf throws the guard down");
+			ctx.Check(ctx.WaitUntil([&] { return guards[0]->GetPainStats().knockdowns == 1; }, 1.0f), "and counts as a knockdown");
 
-			// The hit, and the seconds until the guard has reacted (0 for a hit that does nothing to it).
-			double slowest = 0.0;
-			auto hit = [&](NpcBase& guard, float damage) {
-				const int before = total(guard);
-				const double at = ctx.Now();
-				guard.OnDamage(damage, nullptr);
-				ctx.WaitUntil([&] { return total(guard) != before; }, 1.0f);
-				if (total(guard) != before) slowest = std::max(slowest, ctx.Now() - at);
-			};
+			guards[1]->OnPointDamage(20.0f, guards[1]->Position, forward, "spine_02", nullptr, &bullet);
+			ctx.Wait(1.0f);
+			ctx.Check(guards[1]->GetPainStats().stuns == 0 && guards[1]->IsKnockedDown() == false, "a bullet in the body does nothing to it: no stun, no fall");
 
-			hit(*guards[0], tuning.flinchDamage * 0.5f);
-			ctx.Check(total(*guards[0]) == 0, "a scratch under %.0f damage is no reaction", tuning.flinchDamage);
+			guards[2]->OnPointDamage(52.0f, guards[2]->Position, forward, "spine_02", nullptr, &bullet);
+			ctx.Check(guards[2]->IsDead() || ctx.WaitUntil([&] { return guards[2]->IsKnockedDown(); }, 1.0f), "a bullet of over 50 damage throws it down");
 
-			hit(*guards[0], tuning.flinchDamage + 1.0f);
-			ctx.Check(guards[0]->GetPainStats().flinches == 1 && total(*guards[0]) == 1, "%.0f damage is a flinch", tuning.flinchDamage + 1.0f);
+			const double at = ctx.Now();
+			guards[3]->OnDamage(20.0f, nullptr);
+			ctx.Check(ctx.WaitUntil([&] { return guards[3]->InPain(); }, 0.25f), "a blow stuns it at once (%.2f s)", ctx.Now() - at);
+			ctx.Check(guards[3]->IsPlayingActionAnimation(), "with the stun clip");
+			ctx.Wait(0.2f);
+			guards[3]->OnDamage(20.0f, nullptr);
+			const double stunned = ctx.Now() - at + HowLong(ctx, [&] { return guards[3]->InPain(); }, 6.0f);
+			ctx.Metric("seconds_stunned", stunned);
+			ctx.Check(stunned >= 0.5 && stunned <= 4.0, "the stun lasts its clip (%.2f s)", stunned);
+			ctx.Check(guards[3]->GetPainStats().stuns == 2 && guards[3]->IsKnockedDown() == false, "a second blow while it plays is a stun too, but does not start the clip again");
+		}
 
-			hit(*guards[1], tuning.falterDamage + 2.0f);
-			ctx.Check(guards[1]->GetPainStats().falters == 1 && total(*guards[1]) == 1, "%.0f damage is a falter", tuning.falterDamage + 2.0f);
+		// A blow keeps to its clip, played at its own speed (17.8): the blade can land in a window round the clip's hit event
+		// (sword_attack_main: attack_sword_normal at 0.634 s), and the swing is over when the clip is.
+		void MeleeLandsOnClipEvent(Ctx& ctx)
+		{
+			Pack pack = Surround(ctx, 1, { 6.0f, 8.0f, 10.0f }, { "npc_guard_melee" });
+			NpcBase& guard = *pack.guards[0];
+			Appear(ctx, pack);
 
-			hit(*guards[2], tuning.staggerDamage + 2.0f);
-			ctx.Check(guards[2]->GetPainStats().staggers == 1 && guards[2]->IsStaggered(), "%.0f damage is a stagger", tuning.staggerDamage + 2.0f);
-			const double staggered = HowLong(ctx, [&] { return guards[2]->IsStaggered(); }, 6.0f);
-			ctx.Metric("seconds_staggered", staggered);
-			ctx.Check(std::abs(staggered - tuning.staggerTime) <= 0.35, "it lasts the data's %.2f s (%.2f s)", tuning.staggerTime, staggered);
+			const bool swung = ctx.WaitUntil([&] { return guard.GetBody().Melee().Phase() != MeleePhase::Idle; }, 25.0f);
+			ctx.Check(swung, "the swordsman swings at him");
+			if (swung == false) return;
 
-			// A knockdown is a ragdoll: it comes with a hit that lands on the body (a bullet, a blade), not with a blast.
-			const int downBefore = total(*guards[3]);
-			guards[3]->OnPointDamage(tuning.knockdownDamage + 2.0f, guards[3]->Position, glm::vec3(0.0f, 0.0f, 1.0f), "spine_02", nullptr, nullptr);
-			ctx.WaitUntil([&] { return total(*guards[3]) != downBefore; }, 1.0f);
-			ctx.Check(guards[3]->GetPainStats().knockdowns == 1, "%.0f damage is a knockdown", tuning.knockdownDamage + 2.0f);
-			ctx.Check(ctx.WaitUntil([&] { return guards[3]->IsKnockedDown(); }, 1.0f), "and the guard goes into a ragdoll");
-
-			// Poise: three hits of falter size inside the pause make it stagger on the third, though none is a stagger alone.
-			const float blow = tuning.falterDamage + 2.0f;
-			for (int i = 0; i < 3; ++i)
+			const double start = guard.GetBody().Melee().Stats().lastStart;
+			double activeFrom = -1.0, activeTo = -1.0;
+			while (guard.GetBody().Melee().Phase() != MeleePhase::Idle && ctx.Now() - start < 4.0)
 			{
-				hit(*guards[4], blow);
-				ctx.Wait(0.3f);
+				if (guard.GetBody().Melee().Phase() == MeleePhase::Active)
+				{
+					if (activeFrom < 0.0) activeFrom = ctx.Now() - start;
+					activeTo = ctx.Now() - start;
+				}
+				ctx.Step();
 			}
-			ctx.Check(guards[4]->GetPainStats().falters == 2 && guards[4]->GetPainStats().staggers == 1,
-				"a run of hits wears the poise (%.0f) down: %d falters, then a stagger (%d)", tuning.poise, guards[4]->GetPainStats().falters, guards[4]->GetPainStats().staggers);
+			const double ended = ctx.Now() - start;
 
-			// ... and it comes back after a pause: the same blows spread out never stagger.
-			for (int i = 0; i < 3; ++i)
-			{
-				hit(*guards[5], blow);
-				ctx.Wait(tuning.regenDelay + 0.5f);
-			}
-			ctx.Check(guards[5]->GetPainStats().falters == 3 && guards[5]->GetPainStats().staggers == 0, "the poise is whole again after a pause (%d falters, %d staggers)", guards[5]->GetPainStats().falters, guards[5]->GetPainStats().staggers);
-
-			ctx.Metric("seconds_to_react", slowest);
-			ctx.Check(slowest <= 0.25, "every reaction came within %.2f s of the hit", slowest);
+			const double middle = (activeFrom + activeTo) * 0.5;
+			const double frame = 1.0 / 30.0;
+			ctx.Metric("melee_hit_middle", middle);
+			ctx.Check(activeFrom >= 0.0 && std::abs(middle - 0.634) <= frame * 1.5, "the blade lands round the clip's hit frame at 0.634 s (window %.3f to %.3f s)", activeFrom, activeTo);
+			ctx.Check(ended > activeTo + 0.2, "and the swing lasts as long as the clip (%.2f s)", ended);
 		}
 
 		// Three swordsmen against a gunman: one swings at a time, with a gap, only at somebody who can see them, and a blow once
-		// committed does not turn. A flinch does not cancel a committed blow.
+		// committed does not turn.
 		void SwordsmenAttack(Ctx& ctx)
 		{
 			const NpcCombatTuning& combat = NpcSituationTuning::Get().combat;
@@ -1323,8 +1323,7 @@ namespace AiTest
 			const size_t count = pack.guards.size();
 			std::vector<double> seen(count, -1.0e9);
 			std::vector<double> starts;
-			int outside = 0, maxSwinging = 0, maxHolders = 0, flinchChecks = 0, flinchKept = 0;
-			bool flinched = false;
+			int outside = 0, maxSwinging = 0, maxHolders = 0;
 			const double began = ctx.Now();
 
 			auto attacks = [&] {
@@ -1375,16 +1374,6 @@ namespace AiTest
 
 					const MeleePhase phase = guard.GetBody().Melee().Phase();
 					swinging += (phase == MeleePhase::Windup || phase == MeleePhase::Commit || phase == MeleePhase::Active) ? 1 : 0;
-
-					// Once, in the middle of a committed blow: a flinch.
-					if (flinched == false && guard.GetBody().Melee().Committed())
-					{
-						flinched = true;
-						guard.OnDamage(guard.GetProfile().pain.flinchDamage + 1.0f, nullptr);
-						ctx.Step();
-						++flinchChecks;
-						flinchKept += guard.GetBody().Melee().Busy() && guard.GetPainStats().flinches == 0 ? 1 : 0;
-					}
 				}
 
 				maxSwinging = std::max(maxSwinging, swinging);
@@ -1424,7 +1413,6 @@ namespace AiTest
 			ctx.Check(starts.size() < 2 || smallestGap >= combat.attackGap - 0.15, "at least %.1f s between two swings (%.2f s)", combat.attackGap, smallestGap);
 			ctx.Check(outside == 0, "no swing starts at a player who cannot see the swordsman (%d did)", outside);
 			ctx.Check(drift <= 4.0f, "a blow that is committed does not turn: %.1f degrees at most", drift);
-			ctx.Check(flinchChecks == 1 && flinchKept == 1, "a flinch in the middle of a committed blow does not cancel it (%d of %d)", flinchKept, flinchChecks);
 			ctx.Check(watch.Seen() >= 1, "they see him");
 		}
 
@@ -1554,8 +1542,8 @@ namespace AiTest
 			ctx.Check(watch.Seen() >= 1, "they see him");
 		}
 
-		// The watchman is a gunman until the player is close: then the sword is out; it goes back when he is away.
-		void WatchmanDraws(Ctx& ctx)
+		// The hybrid guard is a gunman until the player is close: then the sword is out; it goes back when he is away.
+		void HybridDraws(Ctx& ctx)
 		{
 			Pack pack = Surround(ctx, 1, { 12.0f, 10.0f }, { "npc_guard_hybrid" });
 			NpcBase& guard = *pack.guards[0];
@@ -2918,6 +2906,156 @@ namespace AiTest
 			ctx.Check(run.longestNearStart <= 10.0f, "no searcher stays over 10 s within 4 m of where he was lost after the first 10 s (%.1f s)", run.longestNearStart);
 		}
 
+		// The meter an NPC has on the player, 0 when it has none.
+		float MeterOn(Ctx& ctx, const NpcBase& npc)
+		{
+			for (const NpcBase::HudMeter& meter : npc.GetHudMeters())
+			{
+				if (meter.subject == ctx.puppet.Id()) return meter.value;
+			}
+			return 0.0f;
+		}
+
+		// A fight and then he hides near the squad: true when the squad fought him and he is hidden (at `hidden`).
+		bool FightThenHide(Ctx& ctx, Pack& pack, Watch& watch, glm::vec3& hidden)
+		{
+			Appear(ctx, pack);
+			const bool opened = RunUntil(ctx, pack, watch, [&] { return StatusOf(ctx) != nullptr && Sum(pack).shots >= 3; }, 20.0f);
+			ctx.Check(opened, "the squad fights him");
+			if (opened == false) return false;
+
+			if (HidingPlace(ctx, pack, hidden) == false)
+				ctx.Abort("no place near the start that none of the guards can see");
+
+			ctx.puppet.TeleportTo(hidden);
+			ctx.puppet.Hold(Posture::CrouchStill);
+			return true;
+		}
+
+		// The search of a fight that is still Combat presses on (4.6): the searchers guess where he went, so they run there and none stands at
+		// one place for long.
+		void SearchPressesOn(Ctx& ctx)
+		{
+			Pack pack = Surround(ctx, 3, { 12.0f, 10.0f, 8.0f }, {}, true);
+			Watch watch;
+			glm::vec3 lost;
+			if (FightThenHide(ctx, pack, watch, lost) == false) return;
+			Run(ctx, pack, watch, Kit::HideTime());
+
+			// He slipped off while they lost him: somewhere none of them sees, a little way on.
+			glm::vec3 hidden;
+			if (HiddenAway(ctx, lost, 10.0f, 24.0f, hidden) == false)
+				ctx.Abort("no hidden place 10 to 24 m from where he was lost");
+			ctx.puppet.TeleportTo(hidden);
+			ctx.puppet.Hold(Posture::CrouchStill);
+			ctx.Check(StatusOf(ctx) != nullptr && StatusOf(ctx)->phase == TargetPhase::Combat, "the fight is still Combat when they lose him");
+
+			const double lostAt = ctx.Now();
+			double reached = -1.0;
+			double longestStand = 0.0;
+			std::vector<double> standingSince(pack.guards.size(), -1.0);
+			std::vector<glm::vec3> last(pack.guards.size());
+			for (size_t i = 0; i < pack.guards.size(); ++i) last[i] = pack.guards[i]->Position;
+
+			while (ctx.Now() - lostAt < 25.0)
+			{
+				const TargetStatus* status = StatusOf(ctx);
+				if (status == nullptr || status->phase != TargetPhase::Combat) break;
+
+				ctx.Step();
+
+				for (size_t i = 0; i < pack.guards.size(); ++i)
+				{
+					const NpcBase& guard = *pack.guards[i];
+					if (reached < 0.0 && Kit::Flat(guard.Position, hidden) < 6.0f) reached = ctx.Now() - lostAt;
+
+					const bool still = Kit::Flat(guard.Position, last[i]) < 0.01f;
+					last[i] = guard.Position;
+					if (still && std::string(guard.CurrentSkillId()) == "search")
+					{
+						if (standingSince[i] < 0.0) standingSince[i] = ctx.Now();
+						longestStand = std::max(longestStand, ctx.Now() - standingSince[i]);
+					}
+					else
+					{
+						standingSince[i] = -1.0;
+					}
+				}
+
+				if (reached >= 0.0) break;
+			}
+
+			ctx.Metric("seconds_to_reach_hiding_place", reached);
+			ctx.Metric("longest_search_stand", longestStand);
+			ctx.Check(reached >= 0.0, "a searcher comes within 6 m of where he hides while the fight is still Combat (%.1f s)", reached);
+			ctx.Check(longestStand <= 1.5, "no searcher stands at one place for over 1.5 s (%.1f s)", longestStand);
+		}
+
+		// The hunt is passive (4.6): the searchers walk, and a glimpse of him is not enough; they make him out again as they would anybody.
+		void HuntWalksAndMustSee(Ctx& ctx)
+		{
+			const NpcMeterTuning& meter = NpcPerceptionTuning::Get().meter;
+			Pack pack = Surround(ctx, 3, { 12.0f, 10.0f, 8.0f }, {}, true);
+			Watch watch;
+			glm::vec3 hidden;
+			if (FightThenHide(ctx, pack, watch, hidden) == false) return;
+
+			// Out of their reach while the fight cools into a hunt (the fight's search would find him otherwise).
+			Run(ctx, pack, watch, Kit::HideTime());
+			const glm::vec3 far = hidden + Kit::FarAway;
+			ctx.puppet.Park(far);
+
+			const bool hunting = RunUntil(ctx, pack, watch, [&] { return StatusOf(ctx) != nullptr && StatusOf(ctx)->phase == TargetPhase::Hunting; }, 40.0f);
+			ctx.Check(hunting, "the fight turns into a hunt");
+			if (hunting == false) return;
+
+			// The searchers walk.
+			float fastest = 0.0f;
+			std::vector<glm::vec3> last(pack.guards.size());
+			for (size_t i = 0; i < pack.guards.size(); ++i) last[i] = pack.guards[i]->Position;
+			const double huntAt = ctx.Now();
+			while (ctx.Now() - huntAt < 8.0)
+			{
+				const double before = ctx.Now();
+				ctx.Step();
+				const float dt = static_cast<float>(ctx.Now() - before);
+				for (size_t i = 0; i < pack.guards.size(); ++i)
+				{
+					if (dt > 0.0f && std::string(pack.guards[i]->CurrentSkillId()) == "search")
+						fastest = std::max(fastest, Kit::Flat(pack.guards[i]->Position, last[i]) / dt);
+					last[i] = pack.guards[i]->Position;
+				}
+			}
+			ctx.Metric("hunt_fastest_search_speed", fastest);
+			ctx.Check(fastest > 0.5f && fastest < 2.5f, "the hunters walk (fastest %.1f m/s)", fastest);
+			ctx.Check(std::all_of(pack.guards.begin(), pack.guards.end(), [&](const NpcBase* guard) { return MeterOn(ctx, *guard) <= meter.suspect + 0.01f; }),
+				"what they know of him is a lead: every meter is at yellow or below");
+
+			// A glimpse: he stands in front of the nearest hunter for a moment, then is gone again.
+			NpcBase* hunter = pack.guards[0];
+			for (NpcBase* guard : pack.guards)
+				if (Kit::Flat(guard->Position, hidden) < Kit::Flat(hunter->Position, hidden)) hunter = guard;
+
+			const glm::vec3 forward = MathHelper::XZ(MathHelper::GetForwardVector(hunter->mesh->Rotation));
+			glm::vec3 inView;
+			if (ctx.world.FindClearSpot(hunter->Position, 8.0f, World::YawDegrees(forward), 15.0f, inView, 1.0f) == false)
+				ctx.Abort("no open ground 8 m in front of the hunter");
+
+			ctx.puppet.TeleportTo(FloorOf(inView));
+			ctx.puppet.Hold(Posture::Still);
+			Run(ctx, pack, watch, 0.3f);
+			ctx.puppet.Park(far);
+			Run(ctx, pack, watch, 0.5f);
+			ctx.Check(MeterOn(ctx, *hunter) < meter.identify && StatusOf(ctx) != nullptr && StatusOf(ctx)->phase == TargetPhase::Hunting,
+				"a glimpse of 0.3 s does not make him out (meter %.2f)", MeterOn(ctx, *hunter));
+
+			// A steady sight does.
+			ctx.puppet.TeleportTo(FloorOf(inView));
+			ctx.puppet.Hold(Posture::Still);
+			const bool seen = RunUntil(ctx, pack, watch, [&] { return MeterOn(ctx, *hunter) >= meter.identify; }, 8.0f);
+			ctx.Check(seen, "a steady sight does (meter %.2f)", MeterOn(ctx, *hunter));
+		}
+
 		// The hunt drifts toward where he really is, by a bounded amount, and what it holds of him is what it knew.
 		void HuntDriftsTowardPlayer(Ctx& ctx)
 		{
@@ -3962,6 +4100,7 @@ namespace AiTest
 		scenario.tier = "combat";
 		scenario.timeLimit = 300.0f;
 		scenario.watchKnowledge = true;
+		scenario.watchHostile = true;
 
 		struct Entry { const char* name; ScenarioFn run; };
 		const Entry entries[] = {
@@ -3981,11 +4120,12 @@ namespace AiTest
 			{ "combat_alarm_with_bell", AlarmWithBell },
 			{ "combat_alarm_without_bell", AlarmWithoutBell },
 			{ "combat_pairs", Pairs },
-			{ "combat_pain_ladder", PainLadder },
+			{ "combat_pain_rules", PainRules },
+			{ "combat_melee_lands_on_clip_event", MeleeLandsOnClipEvent },
 			{ "combat_swordsmen_attack", SwordsmenAttack },
 			{ "combat_melee_in_reach_swings", MeleeInReachSwings },
 			{ "combat_gunmen_shoot_beside_melee", GunmenShootBesideMelee },
-			{ "combat_watchman_draws", WatchmanDraws },
+			{ "combat_hybrid_draws", HybridDraws },
 			{ "combat_blast_from_player", BlastFromPlayer },
 			{ "combat_out_of_reach", OutOfReach },
 			{ "combat_ally_gunfire", AllyGunfire },
@@ -4001,6 +4141,8 @@ namespace AiTest
 			{ "combat_hunt_sweeps_new_ground", HuntSweepsNewGround },
 			{ "combat_hunt_drifts_toward_player", HuntDriftsTowardPlayer },
 			{ "combat_hunt_fans_out", HuntFansOut },
+			{ "combat_search_presses_on", SearchPressesOn },
+			{ "combat_hunt_walks_and_must_see", HuntWalksAndMustSee },
 			{ "combat_shared_combat_is_full_detection", SharedCombatIsFullDetection },
 			{ "combat_statuses_follow_contact", StatusesFollowContact },
 			{ "combat_share_group", AtShareRadius<ShareGroup> },

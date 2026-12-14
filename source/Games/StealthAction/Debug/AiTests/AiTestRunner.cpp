@@ -701,6 +701,9 @@ namespace AiTest
 				return;
 			}
 
+			if (item.scenario.watchHostile)
+				g_ctx.world.SpawnZone("", g_ctx.puppet.Position() - glm::vec3(0.0f, 30.0f, 0.0f), glm::vec3(500.0f, 80.0f, 500.0f), "hostile", "", "", "watch");
+
 			g_timeLimit = item.scenario.timeLimit;
 			const auto started = std::chrono::steady_clock::now();
 

@@ -149,10 +149,6 @@ namespace AiTest
 
 			if (zoneType[0] != '\0')
 			{
-				// The ground round it is public, as a level that has zones has it (ground with no zone is where strangers are hostile to the watch).
-				if (ctx.world.SpawnZone("", gate.floor, glm::vec3(120.0f, 12.0f, 120.0f), "public") == nullptr)
-					ctx.Abort("could not spawn the ground zone");
-
 				gate.zone = ctx.world.SpawnZone(zoneName, gate.spot, ZoneSize, zoneType, allow);
 				if (gate.zone == nullptr)
 					ctx.Abort("could not spawn a zone");
@@ -328,15 +324,14 @@ namespace AiTest
 			ctx.Check(Barks("confront_warn", gate.guard->Id) == 0, "without a word of warning");
 		}
 
-		// A public zone, and ground with no zone at all: a stranger is nobody to worry about (a watchman's default is a fight on sight
-		// in unzoned ground, so the control is a zoned one).
+		// A public zone: a stranger who commits no crime is nobody to worry about.
 		void PublicZoneIsFine(Ctx& ctx)
 		{
 			const Gate gate = StageGate(ctx, "public");
 			Enter(ctx, gate);
 
 			ctx.Check(ctx.HoldsFor([&] { return Fighting(ctx) == false && Barks("confront_warn") == 0; }, 25.0f), "nothing happens to an unarmed stranger in a public zone");
-			ctx.Check(Meter(ctx, *gate.guard) < Table().suspicion.restricted || Meter(ctx, *gate.guard) <= 0.55f, "the guard has no suspicion of him (%.2f)", Meter(ctx, *gate.guard));
+			ctx.Check(Meter(ctx, *gate.guard) <= 0.01f, "the guard has no suspicion of him (%.2f)", Meter(ctx, *gate.guard));
 			ctx.Check(KnowsCrime(ctx, "watch") == false, "and he has no record");
 		}
 
@@ -638,6 +633,79 @@ namespace AiTest
 		// ── Who is an authority ──────────────────────────────────────────────────────────────────────────────────────
 
 		// A guard's uniform is the faction's, not the class's: the same guard in the bandits' colours is nobody a civilian turns to.
+		// ── The old crimes (NpcCrimes.h) and who a zone is for ──────────────────────────────────────────────────────
+
+		// A watch guard is neutral to a stranger who does nothing wrong, wherever he stands: no suspicion, no fight.
+		void NeutralWithoutCrime(Ctx& ctx)
+		{
+			const Gate gate = StageGate(ctx, "");
+			Enter(ctx, gate);
+
+			ctx.Check(ctx.HoldsFor([&] { return Fighting(ctx) == false; }, 20.0f), "the guard leaves an unarmed stranger in plain view alone");
+			ctx.Check(Meter(ctx, *gate.guard) <= 0.01f, "and has no suspicion of him (%.2f)", Meter(ctx, *gate.guard));
+		}
+
+		// A hostile zone is its owners' business: one the bandits own is nothing to a watch guard, one the watch owns is a fight.
+		void ZoneOwners(Ctx& ctx)
+		{
+			const Gate gate = StageGate(ctx, "");
+			if (ctx.world.SpawnZone("hideout", gate.spot, ZoneSize, "hostile", "", "", "bandit") == nullptr)
+				ctx.Abort("could not spawn a zone");
+
+			Enter(ctx, gate);
+			ctx.Check(ctx.HoldsFor([&] { return Fighting(ctx) == false; }, 15.0f), "a watch guard does nothing about a stranger in the bandits' hideout");
+
+			if (ctx.world.SpawnZone("barracks", gate.spot, ZoneSize, "hostile", "", "", "watch") == nullptr)
+				ctx.Abort("could not spawn a zone");
+
+			ctx.Check(ctx.WaitUntil([&] { return Fighting(ctx); }, 20.0f), "in a hostile zone of the watch he fights him");
+		}
+
+		// Seen standing beside a body the guard can see (the old NearBody crime): he is taken for the killer, and fought.
+		void CrimeNearBody(Ctx& ctx)
+		{
+			const Gate gate = StageGate(ctx, "");
+
+			NpcBase& victim = Kit::Spawn(ctx, "victim", gate.spot, 0.0f, "npc_civilian");
+			ctx.Wait(0.5f);
+			victim.OnDamage(1000.0f, nullptr);
+			ctx.Wait(3.0f);
+
+			glm::vec3 beside;
+			if (ctx.world.FindClearSpot(gate.spot, 2.0f, Yaw(gate.spot, gate.floor), 60.0f, beside, 0.5f) == false)
+				ctx.Abort("no open ground beside the body");
+
+			ctx.puppet.SetLoadout(Loadout::Unarmed);
+			ctx.puppet.TeleportTo(FloorOf(beside));
+			ctx.puppet.Hold(Posture::Still);
+			ctx.Check(ctx.WaitUntil([&] { return Fighting(ctx); }, 15.0f), "a stranger standing over a body the guard sees is fought");
+		}
+
+		// Seen beside a shot the guard heard a moment ago (the old WeaponFireSound crime): he is taken for the shooter.
+		void CrimeNearShot(Ctx& ctx)
+		{
+			const Gate gate = StageGate(ctx, "");
+			Enter(ctx, gate);
+			ctx.Check(ctx.HoldsFor([&] { return Fighting(ctx) == false; }, 5.0f), "nothing happens to him at first");
+
+			ctx.puppet.Emit(NpcSoundType::Gunshot);
+			ctx.Check(ctx.WaitUntil([&] { return Fighting(ctx); }, 12.0f), "a shot where he stands makes the guard fight him");
+		}
+
+		// A friend down or reeling from a blow draws a guard over to him (the old NpcInTrouble).
+		void InTroubleDrawsGuard(Ctx& ctx)
+		{
+			const Gate gate = StageGate(ctx, "");
+			NpcBase& hurt = Kit::Spawn(ctx, "hurt", gate.spot, Yaw(gate.spot, gate.beyond), "npc_guard");
+			ctx.Wait(2.0f);
+
+			const float before = Flat(gate.guard->Position, hurt.Position);
+			hurt.OnDamage(20.0f, nullptr);
+			ctx.Check(ctx.WaitUntil([&] { return hurt.InPain(); }, 0.5f), "the blow stuns his friend");
+			ctx.Check(ctx.WaitUntil([&] { return Flat(gate.guard->Position, hurt.Position) < before - 3.0f; }, 15.0f),
+				"the guard goes over to him (%.1f m away at first, %.1f m now)", before, Flat(gate.guard->Position, hurt.Position));
+		}
+
 		void AuthorityIsTheFactions(Ctx& ctx)
 		{
 			const glm::vec3 floor = Kit::CleanRoom(ctx);
@@ -695,7 +763,12 @@ namespace AiTest
 			{ "factions_relations_runtime", RelationsRuntime },
 			{ "factions_reserves_called", ReservesCalled },
 			{ "factions_reserves_need_a_ring", ReservesNotCalledWithoutRing },
-			{ "factions_authority_is_the_factions", AuthorityIsTheFactions }
+			{ "factions_authority_is_the_factions", AuthorityIsTheFactions },
+			{ "factions_neutral_without_crime", NeutralWithoutCrime },
+			{ "factions_zone_owners", ZoneOwners },
+			{ "factions_crime_near_body", CrimeNearBody },
+			{ "factions_crime_near_shot", CrimeNearShot },
+			{ "factions_crime_in_trouble_draws_guard", InTroubleDrawsGuard }
 		};
 
 		for (const auto& item : list)

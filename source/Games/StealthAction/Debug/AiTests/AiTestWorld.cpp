@@ -334,7 +334,8 @@ namespace AiTest
 		return entity;
 	}
 
-	AreaZone* World::SpawnZone(const std::string& name, const glm::vec3& floorCentre, const glm::vec3& size, const std::string& type, const std::string& allow, const std::string& access)
+	AreaZone* World::SpawnZone(const std::string& name, const glm::vec3& floorCentre, const glm::vec3& size, const std::string& type, const std::string& allow,
+		const std::string& access, const std::string& factions)
 	{
 		if (Level::Current == nullptr) return nullptr;
 
@@ -346,6 +347,7 @@ namespace AiTest
 		data.Properties["type"] = type;
 		data.Properties["allow"] = allow;
 		data.Properties["access"] = access;
+		data.Properties["factions"] = factions;
 		zone->FromData(data);
 		zone->Name = name;
 

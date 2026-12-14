@@ -15,12 +15,10 @@ NpcGuardRanged::NpcGuardRanged()
 
 	NpcMeleeAttack& kick = profile.melee.attacks["kick"];
 	kick.clip = "sword_kick";
-	kick.commit = 0.42f;
 	kick.hit = 0.6f;
 	kick.reach = 1.4f;
 	kick.arc = 40.0f;
 	kick.damage = 5.0f;
-	kick.recovery = 0.45f;
 	kick.cooldown = 3.0f;
 	kick.knockback = 7.0f;
 	kick.lift = 2.0f;

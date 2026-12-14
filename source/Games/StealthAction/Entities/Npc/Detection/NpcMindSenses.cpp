@@ -44,6 +44,7 @@ namespace
 	const hashed_string TagAuthority("authority");
 
 	const hashed_string TagPanicking("panicking");
+	const hashed_string TagInTrouble("in_trouble");
 
 	// What scares a civilian (14.1): a gun aimed at it from this close, within this cone; a gunshot or a blast heard this close.
 	constexpr float AimedDistance = 10.0f;
@@ -115,7 +116,7 @@ void NpcMind::SenseSubject(const SightResult& result, const NpcBase* who, float 
 	NpcMeter& meter = MeterOf(subject);
 
 	// What it makes of this one where it stands decides how suspicious it looks (§6.3).
-	const AreaZone* zone = AreaZone::At(target.position);
+	const AreaZone* zone = AreaZone::At(target.position, faction);
 	const Stance stance = Judge(meter, who, target, zone, now);
 
 	// 0.48 x strength x motion x state x acuity x suspiciousness (§6.2).
@@ -509,6 +510,22 @@ void NpcMind::SenseCompany(const SightResult& result, double now)
 
 	if (target.HasTag(TagPanicking) && panicking == false)
 		StartPanic(target.position, now);
+
+	// A friend down or reeling from a blow: one that does not panic goes to see what happened to him (the old NpcInTrouble).
+	if (target.HasTag(TagInTrouble) && profile->panics == false)
+	{
+		NpcRecord trouble;
+		trouble.subject = "trouble:" + target.ownerId;
+		trouble.kind = NpcRecordKind::Event;
+		trouble.position = target.position;
+		trouble.time = now;
+		trouble.lastSeen = now;
+		trouble.source = NpcRecordSource::Saw;
+		trouble.detail = "trouble";
+		memory.Remember(trouble);
+
+		AddConcern(NpcConcernType::Curious, trouble.subject, now);
+	}
 
 	// Where the guards are, as far as it has seen (14.2).
 	const bool authority = target.HasTag(TagAuthority);

@@ -44,6 +44,9 @@ struct NpcOrder
 	// Combat, the check (17.7): the checker walks up on a target in view until it is within kicking distance, not only until the gun has a line.
 	bool closeIn = false;
 
+	// Search: the fight's search presses on (runs to its places and does not stop to look round); a hunt walks (4.6).
+	bool press = false;
+
 	// Panic: what the flee field says to this member (None: it has no field to follow, the skill runs straight away from the danger), with the
 	// push of its neighbours already in the direction.
 	FleeStep flee;
@@ -254,6 +257,7 @@ private:
 	bool exhausted = false;
 	bool hadStatus = false;
 	bool hunting = false;
+	bool pressing = false;   // the search of a fight that is still Combat: it leans hard toward him and does not dwell (4.6)
 	glm::vec3 huntTruth = glm::vec3(0.0f);
 
 	// What this hunt has looked at, and where its map is centred (25.21): the record survives a wider map, new news about the target starts it

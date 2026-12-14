@@ -69,10 +69,10 @@ public:
 	// a blow is on, turning at the wind-up rate and then not at all. Worker thread.
 	void Update(NpcBase& npc, BodyIntent& intent, double now);
 
-	// A falter or worse: the blow is dropped.
+	// A hit that stuns: the blow is dropped.
 	void Cancel(NpcBase& npc);
 
-	// The target parried the blow: the NPC staggers (read once).
+	// The target parried the blow: the NPC is stunned (read once).
 	bool TakeParried() { return parried.exchange(false); }
 
 	// ── The guard (main thread: it is asked when a blow arrives) ───────────────────────────────────────────────────────
@@ -95,6 +95,10 @@ private:
 	std::string attackKey;
 	const NpcMeleeAttack* attack = nullptr;
 	double startedAt = 0.0;
+	float commitAt = 0.0f;           // seconds into the blow: it no longer turns...
+	float activeFrom = 0.0f;         // ...the blade can land...
+	float activeTo = 0.0f;
+	float endAt = 0.0f;              // ...and the clip is over
 	std::string targetId;
 	bool hitDone = false;
 	bool hasPreviousTip = false;
@@ -109,6 +113,7 @@ private:
 	NpcMeleeStats stats;
 
 	void Start(NpcBase& npc, const BodyIntent& intent, double now);
+	void TimeTheBlow(NpcBase& npc);
 	void Sweep(NpcBase& npc, double activeFraction);
 	void Land(NpcBase& npc, const vec3& point, const std::string& bone);
 };

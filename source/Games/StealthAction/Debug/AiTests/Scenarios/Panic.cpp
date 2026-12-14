@@ -1537,6 +1537,7 @@ namespace AiTest
 			scenario.tier = "panic";
 			scenario.name = entry.name;
 			scenario.run = entry.run;
+			scenario.watchHostile = std::string(entry.name) == "panic_civilians_share_combat_detection";   // the guards fight him on sight
 			Register(scenario);
 		}
 	}

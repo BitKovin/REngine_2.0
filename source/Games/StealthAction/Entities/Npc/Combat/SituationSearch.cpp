@@ -235,6 +235,7 @@ void SearchSituation::UpdateHunt(CombatCoordinator& director, double now)
 
 	const bool wasHunting = hunting;
 	hunting = false;
+	pressing = false;
 
 	if (status != nullptr)
 		hadStatus = true;
@@ -253,15 +254,19 @@ void SearchSituation::UpdateHunt(CombatCoordinator& director, double now)
 		return;
 	}
 
+	// The bounded cheat (4.1): where the player really is, for the lean of the claims and for keeping the searchers off him; never
+	// remembered, never looked at. The fight's search leans on it hard (it presses on), the hunt gently.
+	const Entity* target = Level::Current != nullptr ? Level::Current->FindEntityWithId(subject) : nullptr;
+	if (target != nullptr)
+		huntTruth = target->Position;
+
+	pressing = status->phase == TargetPhase::Combat && target != nullptr;
+	for (SituationMember& member : members)
+		member.order.press = pressing;
+
 	if (status->phase == TargetPhase::Combat) return;
 
-	// The bounded cheat (4.1): where the player really is, for the lean of the claims and for keeping the searchers off him; never
-	// remembered, never looked at.
-	if (const Entity* target = Level::Current != nullptr ? Level::Current->FindEntityWithId(subject) : nullptr)
-	{
-		hunting = true;
-		huntTruth = target->Position;
-	}
+	hunting = target != nullptr;
 
 	// The hunt begins: a sweep of its own, the claims of the fight's search are made again with the hunt's spacing.
 	if (hunting && wasHunting == false)
@@ -586,8 +591,21 @@ int SearchSituation::ChooseClaim(const glm::vec3& from, const std::vector<glm::v
 			crowded |= Flat(floor, other) < search.claimSpacing;
 		if (crowded) continue;
 
+		// The fight's search goes on to somewhere new (not a step from where the searcher stands), leans toward where he really is, and
+		// never onto him.
+		float lean = 1.0f;
+		if (pressing)
+		{
+			if (Flat(floor, from) < search.claimSpacing) continue;
+
+			const NpcStatusTuning& status = NpcSituationTuning::Get().status;
+			const float away = Flat(floor, huntTruth) - status.pressNoCloserThan;
+			if (away < 0.0f) continue;
+			lean += status.pressBias * std::clamp(1.0f - away / status.pressBiasRange, 0.0f, 1.0f);
+		}
+
 		// The most probability for the shortest walk.
-		const float score = nearby / (1.0f + glm::distance(from, floor) / 10.0f);
+		const float score = lean * nearby / (1.0f + glm::distance(from, floor) / 10.0f);
 		if (score > bestScore)
 		{
 			bestScore = score;
@@ -696,7 +714,7 @@ void SearchSituation::UpdateClaims(CombatCoordinator& director, double now)
 			{
 				if (member.arrivedAt < 0.0) member.arrivedAt = now;
 
-				if (now - member.arrivedAt >= search.claimDwell)
+				if (now - member.arrivedAt >= (pressing ? NpcSituationTuning::Get().status.pressDwell : search.claimDwell))
 				{
 					Look(member.claim, now);
 					valid = false;

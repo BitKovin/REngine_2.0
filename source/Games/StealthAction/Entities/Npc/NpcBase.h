@@ -29,7 +29,6 @@
 #include "../../Ai/NpcTasks/TaskState.h"
 
 #include "Body/NpcBody.h"
-#include "Body/NpcPain.h"
 #include "Detection/NpcBodyInfo.h"
 #include "Detection/NpcMind.h"
 #include "NpcTuning.h"
@@ -219,6 +218,8 @@ public:
 	void  PlayActionAnimation(const std::string& name, bool loop = false,
 	                          float blendIn = 0.3f, float blendOut = 0.3f);
 	bool  IsPlayingActionAnimation() const;
+	// The events of the action clip that plays (null when none plays or the model has no metadata for it).
+	const AnimationData* ActionClipData() const;
 	void  StopActionAnimation();
 	float GetActionAnimationRemainingTime() const;
 
@@ -350,17 +351,23 @@ public:
 	// How the fight skill is doing (what the Combat situation and the tests look at); null for an NPC that cannot fight.
 	const NpcFightStats* GetFightStats() const;
 
-	// How the pain ladder and the blade are doing (what the tests read), and whether it is helpless now (17.8).
-	const NpcPainStats& GetPainStats() const { return painStats; }
+	// What the hits did to it and how the blade is doing (what the tests read), and whether it is in pain now: the stun clip plays (17.8).
+	struct PainStats
+	{
+		int stuns = 0;
+		int knockdowns = 0;
+		double lastTime = -1.0e9;
+	};
+	const PainStats& GetPainStats() const { return painStats; }
 	const NpcMeleeStats& GetMeleeStats() const { return body.Melee().Stats(); }
-	bool IsStaggered() const { return painLevel == NpcPainLevel::Stagger && Time::GameTime < painUntil; }
+	bool InPain() const { return Time::GameTime < painUntil; }
 	bool IsKnockedDown() const { return stunnedRagdoll; }
 
 	// What the NPC's own thread asks of the main thread: a shot is a sound (sounds are emitted there). The shooter is the
 	// sound's causer, so its friends know where the fight is.
 	void QueueGunshot() { ++pendingGunshots; }
 
-	// The blade is out (a swordsman, or a watchman that has drawn it).
+	// The blade is out (a swordsman, or a hybrid guard that has drawn it).
 	bool MeleeDrawn() const { return body.Weapon() == NpcWeaponState::Sword; }
 	std::string CurrentSkillDescription(double now) const { return currentSkill ? currentSkill->Describe(now) : std::string(); }
 
@@ -376,7 +383,8 @@ protected:
 
 	void LoadAssets();
 	void UpdateBrain();
-	bool KnocksDown(const std::string& bone, float damage) const { return hitPain == NpcPainLevel::Knockdown; }
+	// A shot in the calf, or a hit of over 50 damage, throws it down (the ragdoll); every other hit by a gun does nothing to the body.
+	bool KnocksDown(const std::string& bone, float damage) const { return profile.knockedDown && (bone == "calf_l" || bone == "calf_r" || damage > 50.0f); }
 	vec3 ComputeFacing(const vec3& moveDirection, float dt);
 	void UpdateWeaponPosture();
 
@@ -397,7 +405,8 @@ private:
 
 	struct PendingHit
 	{
-		NpcPainLevel pain = NpcPainLevel::None;
+		bool stun = false;          // a hit that plays the stun clip (not a gun's)
+		bool knockdown = false;     // it threw the NPC down (the ragdoll started on the main thread)
 		float amount = 0.0f;
 		std::string attackerId;
 		vec3 origin = vec3();
@@ -408,12 +417,10 @@ private:
 
 	std::atomic<int> pendingGunshots{ 0 };
 
-	// Pain: the ladder is asked on the main thread when the hit arrives; the reaction runs on the NPC's own thread.
-	NpcPain pain;
-	NpcPainLevel hitPain = NpcPainLevel::None;   // what the hit being applied right now does (KnocksDown reads it)
-	NpcPainLevel painLevel = NpcPainLevel::None;
+	// Pain: the hit is judged on the main thread when it arrives; the reaction (the whole stun clip) runs on the NPC's own thread.
 	double painUntil = 0.0;
-	NpcPainStats painStats;
+	bool painClipPending = false;   // painUntil is a guess until the stun clip has started and its length is known
+	PainStats painStats;
 
 	// Body state: only the hooks above and the update below change it.
 	bool unconscious = false;
@@ -443,7 +450,8 @@ private:
 	void CreateSkills();
 
 	void TakeHits(double now);
-	void StartPain(NpcPainLevel level, double now);
+	void StartPain(double now);
+	void MeasurePainClip(double now);
 	void AnnounceDeath();                    // the first time it is seen dead: when, and the sound it makes falling
 	void UpdateUnconscious(double now);
 	void ChooseSkill(double now);

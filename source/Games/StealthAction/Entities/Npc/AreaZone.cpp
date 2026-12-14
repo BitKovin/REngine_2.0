@@ -42,6 +42,10 @@ void AreaZone::FromData(EntityData data)
 	for (std::string word; words >> word;)
 		allowed.push_back(word);
 
+	std::istringstream owners(data.GetPropertyString("factions"));
+	for (std::string word; owners >> word;)
+		factions.push_back(word);
+
 	std::istringstream list(data.GetPropertyString("access"));
 	for (std::string word; list >> word;)
 		access.push_back(word);
@@ -58,6 +62,11 @@ void AreaZone::Start()
 bool AreaZone::Allows(const std::string& crime) const
 {
 	return std::find(allowed.begin(), allowed.end(), crime) != allowed.end();
+}
+
+bool AreaZone::AppliesTo(const std::string& faction) const
+{
+	return factions.empty() || std::find(factions.begin(), factions.end(), faction) != factions.end();
 }
 
 bool AreaZone::Admits(const NpcBase& who) const
@@ -78,14 +87,15 @@ bool AreaZone::Contains(const glm::vec3& point) const
 	return false;
 }
 
-const AreaZone* AreaZone::At(const glm::vec3& point)
+const AreaZone* AreaZone::At(const glm::vec3& point, const std::string& faction)
 {
 	const AreaZone* best = nullptr;
 
 	for (const Physics::HitResult& hit : Physics::PointTrace(point, BodyType::Area3))
 	{
 		const AreaZone* zone = dynamic_cast<const AreaZone*>(hit.entity);
-		if (zone != nullptr && (best == nullptr || zone->type > best->type))
+		if (zone == nullptr || (faction.empty() == false && zone->AppliesTo(faction) == false)) continue;
+		if (best == nullptr || zone->type > best->type)
 			best = zone;
 	}
 

@@ -150,9 +150,10 @@ namespace AiTest
 			const std::map<std::string, std::string>& properties = {});
 
 		// A zone (class "area_zone") that fills a box `size` metres across and high with its floor centre at `floorCentre`, as a brush of a map
-		// would: `type` is "public", "restricted" or "hostile", `allow` the crimes that are no crime in it, a named zone is an area of its own.
+		// would: `type` is "public", "restricted" or "hostile", `allow` the crimes that are no crime in it, `factions` its owners, a named zone
+		// is an area of its own.
 		AreaZone* SpawnZone(const std::string& name, const glm::vec3& floorCentre, const glm::vec3& size, const std::string& type,
-			const std::string& allow = "", const std::string& access = "");
+			const std::string& allow = "", const std::string& access = "", const std::string& factions = "");
 
 		// An NPC: SpawnEntity for the NPC classes.
 		NpcBase* SpawnNpc(const std::string& className, const std::string& name, const glm::vec3& position, float yawDegrees,
@@ -308,6 +309,9 @@ namespace AiTest
 		const char* map = "GameData/maps/aitest.bsp";
 		ScenarioFn run = nullptr;
 		bool watchKnowledge = false;   // check "no knowledge without perception" on every step
+		bool watchHostile = false;     // the watch fights strangers on sight: a hostile zone of the watch over the test area. For the
+		                               // scenarios about what guards do once they fight the player (or see him for what he is), not about
+		                               // how a fight starts (a watch guard is neutral to a stranger who commits no crime)
 		float timeLimit = 180.0f;      // simulated seconds before the runner gives up
 	};
 

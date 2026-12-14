@@ -11,7 +11,7 @@ class Player;
 // the ring round the target the situation gave them, now and then standing guarded (a visible stance that stops frontal
 // blows). A swing never starts outside the view of the player. The swing itself is the body's (NpcMelee).
 //
-// A swordsman always fights this way; a gunman with a sword (the watchman) draws it when the hostile is close and puts it
+// A swordsman always fights this way; a gunman with a sword (the hybrid guard) draws it when the hostile is close and puts it
 // away again when it is not.
 class MeleeSkill : public NpcSkill
 {

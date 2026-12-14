@@ -414,6 +414,8 @@ void NpcMind::OnDamaged(float amount, const std::string& attackerId, const vec3&
 	lastShotAtTime = now;
 	if (amount > 0.0f)
 		lastHurtTime = now;
+	hurtBy = attackerId;
+	hurtFrom = origin;
 
 	// Hit by someone it is looking at: that one is the hostile. Otherwise a shot from over there.
 	NpcMeter* meter = nullptr;
@@ -457,6 +459,8 @@ json NpcMind::Serialize(double now) const
 	data["memory"] = memory.Serialize(now);
 	data["lastHostileAge"] = now - lastHostileTime;
 	data["shotAtAge"] = now - lastShotAtTime;
+	data["hurtBy"] = hurtBy;
+	data["hurtFrom"] = hurtFrom;
 	data["lastConcernAge"] = now - lastConcernTime;
 
 	json warnedList = json::object();
@@ -511,6 +515,8 @@ void NpcMind::Deserialize(const json& data, double now)
 	memory.Deserialize(data.value("memory", json::array()), now);
 	lastHostileTime = now - data.value("lastHostileAge", 1.0e9);
 	lastShotAtTime = now - data.value("shotAtAge", 1.0e9);
+	hurtBy = data.value("hurtBy", std::string());
+	hurtFrom = data.value("hurtFrom", vec3());
 	lastConcernTime = now - data.value("lastConcernAge", 1.0e9);
 
 	for (const auto& entry : data.value("warned", json::object()).items())

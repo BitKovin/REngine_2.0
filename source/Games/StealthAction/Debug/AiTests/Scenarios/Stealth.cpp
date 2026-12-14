@@ -969,11 +969,15 @@ namespace AiTest
 
 		scenario.name = "stealth_w2_spotted_then_gone";
 		scenario.run = WalkthroughSpottedThenGone;
+		scenario.watchHostile = true;
 		Register(scenario);
+		scenario.watchHostile = false;
 
 		scenario.name = "stealth_investigate_corner_peek";
 		scenario.run = InvestigateCornerPeek;
+		scenario.watchHostile = true;
 		Register(scenario);
+		scenario.watchHostile = false;
 
 		scenario.name = "stealth_lost_target_holds_yellow";
 		scenario.run = LostTargetHoldsYellow;

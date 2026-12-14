@@ -130,8 +130,9 @@ void SearchSkill::WalkToItsCell(SearchFrame& frame)
 		frame.intent.move = true;
 		frame.intent.destination = frame.order.destination;
 		frame.intent.acceptRadius = accept;
-		frame.intent.gait = NpcGait::Walk;
-		frame.intent.speed = frame.pursuit.searchSpeed;
+		// The fight's search runs to its places; a hunt walks (4.6).
+		frame.intent.gait = frame.order.press ? NpcGait::Run : NpcGait::Walk;
+		frame.intent.speed = frame.order.press ? frame.pursuit.chaseSpeed : frame.context.profile.walkSpeed;
 	}
 }
 

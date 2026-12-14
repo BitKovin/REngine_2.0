@@ -611,6 +611,7 @@
     <ClInclude Include="Entities\Npc\Detection\NpcMemory.h" />
     <ClInclude Include="Entities\Npc\Detection\NpcMind.h" />
     <ClInclude Include="Entities\Npc\Detection\NpcMindHelpers.h" />
+    <ClInclude Include="Entities\Npc\Detection\NpcCrimes.h" />
     <ClInclude Include="Entities\Npc\Body\NpcBody.h" />
     <ClInclude Include="Entities\Npc\Skills\NpcSkill.h" />
     <ClInclude Include="Entities\Npc\Detection\NpcSounds.h" />
@@ -628,7 +629,6 @@
     <ClInclude Include="Entities\Npc\Skills\SkillRaiseAlarm.h" />
     <ClInclude Include="Entities\Npc\Skills\SkillFight.h" />
     <ClInclude Include="Entities\Npc\Body\NpcMelee.h" />
-    <ClInclude Include="Entities\Npc\Body\NpcPain.h" />
     <ClInclude Include="Entities\Npc\Skills\SkillMelee.h" />
     <ClInclude Include="Entities\Npc\Skills\SkillFlee.h" />
     <ClInclude Include="Entities\Npc\Skills\SkillAvoidHazard.h" />

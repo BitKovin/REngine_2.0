@@ -47,19 +47,13 @@ NpcDog::NpcDog()
 
 	NpcMeleeAttack& bite = profile.melee.attacks["slash"];
 	bite.clip = "attack";
-	bite.commit = 0.1f;
 	bite.hit = 0.3f;
-	bite.activeHalf = 0.1f;
 	bite.reach = 1.2f;
 	bite.arc = 50.0f;
 	bite.damage = 8.0f;
-	bite.recovery = 0.5f;
 	bite.cooldown = 1.0f;
 
-	profile.pain.falterDamage = 30.0f;
-	profile.pain.staggerDamage = 60.0f;
-	profile.pain.knockdownDamage = 1000.0f;
-	profile.pain.poise = 80.0f;
+	profile.knockedDown = false;
 }
 
 void NpcDog::FromData(EntityData data)
