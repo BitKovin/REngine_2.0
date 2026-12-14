@@ -7,7 +7,7 @@
 //
 // It reads only what the chasers know (a position and a velocity of a record), never the target itself.
 
-#include "../Brain/NpcData.h"
+#include "../NpcTuning.h"
 
 #include <glm.h>
 

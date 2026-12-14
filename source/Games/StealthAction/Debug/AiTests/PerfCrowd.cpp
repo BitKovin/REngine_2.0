@@ -12,7 +12,7 @@
 
 #include <SDL2/SDL.h>
 
-#include "../../Entities/Npc/Npc.h"
+#include "../../Entities/Npc/NpcBase.h"
 #include "../../Entities/Npc/NpcPerf.h"
 #include "../../Entities/Player/Player.hpp"
 
@@ -299,7 +299,7 @@ namespace AiTest
 	{
 		++samples;
 
-		for (const Npc* npc : world.Npcs())
+		for (const NpcBase* npc : world.Npcs())
 		{
 			if (npc->IsAlive() == false)
 			{
@@ -335,7 +335,7 @@ namespace AiTest
 			if (puppet.Moving() == false)
 			{
 				std::vector<glm::vec3> guards;
-				for (const Npc* npc : world.Npcs())
+				for (const NpcBase* npc : world.Npcs())
 				{
 					if (npc->IsAlive() && npc->GetFractionTag() != "citizen" && glm::distance(npc->Position, puppet.Position()) > 8.0f)
 						guards.push_back(npc->Position);

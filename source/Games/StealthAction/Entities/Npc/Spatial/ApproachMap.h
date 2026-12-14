@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../Brain/NpcData.h"
+#include "../NpcTuning.h"
 
 #include <glm.h>
 

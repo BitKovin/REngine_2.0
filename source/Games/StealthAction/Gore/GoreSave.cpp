@@ -259,7 +259,7 @@ namespace Gore
             for (size_t i = 0; i < gore.severDamageTime.size() && i < j["severDamageTime"].size(); ++i)
                 gore.severDamageTime[i] = now + j["severDamageTime"][i].get<double>();
 
-        // The cut parts' hitboxes leave the physics world NOW, before the owner restores its ragdoll (NpcBase::Deserialize does that
+        // The cut parts' hitboxes leave the physics world NOW, before the owner restores its ragdoll (NpcBase::BodyDeserialize does that
         // right after this) and before the load simulates the world: their saved bodies lie where the parts were cut off, and while they
         // are still in the world their constraints pull the rest of the ragdoll apart (the trunk got stretched between the two).
         // Idempotent; RestoreLoadedGore repeats it for a body whose hitboxes are not there yet.

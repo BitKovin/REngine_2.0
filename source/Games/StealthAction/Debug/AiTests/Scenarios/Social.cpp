@@ -26,7 +26,7 @@ namespace AiTest
 		using Kit::FloorOf;
 		using Kit::Ring;
 
-		const NpcRecord* RecordOf(const Npc& npc, const std::string& subject)
+		const NpcRecord* RecordOf(const NpcBase& npc, const std::string& subject)
 		{
 			return npc.GetMind().memory.Find(subject, NpcRecordKind::Person);
 		}
@@ -51,13 +51,13 @@ namespace AiTest
 		}
 
 		// The sender queues it; the director takes it from there.
-		void Send(Npc& sender, const NpcMessage& message)
+		void Send(NpcBase& sender, const NpcMessage& message)
 		{
 			sender.TestMind().outbox.messages.push_back(message);
 		}
 
 		// Steps until `npc` knows about `subject`; returns the seconds it took (-1 when it did not within `timeout`).
-		double SecondsUntilTold(Ctx& ctx, const Npc& npc, const std::string& subject, float timeout)
+		double SecondsUntilTold(Ctx& ctx, const NpcBase& npc, const std::string& subject, float timeout)
 		{
 			const double started = Time::GameTime;
 			const bool told = ctx.WaitUntil([&] { return RecordOf(npc, subject) != nullptr; }, timeout);
@@ -66,7 +66,7 @@ namespace AiTest
 
 		const SearchSituation* FindSearch(const std::string& subject)
 		{
-			const NpcDirector* director = NpcDirector::Get();
+			const CombatCoordinator* director = CombatCoordinator::Get();
 			if (director == nullptr) return nullptr;
 			return dynamic_cast<const SearchSituation*>(director->FindSituation(SituationKind::Search, subject));
 		}
@@ -88,7 +88,7 @@ namespace AiTest
 			const NpcMessageTuning& tuning = NpcSituationTuning::Get().messages;
 
 			const glm::vec3 floor = Kit::CleanRoom(ctx);
-			Npc& shouter = Kit::SpawnGuard(ctx, "shouter", floor, 0.0f);
+			NpcBase& shouter = Kit::SpawnGuard(ctx, "shouter", floor, 0.0f);
 
 			glm::vec3 nearSpot, farSpot;
 			if (ctx.world.FindClearSpot(floor, 8.0f, 0.0f, 180.0f, nearSpot, 2.0f) == false)
@@ -96,11 +96,11 @@ namespace AiTest
 			if (ctx.world.FindClearSpot(floor, tuning.shout.radius + 9.0f, 0.0f, 180.0f, farSpot, 3.0f) == false)
 				ctx.Abort("no open ground %.0f m from the shouter", tuning.shout.radius + 9.0f);
 
-			Npc& inRange = Kit::SpawnGuard(ctx, "in_range", FloorOf(nearSpot), 0.0f);
-			Npc& outOfRange = Kit::SpawnGuard(ctx, "out_of_range", FloorOf(farSpot), 0.0f);
+			NpcBase& inRange = Kit::SpawnGuard(ctx, "in_range", FloorOf(nearSpot), 0.0f);
+			NpcBase& outOfRange = Kit::SpawnGuard(ctx, "out_of_range", FloorOf(farSpot), 0.0f);
 
 			// Close by, but with a wall between: the straight distance says in range, the muffled one does not.
-			Npc* walled = nullptr;
+			NpcBase* walled = nullptr;
 			glm::vec3 behind;
 			if (ctx.world.FindHiddenSpot(shouter.observer->position, 7.0f, tuning.shout.radius - 1.0f, behind))
 				walled = &Kit::SpawnGuard(ctx, "behind_wall", FloorOf(behind), 0.0f);
@@ -142,7 +142,7 @@ namespace AiTest
 					"the guard behind a wall (%.1f m straight, %.1f m muffled) is told nothing", Kit::Flat(shouter.Position, walled->Position), muffled);
 			}
 
-			ctx.Check(NpcDirector::Get() != nullptr && NpcDirector::Get()->PendingMessages() == 0, "nothing is left in the queue");
+			ctx.Check(CombatCoordinator::Get() != nullptr && CombatCoordinator::Get()->PendingMessages() == 0, "nothing is left in the queue");
 		}
 
 		// A shouter that cannot act when its shout is due says nothing: dead or destroyed, the message is dropped and the dead
@@ -157,9 +157,9 @@ namespace AiTest
 			if (Ring(ctx, floor, 2, 6.0f, 0.0f, floors) == false)
 				ctx.Abort("no open ground 6 m round the listener");
 
-			Npc& listener = Kit::SpawnGuard(ctx, "listener", floor, 0.0f);
-			Npc& control = Kit::SpawnGuard(ctx, "control", floors[0], 0.0f);
-			Npc& doomed = Kit::SpawnGuard(ctx, "doomed", floors[1], 0.0f);
+			NpcBase& listener = Kit::SpawnGuard(ctx, "listener", floor, 0.0f);
+			NpcBase& control = Kit::SpawnGuard(ctx, "control", floors[0], 0.0f);
+			NpcBase& doomed = Kit::SpawnGuard(ctx, "doomed", floors[1], 0.0f);
 			const std::string doomedId = doomed.Id;
 
 			ctx.Wait(2.0f);
@@ -173,7 +173,7 @@ namespace AiTest
 			Send(doomed, MessageAbout(NpcMessageKind::Shout, "intruder_dead", floor));
 			ctx.Step();
 
-			const NpcDirector* director = NpcDirector::Get();
+			const CombatCoordinator* director = CombatCoordinator::Get();
 			ctx.Check(director != nullptr && director->PendingMessages() == 1, "the shout waits in the queue for its delay (%d message)", director ? director->PendingMessages() : -1);
 
 			if (destroy)
@@ -218,11 +218,11 @@ namespace AiTest
 			if (ctx.world.FindClearSpot(floor, 6.0f, 0.0f, 180.0f, apart, 1.0f) == false)
 				ctx.Abort("no open ground 6 m from the teller");
 
-			Npc& teller = Kit::SpawnGuard(ctx, "teller", floor, 0.0f);
-			Npc& beside = Kit::SpawnGuard(ctx, "beside", FloorOf(close), 0.0f);
-			Npc& distant = Kit::SpawnGuard(ctx, "distant", FloorOf(apart), 0.0f);
+			NpcBase& teller = Kit::SpawnGuard(ctx, "teller", floor, 0.0f);
+			NpcBase& beside = Kit::SpawnGuard(ctx, "beside", FloorOf(close), 0.0f);
+			NpcBase& distant = Kit::SpawnGuard(ctx, "distant", FloorOf(apart), 0.0f);
 
-			Npc* officer = nullptr;
+			NpcBase* officer = nullptr;
 			if (ctx.world.FindHiddenSpot(teller.observer->position, 18.0f, 45.0f, hidden))
 				officer = &Kit::SpawnGuard(ctx, "officer", FloorOf(hidden), 0.0f, "", "npc_officer");
 			else
@@ -276,7 +276,7 @@ namespace AiTest
 
 			const glm::vec3 spots[3] = { FloorOf(first), FloorOf(second), FloorOf(third) };
 			const char* names[3] = { "nearest", "middle", "farthest" };
-			Npc* guards[3];
+			NpcBase* guards[3];
 			for (int i = 0; i < 3; ++i)
 				guards[i] = &Kit::SpawnGuard(ctx, names[i], spots[i], 0.0f);
 
@@ -306,7 +306,7 @@ namespace AiTest
 					moved[i] = std::max(moved[i], Kit::Flat(guards[i]->Position, start[i]));
 				}
 
-				const NpcDirector* director = NpcDirector::Get();
+				const CombatCoordinator* director = CombatCoordinator::Get();
 				int investigatorsNow = 0, backupsNow = 0, situationsNow = 0;
 				for (const auto& situation : director->Situations())
 				{
@@ -352,7 +352,7 @@ namespace AiTest
 			if (Ring(ctx, floor, 3, 5.0f, 30.0f, ring) == false)
 				ctx.Abort("no open ground 5 m round the first guard");
 
-			Npc* guards[4];
+			NpcBase* guards[4];
 			guards[0] = &Kit::SpawnGuard(ctx, "g0", floor, 0.0f);
 			for (int i = 0; i < 3; ++i)
 			{
@@ -439,7 +439,7 @@ namespace AiTest
 			bool hasLast = false;
 		};
 
-		void Watch(Ctx& ctx, Npc& guard, const std::string& subject, SearchWatch& watch)
+		void Watch(Ctx& ctx, NpcBase& guard, const std::string& subject, SearchWatch& watch)
 		{
 			const SearchSituation* situation = FindSearch(subject);
 			const double now = Time::GameTime;
@@ -448,7 +448,7 @@ namespace AiTest
 			{
 				watch.opened = true;
 
-				const NpcRecord* known = NpcDirector::Get()->Freshest(*situation);
+				const NpcRecord* known = CombatCoordinator::Get()->Freshest(*situation);
 				if (watch.floodError < 0.0f && known != nullptr && situation->GetPhase() == SearchSituation::Phase::Chase && situation->GetFlood().WarmCells() > 0)
 					watch.floodError = Kit::Flat(situation->GetFlood().Origin(), known->position);
 				if (situation->GetPhase() == SearchSituation::Phase::Chase && watch.chaseAt < 0.0) watch.chaseAt = now;
@@ -474,7 +474,7 @@ namespace AiTest
 			{
 				NpcOrder order;
 				std::string orderSubject;
-				if (NpcDirector::FindOrder(guard.Id, SituationKind::Search, order, orderSubject) && order.hasLook)
+				if (CombatCoordinator::FindOrder(guard.Id, SituationKind::Search, order, orderSubject) && order.hasLook)
 				{
 					const float error = Kit::GazeError(guard, order.look);
 					++watch.gazeFrames;
@@ -494,14 +494,14 @@ namespace AiTest
 
 			// The map decides where the guard stands: try the start and take what has a spot in the open a step from cover.
 			glm::vec3 seen, hidden;
-			Npc& probe = Kit::SpawnGuard(ctx, "probe", floor, 0.0f);
+			NpcBase& probe = Kit::SpawnGuard(ctx, "probe", floor, 0.0f);
 			ctx.Wait(1.0f);
 			if (ctx.world.FindEdgeSpot(probe.observer->position, 8.0f, 12.0f, 2.0f, seen, hidden) == false)
 				ctx.Abort("no spot 8 to 12 m from the guard with cover a step away");
 			ctx.world.RemoveNpcs();
 
 			Kit::SpawnTaskPoint(ctx, "post", floor);
-			Npc& guard = Kit::SpawnGuard(ctx, "guard", floor, World::YawDegrees(seen - floor), "post");
+			NpcBase& guard = Kit::SpawnGuard(ctx, "guard", floor, World::YawDegrees(seen - floor), "post");
 			ctx.Wait(3.0f);
 
 			const std::string subject = ctx.puppet.Id();
@@ -550,7 +550,7 @@ namespace AiTest
 
 			const bool home = ctx.WaitUntil([&] { return Kit::Flat(guard.Position, floor) < 1.2f && std::string(guard.CurrentSkillId()) == "routine"; }, 60.0f);
 			ctx.Check(home, "it goes back to its post and its routine (%.1f m off, %s)", Kit::Flat(guard.Position, floor), guard.CurrentSkillId());
-			ctx.Check(NpcDirector::Get()->Situations().empty(), "and no situation is left open");
+			ctx.Check(CombatCoordinator::Get()->Situations().empty(), "and no situation is left open");
 		}
 
 		// A search looks around where it stops (NPC_AI_DESIGN.md 12, 19): the head is never turned to a wall at a stop, and over a search it
@@ -560,14 +560,14 @@ namespace AiTest
 			const glm::vec3 floor = Kit::CleanRoom(ctx);
 
 			glm::vec3 seen, hidden;
-			Npc& probe = Kit::SpawnGuard(ctx, "probe", floor, 0.0f);
+			NpcBase& probe = Kit::SpawnGuard(ctx, "probe", floor, 0.0f);
 			ctx.Wait(1.0f);
 			if (ctx.world.FindEdgeSpot(probe.observer->position, 8.0f, 12.0f, 2.0f, seen, hidden) == false)
 				ctx.Abort("no spot 8 to 12 m from the guard with cover a step away");
 			ctx.world.RemoveNpcs();
 
 			Kit::SpawnTaskPoint(ctx, "post", floor);
-			Npc& guard = Kit::SpawnGuard(ctx, "guard", floor, World::YawDegrees(seen - floor), "post");
+			NpcBase& guard = Kit::SpawnGuard(ctx, "guard", floor, World::YawDegrees(seen - floor), "post");
 			ctx.Wait(3.0f);
 
 			ctx.puppet.TeleportTo(seen);
@@ -587,10 +587,10 @@ namespace AiTest
 			std::vector<int> bins(12, 0);
 
 			const double until = ctx.Now() + 60.0;
-			while (ctx.Now() < until && NpcDirector::Get()->FindSituation(SituationKind::Search, subject) == nullptr)
+			while (ctx.Now() < until && CombatCoordinator::Get()->FindSituation(SituationKind::Search, subject) == nullptr)
 				ctx.Step();
 
-			while (ctx.Now() < until && NpcDirector::Get()->FindSituation(SituationKind::Search, subject) != nullptr)
+			while (ctx.Now() < until && CombatCoordinator::Get()->FindSituation(SituationKind::Search, subject) != nullptr)
 			{
 				ctx.Step();
 
@@ -631,7 +631,7 @@ namespace AiTest
 
 			const glm::vec3 floor = Kit::CleanRoom(ctx);
 			Kit::SpawnTaskPoint(ctx, "post", floor);
-			Npc& guard = Kit::SpawnGuard(ctx, "guard", floor, 0.0f, "post");
+			NpcBase& guard = Kit::SpawnGuard(ctx, "guard", floor, 0.0f, "post");
 			ctx.Wait(3.0f);
 
 			glm::vec3 shot;
@@ -673,7 +673,7 @@ namespace AiTest
 
 			const glm::vec3 floor = Kit::CleanRoom(ctx);
 			Kit::SpawnTaskPoint(ctx, "post", floor);
-			Npc& guard = Kit::SpawnGuard(ctx, "guard", floor, 0.0f, "post");
+			NpcBase& guard = Kit::SpawnGuard(ctx, "guard", floor, 0.0f, "post");
 			ctx.Wait(3.0f);
 
 			// The places the puppet will be at in turn: all out of the guard's sight, near and far.

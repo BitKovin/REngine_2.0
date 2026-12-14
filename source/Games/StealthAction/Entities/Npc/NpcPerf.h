@@ -13,13 +13,13 @@ namespace NpcPerf
 	enum class Layer : int
 	{
 		Async,       // NpcBase::AsyncUpdate: the whole of an NPC's own update (worker threads)
-		Brain,       // ...of which Npc::UpdateBrain: everything the brain does
+		Brain,       // ...of which NpcBase::UpdateBrain: everything the brain does
 		Mind,        // ......of which the Mind: inbox, senses, memory, concerns, situations sync
 		Skill,       // ......of which choosing and running a skill
 		Animation,   // ...of which the pose
 		Hitboxes,    // ...of which the hitbox pose
-		Director,    // NpcDirector::Step (main thread)
-		Late,        // Npc::LateUpdate (main thread)
+		Director,    // CombatCoordinator::Step (main thread)
+		Late,        // NpcBase::LateUpdate (main thread)
 		Count
 	};
 

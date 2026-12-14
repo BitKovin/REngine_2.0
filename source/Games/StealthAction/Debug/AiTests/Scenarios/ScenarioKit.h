@@ -6,8 +6,8 @@
 
 #include "../AiTest.h"
 
-#include "../../../Entities/Npc/Npc.h"
-#include "../../../Entities/Npc/Director/NpcDirector.h"
+#include "../../../Entities/Npc/NpcBase.h"
+#include "../../../Entities/Npc/Combat/CombatCoordinator.h"
 #include "../../../Entities/Npc/Spatial/FleeField.h"
 
 #include "../../../Entities/Player/Player.hpp"
@@ -53,13 +53,13 @@ namespace AiTest::Kit
 
 	// An NPC of the class `className` standing on the floor at `floor`, turned to `yaw`; `task` is the task point it starts on
 	// (its post). The caller lets it settle.
-	inline Npc& SpawnGuard(Ctx& ctx, const char* name, const glm::vec3& floor, float yaw, const std::string& task = "", const char* className = "npc_guard")
+	inline NpcBase& SpawnGuard(Ctx& ctx, const char* name, const glm::vec3& floor, float yaw, const std::string& task = "", const char* className = "npc_guard")
 	{
 		std::map<std::string, std::string> keys;
 		if (task.empty() == false)
 			keys["target"] = task;
 
-		Npc* npc = dynamic_cast<Npc*>(ctx.world.SpawnNpc(className, name, floor + glm::vec3(0.0f, 1.4f, 0.0f), yaw, keys));
+		NpcBase* npc = dynamic_cast<NpcBase*>(ctx.world.SpawnNpc(className, name, floor + glm::vec3(0.0f, 1.4f, 0.0f), yaw, keys));
 		if (npc == nullptr)
 			ctx.Abort("could not spawn the npc %s", name);
 		return *npc;
@@ -134,7 +134,7 @@ namespace AiTest::Kit
 	// ── The stage of the civilian scenarios ─────────────────────────────────────────────────────────────────────────
 
 	// An NPC of the class `className`, with the squad and the start task the map keys would give it.
-	inline Npc& Spawn(Ctx& ctx, const char* name, const glm::vec3& floor, float yaw, const char* className, const char* squad = "", const std::string& task = "")
+	inline NpcBase& Spawn(Ctx& ctx, const char* name, const glm::vec3& floor, float yaw, const char* className, const char* squad = "", const std::string& task = "")
 	{
 		std::map<std::string, std::string> keys;
 		if (squad[0] != '\0')
@@ -142,7 +142,7 @@ namespace AiTest::Kit
 		if (task.empty() == false)
 			keys["target"] = task;
 
-		Npc* npc = dynamic_cast<Npc*>(ctx.world.SpawnNpc(className, name, floor + CentreOffset, yaw, keys));
+		NpcBase* npc = dynamic_cast<NpcBase*>(ctx.world.SpawnNpc(className, name, floor + CentreOffset, yaw, keys));
 		if (npc == nullptr)
 			ctx.Abort("could not spawn the npc %s", name);
 		return *npc;
@@ -206,9 +206,9 @@ namespace AiTest::Kit
 		glm::vec3 guardFloor{};
 		glm::vec3 puppetFloor{};
 		float yaw = 0.0f;
-		Npc* civilian = nullptr;
-		Npc* guard = nullptr;
-		Npc* victim = nullptr;      // when asked for: a guard standing in the civilian's view, to be killed
+		NpcBase* civilian = nullptr;
+		NpcBase* guard = nullptr;
+		NpcBase* victim = nullptr;      // when asked for: a guard standing in the civilian's view, to be killed
 	};
 
 	inline Scene Stage(Ctx& ctx, float guardDistance, float guardAngle, float puppetDistance, float puppetAngle, bool withVictim = false)
@@ -312,7 +312,7 @@ namespace AiTest::Kit
 	inline double BarkTime(const std::string& bark, const std::string& npcId = "", int nth = 0)
 	{
 		int seen = 0;
-		for (const NpcDirector::BarkEntry& entry : NpcDirector::Get()->BarkLog())
+		for (const CombatCoordinator::BarkEntry& entry : CombatCoordinator::Get()->BarkLog())
 		{
 			if (entry.bark == bark && (npcId.empty() || entry.npcId == npcId) && seen++ == nth) return entry.time;
 		}
@@ -322,11 +322,11 @@ namespace AiTest::Kit
 	// A combat situation about this subject is open.
 	inline bool FightsOver(const std::string& subject)
 	{
-		return NpcDirector::Get()->FindSituation(SituationKind::Combat, subject) != nullptr;
+		return CombatCoordinator::Get()->FindSituation(SituationKind::Combat, subject) != nullptr;
 	}
 
 	// The angle in degrees between where an NPC's eyes point and the direction to a point.
-	inline float GazeError(const Npc& npc, const glm::vec3& point)
+	inline float GazeError(const NpcBase& npc, const glm::vec3& point)
 	{
 		if (npc.observer == nullptr) return 180.0f;
 

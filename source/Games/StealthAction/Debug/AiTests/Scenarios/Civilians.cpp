@@ -7,7 +7,7 @@
 
 #ifndef DISTRIBUTION
 
-#include "../../../Entities/Npc/Brain/Mind/NpcSounds.h"
+#include "../../../Entities/Npc/Detection/NpcSounds.h"
 #include "../../../Entities/Player/Player.hpp"
 
 #include <AiPerception/AiPerceptionSystem.h>
@@ -39,7 +39,7 @@ namespace AiTest
 		using Kit::FindCorner;
 
 		// Kills an NPC the way a hit of the player does.
-		void Slay(Ctx& ctx, Npc& npc)
+		void Slay(Ctx& ctx, NpcBase& npc)
 		{
 			npc.OnDamage(npc.Health + 1000.0f, ctx.puppet.GetPlayer(), nullptr);
 		}
@@ -47,20 +47,20 @@ namespace AiTest
 		int Barks(const std::string& bark, const std::string& npcId)
 		{
 			int count = 0;
-			for (const NpcDirector::BarkEntry& entry : NpcDirector::Get()->BarkLog())
+			for (const CombatCoordinator::BarkEntry& entry : CombatCoordinator::Get()->BarkLog())
 			{
 				if (entry.bark == bark && entry.npcId == npcId) ++count;
 			}
 			return count;
 		}
 
-		std::string Skill(const Npc& npc)
+		std::string Skill(const NpcBase& npc)
 		{
 			return npc.CurrentSkillId();
 		}
 
 		// The Told records an NPC holds (what it was told by somebody who met it).
-		int ToldRecords(const Npc& npc)
+		int ToldRecords(const NpcBase& npc)
 		{
 			int count = 0;
 			for (const NpcRecord& record : npc.GetMind().memory.Records())
@@ -78,7 +78,7 @@ namespace AiTest
 			float fastest = 0.0f;
 			bool both = false;
 
-			void Observe(Ctx& ctx, const Npc& teller, const Npc& listener)
+			void Observe(Ctx& ctx, const NpcBase& teller, const NpcBase& listener)
 			{
 				const bool now = teller.GetMind().Talking(Time::GameTime) && listener.GetMind().Talking(Time::GameTime);
 				if (now == false) return;
@@ -90,7 +90,7 @@ namespace AiTest
 				// The first moments are the last steps of the one that was running.
 				if (ctx.Now() - began < 0.5) return;
 
-				for (const Npc* npc : { &teller, &listener })
+				for (const NpcBase* npc : { &teller, &listener })
 				{
 					if (const Snapshot* snapshot = ctx.probe.Find(npc->Name))
 						fastest = std::max(fastest, snapshot->speed);
@@ -106,7 +106,7 @@ namespace AiTest
 		void FearGunshot(Ctx& ctx)
 		{
 			const glm::vec3 floor = Room(ctx);
-			Npc& civilian = Spawn(ctx, "civilian", floor, 0.0f, "npc_civilian");
+			NpcBase& civilian = Spawn(ctx, "civilian", floor, 0.0f, "npc_civilian");
 			ctx.Wait(2.0f);
 
 			const float panicRange = 25.0f;
@@ -144,7 +144,7 @@ namespace AiTest
 		void ViolencePanics(Ctx& ctx)
 		{
 			const Scene scene = Stage(ctx, 18.0f, 0.0f, 6.0f, 60.0f);
-			Npc& civilian = *scene.civilian;
+			NpcBase& civilian = *scene.civilian;
 
 			Appear(ctx, scene);
 			ctx.Wait(0.5f);
@@ -192,8 +192,8 @@ namespace AiTest
 			if (FindBodySpot(ctx, floor, 5.0f, 0.0f, 180.0f, spot) == false)
 				ctx.Abort("no place 5 m from the civilian where a body lies in plain view");
 
-			Npc& civilian = Spawn(ctx, "civilian", floor, Yaw(floor, spot), "npc_civilian");
-			Npc& victim = Spawn(ctx, "victim", spot, 0.0f, "npc_guard");
+			NpcBase& civilian = Spawn(ctx, "civilian", floor, Yaw(floor, spot), "npc_civilian");
+			NpcBase& victim = Spawn(ctx, "victim", spot, 0.0f, "npc_guard");
 			ctx.Wait(2.0f);
 
 			const glm::vec3 body = victim.Position;
@@ -226,8 +226,8 @@ namespace AiTest
 			if (FindBodySpot(ctx, floor, 5.0f, 0.0f, 180.0f, spot) == false)
 				ctx.Abort("no place 5 m from the civilian where a body lies in plain view");
 
-			Npc& civilian = Spawn(ctx, "civilian", floor, Yaw(floor, spot), "npc_civilian");
-			Npc& sleeper = Spawn(ctx, "sleeper", spot, 0.0f, "npc_guard");
+			NpcBase& civilian = Spawn(ctx, "civilian", floor, Yaw(floor, spot), "npc_civilian");
+			NpcBase& sleeper = Spawn(ctx, "sleeper", spot, 0.0f, "npc_guard");
 			ctx.Wait(2.0f);
 
 			sleeper.KnockOut();
@@ -242,13 +242,13 @@ namespace AiTest
 		void ScreamByDistance(Ctx& ctx)
 		{
 			const glm::vec3 floor = Room(ctx);
-			Npc& screamer = Spawn(ctx, "screamer", floor, 0.0f, "npc_civilian");
+			NpcBase& screamer = Spawn(ctx, "screamer", floor, 0.0f, "npc_civilian");
 
 			const float radius = NpcSituationTuning::Get().messages.shout.radius;
 			const float delay = NpcSituationTuning::Get().messages.shout.delay; // a shout reaches the others this long after it is made
 			const std::vector<float> distances = { 3.0f, 7.0f, 11.0f, 14.0f, 19.0f };
 
-			std::vector<Npc*> listeners;
+			std::vector<NpcBase*> listeners;
 			std::vector<float> startDistance;
 			for (size_t i = 0; i < distances.size(); ++i)
 			{
@@ -265,7 +265,7 @@ namespace AiTest
 			glm::vec3 guardSpot;
 			if (ctx.world.FindClearSpot(floor, 5.0f, 200.0f, 90.0f, guardSpot, 1.0f) == false)
 				ctx.Abort("no open ground 5 m from the screamer for a guard");
-			Npc& guard = Spawn(ctx, "guard", FloorOf(guardSpot), Yaw(FloorOf(guardSpot), floor), "npc_guard");
+			NpcBase& guard = Spawn(ctx, "guard", FloorOf(guardSpot), Yaw(FloorOf(guardSpot), floor), "npc_guard");
 
 			ctx.Wait(2.0f);
 
@@ -317,7 +317,7 @@ namespace AiTest
 			if (ctx.world.FindClearSpot(floor, 7.0f, 0.0f, 180.0f, danger, 1.0f) == false)
 				ctx.Abort("no open ground 7 m from the civilians");
 
-			std::vector<Npc*> crowd;
+			std::vector<NpcBase*> crowd;
 			for (int i = 0; i < 3; ++i)
 			{
 				glm::vec3 spot;
@@ -337,16 +337,16 @@ namespace AiTest
 			culprit.lastSeen = Time::GameTime;
 			culprit.certainty = 1.0f;
 			culprit.detail = "hostile";
-			for (Npc* npc : crowd)
+			for (NpcBase* npc : crowd)
 			{
 				npc->TestMind().memory.Remember(culprit);
 				npc->TestMind().StartPanic(npc->Position, Time::GameTime);
 			}
 
-			ctx.Check(ctx.WaitUntil([&] { return NpcDirector::Get()->FindSituation(SituationKind::Panic, "intruder_1") != nullptr; }, 2.0f), "a Panic situation opens");
+			ctx.Check(ctx.WaitUntil([&] { return CombatCoordinator::Get()->FindSituation(SituationKind::Panic, "intruder_1") != nullptr; }, 2.0f), "a Panic situation opens");
 
 			ctx.Wait(1.5f);
-			const NpcSituation* situation = NpcDirector::Get()->FindSituation(SituationKind::Panic, "intruder_1");
+			const NpcSituation* situation = CombatCoordinator::Get()->FindSituation(SituationKind::Panic, "intruder_1");
 			ctx.Check(situation != nullptr && situation->Members().size() == 3, "all %d are in it", situation ? static_cast<int>(situation->Members().size()) : 0);
 
 			// Where each of them ends up.
@@ -362,7 +362,7 @@ namespace AiTest
 			ctx.Check(closest >= 0.5f, "they do not end up on one spot: at least %.1f m apart (%.1f m)", 0.5f, closest);
 
 			float nearest = 1.0e9f;
-			for (const Npc* npc : crowd)
+			for (const NpcBase* npc : crowd)
 				nearest = std::min(nearest, Flat(npc->Position, FloorOf(danger)));
 			ctx.Check(nearest >= 10.0f, "and away from it (%.1f m at the nearest)", nearest);
 		}
@@ -373,8 +373,8 @@ namespace AiTest
 		void WitnessReports(Ctx& ctx)
 		{
 			const Scene scene = Stage(ctx, 18.0f, 0.0f, 6.0f, 70.0f);
-			Npc& civilian = *scene.civilian;
-			Npc& guard = *scene.guard;
+			NpcBase& civilian = *scene.civilian;
+			NpcBase& guard = *scene.guard;
 
 			Appear(ctx, scene);
 			ctx.Wait(0.5f);
@@ -429,13 +429,13 @@ namespace AiTest
 		void WitnessKilledOnTheWay(Ctx& ctx)
 		{
 			const Scene scene = Stage(ctx, 18.0f, 0.0f, 6.0f, 70.0f);
-			Npc& civilian = *scene.civilian;
-			Npc& guard = *scene.guard;
+			NpcBase& civilian = *scene.civilian;
+			NpcBase& guard = *scene.guard;
 
 			glm::vec3 victimSpot;
 			if (ctx.world.FindClearSpot(scene.puppetFloor, 3.0f, 0.0f, 180.0f, victimSpot, 1.0f) == false)
 				ctx.Abort("no open ground beside the player for a victim");
-			Npc& victim = Spawn(ctx, "victim", FloorOf(victimSpot), 0.0f, "npc_guard");
+			NpcBase& victim = Spawn(ctx, "victim", FloorOf(victimSpot), 0.0f, "npc_guard");
 			victim.Position = victim.Position; // placed by the spawn
 			ctx.Wait(1.0f);
 
@@ -464,15 +464,15 @@ namespace AiTest
 			ctx.Check(ToldRecords(guard) == toldBefore, "nothing is reported: the guard was told %d things since", ToldRecords(guard) - toldBefore);
 			ctx.Check(guard.GetMind().memory.Find(victim.Id, NpcRecordKind::Body) == nullptr || guard.GetMind().memory.Find(victim.Id, NpcRecordKind::Body)->source != NpcRecordSource::Told,
 				"it knows nothing of the body from the civilian");
-			ctx.Check(NpcDirector::Get()->PendingMessages() == 0, "and no message of the dead civilian is on its way");
+			ctx.Check(CombatCoordinator::Get()->PendingMessages() == 0, "and no message of the dead civilian is on its way");
 		}
 
 		// Killed while it talks: the report is on its way for the two seconds the telling takes, and the dead cannot send it.
 		void WitnessKilledWhileTalking(Ctx& ctx)
 		{
 			const Scene scene = Stage(ctx, 18.0f, 0.0f, 6.0f, 70.0f);
-			Npc& civilian = *scene.civilian;
-			Npc& guard = *scene.guard;
+			NpcBase& civilian = *scene.civilian;
+			NpcBase& guard = *scene.guard;
 
 			Appear(ctx, scene);
 			ctx.Wait(0.5f);
@@ -485,7 +485,7 @@ namespace AiTest
 			if (talking == false) return;
 
 			ctx.Wait(0.8f);
-			ctx.Check(NpcDirector::Get()->PendingMessages() >= 1, "the report is on its way (%d message)", NpcDirector::Get()->PendingMessages());
+			ctx.Check(CombatCoordinator::Get()->PendingMessages() >= 1, "the report is on its way (%d message)", CombatCoordinator::Get()->PendingMessages());
 			Slay(ctx, civilian);
 
 			ctx.Wait(5.0f);
@@ -497,10 +497,10 @@ namespace AiTest
 		void BodyWitnessReports(Ctx& ctx)
 		{
 			const Scene scene = Stage(ctx, 18.0f, 0.0f, 4.5f, 15.0f, true);
-			Npc& civilian = *scene.civilian;
-			Npc& guard = *scene.guard;
+			NpcBase& civilian = *scene.civilian;
+			NpcBase& guard = *scene.guard;
 
-			Npc& victim = *scene.victim;
+			NpcBase& victim = *scene.victim;
 			victim.Kill(NpcBodyCause::Blade);
 
 			Talk talk;
@@ -539,7 +539,7 @@ namespace AiTest
 		bool KnowsCrime(Ctx& ctx, const char* faction, const std::string& crime = "")
 		{
 			const std::string culprit = ":" + ctx.puppet.Id();
-			for (const Npc* npc : ctx.world.Npcs())
+			for (const NpcBase* npc : ctx.world.Npcs())
 			{
 				if (npc->GetFractionTag() != faction) continue;
 				for (const NpcRecord& record : npc->GetMind().memory.Records())
@@ -572,8 +572,8 @@ namespace AiTest
 		void WitnessIconAndToldCrime(Ctx& ctx)
 		{
 			const Scene scene = Stage(ctx, 18.0f, 0.0f, 6.0f, 70.0f);
-			Npc& civilian = *scene.civilian;
-			Npc& guard = *scene.guard;
+			NpcBase& civilian = *scene.civilian;
+			NpcBase& guard = *scene.guard;
 			const std::string culprit = ctx.puppet.Id();
 
 			Appear(ctx, scene);
@@ -614,7 +614,7 @@ namespace AiTest
 		void WitnessSilencedLeavesTheWatchIgnorant(Ctx& ctx)
 		{
 			const Scene scene = Stage(ctx, 18.0f, 0.0f, 6.0f, 70.0f);
-			Npc& civilian = *scene.civilian;
+			NpcBase& civilian = *scene.civilian;
 
 			Appear(ctx, scene);
 			ctx.Wait(0.5f);
@@ -646,7 +646,7 @@ namespace AiTest
 					ctx.Abort("no open ground %.0f m from the start", 4.0f + 3.0f * static_cast<float>(index));
 
 				const std::string name = "npc_" + std::to_string(index++);
-				Npc& npc = Spawn(ctx, name.c_str(), FloorOf(spot), 0.0f, "npc_guard");
+				NpcBase& npc = Spawn(ctx, name.c_str(), FloorOf(spot), 0.0f, "npc_guard");
 				ctx.Wait(age);
 				const glm::vec3 stood = npc.Position;
 				npc.Kill(NpcBodyCause::Blade);

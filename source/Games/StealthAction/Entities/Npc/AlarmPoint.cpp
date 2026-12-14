@@ -4,7 +4,7 @@
 #include <MapData.h>
 #include <Navigation/NavGrid.h>
 
-#include "Brain/NpcData.h"
+#include "NpcTuning.h"
 
 #include <algorithm>
 

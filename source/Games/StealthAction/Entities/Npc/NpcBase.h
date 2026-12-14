@@ -1,8 +1,9 @@
 #pragma once
 
-// The body of every NPC: the character controller, the mesh and its animator, damage and the ragdoll, movement along a
-// path, doors, and the task points of the schedule. It makes no decisions: the brain (Npc, Brain/) fills in the hooks at the
-// bottom, and the only NPC class is Npc (NPC_AI_DESIGN.md).
+// Every NPC (NPC_AI_DESIGN.md): the body (character controller, mesh and animator, damage and the ragdoll, movement along a path,
+// doors, task points) and the brain: Mind (what it perceives and makes of it, Detection/) -> Skills (what it does, Skills/) -> Body
+// (how it moves and looks, Body/). What kind of NPC it is comes from the archetype classes (NpcGuard.h, NpcCivilian.h, NpcDog.h) and
+// the faction classes (Factions/). Map keyvalues: `target` (start task point), `squad`, `reserve`, `access`.
 
 #include <Entity.h>
 #include <EntityHandle.h>
@@ -27,16 +28,28 @@
 
 #include "../../Ai/NpcTasks/TaskState.h"
 
+#include "Body/NpcBody.h"
+#include "Body/NpcPain.h"
+#include "Detection/NpcBodyInfo.h"
+#include "Detection/NpcMind.h"
+#include "NpcTuning.h"
+#include "Skills/NpcFightStats.h"
+#include "Skills/NpcSkill.h"
+
+#include <atomic>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
 class TaskPoint;
+class CombatCoordinator;
 
 class NpcBase : public Entity
 {
 
 	friend class NpcBody; // the brain's body (Brain/Body/NpcBody.h) drives the movement fields below
+	friend class CombatCoordinator; // collects the outbox of the Mind and fills its inbox (main thread, between updates)
 
 protected:
 
@@ -139,17 +152,13 @@ public:
 		soundPlayer->MinDistance = 0.5;
 	}
 
-	void FromData(EntityData data);
-
 	void Death();
 
-	void OnPointDamage(float Damage, vec3 Point, vec3 Direction, string bone = "", Entity* DamageCauser = nullptr, Entity* Weapon = nullptr);
 	void OnRadialDamage(float Damage, vec3 Origin, Entity* DamageCauser = nullptr, Entity* Weapon = nullptr) override;
 
 	// What a hit does once its damage is final (hit zone multiplier already applied or deliberately left out).
 	void ApplyPointDamage(float Damage, vec3 Point, vec3 Direction, string bone, Entity* DamageCauser, Entity* Weapon);
 
-	void OnDamage(float Damage, Entity* DamageCauser = nullptr, Entity* Weapon = nullptr);
 
 	bool isStunned();
 
@@ -159,14 +168,11 @@ public:
 	void StartReturnFromRagdoll();
 	void UpdateReturnFromRagdoll();
 
-	void Destroy();
-
 	void Update();
 
 	void AsyncUpdate();
 	void UpdateWeaponMesh();
 
-	void LateUpdate();
 
 	void UpdateDoorUpdate();
 	void OpenDoorsAlong(const std::vector<vec3>& path);
@@ -194,9 +200,6 @@ public:
 	// A blow on another entity (damage, and the velocity it throws a player with), applied on the main thread.
 	void QueueMeleeHit(const std::string& targetId, float damage, vec3 point, vec3 direction, const std::string& bone, vec3 knockback = vec3(0));
 
-	void Serialize(json& target);
-	void Deserialize(json& source);
-
 	void PrepareToStartMovement();
 	void StopMovement();
 	void MoveTo(const vec3& target, float acceptanceRadius);
@@ -219,15 +222,6 @@ public:
 	void  StopActionAnimation();
 	float GetActionAnimationRemainingTime() const;
 
-	// A bullet passed close: the brain decides what it makes of it.
-	virtual void OnNearMiss(Entity* shooter) = 0;
-
-	// Whether the NPC is on duty: alive, awake and itself (not possessed or mesmerized). Off duty it holds no task point.
-	virtual bool CanAct() const = 0;
-
-	// In a fight: what blows and shots test against is posed every frame, on screen or not.
-	virtual bool InFight() const = 0;
-
 protected:
 
 	void UpdateAnimations(bool forceFullUpdate = false);
@@ -248,29 +242,233 @@ protected:
 	void FaceTheWayItGoes(const vec3& moveDirection);
 	void ApplyVelocity();
 
-
-	// The places the brain plugs in (Npc).
-
-	// Perception, decisions and the orders for this frame's movement (runs while alive).
-	virtual void UpdateBrain() = 0;
-
-	// Where the body faces after this frame's turn; `moveDirection` is the flat way it goes (zero when it stands). The brain's one facing rule.
-	virtual vec3 ComputeFacing(const vec3& moveDirection, float dt) = 0;
-
-	// The animator's weapon and scared flags (and the gaze), set before the pose is built.
-	virtual void UpdateWeaponPosture() = 0;
-
-	// What others perceive of this NPC (position, tags), set every frame.
-	virtual void UpdateObservationTarget() = 0;
-
-	// Whether a hit of this size at this bone throws the NPC to the ground (ragdoll).
-	virtual bool KnocksDown(const std::string& bone, float damage) const = 0;
-
-	void LoadAssets();
-
 	// Stance changes rebuild the physics body, so they are applied on the main thread.
 	void ApplyStance();
 	void ApplyPendingMeleeHits();
 
 	void UpdateScheduledTask();
+
+public:
+
+
+	void FromData(EntityData data);
+	void Start();
+	void LateUpdate();
+
+	void Destroy();
+
+	void Serialize(json& target);
+	void Deserialize(json& source);
+
+	// Whether the NPC takes part in anything: it perceives, sends, holds roles. A dead, unconscious or destroyed one does not
+	// (§4.1 rule 4).
+	bool InFight() const { return hudAlert == NpcAlert::Combat; }
+	bool CanAct() const { return dead == false && Destroyed == false && unconscious == false; }
+
+	const std::vector<std::string>& AccessZones() const { return access; }
+
+	// ── Bodies (§13.1) ──────────────────────────────────────────────────────────────────────────────────────────────
+	// What lies there when the NPC is dead or out cold, as whoever finds it can tell. The hooks below are what the player's
+	// verbs (takedowns, hiding places: later) call; nothing else changes an NPC's body state.
+
+	NpcBodyInfo GetBodyInfo() const;
+	bool IsUnconscious() const { return unconscious; }
+
+	// Knocked out: down and out of everything for `bodies.wakeTime` seconds, or until woken.
+	void KnockOut();
+
+	// Shaken awake (a guard tending it, a verb): it stands up, alarmed, and remembers where it was and what it had seen.
+	void WakeUp();
+
+	// Dies of a cause that is not a hit; `culprit` is who did it, when somebody did (a crime if it is a player, 15.4).
+	void Kill(NpcBodyCause cause, const Entity* culprit = nullptr);
+
+	// In a hiding spot: nobody sees the body there.
+	void SetBodyHidden(bool hidden) { bodyHidden = hidden; }
+
+	// Says a line through the voice player (main thread). False when the bank has no such event: nothing is played then.
+	bool Speak(const std::string& eventPath);
+
+	void UpdateDebugUI();
+
+	// Damage and near misses arrive on the main thread and are handed to the Mind on the worker thread.
+	void OnDamage(float Damage, Entity* DamageCauser = nullptr, Entity* Weapon = nullptr) override;
+	void OnPointDamage(float Damage, vec3 Point, vec3 Direction, string bone = "", Entity* DamageCauser = nullptr, Entity* Weapon = nullptr) override;
+	void UpdateObservationTarget();
+	void OnNearMiss(Entity* shooter);
+
+	// ── For the HUD (main thread, valid after LateUpdate) ──────────────────────────────────────────────────────────
+
+	struct HudMeter
+	{
+		std::string subject;
+		float value = 0.0f;
+	};
+
+	const std::vector<HudMeter>& GetHudMeters() const { return hudMeters; }
+
+	// How far this NPC has noticed each subject, 0..1 (the "?" and "!" over its head, and the edge arrows).
+	struct AwarenessReading
+	{
+		std::string subject;
+		float value = 0.0f;
+	};
+
+	bool ShowsAwareness() const { return dead == false && unconscious == false; }
+
+	// It has seen something of this subject that an authority has to be told, and is on its way to tell it (the witness icon, 14.2, 18.1).
+	bool IsWitnessAbout(const std::string& subject) const { return std::find(hudWitness.begin(), hudWitness.end(), subject) != hudWitness.end(); }
+
+	void GetAwareness(std::vector<AwarenessReading>& out) const
+	{
+		for (const HudMeter& meter : hudMeters)
+		{
+			AwarenessReading reading;
+			reading.subject = meter.subject;
+			reading.value = meter.value;
+			out.push_back(reading);
+		}
+	}
+
+	vec3 GetAwarenessAnchor() const { return hudPosition; }
+	vec3 GetHudPosition() const { return hudPosition; }
+	NpcAlert GetAlert() const { return hudAlert; }
+	bool IsAlive() const { return dead == false; }
+
+	// The Mind, the body, the running skill and the profile as they are after the last update (the automated tests read them:
+	// Debug/AiTests, which also queues messages through TestMind).
+	const NpcMind& GetMind() const { return mind; }
+	NpcMind& TestMind() { return mind; }
+	const NpcBody& GetBody() const { return body; }
+	const NpcProfile& GetProfile() const { return profile; }
+	const std::string& ReserveOf() const { return reserve; }
+
+	// Whether it has made this person out to be a hostile (what its shots may hurt, 15.1, 16.4); read between the NPCs' updates.
+	bool TreatsAsHostile(const std::string& id) const { return mind.IsHostile(id); }
+	const char* CurrentSkillId() const { return currentSkill ? currentSkill->Id() : ""; }
+
+	// How the fight skill is doing (what the Combat situation and the tests look at); null for an NPC that cannot fight.
+	const NpcFightStats* GetFightStats() const;
+
+	// How the pain ladder and the blade are doing (what the tests read), and whether it is helpless now (17.8).
+	const NpcPainStats& GetPainStats() const { return painStats; }
+	const NpcMeleeStats& GetMeleeStats() const { return body.Melee().Stats(); }
+	bool IsStaggered() const { return painLevel == NpcPainLevel::Stagger && Time::GameTime < painUntil; }
+	bool IsKnockedDown() const { return stunnedRagdoll; }
+
+	// What the NPC's own thread asks of the main thread: a shot is a sound (sounds are emitted there). The shooter is the
+	// sound's causer, so its friends know where the fight is.
+	void QueueGunshot() { ++pendingGunshots; }
+
+	// The blade is out (a swordsman, or a watchman that has drawn it).
+	bool MeleeDrawn() const { return body.Weapon() == NpcWeaponState::Sword; }
+	std::string CurrentSkillDescription(double now) const { return currentSkill ? currentSkill->Describe(now) : std::string(); }
+
+#ifndef DISTRIBUTION
+	// The AI tests only: an NPC of a faction that has no class of its own (a neutral stranger).
+	void SetFactionForTests(const std::string& faction) { profile.faction = faction; ApplyProfile(); }
+#endif
+
+protected:
+
+	// What kind of NPC this is: the archetype and faction classes set it in their constructors.
+	NpcProfile profile;
+
+	void LoadAssets();
+	void UpdateBrain();
+	bool KnocksDown(const std::string& bone, float damage) const { return hitPain == NpcPainLevel::Knockdown; }
+	vec3 ComputeFacing(const vec3& moveDirection, float dt);
+	void UpdateWeaponPosture();
+
+private:
+
+	std::string squad;                       // map key: NPCs of one squad know each other
+	std::string reserve;                     // map key: the alarm point whose bell calls this NPC (a reserve, 17.11)
+	std::vector<std::string> access;         // map key: zones this NPC may enter (16.1)
+	float baseNoticeMultiplier = 0.3f;       // how far off it is made out while its weapon is away
+
+	NpcMind mind;
+	NpcBody body;
+	std::unique_ptr<NpcContext> context;
+
+	std::vector<std::unique_ptr<NpcSkill>> skills;
+	NpcSkill* currentSkill = nullptr;
+	double currentSkillSince = 0.0;
+
+	struct PendingHit
+	{
+		NpcPainLevel pain = NpcPainLevel::None;
+		float amount = 0.0f;
+		std::string attackerId;
+		vec3 origin = vec3();
+	};
+
+	std::mutex hitMutex;
+	std::vector<PendingHit> pendingHits;
+
+	std::atomic<int> pendingGunshots{ 0 };
+
+	// Pain: the ladder is asked on the main thread when the hit arrives; the reaction runs on the NPC's own thread.
+	NpcPain pain;
+	NpcPainLevel hitPain = NpcPainLevel::None;   // what the hit being applied right now does (KnocksDown reads it)
+	NpcPainLevel painLevel = NpcPainLevel::None;
+	double painUntil = 0.0;
+	NpcPainStats painStats;
+
+	// Body state: only the hooks above and the update below change it.
+	bool unconscious = false;
+	double unconsciousSince = -1.0e9;
+	double wakeAt = 0.0;
+	bool wokenPending = false;               // woken: the Mind is told on its own thread
+	bool bodyHidden = false;
+
+	double deathTime = -1.0;                 // game time it was first seen dead; negative while it lives
+	NpcBodyCause deathCause = NpcBodyCause::Unknown;
+	NpcBodyCause lastDamageCause = NpcBodyCause::Unknown;
+	std::string killerId;                    // the player whose hit (or deed) last hurt it, "" when none did: a death by it is a crime (15.4)
+
+	// The body's chest and head hitboxes, found once; their positions are what the observation target publishes (main thread).
+	std::atomic<bool> panicking{ false };   // the mind is panicking: set by the brain, read for the observation target on the main thread
+	Body* chestHitbox = nullptr;
+	Body* headHitbox = nullptr;
+	const Body* SampleHitbox(Body*& cached, const char* bone) const;
+
+	std::vector<HudMeter> hudMeters;
+	std::vector<std::string> hudWitness;
+	vec3 hudPosition = vec3();
+	NpcAlert hudAlert = NpcAlert::Calm;
+
+	void ApplyProfile();
+	void SetupObserver();
+	void CreateSkills();
+
+	void TakeHits(double now);
+	void StartPain(NpcPainLevel level, double now);
+	void AnnounceDeath();                    // the first time it is seen dead: when, and the sound it makes falling
+	void UpdateUnconscious(double now);
+	void ChooseSkill(double now);
+	NpcSkill* FindSkill(const std::string& id) const;
+
+	// Asks the director to take the NPC into the situations its concerns call for and to let it go of the others.
+	void SyncSituations(double now);
+
+	// The steps of UpdateBrain, in order.
+	void LetGoOfTheSkill();
+	void TellTheMindItWoke(double now);
+	void RunTheMind(double now, float dt);
+	void HoldThroughTheHit();
+	void LetASkillRun(double now);
+	void FaceWhatItWasAskedToFace();
+
+protected:
+
+	// The body's part of the entity calls below; the merged calls (FromData, OnDamage...) run them at their place.
+	void BodyFromData(EntityData data);
+	void BodyLoadAssets();
+	void BodyDestroy();
+	void BodyOnPointDamage(float Damage, vec3 Point, vec3 Direction, string bone = "", Entity* DamageCauser = nullptr, Entity* Weapon = nullptr);
+	void BodyOnDamage(float Damage, Entity* DamageCauser = nullptr, Entity* Weapon = nullptr);
+	void BodyLateUpdate();
+	void BodySerialize(json& target);
+	void BodyDeserialize(json& source);
 };

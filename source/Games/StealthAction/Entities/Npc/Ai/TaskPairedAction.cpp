@@ -1,6 +1,6 @@
 #include "TaskPairedAction.h"
 #include "../NpcBase.h"
-#include "../Brain/NpcData.h"
+#include "../NpcTuning.h"
 
 #include <Logger.hpp>
 

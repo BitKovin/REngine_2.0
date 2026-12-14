@@ -23,7 +23,7 @@
 
 class AreaZone;
 class Entity;
-class Npc;
+class NpcBase;
 class Player;
 enum class NpcSoundType : int;
 
@@ -138,8 +138,8 @@ namespace AiTest
 	class World
 	{
 	public:
-		std::vector<Npc*> Npcs() const;
-		Npc* FindNpc(const std::string& name) const;
+		std::vector<NpcBase*> Npcs() const;
+		NpcBase* FindNpc(const std::string& name) const;
 
 		// Removes every NPC the map came with (a clean room), returns how many.
 		int RemoveNpcs();
@@ -155,7 +155,7 @@ namespace AiTest
 			const std::string& allow = "", const std::string& access = "");
 
 		// An NPC: SpawnEntity for the NPC classes.
-		Npc* SpawnNpc(const std::string& className, const std::string& name, const glm::vec3& position, float yawDegrees,
+		NpcBase* SpawnNpc(const std::string& className, const std::string& name, const glm::vec3& position, float yawDegrees,
 			const std::map<std::string, std::string>& properties = {});
 
 		// Direction -> yaw in degrees as the helpers below use it (0 = +z, 90 = +x).

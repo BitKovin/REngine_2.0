@@ -10,7 +10,7 @@
 
 #include <Entities/Brushes/AreaBase.hpp>
 
-class Npc;
+class NpcBase;
 
 #include <string>
 #include <vector>
@@ -47,7 +47,7 @@ public:
 	bool Allows(const std::string& crime) const;
 
 	// Whether this person (an NPC) is let into the zone: by faction, by role, by name, or because its own map key says so.
-	bool Admits(const Npc& who) const;
+	bool Admits(const NpcBase& who) const;
 
 	bool Contains(const glm::vec3& point) const;
 

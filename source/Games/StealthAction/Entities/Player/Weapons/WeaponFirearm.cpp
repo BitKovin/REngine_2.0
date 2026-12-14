@@ -9,7 +9,7 @@
 #include <AiPerception/AiPerceptionSystem.h>
 #include <AiPerception/Observer.h>
 #include "../../Npc/NpcBase.h"
-#include "../../Npc/Brain/Mind/NpcSounds.h"
+#include "../../Npc/Detection/NpcSounds.h"
 
 WeaponFirearm::WeaponFirearm(const FirearmParams& initialParams)
 	: params(initialParams)

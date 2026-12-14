@@ -41,7 +41,7 @@ namespace AiTest
 		double BarkTime(const std::string& bark, const std::string& npcId, int nth = 0)
 		{
 			int seen = 0;
-			for (const NpcDirector::BarkEntry& entry : NpcDirector::Get()->BarkLog())
+			for (const CombatCoordinator::BarkEntry& entry : CombatCoordinator::Get()->BarkLog())
 			{
 				if (entry.bark == bark && (npcId.empty() || entry.npcId == npcId) && seen++ == nth) return entry.time;
 			}
@@ -51,7 +51,7 @@ namespace AiTest
 		int Barks(const std::string& bark, const std::string& npcId = "")
 		{
 			int count = 0;
-			for (const NpcDirector::BarkEntry& entry : NpcDirector::Get()->BarkLog())
+			for (const CombatCoordinator::BarkEntry& entry : CombatCoordinator::Get()->BarkLog())
 			{
 				if (entry.bark == bark && (npcId.empty() || entry.npcId == npcId)) ++count;
 			}
@@ -60,14 +60,14 @@ namespace AiTest
 
 		bool Fighting(Ctx& ctx)
 		{
-			return NpcDirector::Get()->FindSituation(SituationKind::Combat, ctx.puppet.Id()) != nullptr;
+			return CombatCoordinator::Get()->FindSituation(SituationKind::Combat, ctx.puppet.Id()) != nullptr;
 		}
 
 		// Whether an NPC of this faction holds a record of a crime of the player (of this crime, or any when it is empty): what the faction knows of him (15.4).
 		bool KnowsCrime(Ctx& ctx, const char* faction, const std::string& crime = "")
 		{
 			const std::string culprit = ":" + ctx.puppet.Id();
-			for (const Npc* npc : ctx.world.Npcs())
+			for (const NpcBase* npc : ctx.world.Npcs())
 			{
 				if (npc->GetFractionTag() != faction) continue;
 				for (const NpcRecord& record : npc->GetMind().memory.Records())
@@ -80,9 +80,9 @@ namespace AiTest
 		}
 
 		// The value of the meter this NPC shows for the puppet (the HUD's), 0 when none.
-		float Meter(Ctx& ctx, const Npc& npc)
+		float Meter(Ctx& ctx, const NpcBase& npc)
 		{
-			for (const Npc::HudMeter& meter : npc.GetHudMeters())
+			for (const NpcBase::HudMeter& meter : npc.GetHudMeters())
 			{
 				if (meter.subject == ctx.puppet.Id()) return meter.value;
 			}
@@ -95,7 +95,7 @@ namespace AiTest
 			ctx.puppet.GetPlayer()->violanceCrimeActiveDelay.AddDelay(6.0f);
 		}
 
-		void Slay(Ctx& ctx, Npc& npc)
+		void Slay(Ctx& ctx, NpcBase& npc)
 		{
 			npc.OnDamage(npc.Health + 1000.0f, ctx.puppet.GetPlayer(), nullptr);
 		}
@@ -109,7 +109,7 @@ namespace AiTest
 			glm::vec3 spot{};        // the floor of the place in the zone where the player will stand
 			glm::vec3 beyond{};      // a floor outside the zone, in the guard's view
 			float yaw = 0.0f;
-			Npc* guard = nullptr;
+			NpcBase* guard = nullptr;
 			AreaZone* zone = nullptr;
 		};
 
@@ -343,7 +343,7 @@ namespace AiTest
 		// ── Crimes ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 		// A victim near the place, a guard of the watch.
-		Npc& SpawnVictim(Ctx& ctx, const Gate& gate)
+		NpcBase& SpawnVictim(Ctx& ctx, const Gate& gate)
 		{
 			glm::vec3 near;
 			if (ctx.world.FindClearSpot(gate.spot, 3.0f, Yaw(gate.spot, gate.floor), 90.0f, near, 1.0f) == false)
@@ -355,7 +355,7 @@ namespace AiTest
 		void CrimeMurderSeen(Ctx& ctx)
 		{
 			const Gate gate = StageGate(ctx, "public");
-			Npc& victim = SpawnVictim(ctx, gate);
+			NpcBase& victim = SpawnVictim(ctx, gate);
 			Enter(ctx, gate);
 			ctx.Wait(0.5f);
 
@@ -379,7 +379,7 @@ namespace AiTest
 			if (ctx.world.FindClearSpot(FloorOf(hidden), 3.0f, 0.0f, 180.0f, corner, 1.0f) == false || ctx.world.HasLineOfSight(gate.floor + glm::vec3(0.0f, 1.6f, 0.0f), corner))
 				corner = hidden;
 
-			Npc& victim = Kit::SpawnGuard(ctx, "victim", FloorOf(corner), 0.0f, "", "npc_guard");
+			NpcBase& victim = Kit::SpawnGuard(ctx, "victim", FloorOf(corner), 0.0f, "", "npc_guard");
 			ctx.Wait(1.0f);
 
 			ctx.puppet.SetLoadout(Loadout::Blade);
@@ -393,7 +393,7 @@ namespace AiTest
 
 			ctx.Check(KnowsCrime(ctx, "watch") == false, "nobody saw who did it");
 			ctx.Check(Fighting(ctx) == false, "so nobody fights him");
-			ctx.Check(NpcDirector::Get()->FindSituation(SituationKind::Search, victim.Id) != nullptr || gate.guard->GetMind().memory.Find(ctx.puppet.Id(), NpcRecordKind::Person) == nullptr,
+			ctx.Check(CombatCoordinator::Get()->FindSituation(SituationKind::Search, victim.Id) != nullptr || gate.guard->GetMind().memory.Find(ctx.puppet.Id(), NpcRecordKind::Person) == nullptr,
 				"and the guard does not know who it was");
 		}
 
@@ -501,7 +501,7 @@ namespace AiTest
 		void GuestFearsAndReports(Ctx& ctx)
 		{
 			const Gate gate = StageGate(ctx, "restricted", "", "npc_civilian");
-			Npc& guest = *gate.guard;
+			NpcBase& guest = *gate.guard;
 
 			Enter(ctx, gate);
 			ctx.Check(ctx.WaitUntil([&] { return guest.GetMind().ReportDue(); }, 20.0f), "the guest has to tell a guard");
@@ -516,36 +516,36 @@ namespace AiTest
 		{
 			Kit::SpawnGuard(ctx, "guard", Kit::CleanRoom(ctx), 0.0f);
 			ctx.Wait(0.5f);
-			NpcDirector& director = *NpcDirector::Get();
+			CombatCoordinator& director = *CombatCoordinator::Get();
 
-			ctx.Check(NpcDirector::RelationOf("watch", "bandit") == NpcRelation::Hostile && NpcDirector::RelationOf("bandit", "watch") == NpcRelation::Hostile, "the watch and the bandits are enemies");
-			ctx.Check(NpcDirector::RelationOf("watch", "citizen") == NpcRelation::Friend && NpcDirector::RelationOf("citizen", "watch") == NpcRelation::Friend, "the watch and the citizens are friends");
-			ctx.Check(NpcDirector::RelationOf("citizen", "bandit") == NpcRelation::Neutral, "the citizens and the bandits owe each other nothing");
-			ctx.Check(NpcDirector::RelationOf("watch", "watch") == NpcRelation::Friend, "a faction is friends with itself");
+			ctx.Check(CombatCoordinator::RelationOf("watch", "bandit") == NpcRelation::Hostile && CombatCoordinator::RelationOf("bandit", "watch") == NpcRelation::Hostile, "the watch and the bandits are enemies");
+			ctx.Check(CombatCoordinator::RelationOf("watch", "citizen") == NpcRelation::Friend && CombatCoordinator::RelationOf("citizen", "watch") == NpcRelation::Friend, "the watch and the citizens are friends");
+			ctx.Check(CombatCoordinator::RelationOf("citizen", "bandit") == NpcRelation::Neutral, "the citizens and the bandits owe each other nothing");
+			ctx.Check(CombatCoordinator::RelationOf("watch", "watch") == NpcRelation::Friend, "a faction is friends with itself");
 			ctx.Check(NpcFactionTable::TraitsOf("watch").authority && NpcFactionTable::TraitsOf("citizen").authority == false, "only the watch is an authority");
 
 			director.SetRelation("watch", "citizen", NpcRelation::Hostile);
-			ctx.Check(NpcDirector::RelationOf("watch", "citizen") == NpcRelation::Hostile && NpcDirector::RelationOf("citizen", "watch") == NpcRelation::Friend, "a script turns the watch on the citizens, and they do not return it (one way)");
+			ctx.Check(CombatCoordinator::RelationOf("watch", "citizen") == NpcRelation::Hostile && CombatCoordinator::RelationOf("citizen", "watch") == NpcRelation::Friend, "a script turns the watch on the citizens, and they do not return it (one way)");
 
 			json saved;
 			director.Serialize(saved);
 			director.SetRelation("watch", "citizen", NpcRelation::Friend);
-			ctx.Check(NpcDirector::RelationOf("watch", "citizen") == NpcRelation::Friend, "and a script mends it");
+			ctx.Check(CombatCoordinator::RelationOf("watch", "citizen") == NpcRelation::Friend, "and a script mends it");
 
 			director.Deserialize(saved);
-			ctx.Check(NpcDirector::RelationOf("watch", "citizen") == NpcRelation::Hostile, "a save keeps what scripts changed");
+			ctx.Check(CombatCoordinator::RelationOf("watch", "citizen") == NpcRelation::Hostile, "a save keeps what scripts changed");
 		}
 
 		// ── Reserves (17.11) ───────────────────────────────────────────────────────────────────────────────────────
 
 		// A guard of the level that is kept for a bell (the map key `reserve`).
-		Npc& SpawnReserve(Ctx& ctx, const char* name, const glm::vec3& floor, const char* bell)
+		NpcBase& SpawnReserve(Ctx& ctx, const char* name, const glm::vec3& floor, const char* bell)
 		{
 			std::map<std::string, std::string> keys;
 			if (bell[0] != '\0')
 				keys["reserve"] = bell;
 
-			Npc* npc = ctx.world.SpawnNpc("npc_guard", name, floor + CentreOffset, 0.0f, keys);
+			NpcBase* npc = ctx.world.SpawnNpc("npc_guard", name, floor + CentreOffset, 0.0f, keys);
 			if (npc == nullptr)
 				ctx.Abort("could not spawn the npc %s", name);
 			return *npc;
@@ -572,7 +572,7 @@ namespace AiTest
 			ctx.puppet.SetLoadout(Loadout::Unarmed);
 
 			AlarmPoint& bell = SpawnBell(ctx, floor);
-			Npc& ringer = Kit::SpawnGuard(ctx, "ringer", bell.StandingPlace(), 0.0f);
+			NpcBase& ringer = Kit::SpawnGuard(ctx, "ringer", bell.StandingPlace(), 0.0f);
 
 			// Out of its area and out of anybody's sight.
 			const std::vector<glm::vec3> eyes = { ringer.observer->position };
@@ -583,8 +583,8 @@ namespace AiTest
 			if (ctx.world.FindSpotHiddenFromAll(eyes, farSpot, 3.0f, 12.0f, otherSpot) == false)
 				otherSpot = farSpot;
 
-			Npc& reserve = SpawnReserve(ctx, "reserve", FloorOf(farSpot), "bell");
-			Npc& plain = SpawnReserve(ctx, "plain", FloorOf(otherSpot), "");
+			NpcBase& reserve = SpawnReserve(ctx, "reserve", FloorOf(farSpot), "bell");
+			NpcBase& plain = SpawnReserve(ctx, "plain", FloorOf(otherSpot), "");
 			ctx.Wait(1.5f);
 			ctx.Check(Flat(farSpot, bell.Position) > bell.Radius() + 10.0f, "the reserve waits %.0f m from the bell, beyond its %.0f m", Flat(farSpot, bell.Position), bell.Radius());
 
@@ -601,7 +601,7 @@ namespace AiTest
 			ringer.TestMind().RequestAlarm(bell.Position, record);
 
 			const double rung = Time::GameTime;
-			ctx.Check(ctx.WaitUntil([&] { return NpcDirector::Get()->ReservesCalled(bell); }, 3.0f), "ringing the bell calls its reserves");
+			ctx.Check(ctx.WaitUntil([&] { return CombatCoordinator::Get()->ReservesCalled(bell); }, 3.0f), "ringing the bell calls its reserves");
 			ctx.Check(ctx.WaitUntil([&] { return reserve.GetMind().alert >= NpcAlert::Alarmed; }, 3.0f), "the reserve is alarmed (%s)", NpcAlertName(reserve.GetMind().alert));
 			ctx.Check(reserve.GetMind().memory.Find("intruder_1", NpcRecordKind::Person) != nullptr, "and knows of the intruder");
 			ctx.Check(plain.GetMind().alert == NpcAlert::Calm, "a guard that is not a reserve hears nothing (%s)", NpcAlertName(plain.GetMind().alert));
@@ -612,7 +612,7 @@ namespace AiTest
 			ctx.Check(arrived, "the reserve arrives in the bell's area (%.0f s)", Time::GameTime - rung);
 
 			// A reserve that comes to the place after that is not called by the next ring: the call is made once.
-			Npc& late = SpawnReserve(ctx, "late", FloorOf(farSpot), "bell");
+			NpcBase& late = SpawnReserve(ctx, "late", FloorOf(farSpot), "bell");
 			ctx.Wait(1.5f);
 			ringer.TestMind().RequestAlarm(bell.Position, record);
 			ctx.Wait(4.0f);
@@ -627,10 +627,10 @@ namespace AiTest
 			ctx.puppet.SetLoadout(Loadout::Unarmed);
 
 			AlarmPoint& bell = SpawnBell(ctx, floor);
-			Npc& reserve = SpawnReserve(ctx, "reserve", floor, "bell");
+			NpcBase& reserve = SpawnReserve(ctx, "reserve", floor, "bell");
 			ctx.Wait(10.0f);
 
-			ctx.Check(NpcDirector::Get()->ReservesCalled(bell) == false, "a bell nobody rang calls nobody");
+			ctx.Check(CombatCoordinator::Get()->ReservesCalled(bell) == false, "a bell nobody rang calls nobody");
 			ctx.Check(reserve.GetMind().alert == NpcAlert::Calm, "the reserve is calm (%s)", NpcAlertName(reserve.GetMind().alert));
 		}
 
@@ -650,9 +650,9 @@ namespace AiTest
 			if (ctx.world.FindClearSpot(floor, 10.0f, Yaw(floor, watchSpot) + 90.0f, 50.0f, banditSpot, 1.5f) == false)
 				ctx.Abort("no open ground for the second guard");
 
-			Npc* civilian = ctx.world.SpawnNpc("npc_civilian", "civilian", floor + CentreOffset, Yaw(floor, watchSpot));
-			Npc* watch = ctx.world.SpawnNpc("npc_guard", "watch", FloorOf(watchSpot) + CentreOffset, Yaw(watchSpot, floor));
-			Npc* bandit = ctx.world.SpawnNpc("npc_bandit", "bandit", FloorOf(banditSpot) + CentreOffset, Yaw(banditSpot, floor));
+			NpcBase* civilian = ctx.world.SpawnNpc("npc_civilian", "civilian", floor + CentreOffset, Yaw(floor, watchSpot));
+			NpcBase* watch = ctx.world.SpawnNpc("npc_guard", "watch", FloorOf(watchSpot) + CentreOffset, Yaw(watchSpot, floor));
+			NpcBase* bandit = ctx.world.SpawnNpc("npc_bandit", "bandit", FloorOf(banditSpot) + CentreOffset, Yaw(banditSpot, floor));
 			if (civilian == nullptr || watch == nullptr || bandit == nullptr)
 				ctx.Abort("could not spawn the npcs");
 

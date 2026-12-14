@@ -5,7 +5,7 @@
 #include <EngineMain.h>
 
 #include <AiPerception/AiPerceptionSystem.h>
-#include "../Npc/Brain/Mind/NpcSounds.h"
+#include "../Npc/Detection/NpcSounds.h"
 
 #include "Weapons/WeaponFirearm.h"
 

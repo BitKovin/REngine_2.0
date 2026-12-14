@@ -12,7 +12,7 @@
 #ifndef DISTRIBUTION
 
 #include "../../../Entities/Npc/AlarmPoint.h"
-#include "../../../Entities/Npc/Brain/Skills/SkillFight.h"
+#include "../../../Entities/Npc/Skills/SkillFight.h"
 #include "../../../Entities/Npc/Spatial/PostQuery.h"
 #include "../../../Entities/Player/Player.hpp"
 #include "../../../Entities/Player/Weapons/Projectiles/ThrownProjectileBase.h"
@@ -40,7 +40,7 @@ namespace AiTest
 
 		struct Pack
 		{
-			std::vector<Npc*> guards;
+			std::vector<NpcBase*> guards;
 			std::vector<glm::vec3> floors;   // where each stands (its post)
 			glm::vec3 floor{};               // where the player stands to start the fight
 		};
@@ -125,7 +125,7 @@ namespace AiTest
 
 		const NpcSituation* Find(SituationKind kind, const std::string& subject)
 		{
-			const NpcDirector* director = NpcDirector::Get();
+			const CombatCoordinator* director = CombatCoordinator::Get();
 			const NpcSituation* situation = director ? director->FindSituation(kind, subject) : nullptr;
 			return situation && situation->Finished() == false ? situation : nullptr;
 		}
@@ -133,8 +133,8 @@ namespace AiTest
 		int CountRole(SituationKind kind, NpcRole role)
 		{
 			int count = 0;
-			if (NpcDirector::Get() == nullptr) return 0;
-			for (const std::unique_ptr<NpcSituation>& situation : NpcDirector::Get()->Situations())
+			if (CombatCoordinator::Get() == nullptr) return 0;
+			for (const std::unique_ptr<NpcSituation>& situation : CombatCoordinator::Get()->Situations())
 			{
 				if (situation->Kind() != kind || situation->Finished()) continue;
 				for (const SituationMember& member : situation->Members())
@@ -146,8 +146,8 @@ namespace AiTest
 		int Barks(const char* bark)
 		{
 			int count = 0;
-			if (NpcDirector::Get() == nullptr) return 0;
-			for (const NpcDirector::BarkEntry& entry : NpcDirector::Get()->BarkLog())
+			if (CombatCoordinator::Get() == nullptr) return 0;
+			for (const CombatCoordinator::BarkEntry& entry : CombatCoordinator::Get()->BarkLog())
 				count += entry.bark == bark ? 1 : 0;
 			return count;
 		}
@@ -162,7 +162,7 @@ namespace AiTest
 		Totals Sum(const Pack& pack)
 		{
 			Totals totals;
-			for (const Npc* guard : pack.guards)
+			for (const NpcBase* guard : pack.guards)
 			{
 				const NpcFightStats* stats = guard->GetFightStats();
 				if (stats == nullptr) continue;
@@ -188,9 +188,9 @@ namespace AiTest
 		bool OneStatus(Ctx& ctx, const Pack& pack)
 		{
 			std::set<int> ids;
-			for (const Npc* guard : pack.guards)
+			for (const NpcBase* guard : pack.guards)
 			{
-				if (const TargetStatus* status = NpcDirector::Get()->StatusFor(guard->Id, ctx.puppet.Id()))
+				if (const TargetStatus* status = CombatCoordinator::Get()->StatusFor(guard->Id, ctx.puppet.Id()))
 					ids.insert(status->id);
 			}
 			return ids.size() <= 1;
@@ -236,7 +236,7 @@ namespace AiTest
 
 				for (size_t i = 0; i < pack.guards.size(); ++i)
 				{
-					Npc& guard = *pack.guards[i];
+					NpcBase& guard = *pack.guards[i];
 					if (guard.CanAct() == false) continue;
 
 					const NpcFightStats* stats = guard.GetFightStats();
@@ -250,7 +250,7 @@ namespace AiTest
 
 					NpcOrder order;
 					std::string subject;
-					if (NpcDirector::FindOrder(guard.Id, SituationKind::Combat, order, subject))
+					if (CombatCoordinator::FindOrder(guard.Id, SituationKind::Combat, order, subject))
 					{
 						partnered += order.partner.empty() ? 0 : 1;
 						if (order.role == NpcRole::Flanker)
@@ -264,8 +264,8 @@ namespace AiTest
 					// A watcher is posted at a doorway or a narrow passage of the search map: its post is next to it and it looks at it.
 					NpcOrder watchOrder;
 					std::string watchSubject;
-					const NpcDirector* director = NpcDirector::Get();
-					if (director != nullptr && NpcDirector::FindOrder(guard.Id, SituationKind::Search, watchOrder, watchSubject)
+					const CombatCoordinator* director = CombatCoordinator::Get();
+					if (director != nullptr && CombatCoordinator::FindOrder(guard.Id, SituationKind::Search, watchOrder, watchSubject)
 						&& watchOrder.role == NpcRole::Watcher && watchOrder.hasLook)
 					{
 						const SearchSituation* search = dynamic_cast<const SearchSituation*>(director->FindSituation(SituationKind::Search, watchSubject));
@@ -331,7 +331,7 @@ namespace AiTest
 				ctx.Step();
 				watch.Observe(ctx, pack);
 
-				for (const Npc* guard : pack.guards)
+				for (const NpcBase* guard : pack.guards)
 				{
 					if (guard->GetMind().SeesHostile()) since = ctx.Now();
 				}
@@ -387,7 +387,7 @@ namespace AiTest
 		void Engage(Ctx& ctx)
 		{
 			Pack pack = Surround(ctx, 1);
-			Npc& guard = *pack.guards[0];
+			NpcBase& guard = *pack.guards[0];
 			const NpcFightTuning& fight = guard.GetProfile().fight;
 			const NpcFightStats* stats = guard.GetFightStats();
 
@@ -473,7 +473,7 @@ namespace AiTest
 		void Offscreen(Ctx& ctx)
 		{
 			Pack pack = Surround(ctx, 1);
-			Npc& guard = *pack.guards[0];
+			NpcBase& guard = *pack.guards[0];
 			const NpcFightStats* stats = guard.GetFightStats();
 			Player* player = ctx.puppet.GetPlayer();
 
@@ -513,7 +513,7 @@ namespace AiTest
 		void Reload(Ctx& ctx)
 		{
 			Pack pack = Surround(ctx, 1);
-			Npc& guard = *pack.guards[0];
+			NpcBase& guard = *pack.guards[0];
 			const NpcFightStats* stats = guard.GetFightStats();
 			const NpcGunTuning& gun = guard.GetProfile().fight.gun;
 
@@ -542,7 +542,7 @@ namespace AiTest
 			NpcFightTuning& fight;
 			std::array<float, 2> saved;
 
-			explicit NoDucks(const Npc& guard) : fight(const_cast<NpcFightTuning&>(guard.GetProfile().fight)), saved(fight.duckTime) { fight.duckTime = { 0.0f, 0.0f }; }
+			explicit NoDucks(const NpcBase& guard) : fight(const_cast<NpcFightTuning&>(guard.GetProfile().fight)), saved(fight.duckTime) { fight.duckTime = { 0.0f, 0.0f }; }
 			~NoDucks() { fight.duckTime = saved; }
 		};
 
@@ -574,7 +574,7 @@ namespace AiTest
 			Place(ctx, pack, { post });
 			ctx.Wait(3.0f);
 
-			Npc& guard = *pack.guards[0];
+			NpcBase& guard = *pack.guards[0];
 			const NpcFightTuning& fight = guard.GetProfile().fight;
 			const NpcFightStats* stats = guard.GetFightStats();
 
@@ -600,7 +600,7 @@ namespace AiTest
 
 				NpcOrder order;
 				std::string subject;
-				const bool ordered = NpcDirector::FindOrder(guard.Id, SituationKind::Combat, order, subject);
+				const bool ordered = CombatCoordinator::FindOrder(guard.Id, SituationKind::Combat, order, subject);
 				const glm::vec3 where = ordered ? order.destination : glm::vec3();
 
 				if (crouched && episode.since < 0.0)
@@ -654,7 +654,7 @@ namespace AiTest
 		void HitChance(Ctx& ctx)
 		{
 			Pack pack = Surround(ctx, 1, { 12.0f, 10.0f });
-			Npc& guard = *pack.guards[0];
+			NpcBase& guard = *pack.guards[0];
 			const NpcFightStats* stats = guard.GetFightStats();
 
 			// This is about hit chances, not crouches: the guard's 3 to 5 s holds behind its cover (17.7) leave too few rolls against a runner.
@@ -720,7 +720,7 @@ namespace AiTest
 		void CloseIn(Ctx& ctx)
 		{
 			Pack pack = Surround(ctx, 1, { 12.0f, 10.0f });
-			Npc& guard = *pack.guards[0];
+			NpcBase& guard = *pack.guards[0];
 			const NpcFightStats* stats = guard.GetFightStats();
 			const NpcFightTuning& fight = guard.GetProfile().fight;
 
@@ -785,7 +785,7 @@ namespace AiTest
 			const bool searchOn = Find(SituationKind::Search, ctx.puppet.Id()) != nullptr;
 			ctx.Check(fightOn || searchOn, "the hunt goes on against what they believe (fight %s, search %s)", fightOn ? "yes" : "no", searchOn ? "yes" : "no");
 			int standing = 0;
-			for (const Npc* guard : pack.guards)
+			for (const NpcBase* guard : pack.guards)
 			{
 				const Snapshot* snapshot = ctx.probe.Find(guard->Name);
 				if (snapshot != nullptr && snapshot->speed < 0.3f && std::string(guard->CurrentSkillId()) != "fight") ++standing; // one that fires at where he was is not idle
@@ -840,7 +840,7 @@ namespace AiTest
 				watch.Observe(ctx, pack);
 
 				if (fightEnded < 0.0 && Find(SituationKind::Combat, ctx.puppet.Id()) == nullptr) fightEnded = ctx.Now();
-				for (const Npc* guard : pack.guards)
+				for (const NpcBase* guard : pack.guards)
 				{
 					chase |= std::string(guard->CurrentSkillId()) == "chase";
 					searched |= std::string(guard->CurrentSkillId()) == "search";
@@ -865,7 +865,7 @@ namespace AiTest
 				return true;
 			}, 90.0f);
 			ctx.Check(home, "every guard is back at its post, on its routine");
-			ctx.Check(NpcDirector::Get()->Situations().empty(), "and no situation is left open (%zu)", NpcDirector::Get()->Situations().size());
+			ctx.Check(CombatCoordinator::Get()->Situations().empty(), "and no situation is left open (%zu)", CombatCoordinator::Get()->Situations().size());
 			Fairness(ctx, pack, watch, "escape");
 		}
 
@@ -902,7 +902,7 @@ namespace AiTest
 
 			auto fighting = [&] {
 				int count = 0;
-				for (const Npc* guard : pack.guards)
+				for (const NpcBase* guard : pack.guards)
 					count += std::string(guard->CurrentSkillId()) == "fight" ? 1 : 0;
 				return count;
 			};
@@ -912,7 +912,7 @@ namespace AiTest
 
 			// Everything quiet again.
 			const bool calm = ctx.WaitUntil([&] {
-				if (NpcDirector::Get()->Situations().empty() == false) return false;
+				if (CombatCoordinator::Get()->Situations().empty() == false) return false;
 				for (size_t i = 0; i < pack.guards.size(); ++i)
 				{
 					if (std::string(pack.guards[i]->CurrentSkillId()) != "routine") return false;
@@ -925,7 +925,7 @@ namespace AiTest
 			// Back in the open in front of them (in front of the first guard, along where it faces now: the search left them turned every way):
 			// a new sighting, with detection time.
 			{
-				const Npc& guard = *pack.guards[0];
+				const NpcBase& guard = *pack.guards[0];
 				const glm::vec3 forward = MathHelper::XZ(MathHelper::GetForwardVector(guard.mesh->Rotation));
 				glm::vec3 spot;
 				if (ctx.world.FindClearSpot(FloorOf(guard.Position), 9.0f, World::YawDegrees(forward), 25.0f, spot, 1.5f) == false &&
@@ -936,7 +936,7 @@ namespace AiTest
 			}
 			const double backAt = ctx.Now();
 			const bool detected = RunUntil(ctx, pack, watch, [&] {
-				for (const Npc* guard : pack.guards)
+				for (const NpcBase* guard : pack.guards)
 				{
 					if (guard->GetMind().SeesHostile()) return true;
 				}
@@ -946,7 +946,7 @@ namespace AiTest
 
 			if (detected == false)
 			{
-				for (const Npc* guard : pack.guards)
+				for (const NpcBase* guard : pack.guards)
 					ctx.Info("%s: skill %s (%s), alert %s, %.1f m from him, sees %d, acts %d, gaze %.0f degrees off, line of sight %d", guard->Name.c_str(), guard->CurrentSkillId(), guard->CurrentSkillDescription(ctx.Now()).c_str(), NpcAlertName(guard->GetMind().alert),
 						Kit::Flat(guard->Position, ctx.puppet.Position()), guard->GetMind().Sees(ctx.puppet.Id()) ? 1 : 0, guard->CanAct() ? 1 : 0,
 						Kit::GazeError(*guard, ctx.puppet.Position() + glm::vec3(0.0f, 1.0f, 0.0f)), ctx.world.HasLineOfSight(guard->observer->position, ctx.puppet.Position() + glm::vec3(0.0f, 1.0f, 0.0f)) ? 1 : 0);
@@ -996,7 +996,7 @@ namespace AiTest
 			}
 
 			int fighting = 0;
-			for (const Npc* guard : pack.guards)
+			for (const NpcBase* guard : pack.guards)
 				fighting += std::string(guard->CurrentSkillId()) == "fight" ? 1 : 0;
 			ctx.Check(fighting >= 2, "the others fight on (%d in the fight skill)", fighting);
 			Fairness(ctx, pack, watch, bell ? "bell" : "no bell");
@@ -1186,7 +1186,7 @@ namespace AiTest
 					// a doorway stands there by order.
 					NpcOrder order;
 					std::string subject;
-					const bool holds = NpcDirector::FindOrder(pack.guards[i]->Id, SituationKind::Search, order, subject) && order.role == NpcRole::Watcher;
+					const bool holds = CombatCoordinator::FindOrder(pack.guards[i]->Id, SituationKind::Search, order, subject) && order.role == NpcRole::Watcher;
 					if (snapshot->speed < 0.3f && holds == false && Find(SituationKind::Search, ctx.puppet.Id()) != nullptr)
 					{
 						if (stillSince[i] < 0.0) stillSince[i] = ctx.Now();
@@ -1239,7 +1239,7 @@ namespace AiTest
 			if (found == false)
 				ctx.Abort("no open ground for six guards round the start");
 
-			Npc* guards[6];
+			NpcBase* guards[6];
 			for (int i = 0; i < 6; ++i)
 			{
 				const std::string name = "victim_" + std::to_string(i);
@@ -1249,14 +1249,14 @@ namespace AiTest
 
 			const NpcPainTuning& tuning = guards[0]->GetProfile().pain;
 
-			auto total = [](const Npc& guard) {
+			auto total = [](const NpcBase& guard) {
 				const NpcPainStats& stats = guard.GetPainStats();
 				return stats.flinches + stats.falters + stats.staggers + stats.knockdowns;
 			};
 
 			// The hit, and the seconds until the guard has reacted (0 for a hit that does nothing to it).
 			double slowest = 0.0;
-			auto hit = [&](Npc& guard, float damage) {
+			auto hit = [&](NpcBase& guard, float damage) {
 				const int before = total(guard);
 				const double at = ctx.Now();
 				guard.OnDamage(damage, nullptr);
@@ -1329,15 +1329,15 @@ namespace AiTest
 
 			auto attacks = [&] {
 				int sum = 0;
-				for (const Npc* guard : pack.guards) sum += guard->GetMeleeStats().attacks;
+				for (const NpcBase* guard : pack.guards) sum += guard->GetMeleeStats().attacks;
 				return sum;
 			};
 
 			while (ctx.Now() - began < 90.0 && attacks() < 6)
 			{
 				// The player faces the nearest of them, as one in a fight does.
-				const Npc* nearest = nullptr;
-				for (const Npc* guard : pack.guards)
+				const NpcBase* nearest = nullptr;
+				for (const NpcBase* guard : pack.guards)
 				{
 					if (guard->CanAct() && (nearest == nullptr || Kit::Flat(guard->Position, ctx.puppet.Position()) < Kit::Flat(nearest->Position, ctx.puppet.Position())))
 						nearest = guard;
@@ -1350,7 +1350,7 @@ namespace AiTest
 				int swinging = 0;
 				for (size_t i = 0; i < count; ++i)
 				{
-					Npc& guard = *pack.guards[i];
+					NpcBase& guard = *pack.guards[i];
 					const NpcMeleeStats& stats = guard.GetMeleeStats();
 					if (stats.lastStart != seen[i])
 					{
@@ -1363,7 +1363,7 @@ namespace AiTest
 						if (player != nullptr && FightSkill::OutsideView(*player, guard.Position, tuning.viewAngle))
 						{
 							bool inReachInView = false;
-							for (const Npc* other : pack.guards)
+							for (const NpcBase* other : pack.guards)
 							{
 								if (other->CanAct() == false || Kit::Flat(other->Position, ctx.puppet.Position()) > tuning.attackRange + 0.3f) continue;
 								if (FightSkill::OutsideView(*player, other->Position, tuning.viewAngle) == false) inReachInView = true;
@@ -1393,7 +1393,7 @@ namespace AiTest
 
 			if (attacks() < 6)
 			{
-				for (const Npc* guard : pack.guards)
+				for (const NpcBase* guard : pack.guards)
 					ctx.Info("%s: skill %s (%s), %.1f m from him, blade %s, %s", guard->Name.c_str(), guard->CurrentSkillId(), guard->CurrentSkillDescription(ctx.Now()).c_str(), Kit::Flat(guard->Position, ctx.puppet.Position()),
 						MeleePhaseName(guard->GetBody().Melee().Phase()), guard->CanAct() ? "acting" : "cannot act");
 			}
@@ -1405,7 +1405,7 @@ namespace AiTest
 
 			float drift = 0.0f;
 			int landed = 0;
-			for (const Npc* guard : pack.guards)
+			for (const NpcBase* guard : pack.guards)
 			{
 				drift = std::max(drift, guard->GetMeleeStats().yawDriftAfterCommit);
 				landed += guard->GetMeleeStats().hits;
@@ -1448,7 +1448,7 @@ namespace AiTest
 			const double began = ctx.Now();
 
 			// Whether a blade is within reach of the puppet and outside what he looks at.
-			auto outOfReachView = [&](const Npc& guard)
+			auto outOfReachView = [&](const NpcBase& guard)
 			{
 				return guard.CanAct() && Kit::Flat(guard.Position, ctx.puppet.Position()) <= tuning.attackRange + 0.3f
 					&& player != nullptr && FightSkill::OutsideView(*player, guard.Position, tuning.viewAngle);
@@ -1457,8 +1457,8 @@ namespace AiTest
 			while (ctx.Now() - began < 60.0 && swungAt < 0.0)
 			{
 				// The player faces away from the nearest of them: the one behind him is in reach and out of his view.
-				const Npc* nearest = nullptr;
-				for (const Npc* guard : pack.guards)
+				const NpcBase* nearest = nullptr;
+				for (const NpcBase* guard : pack.guards)
 				{
 					if (guard->CanAct() == false) continue;
 					closest = std::min(closest, Kit::Flat(guard->Position, ctx.puppet.Position()));
@@ -1479,13 +1479,13 @@ namespace AiTest
 
 				if (inReachAt < 0.0)
 				{
-					for (const Npc* guard : pack.guards)
+					for (const NpcBase* guard : pack.guards)
 						if (outOfReachView(*guard)) { inReachAt = ctx.Now(); break; }
 				}
 
 				for (size_t i = 0; i < count; ++i)
 				{
-					Npc& guard = *pack.guards[i];
+					NpcBase& guard = *pack.guards[i];
 					if (guard.GetMeleeStats().lastStart == seen[i]) continue;
 					seen[i] = guard.GetMeleeStats().lastStart;
 
@@ -1510,7 +1510,7 @@ namespace AiTest
 		{
 			Pack pack = Surround(ctx, 3, { 12.0f, 10.0f, 8.0f }, { "npc_guard_melee", "npc_guard", "npc_guard" }, true);
 			const NpcMeleeTuning& tuning = pack.guards[0]->GetProfile().melee;
-			Npc& swordsman = *pack.guards[0];
+			NpcBase& swordsman = *pack.guards[0];
 
 			auto shots = [&]
 			{
@@ -1558,7 +1558,7 @@ namespace AiTest
 		void WatchmanDraws(Ctx& ctx)
 		{
 			Pack pack = Surround(ctx, 1, { 12.0f, 10.0f }, { "npc_guard_hybrid" });
-			Npc& guard = *pack.guards[0];
+			NpcBase& guard = *pack.guards[0];
 			const NpcMeleeTuning& tuning = guard.GetProfile().melee;
 
 			Watch watch;
@@ -1609,10 +1609,10 @@ namespace AiTest
 			}
 
 			// Which stick is in the air: the one in somebody's memory, or the one thrown by the scenario.
-			bool Find(const std::vector<Npc*>& who)
+			bool Find(const std::vector<NpcBase*>& who)
 			{
 				if (id.empty() == false) return true;
-				for (const Npc* npc : who)
+				for (const NpcBase* npc : who)
 				{
 					for (const NpcRecord& record : npc->GetMind().memory.Records())
 					{
@@ -1627,7 +1627,7 @@ namespace AiTest
 			}
 
 			// One step. False once it has gone off.
-			bool Observe(const std::vector<Npc*>& who)
+			bool Observe(const std::vector<NpcBase*>& who)
 			{
 				const ThrownProjectileBase* now = Alive(id);
 				if (now == nullptr)
@@ -1656,7 +1656,7 @@ namespace AiTest
 		void BlastFromPlayer(Ctx& ctx)
 		{
 			Pack pack = Surround(ctx, 1, { 12.0f, 10.0f });
-			Npc& guard = *pack.guards[0];
+			NpcBase& guard = *pack.guards[0];
 			const float health = guard.Health;
 
 			glm::vec3 flat = pack.floor - FloorOf(guard.Position);
@@ -1672,7 +1672,7 @@ namespace AiTest
 
 			Stick tracked;
 			tracked.id = stick->Id;
-			const std::vector<Npc*> who = { &guard };
+			const std::vector<NpcBase*> who = { &guard };
 
 			const double thrownAt = ctx.Now();
 			double moved = -1.0;
@@ -1729,7 +1729,7 @@ namespace AiTest
 				{
 					flanking += CountRole(SituationKind::Combat, NpcRole::Flanker);
 					approaching += CountRole(SituationKind::Combat, NpcRole::Approacher);
-					for (const Npc* guard : pack.guards)
+					for (const NpcBase* guard : pack.guards)
 						closest = std::min(closest, Kit::Flat(guard->Position, pack.floor));
 				}
 			}
@@ -1762,7 +1762,7 @@ namespace AiTest
 		void AllyGunfire(Ctx& ctx)
 		{
 			Pack pack = Surround(ctx, 1, { 12.0f, 10.0f });
-			Npc& shooter = *pack.guards[0];
+			NpcBase& shooter = *pack.guards[0];
 
 			const std::vector<glm::vec3> eyes = { shooter.observer->position, pack.floor + glm::vec3(0.0f, 1.6f, 0.0f) };
 			glm::vec3 spot;
@@ -1770,7 +1770,7 @@ namespace AiTest
 				ctx.Abort("no place 14 to 30 m from the shooter that neither it nor the player can see");
 
 			Kit::SpawnTaskPoint(ctx, "post_hearer", spot);
-			Npc& hearer = Kit::SpawnGuard(ctx, "hearer", FloorOf(spot), 0.0f, "post_hearer");
+			NpcBase& hearer = Kit::SpawnGuard(ctx, "hearer", FloorOf(spot), 0.0f, "post_hearer");
 			ctx.Wait(2.0f);
 
 			const std::string player = ctx.puppet.Id();
@@ -1904,7 +1904,7 @@ namespace AiTest
 			Place(ctx, pack, { floor });
 			ctx.Wait(3.0f);
 
-			Npc& guard = *pack.guards[0];
+			NpcBase& guard = *pack.guards[0];
 			const NpcFightTuning& fight = guard.GetProfile().fight;
 			const NpcFightStats* stats = guard.GetFightStats();
 			const int reportsBefore = stats->blockedReports;
@@ -1956,7 +1956,7 @@ namespace AiTest
 			{
 				NpcOrder order;
 				std::string subject;
-				return NpcDirector::FindOrder(guard.Id, SituationKind::Combat, order, subject) && order.role == NpcRole::Checker;
+				return CombatCoordinator::FindOrder(guard.Id, SituationKind::Combat, order, subject) && order.role == NpcRole::Checker;
 			};
 			RunUntil(ctx, pack, watch, [&] { return checking() == false; }, NpcSituationTuning::Get().combat.checkMaxTime);
 			const double movedAt = ctx.Now();
@@ -1968,7 +1968,7 @@ namespace AiTest
 			{
 				NpcOrder order;
 				std::string subject;
-				if (checkAt < 0.0 && NpcDirector::FindOrder(guard.Id, SituationKind::Combat, order, subject) && order.role == NpcRole::Checker && order.closeIn == false) checkAt = ctx.Now();
+				if (checkAt < 0.0 && CombatCoordinator::FindOrder(guard.Id, SituationKind::Combat, order, subject) && order.role == NpcRole::Checker && order.closeIn == false) checkAt = ctx.Now();
 				if (secondReportAt < 0.0 && stats->blockedReports >= reportsBefore + 2) secondReportAt = ctx.Now();
 				if (shotsAtClear < 0 && clear()) shotsAtClear = stats->shots;
 				return shotsAtClear >= 0 && (stats->shots > shotsAtClear || stats->shoves > 0);
@@ -2000,12 +2000,12 @@ namespace AiTest
 			if (opened == false) return;
 
 			NpcSituation* fight = const_cast<NpcSituation*>(Find(SituationKind::Combat, ctx.puppet.Id()));
-			NpcDirector& director = *NpcDirector::Get();
-			const auto role = [&](const Npc& npc)
+			CombatCoordinator& director = *CombatCoordinator::Get();
+			const auto role = [&](const NpcBase& npc)
 			{
 				NpcOrder order;
 				std::string subject;
-				return NpcDirector::FindOrder(npc.Id, SituationKind::Combat, order, subject) ? order.role : NpcRole::None;
+				return CombatCoordinator::FindOrder(npc.Id, SituationKind::Combat, order, subject) ? order.role : NpcRole::None;
 			};
 
 			fight->OnProgress(director, pack.guards[0]->Id, NpcProgress::Blocked, ctx.Now());
@@ -2029,9 +2029,9 @@ namespace AiTest
 
 		// ── Phase K: losing sight, the status of the hunt, detection shared in contact ─────────────────────────────
 
-		float MeterOf(const Npc& npc, const std::string& subject)
+		float MeterOf(const NpcBase& npc, const std::string& subject)
 		{
-			for (const Npc::HudMeter& meter : npc.GetHudMeters())
+			for (const NpcBase::HudMeter& meter : npc.GetHudMeters())
 			{
 				if (meter.subject == subject) return meter.value;
 			}
@@ -2040,7 +2040,7 @@ namespace AiTest
 
 		const TargetStatus* StatusOf(Ctx& ctx)
 		{
-			return NpcDirector::Get()->StatusOfSubject(ctx.puppet.Id());
+			return CombatCoordinator::Get()->StatusOfSubject(ctx.puppet.Id());
 		}
 
 		// Two places out of the sight of every guard, `minAway` to `maxAway` metres apart, near where the player stood.
@@ -2186,7 +2186,7 @@ namespace AiTest
 
 						if (member.order.role != NpcRole::Checker) continue;
 						if (checkerAt < 0.0) checkerAt = ctx.Now();
-						if (const Npc* npc = NpcDirector::Get()->FindActing(member.npcId))
+						if (const NpcBase* npc = CombatCoordinator::Get()->FindActing(member.npcId))
 							closest = std::min(closest, Kit::Flat(npc->Position, believed));
 					}
 				}
@@ -2235,7 +2235,7 @@ namespace AiTest
 			const auto strongest = [&]
 			{
 				float best = 0.0f;
-				for (const Npc* guard : pack.guards) best = std::max(best, guard->GetMind().MeterValue(ctx.puppet.Id()));
+				for (const NpcBase* guard : pack.guards) best = std::max(best, guard->GetMind().MeterValue(ctx.puppet.Id()));
 				return best;
 			};
 
@@ -2382,7 +2382,7 @@ namespace AiTest
 				if (status->phase == TargetPhase::Combat) continue;
 				hunted = true;
 
-				for (const SituationMember& member : NpcDirector::Get()->FindSituation(SituationKind::Search, ctx.puppet.Id()) ? NpcDirector::Get()->FindSituation(SituationKind::Search, ctx.puppet.Id())->Members() : std::vector<SituationMember>())
+				for (const SituationMember& member : CombatCoordinator::Get()->FindSituation(SituationKind::Search, ctx.puppet.Id()) ? CombatCoordinator::Get()->FindSituation(SituationKind::Search, ctx.puppet.Id())->Members() : std::vector<SituationMember>())
 				{
 					if (member.order.role != NpcRole::Searcher || member.order.hasDestination == false) continue;
 					++claims;
@@ -2477,7 +2477,7 @@ namespace AiTest
 					if (ctx.world.FindSpotHiddenFromAll(eyes, around, 4.0f, 5.0f, place) == false) continue;
 
 					float nearest = 1.0e9f;
-					for (const Npc* guard : pack.guards) nearest = std::min(nearest, Kit::Flat(guard->Position, place));
+					for (const NpcBase* guard : pack.guards) nearest = std::min(nearest, Kit::Flat(guard->Position, place));
 					if (nearest < minGuard) continue;
 
 					candidates.push_back({ place, Kit::Flat(place, from), 0 });
@@ -2589,7 +2589,7 @@ namespace AiTest
 				run.truth = glm::vec3(middle.x, run.hidden.y + 150.0f, middle.z);
 			}
 			float nearestGuard = 1.0e9f;
-			for (const Npc* guard : pack.guards) nearestGuard = std::min(nearestGuard, Kit::Flat(guard->Position, run.truth));
+			for (const NpcBase* guard : pack.guards) nearestGuard = std::min(nearestGuard, Kit::Flat(guard->Position, run.truth));
 			ctx.Info("he is %.1f m from where he was lost, %.1f m from the nearest guard", Kit::Flat(run.truth, run.hidden), nearestGuard);
 			if (reachable)
 			{
@@ -2628,7 +2628,7 @@ namespace AiTest
 			{
 				ctx.Step();
 
-				for (const Npc* guard : pack.guards)
+				for (const NpcBase* guard : pack.guards)
 				{
 					if (guard->GetMind().Sees(player)) run.lastSensed = ctx.Now();
 					for (const NpcRecord& record : guard->GetMind().memory.Records())
@@ -2650,9 +2650,9 @@ namespace AiTest
 					{
 						// Found again: the hunt is over as a measurement (his place is meant to be one nobody comes upon).
 						float nearest = 1.0e9f;
-						for (const Npc* guard : pack.guards) nearest = std::min(nearest, Kit::Flat(guard->Position, run.truth));
+						for (const NpcBase* guard : pack.guards) nearest = std::min(nearest, Kit::Flat(guard->Position, run.truth));
 						ctx.Info("found again %.1f s into the hunt, the nearest guard %.1f m from him", ctx.Now() - run.start, nearest);
-						for (const Npc* guard : pack.guards)
+						for (const NpcBase* guard : pack.guards)
 						{
 							if (guard->GetMind().Sees(player) || guard->GetMind().SeesHostile() || Kit::Flat(guard->Position, run.truth) < nearest + 3.0f)
 								ctx.Info("  %s: %.1f m, sees %d, hostile %d, skill %s, status seen %d, news age %.1f", guard->Name.c_str(), Kit::Flat(guard->Position, run.truth), guard->GetMind().Sees(player) ? 1 : 0, guard->GetMind().SeesHostile() ? 1 : 0, guard->CurrentSkillId(), now->seen ? 1 : 0, ctx.Now() - now->newsAt);
@@ -2725,7 +2725,7 @@ namespace AiTest
 				for (const SituationMember& member : search->Members())
 				{
 					if (member.order.role != NpcRole::Searcher) continue;
-					const Npc* npc = NpcDirector::Get()->FindActing(member.npcId);
+					const NpcBase* npc = CombatCoordinator::Get()->FindActing(member.npcId);
 					if (npc == nullptr) continue;
 
 					++count;
@@ -2967,20 +2967,20 @@ namespace AiTest
 			const std::string player = ctx.puppet.Id();
 
 			Pack pack = Surround(ctx, 1);
-			Npc& seer = *pack.guards[0];
+			NpcBase& seer = *pack.guards[0];
 
 			// Beside the seer with its back to the fight, and one far away from all of it.
 			glm::vec3 beside, away;
 			if (ctx.world.FindClearSpot(FloorOf(seer.Position), 2.5f, World::YawDegrees(FloorOf(seer.Position) - pack.floor) + 90.0f, 80.0f, beside, 1.0f) == false)
 				ctx.Abort("no open ground 2.5 m from the guard");
-			Npc& told = Kit::SpawnGuard(ctx, "told", FloorOf(beside), World::YawDegrees(FloorOf(beside) - pack.floor));
+			NpcBase& told = Kit::SpawnGuard(ctx, "told", FloorOf(beside), World::YawDegrees(FloorOf(beside) - pack.floor));
 
 			bool found = false;
 			for (float yaw = 0.0f; yaw < 360.0f && found == false; yaw += 30.0f)
 				found = ctx.world.FindClearSpot(pack.floor, 45.0f, yaw, 10.0f, away, 1.0f);
 			if (found == false)
 				ctx.Abort("no open ground 45 m from the player's start");
-			Npc& far = Kit::SpawnGuard(ctx, "far", FloorOf(away), World::YawDegrees(pack.floor - FloorOf(away)) + 180.0f);
+			NpcBase& far = Kit::SpawnGuard(ctx, "far", FloorOf(away), World::YawDegrees(pack.floor - FloorOf(away)) + 180.0f);
 			ctx.Wait(3.0f);
 
 			Watch watch;
@@ -3006,7 +3006,7 @@ namespace AiTest
 		std::vector<const NpcSituation*> HuntSituations(const std::string& player)
 		{
 			std::vector<const NpcSituation*> list;
-			for (const auto& situation : NpcDirector::Get()->Situations())
+			for (const auto& situation : CombatCoordinator::Get()->Situations())
 			{
 				if (situation->Subject() == player && (situation->Kind() == SituationKind::Combat || situation->Kind() == SituationKind::Search))
 					list.push_back(situation.get());
@@ -3014,9 +3014,9 @@ namespace AiTest
 			return list;
 		}
 
-		bool InHunt(const NpcSituation& situation, const std::vector<Npc*>& group)
+		bool InHunt(const NpcSituation& situation, const std::vector<NpcBase*>& group)
 		{
-			return std::any_of(group.begin(), group.end(), [&](const Npc* npc) { return situation.FindMember(npc->Id) != nullptr; });
+			return std::any_of(group.begin(), group.end(), [&](const NpcBase* npc) { return situation.FindMember(npc->Id) != nullptr; });
 		}
 
 		// Two groups far apart that each fight him on their own sight, without ever speaking to each other, keep their own status and their own
@@ -3085,7 +3085,7 @@ namespace AiTest
 			const TargetStatus* one = StatusOf(ctx);
 			ctx.Metric("groups_apart_m", Kit::Flat(near.floor, farCentre));
 			ctx.Check(one != nullptr && one->Has(near.guards[0]->Id) && one->Has(near.guards[1]->Id), "the two of the first group shouted to each other: one status for the pair (%d members)", one != nullptr ? static_cast<int>(one->members.size()) : -1);
-			ctx.Check(NpcDirector::Get()->Statuses().size() == 1, "and nobody else is in it (%d status)", static_cast<int>(NpcDirector::Get()->Statuses().size()));
+			ctx.Check(CombatCoordinator::Get()->Statuses().size() == 1, "and nobody else is in it (%d status)", static_cast<int>(CombatCoordinator::Get()->Statuses().size()));
 
 			// He slips out of the first group's sight (and its know window runs out), then turns up in front of the second group, which has
 			// heard nothing of the first.
@@ -3102,7 +3102,7 @@ namespace AiTest
 			Run(ctx, apart, watch, 0.5f);
 
 			// Both fight, and nothing was said between them: for a while nothing crosses.
-			const std::vector<TargetStatus>& statuses = NpcDirector::Get()->Statuses();
+			const std::vector<TargetStatus>& statuses = CombatCoordinator::Get()->Statuses();
 			ctx.Check(statuses.size() == 2, "two groups that never spoke have two statuses (%d)", static_cast<int>(statuses.size()));
 
 			float nearestApproach = 1.0e9f;
@@ -3111,7 +3111,7 @@ namespace AiTest
 			bool sharedSituation = false;
 			bool nearKnowsFar = false;
 			bool farKnowsNear = false;
-			const auto knowsNear = [&](const Npc& npc)
+			const auto knowsNear = [&](const NpcBase& npc)
 			{
 				const NpcRecord* record = npc.GetMind().memory.Find(player, NpcRecordKind::Person);
 				return record != nullptr && Kit::Flat(record->position, farCentre) < Kit::Flat(near.floor, farCentre) * 0.5f;
@@ -3119,7 +3119,7 @@ namespace AiTest
 
 			ctx.WaitUntil([&]
 			{
-				for (const TargetStatus& status : NpcDirector::Get()->Statuses())
+				for (const TargetStatus& status : CombatCoordinator::Get()->Statuses())
 				{
 					mixed |= (status.Has(near.guards[0]->Id) || status.Has(near.guards[1]->Id)) && (status.Has(apart.guards[0]->Id) || status.Has(apart.guards[1]->Id));
 				}
@@ -3129,12 +3129,12 @@ namespace AiTest
 					sharedSituation |= InHunt(*situation, near.guards) && InHunt(*situation, apart.guards);
 				}
 
-				for (const Npc* guard : near.guards)
+				for (const NpcBase* guard : near.guards)
 				{
 					nearestApproach = std::min(nearestApproach, Kit::Flat(guard->Position, farCentre));
 					nearKnowsFar |= knowsNear(*guard);
 				}
-				for (const Npc* guard : apart.guards)
+				for (const NpcBase* guard : apart.guards)
 					farKnowsNear |= guard->GetMind().memory.Find(player, NpcRecordKind::Person) != nullptr && Kit::Flat(guard->GetMind().memory.Find(player, NpcRecordKind::Person)->position, near.floor) < Kit::Flat(near.floor, farCentre) * 0.5f;
 
 				return false;
@@ -3166,12 +3166,12 @@ namespace AiTest
 			if (officerFound == false)
 				ctx.Abort("no open ground with a view of the player for an officer beyond the share radius of the second group");
 			Kit::SpawnTaskPoint(ctx, "officer_post", officerFloor, "", 0.0f, World::YawDegrees(farCentre - officerFloor)); // it stays where it is until it has made him out
-			Npc& officer = Kit::SpawnGuard(ctx, "officer", officerFloor, World::YawDegrees(farCentre - officerFloor), "officer_post", "npc_officer");
-			ctx.WaitUntil([&] { return NpcDirector::Get()->Statuses().size() == 1; }, 15.0f);
+			NpcBase& officer = Kit::SpawnGuard(ctx, "officer", officerFloor, World::YawDegrees(farCentre - officerFloor), "officer_post", "npc_officer");
+			ctx.WaitUntil([&] { return CombatCoordinator::Get()->Statuses().size() == 1; }, 15.0f);
 
 			const TargetStatus* joined = StatusOf(ctx);
-			ctx.Check(NpcDirector::Get()->Statuses().size() == 1 && joined != nullptr && joined->Has(near.guards[0]->Id) && joined->Has(apart.guards[0]->Id),
-				"the officer's radio call links them: one status of both groups (%d status)", static_cast<int>(NpcDirector::Get()->Statuses().size()));
+			ctx.Check(CombatCoordinator::Get()->Statuses().size() == 1 && joined != nullptr && joined->Has(near.guards[0]->Id) && joined->Has(apart.guards[0]->Id),
+				"the officer's radio call links them: one status of both groups (%d status)", static_cast<int>(CombatCoordinator::Get()->Statuses().size()));
 
 			int combats = 0;
 			int searches = 0;
@@ -3221,7 +3221,7 @@ namespace AiTest
 
 			Run(ctx, pack, watch, 2.0f);
 			std::vector<glm::vec3> early;
-			for (const Npc* guard : pack.guards) early.push_back(guard->Position);
+			for (const NpcBase* guard : pack.guards) early.push_back(guard->Position);
 			Run(ctx, pack, watch, 8.0f);
 
 			int frozen = 0, travelled = 0;
@@ -3377,7 +3377,7 @@ namespace AiTest
 
 		// An NPC of its own on a post at `floor`, standing the way `yaw` says (so it keeps its back to the fight), of this class and, when
 		// `faction` says so, of a faction that has no class of its own.
-		Npc& ShareNpc(Ctx& ctx, const char* name, const glm::vec3& floor, float yaw, const char* className = "npc_guard", const char* faction = "")
+		NpcBase& ShareNpc(Ctx& ctx, const char* name, const glm::vec3& floor, float yaw, const char* className = "npc_guard", const char* faction = "")
 		{
 			const std::string post = std::string("post_") + name;
 			Kit::SpawnTaskPoint(ctx, post.c_str(), floor, "", 0.0f, yaw);
@@ -3385,7 +3385,7 @@ namespace AiTest
 			std::map<std::string, std::string> keys;
 			keys["target"] = post;
 
-			Npc* npc = dynamic_cast<Npc*>(ctx.world.SpawnNpc(className, name, floor + Kit::CentreOffset, yaw, keys));
+			NpcBase* npc = dynamic_cast<NpcBase*>(ctx.world.SpawnNpc(className, name, floor + Kit::CentreOffset, yaw, keys));
 			if (npc == nullptr)
 				ctx.Abort("could not spawn the npc %s", name);
 
@@ -3395,13 +3395,13 @@ namespace AiTest
 		}
 
 		// A guard of the pack `distance` from the spotter toward `bearing` (the way `away` plus an angle), looking where `facing` says: with a clear view of the spotter.
-		Npc& ShareMate(Ctx& ctx, ShareStage& stage, const char* name, float distance, float bearing, float facing)
+		NpcBase& ShareMate(Ctx& ctx, ShareStage& stage, const char* name, float distance, float bearing, float facing)
 		{
 			glm::vec3 floor;
 			if (ShareSpot(ctx, stage.spotter, distance, bearing, floor) == false)
 				ctx.Abort("no open ground %.0f m from the spotter toward %.0f degrees with a view of it", distance, bearing);
 
-			Npc& npc = ShareNpc(ctx, name, floor, facing);
+			NpcBase& npc = ShareNpc(ctx, name, floor, facing);
 			stage.pack.guards.push_back(&npc);
 			stage.pack.floors.push_back(floor);
 			return npc;
@@ -3475,13 +3475,13 @@ namespace AiTest
 		}
 
 		// The Person record an NPC holds of the player, null when it has none.
-		const NpcRecord* PlayerRecord(const Npc& npc, const std::string& player)
+		const NpcRecord* PlayerRecord(const NpcBase& npc, const std::string& player)
 		{
 			return npc.GetMind().memory.Find(player, NpcRecordKind::Person);
 		}
 
 		// What a shared fight leaves in the receiver and a shout never does: the record as the sender has it (seen, certain), not as it was told (0.8 of it).
-		bool HoldsSeenRecord(const Npc& npc, const std::string& player)
+		bool HoldsSeenRecord(const NpcBase& npc, const std::string& player)
 		{
 			const NpcRecord* record = PlayerRecord(npc, player);
 			return record != nullptr && record->source == NpcRecordSource::Saw && record->certainty > 0.99f && record->detail == "hostile";
@@ -3491,7 +3491,7 @@ namespace AiTest
 		// seen him itself (what an NPC that turns round and sees him does is its own fight).
 		struct Watched
 		{
-			Npc* npc = nullptr;
+			NpcBase* npc = nullptr;
 			bool sawHim = false;
 			int leaked = 0;
 			double leakedAt = -1.0;
@@ -3522,13 +3522,13 @@ namespace AiTest
 		}
 
 		// Steps until the NPC is in Combat with the player; false when it never is within `timeout`.
-		bool WaitCombat(Ctx& ctx, const Pack& pack, Watch& watch, const Npc& npc, const std::string& player, float timeout)
+		bool WaitCombat(Ctx& ctx, const Pack& pack, Watch& watch, const NpcBase& npc, const std::string& player, float timeout)
 		{
 			return RunUntil(ctx, pack, watch, [&] { return npc.GetMind().InCombatWith(player); }, timeout);
 		}
 
 		// What an NPC that took a fight over must hold: his meter full, and the record as the sender had it.
-		void CheckTakenOver(Ctx& ctx, const Npc& npc, const std::string& player)
+		void CheckTakenOver(Ctx& ctx, const NpcBase& npc, const std::string& player)
 		{
 			ctx.Check(MeterOf(npc, player) >= NpcPerceptionTuning::Get().meter.identify, "%s has his meter full (%.2f)", npc.Name.c_str(), MeterOf(npc, player));
 			ctx.Check(HoldsSeenRecord(npc, player), "%s holds the record of him as it was passed (seen, certain, a hostile), not as it is told", npc.Name.c_str());
@@ -3545,11 +3545,11 @@ namespace AiTest
 			ShareBehind(ctx, stage);
 			ctx.Wait(3.0f);
 			Pack& pack = stage.pack;
-			Npc& spotter = *pack.guards[0];
+			NpcBase& spotter = *pack.guards[0];
 
 			for (size_t i = 1; i < pack.guards.size(); ++i)
 			{
-				const Npc& mate = *pack.guards[i];
+				const NpcBase& mate = *pack.guards[i];
 				ctx.Check(Kit::Flat(mate.Position, spotter.Position) <= share.radius, "%s stands %.1f m from the spotter (radius %.0f m)", mate.Name.c_str(), Kit::Flat(mate.Position, spotter.Position), share.radius);
 				ctx.Check(Physics::LineTrace(spotter.observer->position, mate.observer->position, BodyType::WorldOpaque).hasHit == false, "%s has a clear line to the spotter", mate.Name.c_str());
 			}
@@ -3590,7 +3590,7 @@ namespace AiTest
 
 			for (size_t i = 1; i < pack.guards.size(); ++i)
 			{
-				const Npc& mate = *pack.guards[i];
+				const NpcBase& mate = *pack.guards[i];
 				ctx.Metric(mate.Name + "_joined_s", joined[i]);
 				ctx.Check(joined[i] >= 0.0, "%s is in Combat with him within %.1f s of the spotter's Combat (%.2f s)", mate.Name.c_str(), ShareBound(), joined[i]);
 				ctx.Check(joined[i] > share.combatAfter - 0.2, "and not before the spotter's Combat is %.1f s old (%.2f s)", share.combatAfter, joined[i]);
@@ -3615,7 +3615,7 @@ namespace AiTest
 			ShareBehind(ctx, stage);
 			ctx.Wait(3.0f);
 			Pack& pack = stage.pack;
-			Npc& spotter = *pack.guards[0];
+			NpcBase& spotter = *pack.guards[0];
 
 			std::vector<Watched> watched;
 			for (size_t i = 1; i < pack.guards.size(); ++i)
@@ -3659,9 +3659,9 @@ namespace AiTest
 
 			glm::vec3 wallFloor;
 			ShareStage stage = ShareWallStage(ctx, wallFloor);
-			Npc& spotter = *stage.pack.guards[0];
+			NpcBase& spotter = *stage.pack.guards[0];
 
-			Npc& walled = ShareNpc(ctx, "mate_walled", wallFloor, stage.away);
+			NpcBase& walled = ShareNpc(ctx, "mate_walled", wallFloor, stage.away);
 			stage.pack.guards.push_back(&walled);
 			stage.pack.floors.push_back(wallFloor);
 
@@ -3675,7 +3675,7 @@ namespace AiTest
 			}
 			if (farFound == false)
 				ctx.Abort("no ground %.0f m or more from the spotter with a view of it", share.radius + 10.0f);
-			Npc& far = ShareNpc(ctx, "mate_far", farFloor, stage.away);
+			NpcBase& far = ShareNpc(ctx, "mate_far", farFloor, stage.away);
 			stage.pack.guards.push_back(&far);
 			stage.pack.floors.push_back(farFloor);
 			ctx.Wait(3.0f);
@@ -3732,7 +3732,7 @@ namespace AiTest
 			glm::vec3 openFloor;
 			if (ShareSpot(ctx, stage.spotter, std::min(5.0f, 0.7f * share.radius), stage.away + 90.0f, openFloor) == false)
 				ctx.Abort("no open ground %.1f m from the spotter with a view of it", std::min(5.0f, 0.7f * share.radius));
-			Npc& open = ShareNpc(ctx, "mate_open", openFloor, stage.away);
+			NpcBase& open = ShareNpc(ctx, "mate_open", openFloor, stage.away);
 			stage.pack.guards.push_back(&open);
 
 			const double came = ctx.Now();
@@ -3750,12 +3750,12 @@ namespace AiTest
 			const std::string player = ctx.puppet.Id();
 
 			ShareStage stage = ShareSpotter(ctx);
-			Npc& spotter = *stage.pack.guards[0];
+			NpcBase& spotter = *stage.pack.guards[0];
 
 			glm::vec3 secondFloor;
 			if (ShareHiddenSpot(ctx, stage, stage.spotter, 0.47f * share.radius, ShareFar(), 0.0f, { stage.spotter }, secondFloor) == false)
 				ctx.Abort("no place %.1f to %.1f m from the spotter that it can see and the player's start cannot", 0.47f * share.radius, ShareFar());
-			Npc& second = ShareNpc(ctx, "link_b", secondFloor, stage.away);
+			NpcBase& second = ShareNpc(ctx, "link_b", secondFloor, stage.away);
 			stage.pack.guards.push_back(&second);
 			stage.pack.floors.push_back(secondFloor);
 
@@ -3764,7 +3764,7 @@ namespace AiTest
 			if (ShareHiddenSpot(ctx, stage, secondFloor, 0.53f * share.radius, 0.87f * share.radius, 1.13f * share.radius, { stage.spotter, secondFloor }, lastFloor) == false)
 				ctx.Abort("no place within %.1f m of the second guard, beyond %.1f m of the spotter, that the second can see and the player's start cannot", 0.87f * share.radius, 1.13f * share.radius);
 
-			Npc& third = ShareNpc(ctx, "link_c", lastFloor, stage.away);
+			NpcBase& third = ShareNpc(ctx, "link_c", lastFloor, stage.away);
 			stage.pack.guards.push_back(&third);
 			stage.pack.floors.push_back(lastFloor);
 			ctx.Wait(3.0f);
@@ -3825,7 +3825,7 @@ namespace AiTest
 			ShareBehind(ctx, stage);
 			ctx.Wait(3.0f);
 			Pack& pack = stage.pack;
-			Npc& spotter = *pack.guards[0];
+			NpcBase& spotter = *pack.guards[0];
 
 			std::vector<Watched> watched;
 			for (size_t i = 1; i < pack.guards.size(); ++i)
@@ -3879,7 +3879,7 @@ namespace AiTest
 			const std::string player = ctx.puppet.Id();
 
 			ShareStage stage = ShareSpotter(ctx);
-			Npc& spotter = *stage.pack.guards[0];
+			NpcBase& spotter = *stage.pack.guards[0];
 
 			std::vector<glm::vec3> taken{ stage.spotter };
 			glm::vec3 spots[4];
@@ -3891,20 +3891,20 @@ namespace AiTest
 			}
 
 			// The outsiders are a faction of their own; here it is made neutral to the watch both ways (no fight between them).
-			NpcDirector::Get()->SetRelation("outsider", "watch", NpcRelation::Neutral);
-			NpcDirector::Get()->SetRelation("watch", "outsider", NpcRelation::Neutral);
+			CombatCoordinator::Get()->SetRelation("outsider", "watch", NpcRelation::Neutral);
+			CombatCoordinator::Get()->SetRelation("watch", "outsider", NpcRelation::Neutral);
 
-			Npc& mate = ShareNpc(ctx, "mate_open", spots[0], stage.away);
+			NpcBase& mate = ShareNpc(ctx, "mate_open", spots[0], stage.away);
 			stage.pack.guards.push_back(&mate);
 			stage.pack.floors.push_back(spots[0]);
-			Npc& civilian = ShareNpc(ctx, "witness", spots[1], stage.away, "npc_civilian");
-			Npc& neutral = ShareNpc(ctx, "stranger", spots[2], stage.away, "npc_guard", "outsider");
+			NpcBase& civilian = ShareNpc(ctx, "witness", spots[1], stage.away, "npc_civilian");
+			NpcBase& neutral = ShareNpc(ctx, "stranger", spots[2], stage.away, "npc_guard", "outsider");
 			ctx.Wait(3.0f);
 
 			Pack& pack = stage.pack;
-			ctx.Check(NpcDirector::RelationOf(neutral.GetFractionTag(), spotter.GetFractionTag()) == NpcRelation::Neutral, "the stranger's faction is neutral to the spotter's");
+			ctx.Check(CombatCoordinator::RelationOf(neutral.GetFractionTag(), spotter.GetFractionTag()) == NpcRelation::Neutral, "the stranger's faction is neutral to the spotter's");
 			ctx.Check(civilian.GetMind().CanFight() == false && neutral.GetMind().CanFight(), "the civilian cannot fight, the stranger can");
-			for (const Npc* other : { &civilian, &neutral })
+			for (const NpcBase* other : { &civilian, &neutral })
 			{
 				ctx.Check(Kit::Flat(other->Position, spotter.Position) <= share.radius, "%s is within the radius (%.1f m)", other->Name.c_str(), Kit::Flat(other->Position, spotter.Position));
 				ctx.Check(Physics::LineTrace(spotter.observer->position, other->observer->position, BodyType::WorldOpaque).hasHit == false, "%s has a clear line to the spotter", other->Name.c_str());
@@ -3933,7 +3933,7 @@ namespace AiTest
 			ctx.Metric("stranger_saw_him", watched[1].sawHim ? 1 : 0);
 
 			// A bandit comes into the group, calm and in sight of the spotter: the share would not reach it. Nothing else decides that but the factions.
-			Npc& bandit = ShareNpc(ctx, "bandit", spots[3], stage.away, "npc_bandit");
+			NpcBase& bandit = ShareNpc(ctx, "bandit", spots[3], stage.away, "npc_bandit");
 			ctx.Wait(0.2f);
 
 			const NpcRecord* held = PlayerRecord(spotter, player);
@@ -3943,14 +3943,14 @@ namespace AiTest
 			message.kind = NpcMessageKind::Share;
 			message.records.push_back(*held);
 
-			const NpcDirector& director = *NpcDirector::Get();
-			NpcDirector::Get()->SetRelation("outsider", "watch", NpcRelation::Friend);
-			NpcDirector::Get()->SetRelation("watch", "outsider", NpcRelation::Friend);
-			ctx.Check(NpcDirector::RelationOf(bandit.GetFractionTag(), spotter.GetFractionTag()) == NpcRelation::Hostile, "the bandit's faction is hostile to the spotter's");
+			const CombatCoordinator& director = *CombatCoordinator::Get();
+			CombatCoordinator::Get()->SetRelation("outsider", "watch", NpcRelation::Friend);
+			CombatCoordinator::Get()->SetRelation("watch", "outsider", NpcRelation::Friend);
+			ctx.Check(CombatCoordinator::RelationOf(bandit.GetFractionTag(), spotter.GetFractionTag()) == NpcRelation::Hostile, "the bandit's faction is hostile to the spotter's");
 			ctx.Check(director.ShareReaches(message, spotter, bandit) == false, "the share does not reach the bandit, which is within the radius with a clear line (%.1f m)", Kit::Flat(bandit.Position, spotter.Position));
 
-			NpcDirector::Get()->SetRelation("bandit", "watch", NpcRelation::Friend);
-			NpcDirector::Get()->SetRelation("watch", "bandit", NpcRelation::Friend);
+			CombatCoordinator::Get()->SetRelation("bandit", "watch", NpcRelation::Friend);
+			CombatCoordinator::Get()->SetRelation("watch", "bandit", NpcRelation::Friend);
 			ctx.Check(director.ShareReaches(message, spotter, bandit), "and it does once the two factions are friends: the factions were all that held it back");
 			ctx.puppet.Park(pack.floor + Kit::FarAway);
 		}

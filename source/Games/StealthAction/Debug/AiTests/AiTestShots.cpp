@@ -10,7 +10,7 @@
 #include <MathHelper.hpp>
 #include <Screenshot.h>
 
-#include "../../Entities/Npc/Npc.h"
+#include "../../Entities/Npc/NpcBase.h"
 
 #include <algorithm>
 #include <cmath>
@@ -145,7 +145,7 @@ namespace AiTest
 			{
 				const float duration = 10.0f;
 
-				for (Npc* npc : ctx.world.Npcs())
+				for (NpcBase* npc : ctx.world.Npcs())
 				{
 					if (npc->IsAlive() == false) continue;
 
@@ -214,7 +214,7 @@ namespace AiTest
 			}
 
 			// Where every NPC stood at the previous step: the green mark measures the movement like the trace's speed column.
-			for (Npc* npc : ctx.world.Npcs())
+			for (NpcBase* npc : ctx.world.Npcs())
 			{
 				if (npc->IsAlive() == false) continue;
 
@@ -239,7 +239,7 @@ namespace AiTest
 			const glm::vec3 puppet = ctx.puppet.Position();
 			float minX = puppet.x, maxX = puppet.x, minZ = puppet.z, maxZ = puppet.z;
 
-			for (Npc* npc : ctx.world.Npcs())
+			for (NpcBase* npc : ctx.world.Npcs())
 			{
 				if (npc->IsAlive() == false) continue;
 
@@ -259,7 +259,7 @@ namespace AiTest
 			bool followed = false;
 			if (g_options.follow.empty() == false)
 			{
-				for (Npc* npc : ctx.world.Npcs())
+				for (NpcBase* npc : ctx.world.Npcs())
 				{
 					if (npc->IsAlive() == false) continue;
 

@@ -5,8 +5,8 @@
 #include <AiPerception/ObservationTarget.h>
 #include <AiPerception/Observer.h>
 
-#include "../../Entities/Npc/Npc.h"
-#include "../../Entities/Npc/Director/NpcDirector.h"
+#include "../../Entities/Npc/NpcBase.h"
+#include "../../Entities/Npc/Combat/CombatCoordinator.h"
 
 #include <Time.hpp>
 
@@ -52,7 +52,7 @@ namespace AiTest
 		std::vector<Snapshot> snapshots;
 		perceived = false;
 
-		for (Npc* npc : world.Npcs())
+		for (NpcBase* npc : world.Npcs())
 		{
 			Snapshot snapshot;
 			snapshot.name = npc->Name;
@@ -78,9 +78,9 @@ namespace AiTest
 				}
 			}
 
-			std::vector<Npc::AwarenessReading> readings;
+			std::vector<NpcBase::AwarenessReading> readings;
 			npc->GetAwareness(readings);
-			for (const Npc::AwarenessReading& reading : readings)
+			for (const NpcBase::AwarenessReading& reading : readings)
 			{
 				if (reading.subject == playerId)
 					snapshot.detection = std::max(snapshot.detection, reading.value);
@@ -118,7 +118,7 @@ namespace AiTest
 
 			NpcOrder order;
 			std::string subject;
-			if (NpcDirector::FindOrder(npc->Id, SituationKind::Combat, order, subject))
+			if (CombatCoordinator::FindOrder(npc->Id, SituationKind::Combat, order, subject))
 				snapshot.role = NpcRoleName(order.role);
 
 			snapshots.push_back(snapshot);

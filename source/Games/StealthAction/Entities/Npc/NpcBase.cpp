@@ -3,6 +3,7 @@
 #include <Particle/GlobalParticleSystem.hpp>
 
 #include "Ai/TaskPoint.h"
+#include "Animators/NpcHybridAnimator.h"
 
 #include "../Player/Weapons/Projectiles/Bullet.h"
 #include "../Player/Player.hpp"
@@ -24,9 +25,8 @@
 #include "../../Gore/StealthGoreAdapter.h"
 #include "../../Gore/GoreProfile.h"
 
-NpcBase::NpcBase()
+NpcBase::NpcBase() : body(*this)
 {
-
 	Gore::GoreSkeletalMesh* goreMesh = new Gore::GoreSkeletalMesh(this);
 	mesh = goreMesh;
 	goreMesh->goreSettings.level = Gore::GoreSettings::Level::Full;
@@ -47,6 +47,8 @@ NpcBase::NpcBase()
 	Tags.push_back(fractionTag);
 
 	// knownTargets empty by default, neutralTags already has "player"
+
+	animator = std::make_unique<NpcHybridAnimator>(this);
 }
 
 NpcBase::~NpcBase()
@@ -55,7 +57,7 @@ NpcBase::~NpcBase()
 		delete controller;
 }
 
-void NpcBase::FromData(EntityData data)
+void NpcBase::BodyFromData(EntityData data)
 {
 	Entity::FromData(data);
 
@@ -101,7 +103,7 @@ void NpcBase::Death()
 }
 
 
-void NpcBase::OnPointDamage(float Damage, vec3 Point, vec3 Direction, string bone, Entity* DamageCauser, Entity* Weapon)
+void NpcBase::BodyOnPointDamage(float Damage, vec3 Point, vec3 Direction, string bone, Entity* DamageCauser, Entity* Weapon)
 {
 	// The hit zone scales a point hit (headshots and so on).
 	ApplyPointDamage(Damage * mesh->GetHitboxDamageMultiplier(bone), Point, Direction, bone, DamageCauser, Weapon);
@@ -133,7 +135,7 @@ void NpcBase::ApplyPointDamage(float Damage, vec3 Point, vec3 Direction, string 
 	GlobalParticleSystem::SpawnParticleAt("hit_flesh", Point, MathHelper::FindLookAtRotation(vec3(0), Direction), vec3(Damage / 20.0f));
 }
 
-void NpcBase::OnDamage(float Damage, Entity* DamageCauser, Entity* Weapon)
+void NpcBase::BodyOnDamage(float Damage, Entity* DamageCauser, Entity* Weapon)
 {
 
 	Health -= Damage;
@@ -326,7 +328,7 @@ void NpcBase::UpdateReturnFromRagdoll()
 
 
 
-void NpcBase::Destroy()
+void NpcBase::BodyDestroy()
 {
 	StopTask();
 
@@ -647,7 +649,7 @@ void NpcBase::UpdateWeaponMesh()
 
 
 }
-void NpcBase::LateUpdate()
+void NpcBase::BodyLateUpdate()
 {
 	ApplyStance();
 	ApplyPendingMeleeHits();
@@ -851,7 +853,7 @@ void NpcBase::UpdateAnimations(bool forceFullUpdate)
 
 }
 
-void NpcBase::LoadAssets()
+void NpcBase::BodyLoadAssets()
 {
 
 	SoundManager::LoadBankFromPath("GameData/sounds/banks/Desktop/SFX.bank");
@@ -880,7 +882,7 @@ void NpcBase::LoadAssets()
 
 	// Entities NPCs spawn at run time: create them now so their assets are read during the level load.
 	PreloadEntityType("bullet");
-	PreloadEntityType("npc_director");
+	PreloadEntityType("combat_coordinator");
 
 	//mesh->ColorTexture = AssetRegistry::GetTextureFromFile("GameData/cat.png");
 
@@ -888,7 +890,7 @@ void NpcBase::LoadAssets()
 
 }
 
-void NpcBase::Serialize(json& target)
+void NpcBase::BodySerialize(json& target)
 {
 	pathFollow.WaitToFinish();
 
@@ -949,7 +951,7 @@ void NpcBase::Serialize(json& target)
 }
 
 // A save made by the earlier NPC classes loads too: the fields it shares are read, the ones it had for the old brain are ignored.
-void NpcBase::Deserialize(json& source)
+void NpcBase::BodyDeserialize(json& source)
 {
 	Entity::Deserialize(source);
 

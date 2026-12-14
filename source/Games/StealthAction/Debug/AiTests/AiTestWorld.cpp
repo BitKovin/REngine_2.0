@@ -11,8 +11,8 @@
 #include <Navigation/Navigation.hpp>
 
 #include "../../Entities/Npc/AreaZone.h"
-#include "../../Entities/Npc/Npc.h"
-#include "../../Entities/Npc/Brain/Mind/NpcSounds.h"
+#include "../../Entities/Npc/NpcBase.h"
+#include "../../Entities/Npc/Detection/NpcSounds.h"
 #include "../../Entities/Player/Player.hpp"
 
 #include <algorithm>
@@ -270,22 +270,22 @@ namespace AiTest
 		return glm::degrees(std::atan2(direction.x, direction.z));
 	}
 
-	std::vector<Npc*> World::Npcs() const
+	std::vector<NpcBase*> World::Npcs() const
 	{
-		std::vector<Npc*> result;
+		std::vector<NpcBase*> result;
 		if (Level::Current == nullptr) return result;
 
 		for (LevelObject* object : Level::Current->LevelObjects)
 		{
-			if (Npc* npc = dynamic_cast<Npc*>(object))
+			if (NpcBase* npc = dynamic_cast<NpcBase*>(object))
 				result.push_back(npc);
 		}
 		return result;
 	}
 
-	Npc* World::FindNpc(const std::string& name) const
+	NpcBase* World::FindNpc(const std::string& name) const
 	{
-		for (Npc* npc : Npcs())
+		for (NpcBase* npc : Npcs())
 		{
 			if (npc->Name == name) return npc;
 		}
@@ -294,9 +294,9 @@ namespace AiTest
 
 	int World::RemoveNpcs()
 	{
-		const std::vector<Npc*> npcs = Npcs();
+		const std::vector<NpcBase*> npcs = Npcs();
 
-		for (Npc* npc : npcs)
+		for (NpcBase* npc : npcs)
 			npc->Destroy();
 
 		if (Level::Current)
@@ -362,10 +362,10 @@ namespace AiTest
 		return zone;
 	}
 
-	Npc* World::SpawnNpc(const std::string& className, const std::string& name, const glm::vec3& position, float yawDegrees,
+	NpcBase* World::SpawnNpc(const std::string& className, const std::string& name, const glm::vec3& position, float yawDegrees,
 		const std::map<std::string, std::string>& properties)
 	{
-		return dynamic_cast<Npc*>(SpawnEntity(className, name, position, yawDegrees, properties));
+		return dynamic_cast<NpcBase*>(SpawnEntity(className, name, position, yawDegrees, properties));
 	}
 
 	bool World::SnapToFloor(const glm::vec3& position, glm::vec3& out) const

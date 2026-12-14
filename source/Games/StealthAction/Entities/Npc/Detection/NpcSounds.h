@@ -1,0 +1,65 @@
+#pragma once
+
+// The sounds NPCs listen for (NPC_AI_DESIGN.md §5.4). The game emits them through NpcSounds::Emit; the radius and
+// what a sound means come from the "sounds" table of the perception tuning.
+
+#include <AiPerception/AiPerceptionSystem.h>
+
+#include "../NpcTuning.h"
+
+enum class NpcSoundType : int
+{
+	Unknown = 0,
+
+	Gunshot = 3,
+
+	Footstep = 101,
+	Landing,
+	Door,
+	ThrownObject,
+	MeleeClash,
+	SuppressedShot,
+	Explosion,
+	BodyFall,
+	Scream,
+	BreakingGlass
+};
+
+namespace NpcSounds
+{
+	// The key of a sound type in the "sounds" table.
+	inline const char* Name(NpcSoundType type)
+	{
+		switch (type)
+		{
+		case NpcSoundType::Gunshot: return "gunshot";
+		case NpcSoundType::Footstep: return "footstep";
+		case NpcSoundType::Landing: return "landing";
+		case NpcSoundType::Door: return "door";
+		case NpcSoundType::ThrownObject: return "thrown_object";
+		case NpcSoundType::MeleeClash: return "melee_clash";
+		case NpcSoundType::SuppressedShot: return "suppressed_shot";
+		case NpcSoundType::Explosion: return "explosion";
+		case NpcSoundType::BodyFall: return "body_fall";
+		case NpcSoundType::Scream: return "scream";
+		case NpcSoundType::BreakingGlass: return "breaking_glass";
+		default: return "unknown";
+		}
+	}
+
+	// Emits a sound at a position. `loudness` overrides the table's radius when above 0 (a weapon with its own noise
+	// radius). `minor`: footsteps, a landing, a door, a thrown object: listeners off every player's screen hear less.
+	inline void Emit(NpcSoundType type, const glm::vec3& position, const std::string& causerId, float loudness = 0.0f, bool minor = false)
+	{
+		const NpcSoundTuning& tuning = NpcPerceptionTuning::Get().SoundFor(Name(type));
+
+		SoundEvent sound;
+		sound.position = position;
+		sound.loudness = loudness > 0.0f ? loudness : tuning.radius;
+		sound.type = static_cast<int>(type);
+		sound.causerId = causerId;
+		sound.minorPlayerSound = minor;
+
+		AiPerceptionSystem::EmitSound(sound);
+	}
+}

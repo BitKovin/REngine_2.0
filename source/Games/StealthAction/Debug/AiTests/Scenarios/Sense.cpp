@@ -12,7 +12,7 @@
 
 #ifndef DISTRIBUTION
 
-#include "../../../Entities/Npc/Npc.h"
+#include "../../../Entities/Npc/NpcBase.h"
 #include "../../../UI/Player/UiNpcAwareness.h"
 
 #include <AiPerception/Observer.h>
@@ -77,9 +77,9 @@ namespace AiTest
 			return { snapshot->position, snapshot->yaw };
 		}
 
-		Npc& GuardNpc(Ctx& ctx)
+		NpcBase& GuardNpc(Ctx& ctx)
 		{
-			Npc* npc = dynamic_cast<Npc*>(ctx.world.FindNpc(GuardName));
+			NpcBase* npc = dynamic_cast<NpcBase*>(ctx.world.FindNpc(GuardName));
 			if (npc == nullptr)
 				ctx.Abort("the guard is not an npc");
 			return *npc;
@@ -93,7 +93,7 @@ namespace AiTest
 		// What the guard's eyes report about the puppet this step (null when it is not seen).
 		const SightResult* SightOf(Ctx& ctx)
 		{
-			const Npc& guard = GuardNpc(ctx);
+			const NpcBase& guard = GuardNpc(ctx);
 			if (guard.observer == nullptr) return nullptr;
 
 			for (const SightResult& result : guard.observer->sightResults)
@@ -179,7 +179,7 @@ namespace AiTest
 			// One step of the scenario with the bookkeeping.
 			void Step(Ctx& ctx, TargetMotion wanted)
 			{
-				const Npc& guard = GuardNpc(ctx);
+				const NpcBase& guard = GuardNpc(ctx);
 				const NpcMeterTuning& meter = NpcPerceptionTuning::Get().meter;
 				const NpcAlert alert = guard.GetMind().alert; // what the Mind multiplied by during this step
 
@@ -549,7 +549,7 @@ namespace AiTest
 			ctx.Check(concern != nullptr && concern->type == NpcConcernType::Curious, "yellow full raises a curious concern, not a threat");
 			ctx.Check(mind.MeterValue(ctx.puppet.Id()) < meter.identify, "and red is not reached (%.2f)", mind.MeterValue(ctx.puppet.Id()));
 
-			const NpcDirector* director = NpcDirector::Get();
+			const CombatCoordinator* director = CombatCoordinator::Get();
 			const bool investigates = ctx.WaitUntil([&] { return director->IsMember(GuardNpc(ctx).Id, SituationKind::Investigate, ctx.puppet.Id()); }, 1.0f);
 			ctx.Check(investigates, "the guard goes to look into it");
 			ctx.Check(mind.MeterValue(ctx.puppet.Id()) < meter.identify, "before it has seen the target (%.2f)", mind.MeterValue(ctx.puppet.Id()));
@@ -572,11 +572,11 @@ namespace AiTest
 				return;
 			}
 
-			const Npc& guard = GuardNpc(ctx);
+			const NpcBase& guard = GuardNpc(ctx);
 			const std::string playerId = ctx.puppet.Id();
 			NpcAwarenessMarkers markers;
 
-			auto read = [&](const Npc& npc, NpcAwarenessMarkers& tracker)
+			auto read = [&](const NpcBase& npc, NpcAwarenessMarkers& tracker)
 			{
 				const AwarenessMarker marker = tracker.Read(npc, playerId, Time::GameTime);
 				tracker.EndFrame(Time::GameTime);
@@ -644,7 +644,7 @@ namespace AiTest
 				return;
 			}
 
-			const Npc& watcher = GuardNpc(ctx);
+			const NpcBase& watcher = GuardNpc(ctx);
 			NpcAwarenessMarkers fadeMarkers;
 
 			ctx.puppet.TeleportTo(spot);
@@ -692,12 +692,12 @@ namespace AiTest
 				return;
 			}
 
-			Npc* guard = ctx.world.FindNpc(GuardName);
+			NpcBase* guard = ctx.world.FindNpc(GuardName);
 			ctx.puppet.TeleportTo(spot);
 			ctx.puppet.Hold(Posture::Still);
 			ctx.Wait(3.0f);
 
-			std::vector<Npc::AwarenessReading> readings;
+			std::vector<NpcBase::AwarenessReading> readings;
 			guard->GetAwareness(readings);
 
 			float hudValue = 0.0f;
@@ -743,7 +743,7 @@ namespace AiTest
 			for (const Mapping& mapping : mappings)
 			{
 				const glm::vec3 spawn = floor + glm::vec3(1.5f * index++, 1.4f, 0.0f);
-				Npc* npc = ctx.world.SpawnNpc(mapping.className, std::string("class_") + mapping.className, spawn, 0.0f);
+				NpcBase* npc = ctx.world.SpawnNpc(mapping.className, std::string("class_") + mapping.className, spawn, 0.0f);
 
 				ctx.Check(npc != nullptr, "%s makes an Npc", mapping.className);
 				if (npc == nullptr) continue;

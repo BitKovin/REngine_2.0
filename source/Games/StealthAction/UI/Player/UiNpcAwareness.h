@@ -11,12 +11,12 @@
 #include <UI/UiImage.hpp>
 #include <UI/UiText.hpp>
 
-#include "../../Entities/Npc/Director/NpcDirector.h"
+#include "../../Entities/Npc/Combat/CombatCoordinator.h"
 
 #include <map>
 #include <string>
 
-class Npc;
+class NpcBase;
 class Player;
 
 // What one NPC's marker shows now.
@@ -34,7 +34,7 @@ class NpcAwarenessMarkers
 public:
 
 	// The marker of `npc` for `subject` at game time `now`.
-	AwarenessMarker Read(const Npc& npc, const std::string& subject, double now);
+	AwarenessMarker Read(const NpcBase& npc, const std::string& subject, double now);
 
 	// After the frame: forgets the NPCs that were not read in it.
 	void EndFrame(double now);

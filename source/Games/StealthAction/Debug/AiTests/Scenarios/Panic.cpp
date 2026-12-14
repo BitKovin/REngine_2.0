@@ -6,7 +6,7 @@
 
 #ifndef DISTRIBUTION
 
-#include "../../../Entities/Npc/Brain/Mind/NpcSounds.h"
+#include "../../../Entities/Npc/Detection/NpcSounds.h"
 #include "../../../Entities/Player/Player.hpp"
 
 #include <Navigation/NavGrid.h>
@@ -38,12 +38,12 @@ namespace AiTest
 		using Kit::Corner;
 		using Kit::FindCorner;
 
-		std::string Skill(const Npc& npc)
+		std::string Skill(const NpcBase& npc)
 		{
 			return npc.CurrentSkillId();
 		}
 
-		std::string Doing(const Npc& npc)
+		std::string Doing(const NpcBase& npc)
 		{
 			return npc.CurrentSkillDescription(Time::GameTime);
 		}
@@ -54,7 +54,7 @@ namespace AiTest
 		}
 
 		// What a civilian that has seen the danger knows of it (a hostile where it stands), and the panic of it.
-		void Know(Npc& npc, const std::string& subject, const glm::vec3& at)
+		void Know(NpcBase& npc, const std::string& subject, const glm::vec3& at)
 		{
 			NpcRecord culprit;
 			culprit.subject = subject;
@@ -67,14 +67,14 @@ namespace AiTest
 			npc.TestMind().memory.Remember(culprit);
 		}
 
-		void Panic(Npc& npc, const std::string& subject, const glm::vec3& at)
+		void Panic(NpcBase& npc, const std::string& subject, const glm::vec3& at)
 		{
 			Know(npc, subject, at);
 			npc.TestMind().StartPanic(npc.Position, Time::GameTime);
 		}
 
 		// A civilian `distance` from `floor` toward `yaw`, looking away from `floor` (what it sees of the others is not what is measured).
-		Npc& CivilianAt(Ctx& ctx, const char* name, const glm::vec3& floor, float distance, float yaw, glm::vec3& spotOut)
+		NpcBase& CivilianAt(Ctx& ctx, const char* name, const glm::vec3& floor, float distance, float yaw, glm::vec3& spotOut)
 		{
 			glm::vec3 spot;
 			if (ctx.world.FindClearSpot(floor, distance, yaw, 180.0f, spot, 1.0f) == false)
@@ -101,7 +101,7 @@ namespace AiTest
 		void FarGunfireScares(Ctx& ctx)
 		{
 			const glm::vec3 floor = Room(ctx);
-			Npc& civilian = Spawn(ctx, "civilian", floor, 0.0f, "npc_civilian");
+			NpcBase& civilian = Spawn(ctx, "civilian", floor, 0.0f, "npc_civilian");
 
 			glm::vec3 shot;
 			const float distance = 16.0f;
@@ -138,7 +138,7 @@ namespace AiTest
 				ctx.Abort("no open ground 15 m from the civilian");
 			shooter = FloorOf(shooter);
 
-			Npc& civilian = Spawn(ctx, "civilian", floor, Yaw(floor, shooter), "npc_civilian");
+			NpcBase& civilian = Spawn(ctx, "civilian", floor, Yaw(floor, shooter), "npc_civilian");
 			ctx.Wait(2.0f);
 
 			ctx.puppet.SetLoadout(Loadout::Gun);
@@ -170,7 +170,7 @@ namespace AiTest
 			ctx.Metric("seconds_to_panic", broke.at);
 			ctx.Check(broke.Seen() && broke.at <= Kit::ReactionTime(15.0f) + 0.5f, "it panics at the sight of the shooter (%.2f s)", broke.at);
 			ctx.Check(fled.Seen(), "and it runs (skill %s)", Skill(civilian).c_str());
-			ctx.Check(NpcDirector::Get()->FindSituation(SituationKind::Panic, ctx.puppet.Id()) != nullptr, "in a Panic situation of the shooter");
+			ctx.Check(CombatCoordinator::Get()->FindSituation(SituationKind::Panic, ctx.puppet.Id()) != nullptr, "in a Panic situation of the shooter");
 			ctx.Check(closest >= 15.0f - 1.5f, "never nearer to him than where it stood, sideways at the most (%.1f m)", closest);
 
 			// In the open there is nowhere far to hide that is out of his sight within reach: it takes the nearest cover out of his line of fire.
@@ -184,8 +184,8 @@ namespace AiTest
 			const glm::vec3 floor = Room(ctx);
 
 			glm::vec3 nearSpot, farSpot;
-			Npc& nearOne = CivilianAt(ctx, "near", floor, 6.0f, 0.0f, nearSpot);
-			Npc& farOne = CivilianAt(ctx, "far", floor, 30.0f, 180.0f, farSpot);
+			NpcBase& nearOne = CivilianAt(ctx, "near", floor, 6.0f, 0.0f, nearSpot);
+			NpcBase& farOne = CivilianAt(ctx, "far", floor, 30.0f, 180.0f, farSpot);
 
 			ctx.Wait(2.0f);
 
@@ -223,8 +223,8 @@ namespace AiTest
 			const glm::vec3 sideways(-along.z, 0.0f, along.x);
 			const glm::vec3 danger = centre - along * 3.0f;
 
-			Npc& observer = Spawn(ctx, "observer", floor, Yaw(floor, centre), "npc_civilian");
-			std::vector<Npc*> crowd;
+			NpcBase& observer = Spawn(ctx, "observer", floor, Yaw(floor, centre), "npc_civilian");
+			std::vector<NpcBase*> crowd;
 			const int runners = 8;
 			for (int i = 0; i < runners; ++i)
 			{
@@ -234,7 +234,7 @@ namespace AiTest
 
 			ctx.Wait(2.0f);
 
-			for (Npc* npc : crowd)
+			for (NpcBase* npc : crowd)
 				Panic(*npc, "gunman", danger);
 
 			const double at = ctx.Now();
@@ -248,7 +248,7 @@ namespace AiTest
 			ctx.Metric("seconds_to_catch", broke.at);
 			ctx.Check(broke.Seen(), "it caught the panic");
 			ctx.Check(broke.at >= NpcMind::PanicDelayBase, "but not at once: %.1f s of seeing it", broke.at);
-			ctx.Check(NpcDirector::Get()->IsMember(observer.Id, SituationKind::Panic, "gunman") == false, "it has no danger of its own: no Panic situation");
+			ctx.Check(CombatCoordinator::Get()->IsMember(observer.Id, SituationKind::Panic, "gunman") == false, "it has no danger of its own: no Panic situation");
 		}
 
 		// ── The flight ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -338,7 +338,7 @@ namespace AiTest
 				ctx.Abort("no walled place with a wall behind the civilian on the map (%d pairs tried)", tried);
 			ctx.Info("flight from %.1f,%.1f with the danger at %.1f,%.1f (%d pairs tried)", flight.civilian.x, flight.civilian.z, flight.danger.x, flight.danger.z, tried);
 
-			Npc& civilian = Spawn(ctx, "civilian", flight.civilian, Yaw(flight.civilian, flight.danger), "npc_civilian");
+			NpcBase& civilian = Spawn(ctx, "civilian", flight.civilian, Yaw(flight.civilian, flight.danger), "npc_civilian");
 			ctx.Wait(2.0f);
 			Panic(civilian, "gunman", flight.danger);
 
@@ -485,7 +485,7 @@ namespace AiTest
 				ctx.Abort("no place where a crowd has two ways out on the map (%d places tried)", tried);
 			ctx.Info("crowd at %.1f,%.1f, danger at %.1f,%.1f (%d places tried)", split.centre.x, split.centre.z, split.danger.x, split.danger.z, tried);
 
-			std::vector<Npc*> crowd;
+			std::vector<NpcBase*> crowd;
 			for (size_t i = 0; i < split.positions.size() * 3; ++i)
 			{
 				const std::string name = "civilian_" + std::to_string(i);
@@ -494,18 +494,18 @@ namespace AiTest
 			}
 
 			ctx.Wait(2.0f);
-			for (Npc* npc : crowd)
+			for (NpcBase* npc : crowd)
 				Panic(*npc, "gunman", split.danger);
 
 			ctx.Wait(40.0f);
 
 			// The two ends of the crowd.
 			float widest = 0.0f;
-			const Npc* a = crowd.front();
-			const Npc* b = crowd.front();
-			for (const Npc* first : crowd)
+			const NpcBase* a = crowd.front();
+			const NpcBase* b = crowd.front();
+			for (const NpcBase* first : crowd)
 			{
-				for (const Npc* second : crowd)
+				for (const NpcBase* second : crowd)
 				{
 					const float distance = Flat(first->Position, second->Position);
 					if (distance > widest)
@@ -518,7 +518,7 @@ namespace AiTest
 			}
 
 			int atA = 0, atB = 0;
-			for (const Npc* npc : crowd)
+			for (const NpcBase* npc : crowd)
 			{
 				atA += Flat(npc->Position, a->Position) <= 8.0f ? 1 : 0;
 				atB += Flat(npc->Position, b->Position) <= 8.0f ? 1 : 0;
@@ -539,7 +539,7 @@ namespace AiTest
 			if (FindCorner(ctx, floor, corner, tried) == false)
 				ctx.Abort("no cornered place on the map (%d pairs tried)", tried);
 
-			Npc& civilian = Spawn(ctx, "civilian", corner.civilian, Yaw(corner.civilian, corner.threat), "npc_civilian");
+			NpcBase& civilian = Spawn(ctx, "civilian", corner.civilian, Yaw(corner.civilian, corner.threat), "npc_civilian");
 			ctx.Wait(2.0f);
 
 			ctx.puppet.SetLoadout(Loadout::Gun);
@@ -575,8 +575,8 @@ namespace AiTest
 		void ReportNotTowardTheDanger(Ctx& ctx)
 		{
 			const Scene scene = Stage(ctx, 16.0f, 0.0f, 8.0f, 0.0f);
-			Npc& civilian = *scene.civilian;
-			Npc& guard = *scene.guard;
+			NpcBase& civilian = *scene.civilian;
+			NpcBase& guard = *scene.guard;
 
 			Appear(ctx, scene);
 			ctx.Wait(0.5f);
@@ -610,8 +610,8 @@ namespace AiTest
 		void ReportOnceSafe(Ctx& ctx)
 		{
 			const Scene scene = Stage(ctx, 18.0f, 0.0f, 6.0f, 60.0f);
-			Npc& civilian = *scene.civilian;
-			Npc& guard = *scene.guard;
+			NpcBase& civilian = *scene.civilian;
+			NpcBase& guard = *scene.guard;
 			const NpcWitnessTuning& tuning = civilian.GetProfile().report;
 
 			Appear(ctx, scene);
@@ -656,9 +656,9 @@ namespace AiTest
 
 		// `count` civilians round `centre`, `distance` metres out, from yaw `first` on, `spread` degrees apart: each looks away from the centre, so what it
 		// sees of the others is not what is measured.
-		std::vector<Npc*> CrowdRing(Ctx& ctx, const glm::vec3& centre, int count, float distance, float first, float spread, const char* prefix)
+		std::vector<NpcBase*> CrowdRing(Ctx& ctx, const glm::vec3& centre, int count, float distance, float first, float spread, const char* prefix)
 		{
-			std::vector<Npc*> crowd;
+			std::vector<NpcBase*> crowd;
 			for (int i = 0; i < count; ++i)
 			{
 				glm::vec3 spot;
@@ -668,17 +668,17 @@ namespace AiTest
 			return crowd;
 		}
 
-		glm::vec3 Centroid(const std::vector<Npc*>& crowd)
+		glm::vec3 Centroid(const std::vector<NpcBase*>& crowd)
 		{
 			glm::vec3 sum(0.0f);
-			for (const Npc* npc : crowd) sum += npc->Position;
+			for (const NpcBase* npc : crowd) sum += npc->Position;
 			return crowd.empty() ? sum : sum / static_cast<float>(crowd.size());
 		}
 
-		float MeanAway(const FleeField& field, const std::vector<Npc*>& crowd)
+		float MeanAway(const FleeField& field, const std::vector<NpcBase*>& crowd)
 		{
 			float sum = 0.0f;
-			for (const Npc* npc : crowd) sum += field.Step(npc->Position).away;
+			for (const NpcBase* npc : crowd) sum += field.Step(npc->Position).away;
 			return crowd.empty() ? 0.0f : sum / static_cast<float>(crowd.size());
 		}
 
@@ -706,16 +706,16 @@ namespace AiTest
 			if (nearCover < 10)
 				ctx.Abort("no cover near the shooter (%d hidden cells close by)", nearCover);
 
-			std::vector<Npc*> crowd = CrowdRing(ctx, floor, 8, 9.0f, 0.0f, 45.0f, "civilian_");
+			std::vector<NpcBase*> crowd = CrowdRing(ctx, floor, 8, 9.0f, 0.0f, 45.0f, "civilian_");
 			ctx.Wait(2.0f);
-			for (Npc* npc : crowd)
+			for (NpcBase* npc : crowd)
 				Panic(*npc, "gunman", floor);
 
 			ctx.Wait(40.0f);
 
 			int far = 0, hidden = 0, sheltered = 0;
 			float least = 1.0e9f;
-			for (const Npc* npc : crowd)
+			for (const NpcBase* npc : crowd)
 			{
 				const FleeStep step = field.Step(npc->Position);
 				least = std::min(least, step.away);
@@ -736,17 +736,17 @@ namespace AiTest
 			const glm::vec3 floor = Room(ctx);
 			const FleeField field = FieldFor(floor);
 
-			std::vector<Npc*> east = CrowdRing(ctx, floor, 3, 8.0f, 60.0f, 20.0f, "east_");
-			std::vector<Npc*> west = CrowdRing(ctx, floor, 3, 8.0f, 240.0f, 20.0f, "west_");
+			std::vector<NpcBase*> east = CrowdRing(ctx, floor, 3, 8.0f, 60.0f, 20.0f, "east_");
+			std::vector<NpcBase*> west = CrowdRing(ctx, floor, 3, 8.0f, 240.0f, 20.0f, "west_");
 			ctx.Wait(2.0f);
 
 			const glm::vec3 eastStart = Centroid(east), westStart = Centroid(west);
-			for (Npc* npc : east) Panic(*npc, "gunman", floor);
-			for (Npc* npc : west) Panic(*npc, "gunman", floor);
+			for (NpcBase* npc : east) Panic(*npc, "gunman", floor);
+			for (NpcBase* npc : west) Panic(*npc, "gunman", floor);
 
 			ctx.Wait(35.0f);
 
-			const auto heading = [&](const std::vector<Npc*>& side, const glm::vec3& start)
+			const auto heading = [&](const std::vector<NpcBase*>& side, const glm::vec3& start)
 			{
 				const glm::vec3 moved = glm::vec3(Centroid(side).x - start.x, 0.0f, Centroid(side).z - start.z);
 				const glm::vec3 out = glm::vec3(start.x - floor.x, 0.0f, start.z - floor.z);
@@ -777,7 +777,7 @@ namespace AiTest
 			const glm::vec3 floor = Room(ctx);
 			const FleeField field = FieldFor(floor);
 
-			std::vector<Npc*> crowd = CrowdRing(ctx, floor, 6, 9.0f, 0.0f, 60.0f, "civilian_");
+			std::vector<NpcBase*> crowd = CrowdRing(ctx, floor, 6, 9.0f, 0.0f, 60.0f, "civilian_");
 			ctx.Wait(2.0f);
 
 			ctx.puppet.SetLoadout(Loadout::Gun);
@@ -849,7 +849,7 @@ namespace AiTest
 				ctx.Abort("no dead end out of the shooter's sight on the map (%d pairs tried)", tried);
 			ctx.Info("trapped at %.1f,%.1f, the shooter at %.1f,%.1f (%d pairs tried)", spot.x, spot.z, threat.x, threat.z, tried);
 
-			Npc& civilian = Spawn(ctx, "civilian", spot, Yaw(spot, threat), "npc_civilian");
+			NpcBase& civilian = Spawn(ctx, "civilian", spot, Yaw(spot, threat), "npc_civilian");
 			ctx.Wait(2.0f);
 			Panic(civilian, "gunman", threat);
 
@@ -915,7 +915,7 @@ namespace AiTest
 		void IgnoresGuardWhilePanicking(Ctx& ctx)
 		{
 			const Scene scene = Stage(ctx, 14.0f, 0.0f, 6.0f, 60.0f);
-			Npc& civilian = *scene.civilian;
+			NpcBase& civilian = *scene.civilian;
 
 			Appear(ctx, scene);
 			ctx.Wait(0.5f);
@@ -962,7 +962,7 @@ namespace AiTest
 			const glm::vec3 floor = Room(ctx);
 
 			// A crowd that stays together: they are all on one side of him.
-			std::vector<Npc*> crowd = CrowdRing(ctx, floor, 6, 9.0f, 150.0f, 10.0f, "civilian_");
+			std::vector<NpcBase*> crowd = CrowdRing(ctx, floor, 6, 9.0f, 150.0f, 10.0f, "civilian_");
 			ctx.Wait(2.0f);
 
 			ctx.puppet.SetLoadout(Loadout::Gun);
@@ -973,7 +973,7 @@ namespace AiTest
 
 			const glm::vec3 resting = Centroid(crowd);
 			std::vector<glm::vec3> restingPlaces;
-			for (const Npc* npc : crowd)
+			for (const NpcBase* npc : crowd)
 				restingPlaces.push_back(npc->Position);
 
 			// He walks toward where they hide, firing now and then, up to 21 to 26 m of walking from them: the ground of that distance nearest to his start.
@@ -1038,12 +1038,12 @@ namespace AiTest
 			}
 
 			int hidden = 0;
-			for (const Npc* npc : crowd)
+			for (const NpcBase* npc : crowd)
 				hidden += SeenFrom(shooter, npc->Position) ? 0 : 1;
 			const float awayNow = MeanAway(close, crowd);
 
 			float nearest = 1.0e9f;
-			for (const Npc* npc : crowd)
+			for (const NpcBase* npc : crowd)
 				nearest = std::min(nearest, Flat(npc->Position, shooter));
 
 			ctx.Metric("mean_metres_from_him_at_the_end", awayNow);
@@ -1063,7 +1063,7 @@ namespace AiTest
 
 			const glm::vec3 floor = Room(ctx);
 
-			std::vector<Npc*> crowd = CrowdRing(ctx, floor, 8, 9.0f, 0.0f, 45.0f, "civilian_");
+			std::vector<NpcBase*> crowd = CrowdRing(ctx, floor, 8, 9.0f, 0.0f, 45.0f, "civilian_");
 			ctx.Wait(2.0f);
 
 			ctx.puppet.SetLoadout(Loadout::Gun);
@@ -1113,7 +1113,7 @@ namespace AiTest
 			const double mean = total / static_cast<double>(crowd.size());
 
 			int hidden = 0;
-			for (const Npc* npc : crowd)
+			for (const NpcBase* npc : crowd)
 				hidden += SeenFrom(floor, npc->Position) ? 0 : 1;
 
 			ctx.Metric("seen_seconds_mean", mean);
@@ -1130,10 +1130,10 @@ namespace AiTest
 		// ── The panic that stays while he is hunted (14.2, 25.22) ─────────────────────────────────────────────────────────────────────────────────────────
 
 		// How many bullets the guards have fired.
-		int ShotsFired(const std::vector<Npc*>& guards)
+		int ShotsFired(const std::vector<NpcBase*>& guards)
 		{
 			int shots = 0;
-			for (const Npc* guard : guards)
+			for (const NpcBase* guard : guards)
 				if (const NpcFightStats* stats = guard->GetFightStats()) shots += stats->shots;
 			return shots;
 		}
@@ -1141,7 +1141,7 @@ namespace AiTest
 		// The status of the hunt of the puppet, null when there is none.
 		const TargetStatus* HuntOf(Ctx& ctx)
 		{
-			const NpcDirector* director = NpcDirector::Get();
+			const CombatCoordinator* director = CombatCoordinator::Get();
 			return director == nullptr ? nullptr : director->StatusOfSubject(ctx.puppet.Id());
 		}
 
@@ -1181,7 +1181,7 @@ namespace AiTest
 			if (found == false)
 				ctx.Abort("no open ground with a view for two guards round the shooter's start");
 
-			std::vector<Npc*> guards;
+			std::vector<NpcBase*> guards;
 			for (size_t i = 0; i < posts.size(); ++i)
 			{
 				const std::string post = "post_" + std::to_string(i);
@@ -1191,7 +1191,7 @@ namespace AiTest
 			ctx.Wait(3.0f);
 
 			// Civilians on the navigation grid 10 to 15 m from where the shooter will appear: near enough to hear the fight, outside of it.
-			std::vector<Npc*> crowd;
+			std::vector<NpcBase*> crowd;
 			std::vector<glm::vec3> places;
 			std::vector<int> cells;
 			NavGrid::CellsInRadius(floor, 15.0f, cells, 2.0f);
@@ -1321,7 +1321,7 @@ namespace AiTest
 				ctx.Step();
 
 				calm = true;
-				for (const Npc* npc : crowd)
+				for (const NpcBase* npc : crowd)
 					calm &= npc->GetMind().Panicking() == false;
 
 				if (calm)
@@ -1369,7 +1369,7 @@ namespace AiTest
 			ctx.Wait(3.0f);
 
 			// Civilians that can see the place the fight will be at: near enough to make the shooter out, outside of it.
-			std::vector<Npc*> crowd;
+			std::vector<NpcBase*> crowd;
 			std::vector<glm::vec3> places;
 			std::vector<int> cells;
 			NavGrid::CellsInRadius(floor, 14.0f, cells, 2.0f);
@@ -1425,11 +1425,11 @@ namespace AiTest
 
 				for (size_t i = 0; i < crowd.size(); ++i)
 				{
-					std::vector<Npc::AwarenessReading> readings;
+					std::vector<NpcBase::AwarenessReading> readings;
 					crowd[i]->GetAwareness(readings);
 
 					float value = 0.0f;
-					for (const Npc::AwarenessReading& reading : readings)
+					for (const NpcBase::AwarenessReading& reading : readings)
 						if (reading.subject == puppet) value = std::max(value, reading.value);
 
 					if (value <= 0.0f) continue;
@@ -1484,11 +1484,11 @@ namespace AiTest
 				{
 					if (watched[i].meter == false) continue;
 
-					std::vector<Npc::AwarenessReading> readings;
+					std::vector<NpcBase::AwarenessReading> readings;
 					crowd[i]->GetAwareness(readings);
 
 					float value = 0.0f;
-					for (const Npc::AwarenessReading& reading : readings)
+					for (const NpcBase::AwarenessReading& reading : readings)
 						if (reading.subject == puppet) value = std::max(value, reading.value);
 
 					lowest = std::min(lowest, value);

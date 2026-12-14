@@ -26,23 +26,23 @@ namespace AiTest
 
 		constexpr float StandUp = 2.6f;   // the chair's exit (stand_up)
 
-		std::string Stage(Npc& npc) { return npc.GetTaskStateRef().TaskStage; }
+		std::string Stage(NpcBase& npc) { return npc.GetTaskStateRef().TaskStage; }
 
-		bool Waits(Npc& npc) { return Stage(npc) == TaskState::WaitingForTurn; }
+		bool Waits(NpcBase& npc) { return Stage(npc) == TaskState::WaitingForTurn; }
 
 		// The NPC is in the middle of the task of an exclusive point (sitting down, sitting, standing up, smoking, chatting).
-		bool InTask(Npc& npc)
+		bool InTask(NpcBase& npc)
 		{
 			const std::string stage = Stage(npc);
 			return stage == "entering" || stage == "loop" || stage == "exiting" || stage == "leaving" || stage == "acting";
 		}
 
-		bool WaitStage(Ctx& ctx, Npc& npc, const char* stage, float timeout)
+		bool WaitStage(Ctx& ctx, NpcBase& npc, const char* stage, float timeout)
 		{
 			return ctx.WaitUntil([&] { return Stage(npc) == stage; }, timeout);
 		}
 
-		bool Skill(const Npc& npc, const char* id) { return std::strcmp(npc.CurrentSkillId(), id) == 0; }
+		bool Skill(const NpcBase& npc, const char* id) { return std::strcmp(npc.CurrentSkillId(), id) == 0; }
 
 		// A floor point `distance` from `from` with a view of it, as near the direction `yaw` as the map has ground.
 		glm::vec3 Away(Ctx& ctx, const glm::vec3& from, float distance, float yaw = 0.0f, float angle = 180.0f)
@@ -67,7 +67,7 @@ namespace AiTest
 			return floor;
 		}
 
-		Npc& Person(Ctx& ctx, const char* name, const glm::vec3& floor, const std::string& task, const char* className = "npc_civilian")
+		NpcBase& Person(Ctx& ctx, const char* name, const glm::vec3& floor, const std::string& task, const char* className = "npc_civilian")
 		{
 			return Kit::SpawnGuard(ctx, name, floor, 0.0f, task, className);
 		}
@@ -89,7 +89,7 @@ namespace AiTest
 		}
 
 		// The angle in degrees between where the body faces and the direction to a floor point.
-		float FacingError(Npc& npc, const glm::vec3& point)
+		float FacingError(NpcBase& npc, const glm::vec3& point)
 		{
 			const glm::vec3 forward = MathHelper::XZ(MathHelper::GetForwardVector(npc.mesh->Rotation));
 			const glm::vec3 toPoint = MathHelper::XZ(point - npc.Position);
@@ -112,14 +112,14 @@ namespace AiTest
 			const glm::vec3 floor = Room(ctx);
 			Point(ctx, kind, "spot", floor, { { "duration", "60" } });
 
-			Npc& a = Person(ctx, "a", Away(ctx, floor, 6.0f, 0.0f), "spot");
+			NpcBase& a = Person(ctx, "a", Away(ctx, floor, 6.0f, 0.0f), "spot");
 			if (WaitStage(ctx, a, held, 30.0f) == false)
 			{
 				ctx.Check(false, "a gets the point (%s)", Stage(a).c_str());
 				return;
 			}
 
-			Npc& b = Person(ctx, "b", Away(ctx, floor, 5.0f, 150.0f), "spot");
+			NpcBase& b = Person(ctx, "b", Away(ctx, floor, 5.0f, 150.0f), "spot");
 			ctx.Check(ctx.HoldsFor([&] { return InTask(b) == false; }, 3.0f), "b does not take the point while a has it");
 			ctx.Check(Waits(b), "it waits for its turn (%s)", Stage(b).c_str());
 
@@ -174,7 +174,7 @@ namespace AiTest
 			Point(ctx, "task_chair", "chair", FloorOf(third), { { "duration", "60" } });
 			Kit::SpawnGuard(ctx, "nearest", FloorOf(first), 0.0f);
 			Kit::SpawnGuard(ctx, "middle", FloorOf(second), 0.0f);
-			Npc& seated = Person(ctx, "seated", FloorOf(third), "chair");
+			NpcBase& seated = Person(ctx, "seated", FloorOf(third), "chair");
 
 			if (WaitStage(ctx, seated, "loop", 20.0f) == false)
 			{
@@ -215,7 +215,7 @@ namespace AiTest
 		{
 			const glm::vec3 floor = Room(ctx);
 			Point(ctx, "task_chair", "chair", floor, { { "duration", "200" } });
-			Npc& seated = Person(ctx, "seated", floor, "chair");
+			NpcBase& seated = Person(ctx, "seated", floor, "chair");
 
 			if (WaitStage(ctx, seated, "loop", 20.0f) == false)
 			{
@@ -257,7 +257,7 @@ namespace AiTest
 		{
 			const glm::vec3 floor = Room(ctx);
 			Point(ctx, "task_chair", "chair", floor, { { "duration", "200" } });
-			Npc& seated = Person(ctx, "seated", floor, "chair");
+			NpcBase& seated = Person(ctx, "seated", floor, "chair");
 
 			if (WaitStage(ctx, seated, "loop", 20.0f) == false)
 			{
@@ -278,7 +278,7 @@ namespace AiTest
 		{
 			const glm::vec3 floor = Room(ctx);
 			Point(ctx, "task_chair", "chair", floor, { { "duration", "200" } });
-			Npc& seated = Person(ctx, "seated", floor, "chair", "npc_guard");
+			NpcBase& seated = Person(ctx, "seated", floor, "chair", "npc_guard");
 
 			if (WaitStage(ctx, seated, "loop", 20.0f) == false)
 			{
@@ -315,8 +315,8 @@ namespace AiTest
 
 		struct Chat
 		{
-			Npc* a = nullptr;
-			Npc* b = nullptr;
+			NpcBase* a = nullptr;
+			NpcBase* b = nullptr;
 			glm::vec3 floorA{};
 			glm::vec3 floorB{};
 		};
@@ -467,8 +467,8 @@ namespace AiTest
 
 			const glm::vec3 floor = Room(ctx);
 			Point(ctx, "task_chair", "chair", floor, { { "duration", "14" } });
-			Npc& a = Person(ctx, "a", floor, "chair");
-			Npc& b = Person(ctx, "b", Away(ctx, floor, 7.0f, 120.0f), "chair");
+			NpcBase& a = Person(ctx, "a", floor, "chair");
+			NpcBase& b = Person(ctx, "b", Away(ctx, floor, 7.0f, 120.0f), "chair");
 
 			ctx.Check(WaitStage(ctx, a, "loop", 20.0f), "a sits");
 			ctx.Wait(8.0f);
@@ -497,10 +497,10 @@ namespace AiTest
 			Point(ctx, "nav_point", "next", next);
 			Point(ctx, "task_chair", "chair", floor, { { "duration", "200" }, { "target", "next" } });
 
-			Npc& a = Person(ctx, "a", floor, "chair");
+			NpcBase& a = Person(ctx, "a", floor, "chair");
 			ctx.Check(WaitStage(ctx, a, "loop", 20.0f), "a sits");
 
-			Npc& b = Person(ctx, "b", Away(ctx, floor, 5.0f, 90.0f), "chair");
+			NpcBase& b = Person(ctx, "b", Away(ctx, floor, 5.0f, 90.0f), "chair");
 			ctx.Check(WaitStage(ctx, b, TaskState::WaitingForTurn, 10.0f), "b waits");
 
 			const double since = Time::GameTime;
@@ -518,7 +518,7 @@ namespace AiTest
 			const glm::vec3 floor = Room(ctx);
 			Point(ctx, "task_chair", "chair", floor, { { "duration", "1" } });
 
-			Npc* npcs[3];
+			NpcBase* npcs[3];
 			npcs[0] = &Person(ctx, "a", Away(ctx, floor, 5.0f, 0.0f), "chair");
 			npcs[1] = &Person(ctx, "b", Away(ctx, floor, 5.5f, 120.0f), "chair");
 			npcs[2] = &Person(ctx, "c", Away(ctx, floor, 6.0f, 240.0f), "chair");
@@ -546,7 +546,7 @@ namespace AiTest
 
 		// The NPCs are saved, the game goes on for `between` seconds, then they are loaded as the level loads them (Deserialize on the same entity, the
 		// game time put back): the task they have is what it was.
-		void Reload(Ctx& ctx, const std::vector<Npc*>& npcs, float between, bool oldSave = false)
+		void Reload(Ctx& ctx, const std::vector<NpcBase*>& npcs, float between, bool oldSave = false)
 		{
 			const double savedAt = Time::GameTime;
 			const double savedNoPause = Time::GameTimeNoPause;
@@ -607,8 +607,8 @@ namespace AiTest
 			const glm::vec3 floor = Room(ctx);
 			Point(ctx, smoke ? "task_smoke" : "task_chair", "spot", floor, { { "duration", at == LoadAt::Smoking ? "8" : "10" } });
 
-			Npc& a = Person(ctx, "a", Away(ctx, floor, 6.0f, 0.0f), "spot");
-			Npc* b = nullptr;
+			NpcBase& a = Person(ctx, "a", Away(ctx, floor, 6.0f, 0.0f), "spot");
+			NpcBase* b = nullptr;
 
 			if (at == LoadAt::ChairMoving)
 				ctx.Wait(1.5f);
@@ -678,7 +678,7 @@ namespace AiTest
 		}
 
 		// The corner of the loop the NPC is within a metre of, -1 when none.
-		int CornerOf(const Npc& npc, const glm::vec3 floors[3])
+		int CornerOf(const NpcBase& npc, const glm::vec3 floors[3])
 		{
 			for (int i = 0; i < 3; ++i)
 			{
@@ -692,7 +692,7 @@ namespace AiTest
 		{
 			glm::vec3 floors[3];
 			MakeLoop(ctx, floors);
-			Npc& guard = Kit::SpawnGuard(ctx, "guard", floors[0], 0.0f, "p0");
+			NpcBase& guard = Kit::SpawnGuard(ctx, "guard", floors[0], 0.0f, "p0");
 
 			ctx.Check(ctx.WaitUntil([&] { return guard.GetTaskStateRef().TaskName == "p2"; }, 40.0f), "the guard heads for the third corner");
 			ctx.Wait(1.5f);
@@ -716,7 +716,7 @@ namespace AiTest
 			MakeLoop(ctx, floors);
 			const float length = Flat(floors[0], floors[1]) + Flat(floors[1], floors[2]) + Flat(floors[2], floors[0]);
 
-			Npc& guard = Kit::SpawnGuard(ctx, "guard", floors[0], 0.0f, "p0");
+			NpcBase& guard = Kit::SpawnGuard(ctx, "guard", floors[0], 0.0f, "p0");
 			const float walk = guard.GetProfile().walkSpeed;
 
 			std::vector<double> starts;
@@ -757,7 +757,7 @@ namespace AiTest
 			if (ctx.world.SpawnEntity("nav_point", "last", last + glm::vec3(0.0f, 0.1f, 0.0f), 0.0f, { { "waitTime", "1" }, { "target", std::string(target) == "self" ? "last" : target } }) == nullptr)
 				ctx.Abort("could not spawn the last point");
 
-			Npc& guard = Kit::SpawnGuard(ctx, "guard", floor, 0.0f, "first");
+			NpcBase& guard = Kit::SpawnGuard(ctx, "guard", floor, 0.0f, "first");
 
 			ctx.Check(ctx.WaitUntil([&] { return Flat(guard.Position, last) < 1.0f && Stage(guard) == "done"; }, 40.0f), "the guard walks the chain to its end (%s)", Stage(guard).c_str());
 			ctx.Check(ctx.HoldsFor([&] { return Stage(guard) == "done" && Flat(guard.Position, last) < 1.0f; }, 10.0f), "and stays there");
@@ -780,7 +780,7 @@ namespace AiTest
 
 			const glm::vec3 floor = Room(ctx);
 			Point(ctx, "task_smoke", "smoke", floor, { { "duration", "10" } });
-			Npc& guard = Person(ctx, "guard", floor, "smoke", "npc_guard");
+			NpcBase& guard = Person(ctx, "guard", floor, "smoke", "npc_guard");
 
 			ctx.Check(WaitStage(ctx, guard, "acting", 20.0f), "the calm guard smokes");
 

@@ -24,7 +24,7 @@ namespace AiTest
 
 		const SearchSituation* FindSearch(const std::string& subject)
 		{
-			const NpcDirector* director = NpcDirector::Get();
+			const CombatCoordinator* director = CombatCoordinator::Get();
 			if (director == nullptr) return nullptr;
 			return dynamic_cast<const SearchSituation*>(director->FindSituation(SituationKind::Search, subject));
 		}
@@ -32,7 +32,7 @@ namespace AiTest
 		int Barks(const std::string& bark, const std::string& npcId = "")
 		{
 			int count = 0;
-			for (const NpcDirector::BarkEntry& entry : NpcDirector::Get()->BarkLog())
+			for (const CombatCoordinator::BarkEntry& entry : CombatCoordinator::Get()->BarkLog())
 			{
 				if (entry.bark == bark && (npcId.empty() || entry.npcId == npcId)) ++count;
 			}
@@ -40,14 +40,14 @@ namespace AiTest
 		}
 
 		// An NPC of the class `className` in a squad, as the map keys say it.
-		Npc& SpawnSquadGuard(Ctx& ctx, const char* name, const glm::vec3& floor, float yaw, const std::string& task, const char* squad, const char* className = "npc_guard")
+		NpcBase& SpawnSquadGuard(Ctx& ctx, const char* name, const glm::vec3& floor, float yaw, const std::string& task, const char* squad, const char* className = "npc_guard")
 		{
 			std::map<std::string, std::string> keys;
 			keys["squad"] = squad;
 			if (task.empty() == false)
 				keys["target"] = task;
 
-			Npc* npc = dynamic_cast<Npc*>(ctx.world.SpawnNpc(className, name, floor + CentreOffset, yaw, keys));
+			NpcBase* npc = dynamic_cast<NpcBase*>(ctx.world.SpawnNpc(className, name, floor + CentreOffset, yaw, keys));
 			if (npc == nullptr)
 				ctx.Abort("could not spawn the npc %s", name);
 			return *npc;
@@ -59,8 +59,8 @@ namespace AiTest
 		{
 			glm::vec3 floor;
 			glm::vec3 victimFloor;
-			Npc* guard = nullptr;
-			Npc* victim = nullptr;
+			NpcBase* guard = nullptr;
+			NpcBase* victim = nullptr;
 		};
 
 		Pair SpawnPair(Ctx& ctx, float distance)
@@ -87,8 +87,8 @@ namespace AiTest
 		void BodyFoundTendedAndSearched(Ctx& ctx)
 		{
 			const Pair pair = SpawnPair(ctx, 7.0f);
-			Npc& guard = *pair.guard;
-			Npc& victim = *pair.victim;
+			NpcBase& guard = *pair.guard;
+			NpcBase& victim = *pair.victim;
 			const std::string subject = victim.Id;
 
 			victim.Kill(NpcBodyCause::Blade);
@@ -131,14 +131,14 @@ namespace AiTest
 		void BodyFinderKilledFirst(Ctx& ctx)
 		{
 			const Pair pair = SpawnPair(ctx, 7.0f);
-			Npc& guard = *pair.guard;
-			Npc& victim = *pair.victim;
+			NpcBase& guard = *pair.guard;
+			NpcBase& victim = *pair.victim;
 			const std::string subject = victim.Id;
 
 			glm::vec3 far;
 			if (ctx.world.FindHiddenSpot(guard.observer->position, 24.0f, 40.0f, far) == false)
 				ctx.Abort("no spot 24 to 40 m from the guard that it cannot see");
-			Npc& other = Kit::SpawnGuard(ctx, "other", FloorOf(far), 0.0f);
+			NpcBase& other = Kit::SpawnGuard(ctx, "other", FloorOf(far), 0.0f);
 			ctx.Wait(1.0f);
 
 			victim.Kill(NpcBodyCause::Blade);
@@ -155,20 +155,20 @@ namespace AiTest
 		{
 			const glm::vec3 floor = Kit::CleanRoom(ctx);
 			Kit::SpawnTaskPoint(ctx, "post", floor);
-			Npc& guard = Kit::SpawnGuard(ctx, "guard", floor, 0.0f, "post");
+			NpcBase& guard = Kit::SpawnGuard(ctx, "guard", floor, 0.0f, "post");
 			ctx.Wait(3.0f);
 
 			glm::vec3 hidden;
 			if (ctx.world.FindHiddenSpot(guard.observer->position, 4.0f, 25.0f, hidden) == false)
 				ctx.Abort("no spot 4 to 25 m from the guard that it cannot see");
 
-			Npc& victim = Kit::SpawnGuard(ctx, "victim", FloorOf(hidden), 0.0f);
+			NpcBase& victim = Kit::SpawnGuard(ctx, "victim", FloorOf(hidden), 0.0f);
 			ctx.Wait(1.0f);
 			victim.Kill(NpcBodyCause::Gun);
 
 			ctx.Wait(8.0f);
 			ctx.Check(guard.GetMind().memory.Find(victim.Id, NpcRecordKind::Body) == nullptr, "a body out of sight is not known");
-			ctx.Check(NpcDirector::Get()->Situations().empty(), "and nothing is searched");
+			ctx.Check(CombatCoordinator::Get()->Situations().empty(), "and nothing is searched");
 		}
 
 		// Out cold: it cannot act, it wakes on its own after the data's time.
@@ -177,7 +177,7 @@ namespace AiTest
 			const float wakeTime = NpcPerceptionTuning::Get().bodies.wakeTime;
 
 			const glm::vec3 floor = Kit::CleanRoom(ctx);
-			Npc& victim = Kit::SpawnGuard(ctx, "victim", floor, 0.0f);
+			NpcBase& victim = Kit::SpawnGuard(ctx, "victim", floor, 0.0f);
 			ctx.Wait(2.0f);
 
 			victim.KnockOut();
@@ -199,8 +199,8 @@ namespace AiTest
 			const float wakeTime = NpcPerceptionTuning::Get().bodies.wakeTime;
 
 			const Pair pair = SpawnPair(ctx, 6.0f);
-			Npc& guard = *pair.guard;
-			Npc& victim = *pair.victim;
+			NpcBase& guard = *pair.guard;
+			NpcBase& victim = *pair.victim;
 
 			victim.KnockOut();
 			const double knockedAt = Time::GameTime;
@@ -222,7 +222,7 @@ namespace AiTest
 
 		struct AlarmSetup
 		{
-			Npc* guard = nullptr;
+			NpcBase* guard = nullptr;
 			AlarmPoint* bell = nullptr;
 			glm::vec3 floor;
 			glm::vec3 puppetSpot;
@@ -274,7 +274,7 @@ namespace AiTest
 		}
 
 		// The two guards the alarm tests listen with: one hidden inside the bell's area, one hidden beyond it.
-		void PlaceListeners(Ctx& ctx, const AlarmSetup& setup, Npc*& inside, Npc*& outside)
+		void PlaceListeners(Ctx& ctx, const AlarmSetup& setup, NpcBase*& inside, NpcBase*& outside)
 		{
 			const float radius = setup.bell->Radius();
 
@@ -300,11 +300,11 @@ namespace AiTest
 		void AlarmRungReachesItsArea(Ctx& ctx)
 		{
 			const AlarmSetup setup = SpawnAlarmCase(ctx, 20.0f);
-			Npc* inside = nullptr;
-			Npc* outside = nullptr;
+			NpcBase* inside = nullptr;
+			NpcBase* outside = nullptr;
 			PlaceListeners(ctx, setup, inside, outside);
 
-			const bool rung = ProvokeUntil(ctx, setup, [&] { return NpcDirector::Get()->AlarmActive(*setup.bell, Time::GameTime); }, 45.0f);
+			const bool rung = ProvokeUntil(ctx, setup, [&] { return CombatCoordinator::Get()->AlarmActive(*setup.bell, Time::GameTime); }, 45.0f);
 			ctx.Check(rung, "the bell is rung");
 			ctx.Check(Barks("alarm_raise") >= 1, "the runner says so");
 
@@ -323,12 +323,12 @@ namespace AiTest
 			const NpcAlarmTuning& tuning = NpcSituationTuning::Get().alarm;
 
 			const AlarmSetup setup = SpawnAlarmCase(ctx, 20.0f);
-			Npc* inside = nullptr;
-			Npc* outside = nullptr;
+			NpcBase* inside = nullptr;
+			NpcBase* outside = nullptr;
 			PlaceListeners(ctx, setup, inside, outside);
 
 			// A guard at the bell that knows an intruder's place and rings (what the runner's skill does at the end of its run).
-			Npc& ringer = Kit::SpawnGuard(ctx, "ringer", setup.bell->StandingPlace(), 0.0f);
+			NpcBase& ringer = Kit::SpawnGuard(ctx, "ringer", setup.bell->StandingPlace(), 0.0f);
 			ctx.Wait(1.0f);
 
 			const std::string subject = "intruder_1";
@@ -344,7 +344,7 @@ namespace AiTest
 			ringer.TestMind().memory.Remember(record);
 			ringer.TestMind().RequestAlarm(setup.bell->Position, record);
 
-			ctx.Check(ctx.WaitUntil([&] { return NpcDirector::Get()->AlarmActive(*setup.bell, Time::GameTime); }, 3.0f), "the bell is rung");
+			ctx.Check(ctx.WaitUntil([&] { return CombatCoordinator::Get()->AlarmActive(*setup.bell, Time::GameTime); }, 3.0f), "the bell is rung");
 			ctx.Wait(1.0f);
 
 			const NpcRecord* told = inside->GetMind().memory.Find(subject, NpcRecordKind::Person);
@@ -365,7 +365,7 @@ namespace AiTest
 		void AlarmRunnerKilled(Ctx& ctx)
 		{
 			const AlarmSetup setup = SpawnAlarmCase(ctx, 40.0f);
-			Npc& guard = *setup.guard;
+			NpcBase& guard = *setup.guard;
 
 			const bool running = ProvokeUntil(ctx, setup, [&] { return std::string(guard.CurrentSkillId()) == "raise_alarm"; }, 30.0f);
 			ctx.Check(running, "the guard goes for the bell");
@@ -374,7 +374,7 @@ namespace AiTest
 			ctx.puppet.Park(setup.puppetSpot + Kit::FarAway);
 
 			ctx.Wait(30.0f);
-			ctx.Check(NpcDirector::Get()->AlarmActive(*setup.bell, Time::GameTime) == false, "nobody rang the bell");
+			ctx.Check(CombatCoordinator::Get()->AlarmActive(*setup.bell, Time::GameTime) == false, "nobody rang the bell");
 		}
 
 		// ── Barks ────────────────────────────────────────────────────────────────────────────────────────────
@@ -387,10 +387,10 @@ namespace AiTest
 			glm::vec3 spot;
 			ctx.world.FindClearSpot(floor, 3.0f, 90.0f, 180.0f, spot, 2.0f);
 
-			Npc& a = Kit::SpawnGuard(ctx, "a", floor, 0.0f);
-			Npc& b = Kit::SpawnGuard(ctx, "b", FloorOf(spot), 0.0f);
+			NpcBase& a = Kit::SpawnGuard(ctx, "a", floor, 0.0f);
+			NpcBase& b = Kit::SpawnGuard(ctx, "b", FloorOf(spot), 0.0f);
 			ctx.Wait(2.0f);
-			NpcDirector& director = NpcDirector::Ensure();
+			CombatCoordinator& director = CombatCoordinator::Ensure();
 
 			// Two at once, near each other: one is heard.
 			const size_t before = director.BarkLog().size();
@@ -445,7 +445,7 @@ namespace AiTest
 		void ReportToSquadmate(Ctx& ctx)
 		{
 			const glm::vec3 floor = Kit::CleanRoom(ctx);
-			Npc& sender = SpawnSquadGuard(ctx, "sender", floor, 0.0f, "", "alpha");
+			NpcBase& sender = SpawnSquadGuard(ctx, "sender", floor, 0.0f, "", "alpha");
 
 			NpcRecord record;
 			record.subject = "intruder_1";
@@ -462,7 +462,7 @@ namespace AiTest
 			if (ctx.world.FindClearSpot(floor, 1.8f, 0.0f, 25.0f, beside, 0.6f) == false)
 				ctx.Abort("no open ground 1.8 m in front of the sender");
 
-			Npc& mate = SpawnSquadGuard(ctx, "mate", FloorOf(beside), 180.0f, "", "alpha");
+			NpcBase& mate = SpawnSquadGuard(ctx, "mate", FloorOf(beside), 180.0f, "", "alpha");
 			const double started = ctx.Now();
 			const bool told = ctx.WaitUntil([&] { return mate.GetMind().memory.Find("intruder_1", NpcRecordKind::Person) != nullptr; }, 12.0f);
 
@@ -483,7 +483,7 @@ namespace AiTest
 
 			const glm::vec3 floor = Kit::CleanRoom(ctx);
 			Kit::SpawnTaskPoint(ctx, "post", floor);
-			Npc& officer = Kit::SpawnGuard(ctx, "officer", floor, 0.0f, "post", "npc_officer");
+			NpcBase& officer = Kit::SpawnGuard(ctx, "officer", floor, 0.0f, "post", "npc_officer");
 			ctx.Wait(3.0f);
 
 			glm::vec3 spot, farSpot;
@@ -494,7 +494,7 @@ namespace AiTest
 			if (ctx.world.FindSpotHiddenFromAll(eyes, floor, shout + 20.0f, 90.0f, farSpot) == false)
 				ctx.Abort("no hidden spot %.0f m from the officer", shout + 20.0f);
 
-			Npc& far = Kit::SpawnGuard(ctx, "far", FloorOf(farSpot), 0.0f);
+			NpcBase& far = Kit::SpawnGuard(ctx, "far", FloorOf(farSpot), 0.0f);
 			ctx.Wait(1.0f);
 			ctx.Check(AiPerceptionSystem::MuffledDistance(officer.Position, far.observer->position) > shout, "the far guard is out of a shout's reach (%.0f m)", Kit::Flat(officer.Position, far.Position));
 
@@ -517,9 +517,9 @@ namespace AiTest
 		void SaveLoadWithBody(Ctx& ctx)
 		{
 			const Pair pair = SpawnPair(ctx, 7.0f);
-			Npc& guard = *pair.guard;
-			Npc& victim = *pair.victim;
-			NpcDirector& director = NpcDirector::Ensure();
+			NpcBase& guard = *pair.guard;
+			NpcBase& victim = *pair.victim;
+			CombatCoordinator& director = CombatCoordinator::Ensure();
 			const std::string subject = victim.Id;
 
 			victim.Kill(NpcBodyCause::Blade);

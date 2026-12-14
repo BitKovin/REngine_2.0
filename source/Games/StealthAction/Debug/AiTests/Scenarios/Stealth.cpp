@@ -31,7 +31,7 @@ namespace AiTest
 		// A guard with a post of its own: a task point under it, so that the routine has something to come back to.
 		struct PostedGuard
 		{
-			Npc* guard = nullptr;
+			NpcBase* guard = nullptr;
 			glm::vec3 post{};   // the floor of its post
 			float yaw = 0.0f;
 		};
@@ -64,7 +64,7 @@ namespace AiTest
 		};
 
 		// One step of the scenario while a guard looks into `point`.
-		void Observe(Ctx& ctx, Npc& guard, const glm::vec3& point, Watch& watch)
+		void Observe(Ctx& ctx, NpcBase& guard, const glm::vec3& point, Watch& watch)
 		{
 			ctx.Step();
 
@@ -99,7 +99,7 @@ namespace AiTest
 			if (watch.lookAt < 0.0)
 				watch.closest = std::min(watch.closest, Kit::Flat(guard.Position, point));
 
-			if (const NpcDirector* director = NpcDirector::Get())
+			if (const CombatCoordinator* director = CombatCoordinator::Get())
 			{
 				int investigators = 0;
 				int situations = 0;
@@ -117,7 +117,7 @@ namespace AiTest
 
 		// A loud noise (a thrown object with a 20 m radius) the guard has to turn round for: the puppet makes it from 8.5 m behind it and is gone (so nothing is left to see
 		// when the investigator gets there). Returns the place of the noise; false (with the reason said) when the map has none.
-		bool MakeNoise(Ctx& ctx, const Npc& guard, float yaw, NpcSoundType type, glm::vec3& place, float distance = 8.5f)
+		bool MakeNoise(Ctx& ctx, const NpcBase& guard, float yaw, NpcSoundType type, glm::vec3& place, float distance = 8.5f)
 		{
 			if (ctx.world.FindClearSpot(guard.Position, distance, yaw + 180.0f, 25.0f, place, 1.0f) == false)
 			{
@@ -147,7 +147,7 @@ namespace AiTest
 
 			const glm::vec3 post = spot - glm::vec3(0.0f, 1.4f, 0.0f);
 			Kit::SpawnTaskPoint(ctx, "post_far", post);
-			Npc& guard = Kit::SpawnGuard(ctx, "guard", floor, 0.0f, "post_far");
+			NpcBase& guard = Kit::SpawnGuard(ctx, "guard", floor, 0.0f, "post_far");
 
 			const double started = ctx.Now();
 			const float distance = Kit::Flat(floor, post);
@@ -205,7 +205,7 @@ namespace AiTest
 			Kit::SpawnTaskPoint(ctx, names[1], corners[1], names[2], wait);
 			Kit::SpawnTaskPoint(ctx, names[2], corners[2], names[0], wait);
 
-			Npc& guard = Kit::SpawnGuard(ctx, "guard", floor, 0.0f, names[0]);
+			NpcBase& guard = Kit::SpawnGuard(ctx, "guard", floor, 0.0f, names[0]);
 
 			// Visits: the corner it is within a metre of, in the order it gets there.
 			std::vector<int> visits;
@@ -274,7 +274,7 @@ namespace AiTest
 
 			const glm::vec3 floor = Kit::CleanRoom(ctx);
 			const PostedGuard posted = SpawnPostedGuard(ctx, floor, 0.0f);
-			Npc& guard = *posted.guard;
+			NpcBase& guard = *posted.guard;
 
 			glm::vec3 place;
 			if (MakeNoise(ctx, guard, posted.yaw, NpcSoundType::ThrownObject, place) == false) return;
@@ -325,7 +325,7 @@ namespace AiTest
 			const bool home = ctx.WaitUntil([&] { return Kit::Flat(guard.Position, posted.post) < 1.0f && std::string(guard.CurrentSkillId()) == "routine"; }, way / guard.GetProfile().walkSpeed * 1.6f + 6.0f);
 			ctx.Check(home, "it walks back to its post and carries on (%.1f m off)", Kit::Flat(guard.Position, posted.post));
 
-			const NpcDirector* director = NpcDirector::Get();
+			const CombatCoordinator* director = CombatCoordinator::Get();
 			ctx.Check(director != nullptr && director->Situations().empty(), "and no situation is left open");
 		}
 
@@ -342,7 +342,7 @@ namespace AiTest
 			// A noise: Wary at once, back to Calm a minute after the investigation is over.
 			{
 				const PostedGuard posted = SpawnPostedGuard(ctx, floor, 0.0f);
-				Npc& guard = *posted.guard;
+				NpcBase& guard = *posted.guard;
 
 				ctx.Check(guard.GetMind().alert == NpcAlert::Calm, "a guard on its post is calm");
 
@@ -374,7 +374,7 @@ namespace AiTest
 				ctx.world.RemoveNpcs();
 
 				const PostedGuard posted = SpawnPostedGuard(ctx, floor, 0.0f);
-				Npc& guard = *posted.guard;
+				NpcBase& guard = *posted.guard;
 
 				glm::vec3 place;
 				// Out of its sight: a shot it cannot see the shooter of is worth a search (one in plain view with nobody there is not).
@@ -418,8 +418,8 @@ namespace AiTest
 
 			const glm::vec3 floor = Kit::CleanRoom(ctx);
 			const PostedGuard posted = SpawnPostedGuard(ctx, floor, 0.0f);
-			Npc& guard = *posted.guard;
-			NpcDirector& director = NpcDirector::Ensure();
+			NpcBase& guard = *posted.guard;
+			CombatCoordinator& director = CombatCoordinator::Ensure();
 
 			glm::vec3 place;
 			if (MakeNoise(ctx, guard, posted.yaw, NpcSoundType::ThrownObject, place) == false) return;
@@ -507,7 +507,7 @@ namespace AiTest
 			const float yaw = World::YawDegrees(far - floor);
 
 			Kit::SpawnTaskPoint(ctx, "patrol_end", far);
-			Npc& guard = Kit::SpawnGuard(ctx, "guard", floor, yaw, "patrol_end");
+			NpcBase& guard = Kit::SpawnGuard(ctx, "guard", floor, yaw, "patrol_end");
 
 			const std::string playerId = ctx.puppet.Id();
 
@@ -599,7 +599,7 @@ namespace AiTest
 
 			// Where the guard stands is decided by the map: try the start, then the places round it.
 			glm::vec3 seen, hidden;
-			Npc* probe = &Kit::SpawnGuard(ctx, "guard", floor, 0.0f);
+			NpcBase* probe = &Kit::SpawnGuard(ctx, "guard", floor, 0.0f);
 			ctx.Wait(1.0f);
 
 			if (ctx.world.FindEdgeSpot(probe->observer->position, 16.0f, 22.0f, 1.6f, seen, hidden) == false)
@@ -612,7 +612,7 @@ namespace AiTest
 
 			const float yaw = World::YawDegrees(seen - floor);
 			Kit::SpawnTaskPoint(ctx, "post", floor);
-			Npc& guard = Kit::SpawnGuard(ctx, "guard", floor, yaw, "post");
+			NpcBase& guard = Kit::SpawnGuard(ctx, "guard", floor, yaw, "post");
 			ctx.Wait(3.0f);
 
 			const std::string playerId = ctx.puppet.Id();
@@ -703,7 +703,7 @@ namespace AiTest
 			bool done = false;
 		};
 
-		Peek PeekRoundTheCorner(Ctx& ctx, Npc& guard, const glm::vec3& seen, const glm::vec3& hidden, bool stays)
+		Peek PeekRoundTheCorner(Ctx& ctx, NpcBase& guard, const glm::vec3& seen, const glm::vec3& hidden, bool stays)
 		{
 			const NpcMeterTuning meter = NpcPerceptionTuning::Get().meter;
 			const std::string playerId = ctx.puppet.Id();
@@ -750,7 +750,7 @@ namespace AiTest
 			const glm::vec3 floor = Kit::CleanRoom(ctx);
 
 			glm::vec3 seen, hidden;
-			Npc* probe = &Kit::SpawnGuard(ctx, "guard", floor, 0.0f);
+			NpcBase* probe = &Kit::SpawnGuard(ctx, "guard", floor, 0.0f);
 			ctx.Wait(1.0f);
 
 			if (ctx.world.FindEdgeSpot(probe->observer->position, 6.0f, 14.0f, 1.6f, seen, hidden) == false)
@@ -763,7 +763,7 @@ namespace AiTest
 
 			const float yaw = World::YawDegrees(seen - floor);
 			Kit::SpawnTaskPoint(ctx, "post", floor);
-			Npc& guard = Kit::SpawnGuard(ctx, "guard", floor, yaw, "post");
+			NpcBase& guard = Kit::SpawnGuard(ctx, "guard", floor, yaw, "post");
 			ctx.Wait(3.0f);
 
 			// He is gone: the guard walks to the place and sweeps the ground behind the corner.
@@ -779,7 +779,7 @@ namespace AiTest
 			// The same again with a guard that has not seen him, and him standing just behind the corner.
 			ctx.puppet.Park(seen + Kit::FarAway);
 			ctx.world.RemoveNpcs();
-			Npc& fresh = Kit::SpawnGuard(ctx, "guard", floor, yaw);
+			NpcBase& fresh = Kit::SpawnGuard(ctx, "guard", floor, yaw);
 			ctx.Wait(3.0f);
 
 			const Peek caught = PeekRoundTheCorner(ctx, fresh, seen, hidden, true);
@@ -791,7 +791,7 @@ namespace AiTest
 
 		struct LostTarget
 		{
-			Npc* guard = nullptr;
+			NpcBase* guard = nullptr;
 			glm::vec3 seen{};
 			std::string playerId;
 		};
@@ -803,7 +803,7 @@ namespace AiTest
 
 		bool Searching(const LostTarget& lost)
 		{
-			return NpcDirector::Get()->IsMember(lost.guard->Id, SituationKind::Search, lost.playerId);
+			return CombatCoordinator::Get()->IsMember(lost.guard->Id, SituationKind::Search, lost.playerId);
 		}
 
 		// A guard identifies the player 6 to 14 m away (red full), who steps behind cover and is gone: it fights, loses him and goes
@@ -816,7 +816,7 @@ namespace AiTest
 			const glm::vec3 floor = Kit::CleanRoom(ctx);
 
 			glm::vec3 hidden;
-			Npc* probe = &Kit::SpawnGuard(ctx, "guard", floor, 0.0f);
+			NpcBase* probe = &Kit::SpawnGuard(ctx, "guard", floor, 0.0f);
 			ctx.Wait(1.0f);
 
 			if (ctx.world.FindEdgeSpot(probe->observer->position, 6.0f, 14.0f, 1.6f, lost.seen, hidden) == false)

@@ -15,7 +15,7 @@
 // It reads only what the civilians know: the danger is a position taken from their memories. Main thread only; the building is time-sliced
 // (a budget of cells and rays a frame), and the field that is in use stays in use until the next one is solved.
 
-#include "../Brain/NpcData.h"
+#include "../NpcTuning.h"
 
 #include <glm.h>
 

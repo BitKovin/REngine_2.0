@@ -1,10 +1,10 @@
 #pragma once
 
-#include "Npc.h"
+#include "NpcBase.h"
 
 // The guards (NPC_AI_DESIGN.md 17): armed, they run to the alarm, confront a trespasser and fight. The faction classes (Factions/)
 // derive from these and only say whose side they are on.
-class NpcGuardBase : public Npc
+class NpcGuardBase : public NpcBase
 {
 public:
 	NpcGuardBase();

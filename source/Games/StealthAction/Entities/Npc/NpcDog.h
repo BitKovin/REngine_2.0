@@ -1,9 +1,9 @@
 #pragma once
 
-#include "Npc.h"
+#include "NpcBase.h"
 
 // A guard dog of the watch: fast, bites, and barks nothing to anybody.
-class NpcDog : public Npc
+class NpcDog : public NpcBase
 {
 public:
 	NpcDog();

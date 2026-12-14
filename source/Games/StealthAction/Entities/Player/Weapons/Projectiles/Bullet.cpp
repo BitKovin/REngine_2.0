@@ -10,9 +10,8 @@
 #include "../../Player.hpp"
 
 #include "../../../Enemy/IEnemy.h"
-#include "../../../Npc/Npc.h"
 #include "../../../Npc/NpcBase.h"
-#include "../../../Npc/Director/NpcDirector.h"
+#include "../../../Npc/Combat/CombatCoordinator.h"
 REGISTER_ENTITY(Bullet, "bullet")
 
 namespace
@@ -26,9 +25,9 @@ namespace
 
 		if (const NpcBase* npc = dynamic_cast<const NpcBase*>(&entity))
 		{
-			if (NpcDirector::RelationOf(ownerTag, npc->GetFractionTag()) == NpcRelation::Hostile) return true;
+			if (CombatCoordinator::RelationOf(ownerTag, npc->GetFractionTag()) == NpcRelation::Hostile) return true;
 
-			const Npc* shooter = Level::Current != nullptr ? dynamic_cast<const Npc*>(Level::Current->FindEntityWithId(ownerId)) : nullptr;
+			const NpcBase* shooter = Level::Current != nullptr ? dynamic_cast<const NpcBase*>(Level::Current->FindEntityWithId(ownerId)) : nullptr;
 			return shooter != nullptr && shooter->TreatsAsHostile(entity.Id);
 		}
 

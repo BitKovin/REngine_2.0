@@ -10,7 +10,7 @@
 
 #include <Entities/Enemy/EnemyFire.h>
 #include <Entities/SoundPlayer.h>
-#include "Npc/Brain/Mind/NpcSounds.h"
+#include "Npc/Detection/NpcSounds.h"
 #include <SoundSystem/FmodEventInstance.h>
 
 // ---------------------------------------------------------------------------

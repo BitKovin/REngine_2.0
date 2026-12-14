@@ -1,6 +1,6 @@
 #include "AreaZone.h"
 
-#include "Npc.h"
+#include "NpcBase.h"
 
 #include <LevelObjectFactory.h>
 #include <MapData.h>
@@ -60,7 +60,7 @@ bool AreaZone::Allows(const std::string& crime) const
 	return std::find(allowed.begin(), allowed.end(), crime) != allowed.end();
 }
 
-bool AreaZone::Admits(const Npc& who) const
+bool AreaZone::Admits(const NpcBase& who) const
 {
 	const std::vector<std::string>& zones = who.AccessZones();
 	if (Name.empty() == false && std::find(zones.begin(), zones.end(), Name) != zones.end()) return true;

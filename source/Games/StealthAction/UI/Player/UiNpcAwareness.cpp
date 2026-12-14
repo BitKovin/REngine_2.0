@@ -6,7 +6,7 @@
 #include <Physics.h>
 #include <Time.hpp>
 
-#include "../../Entities/Npc/Npc.h"
+#include "../../Entities/Npc/NpcBase.h"
 #include "../../Entities/Player/Player.hpp"
 
 #include <algorithm>
@@ -26,14 +26,14 @@ namespace
 	}
 }
 
-AwarenessMarker NpcAwarenessMarkers::Read(const Npc& npc, const std::string& subject, double now)
+AwarenessMarker NpcAwarenessMarkers::Read(const NpcBase& npc, const std::string& subject, double now)
 {
 	const NpcMeterTuning& meter = NpcPerceptionTuning::Get().meter;
 
 	float value = 0.0f;
-	std::vector<Npc::AwarenessReading> readings;
+	std::vector<NpcBase::AwarenessReading> readings;
 	npc.GetAwareness(readings);
-	for (const Npc::AwarenessReading& reading : readings)
+	for (const NpcBase::AwarenessReading& reading : readings)
 	{
 		if (reading.subject == subject)
 			value = std::max(value, reading.value);
@@ -73,7 +73,7 @@ StatusBanner NpcStatusBanner::Read(const std::string& subject, double now)
 {
 	StatusBanner banner;
 
-	const NpcDirector* director = NpcDirector::Get();
+	const CombatCoordinator* director = CombatCoordinator::Get();
 	const TargetStatus* status = director != nullptr ? director->StatusOfSubject(subject) : nullptr;
 	if (status == nullptr) return banner;
 
@@ -113,7 +113,7 @@ void UiNpcAwareness::Refresh(Player* player)
 
 	for (LevelObject* object : Level::Current->LevelObjects)
 	{
-		const Npc* npc = dynamic_cast<const Npc*>(object);
+		const NpcBase* npc = dynamic_cast<const NpcBase*>(object);
 		if (npc == nullptr || npc->ShowsAwareness() == false) continue;
 
 		const AwarenessMarker marker = markers.Read(*npc, player->Id, now);

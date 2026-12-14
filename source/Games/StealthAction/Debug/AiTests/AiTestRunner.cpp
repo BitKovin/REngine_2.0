@@ -23,9 +23,9 @@
 #include <exception>
 #include <set>
 
-#include "../../Entities/Npc/Npc.h"
-#include "../../Entities/Npc/Brain/NpcData.h"
-#include "../../Entities/Npc/Director/NpcDirector.h"
+#include "../../Entities/Npc/NpcBase.h"
+#include "../../Entities/Npc/NpcTuning.h"
+#include "../../Entities/Npc/Combat/CombatCoordinator.h"
 #include "../../Entities/Player/Player.hpp"
 
 namespace AiTest
@@ -185,7 +185,7 @@ namespace AiTest
 	//  - an NPC of a kind that panics (civilians, servants) never asks for a crouch.
 	void Ctx::CheckNpcBodies()
 	{
-		for (const Npc* npc : world.Npcs())
+		for (const NpcBase* npc : world.Npcs())
 		{
 			if (npc->CanAct() == false) continue;
 
@@ -352,7 +352,7 @@ namespace AiTest
 				std::string subject;
 				glm::vec3 gaze;
 
-				if (NpcDirector::FindOrder(npc->Id, SituationKind::Combat, order, subject))
+				if (CombatCoordinator::FindOrder(npc->Id, SituationKind::Combat, order, subject))
 				{
 					const NpcRecord* record = npc->GetMind().memory.Find(subject, NpcRecordKind::Person);
 
@@ -376,11 +376,11 @@ namespace AiTest
 		const std::string playerId = puppet.Id();
 
 		std::set<std::string> npcIds;
-		for (const Npc* npc : world.Npcs())
+		for (const NpcBase* npc : world.Npcs())
 			npcIds.insert(npc->Id);
 
 		// Nobody holds a record about a person (the puppet, or another NPC) that is newer than the last time anything sensed that person.
-		for (const Npc* npc : world.Npcs())
+		for (const NpcBase* npc : world.Npcs())
 		{
 			if (npc->CanAct() == false) continue;
 

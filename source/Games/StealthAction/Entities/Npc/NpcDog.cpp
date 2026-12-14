@@ -64,7 +64,7 @@ NpcDog::NpcDog()
 
 void NpcDog::FromData(EntityData data)
 {
-	Npc::FromData(data);
+	NpcBase::FromData(data);
 	ownerName = data.GetPropertyString("owner");
 }
 

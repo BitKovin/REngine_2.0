@@ -6,7 +6,7 @@
 //
 // The map knows nothing of the target: it is made from a place and a certainty, and changed by what is seen.
 
-#include "../Brain/NpcData.h"
+#include "../NpcTuning.h"
 
 #include <Helpers/JsonHelper.hpp>
 #include <Helpers/StringHelper.h> // the global `json` alias

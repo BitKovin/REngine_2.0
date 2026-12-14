@@ -7,7 +7,7 @@
 
 #ifndef DISTRIBUTION
 
-#include "../../../Entities/Npc/Director/NpcSituation.h"
+#include "../../../Entities/Npc/Combat/NpcSituation.h"
 #include "../../../Entities/Player/Player.hpp"
 
 #include <string>
@@ -29,8 +29,8 @@ namespace AiTest
 		{
 			glm::vec3 floorA{};
 			glm::vec3 floorB{};
-			Npc* a = nullptr;
-			Npc* b = nullptr;
+			NpcBase* a = nullptr;
+			NpcBase* b = nullptr;
 		};
 
 		Duel MakeDuel(Ctx& ctx, const char* classA, const char* classB, float distance, bool inView = true)
@@ -84,12 +84,12 @@ namespace AiTest
 			return duel;
 		}
 
-		bool Down(const Npc& npc) { return npc.CanAct() == false; }
+		bool Down(const NpcBase& npc) { return npc.CanAct() == false; }
 
 		// Nobody holds the shooters' token in a fight with somebody who is not the player: the token is how a player is not shot at by all of them.
-		bool HoldsToken(const Npc& npc)
+		bool HoldsToken(const NpcBase& npc)
 		{
-			const NpcSituation* situation = NpcDirector::Get()->FindSituation(SituationKind::Combat, npc.Id);
+			const NpcSituation* situation = CombatCoordinator::Get()->FindSituation(SituationKind::Combat, npc.Id);
 			if (situation == nullptr) return false;
 			for (const SituationMember& member : situation->Members())
 			{
@@ -98,9 +98,9 @@ namespace AiTest
 			return false;
 		}
 
-		float Meter(const Npc& npc, const std::string& subject)
+		float Meter(const NpcBase& npc, const std::string& subject)
 		{
-			for (const Npc::HudMeter& meter : npc.GetHudMeters())
+			for (const NpcBase::HudMeter& meter : npc.GetHudMeters())
 			{
 				if (meter.subject == subject) return meter.value;
 			}
@@ -153,8 +153,8 @@ namespace AiTest
 			ctx.Check(ended, "one of them goes down (%.1f s)", Time::GameTime - start);
 			if (ended == false) return;
 
-			const Npc& winner = Down(*duel.a) ? *duel.b : *duel.a;
-			const Npc& loser = Down(*duel.a) ? *duel.a : *duel.b;
+			const NpcBase& winner = Down(*duel.a) ? *duel.b : *duel.a;
+			const NpcBase& loser = Down(*duel.a) ? *duel.a : *duel.b;
 			ctx.Wait(20.0f);
 
 			// The last bullets of two guns can be in the air together: both go down, and nobody is left to be out of the fight.
@@ -177,8 +177,8 @@ namespace AiTest
 			ctx.Check(ended, "swordsmen of two enemy factions fight until one of them goes down (%.1f s)", Time::GameTime - start);
 			if (ended == false) return;
 
-			const Npc& winner = Down(*duel.a) ? *duel.b : *duel.a;
-			const Npc& loser = Down(*duel.a) ? *duel.a : *duel.b;
+			const NpcBase& winner = Down(*duel.a) ? *duel.b : *duel.a;
+			const NpcBase& loser = Down(*duel.a) ? *duel.a : *duel.b;
 			ctx.Wait(20.0f);
 			ctx.Check(winner.CanAct() && FightsOver(loser.Id) == false, "the fight is over for the one that is left (%s)", winner.CurrentSkillId());
 			ctx.Check(winner.GetMind().memory.Find(loser.Id, NpcRecordKind::Person) == nullptr && winner.GetMind().memory.Find(loser.Id, NpcRecordKind::Body) == nullptr,
@@ -213,9 +213,9 @@ namespace AiTest
 			Kit::SpawnTaskPoint(ctx, "dog_a", floor, "dog_b", 1.0f);
 			Kit::SpawnTaskPoint(ctx, "dog_b", Kit::FloorOf(spot), "", 1.0f);
 
-			Npc& owner = Kit::SpawnGuard(ctx, "handler", floor, yaw, "dog_a");
+			NpcBase& owner = Kit::SpawnGuard(ctx, "handler", floor, yaw, "dog_a");
 
-			Npc* dog = ctx.world.SpawnNpc("npc_guard_dog", "rex", floor + glm::vec3(-1.5f, 0.0f, 0.0f) + Kit::CentreOffset, yaw,
+			NpcBase* dog = ctx.world.SpawnNpc("npc_guard_dog", "rex", floor + glm::vec3(-1.5f, 0.0f, 0.0f) + Kit::CentreOffset, yaw,
 				{ { "owner", "handler" } });
 			if (dog == nullptr)
 				ctx.Abort("could not spawn the dog");
@@ -258,7 +258,7 @@ namespace AiTest
 				ctx.Abort("no open ground with a view of the guard to put the bandit on");
 
 			const float banditYaw = World::YawDegrees(owner.Position - banditSpot);
-			Npc& bandit = Kit::SpawnGuard(ctx, "bandit", Kit::FloorOf(banditSpot), banditYaw, "", "npc_bandit");
+			NpcBase& bandit = Kit::SpawnGuard(ctx, "bandit", Kit::FloorOf(banditSpot), banditYaw, "", "npc_bandit");
 			// The clock runs from his first shot: until then the dog has nothing to go for.
 			const bool shot = ctx.WaitUntil([&] { const NpcFightStats* stats = bandit.GetFightStats(); return stats != nullptr && stats->shots > 0; }, 15.0f);
 			ctx.Check(shot, "the bandit opens fire on them");
