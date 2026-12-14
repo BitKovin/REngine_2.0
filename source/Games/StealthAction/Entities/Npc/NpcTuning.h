@@ -157,9 +157,9 @@ struct NpcPursuitTuning
 	int lookDirections = 3;
 	float lookMinOpen = 3.0f;    // a direction with less clear ground than this is a wall: never looked at
 	float lookRange = 15.0f;     // the unsearched cells of the search map count within this reach
-	std::array<float, 2> glanceInterval = { 3.0f, 6.0f };  // a searcher on the move glances to a side that is open this often...
+	std::array<float, 2> glanceInterval = { 6.0f, 12.0f };  // a searcher on the move glances to a side that is open this often...
 	float glanceOpen = 4.0f;     // ...when it has this much clear ground beside it (a doorway, a room entrance)
-	float glanceTime = 1.5f;
+	float glanceTime = 0.8f;
 
 	// How calmly a searcher looks: the head turns at `searchHeadSpeed` (degrees per second) for the look-around and the side glances, and a
 	// look past the head's reach at a stop turns the body at `searchTurnRate` (degrees per second). A person it is making out is faced at the
