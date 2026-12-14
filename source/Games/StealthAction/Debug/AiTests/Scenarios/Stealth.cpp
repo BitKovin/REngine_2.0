@@ -59,8 +59,7 @@ namespace AiTest
 			std::vector<float> paces;      // speed while walking to the post
 			float distanceAtLook = -1.0f;
 			float closest = 1.0e9f;        // nearest it came to the point
-			int investigators = 0;         // most investigators the director had at once
-			int situations = 0;            // most investigate situations at once
+			int investigations = 0;        // 1 once the guard looked into it on its own
 		};
 
 		// One step of the scenario while a guard looks into `point`.
@@ -99,20 +98,8 @@ namespace AiTest
 			if (watch.lookAt < 0.0)
 				watch.closest = std::min(watch.closest, Kit::Flat(guard.Position, point));
 
-			if (const CombatCoordinator* director = CombatCoordinator::Get())
-			{
-				int investigators = 0;
-				int situations = 0;
-				for (const auto& situation : director->Situations())
-				{
-					if (situation->Kind() != SituationKind::Investigate) continue;
-					++situations;
-					for (const SituationMember& member : situation->Members())
-						investigators += member.order.role == NpcRole::Investigator ? 1 : 0;
-				}
-				watch.investigators = std::max(watch.investigators, investigators);
-				watch.situations = std::max(watch.situations, situations);
-			}
+			if (guard.GetInvestigation() != nullptr)
+				watch.investigations = std::max(watch.investigations, 1);
 		}
 
 		// A loud noise (a thrown object with a 20 m radius) the guard has to turn round for: the puppet makes it from 8.5 m behind it and is gone (so nothing is left to see
@@ -318,7 +305,7 @@ namespace AiTest
 			}
 
 			ctx.Check(watch.doneAt >= 0.0 && guard.GetMind().TopConcern() == nullptr, "it gives up: nothing is left to look into");
-			ctx.Check(watch.investigators == 1 && watch.situations == 1, "the director had one investigate situation with one investigator (%d, %d)", watch.situations, watch.investigators);
+			ctx.Check(watch.investigations == 1, "the guard looked into it on its own");
 
 			// And back to the post.
 			const float way = Kit::Flat(guard.Position, posted.post);
@@ -471,7 +458,7 @@ namespace AiTest
 			ctx.Check(directorSame, "and so are the director's situations%s%s", directorSame ? "" : " (differs at ", directorSame ? "" : (where + ")").c_str());
 
 			ctx.Check(Kit::Flat(guard.Position, savedPosition) < 0.5f, "the guard is where it was (%.2f m)", Kit::Flat(guard.Position, savedPosition));
-			ctx.Check(director.Situations().size() == 1 && director.Situations()[0]->Kind() == SituationKind::Investigate, "the investigation is still there");
+			ctx.Check(guard.GetInvestigation() != nullptr, "the investigation is still there");
 
 			// And on from here.
 			Watch rest;

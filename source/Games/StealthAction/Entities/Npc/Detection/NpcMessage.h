@@ -50,7 +50,6 @@ struct NpcMessage
 // The shared plans an NPC can be part of.
 enum class SituationKind : int
 {
-	Investigate,   // a noise or a sighting to check: one investigator, the rest glance
 	Search,        // a hostile to find, or a body to look round: chase, then search (target lost, an alarm, a told hostile, a body)
 	Combat,        // a hostile that is in sight or has just been: the fight against it, one per target (§10, §17)
 	Panic          // the civilians that are running from one danger: where each of them runs to (§14.1)
@@ -60,7 +59,6 @@ inline const char* SituationKindName(SituationKind kind)
 {
 	switch (kind)
 	{
-	case SituationKind::Investigate: return "investigate";
 	case SituationKind::Search: return "search";
 	case SituationKind::Panic: return "panic";
 	default: return "combat";
@@ -71,8 +69,6 @@ inline const char* SituationKindName(SituationKind kind)
 enum class NpcRole : int
 {
 	None,
-	Investigator,
-	Backup,
 	Chaser,
 	Checker,
 	Searcher,
@@ -90,8 +86,6 @@ inline const char* NpcRoleName(NpcRole role)
 {
 	switch (role)
 	{
-	case NpcRole::Investigator: return "investigator";
-	case NpcRole::Backup: return "backup";
 	case NpcRole::Chaser: return "chaser";
 	case NpcRole::Checker: return "checker";
 	case NpcRole::Regainer: return "regainer";
@@ -123,13 +117,14 @@ enum class NpcRequestType : int
 	Leave,
 	Progress,
 	RaiseAlarm,   // the runner rings the bell it stands at (`position`: the alarm point, `record`: what it knows of the intruder)
-	WakeBody      // an unconscious NPC (`subject`) is shaken awake
+	WakeBody,     // an unconscious NPC (`subject`) is shaken awake
+	Claim         // it walks to `position` to look into it (the others who look into the same place watch)
 };
 
 struct NpcRequest
 {
 	NpcRequestType type = NpcRequestType::Join;
-	SituationKind kind = SituationKind::Investigate;
+	SituationKind kind = SituationKind::Search;
 	std::string subject;
 	NpcProgress progress = NpcProgress::Resolved;
 	vec3 position = vec3();
@@ -146,7 +141,7 @@ struct NpcListen
 // A situation the NPC was part of has ended: the concern about its subject is settled.
 struct NpcEnded
 {
-	SituationKind kind = SituationKind::Investigate;
+	SituationKind kind = SituationKind::Search;
 	std::string subject;
 };
 

@@ -145,7 +145,6 @@ void NpcBase::SyncSituations(double now)
 
 	const float lostAfter = NpcPerceptionTuning::Get().alert.targetLostAfter;
 	const NpcCombatTuning& combat = NpcSituationTuning::Get().combat;
-	const bool investigates = FindSkill("investigate") != nullptr;
 	const bool searches = FindSkill("search") != nullptr;
 
 	// The shots of a friend that are still being heard are for SupportSkill; their place is searched once they have stopped.
@@ -160,12 +159,6 @@ void NpcBase::SyncSituations(double now)
 	{
 		switch (concern.type)
 		{
-		case NpcConcernType::Curious:
-		case NpcConcernType::Confront:
-			if (investigates)
-				wanted.emplace_back(SituationKind::Investigate, concern.subject);
-			break;
-
 		case NpcConcernType::Body:
 			if (searches)
 				wanted.emplace_back(SituationKind::Search, concern.subject);
@@ -238,6 +231,107 @@ void NpcBase::SyncSituations(double now)
 			mind.Request(NpcRequestType::Leave, have.first, have.second);
 	}
 }
+void NpcBase::SyncInvestigation(double now)
+{
+	// A stranger to speak to: of those who saw him, the first to claim the place goes (ConfrontSkill).
+	const NpcConcern* top = mind.TopConcern();
+	const CombatCoordinator* coordinator = CombatCoordinator::Get();
+	if (top != nullptr && top->type == NpcConcernType::Confront && profile.confront.enabled && coordinator != nullptr)
+	{
+		const std::string walker = coordinator->WalkerAt(mind.ConcernPosition(*top), now);
+		if (walker.empty() || walker == Id)
+			mind.RequestClaim(mind.ConcernPosition(*top));
+	}
+
+	if (FindSkill("investigate") == nullptr) return;
+
+	if (currentInvestigation)
+	{
+		const NpcConcern* settled = nullptr;
+		for (const NpcConcern& concern : mind.Concerns())
+		{
+			if (concern.subject == currentInvestigation->causer)
+				settled = &concern;
+		}
+
+		if (settled == nullptr || settled->type != NpcConcernType::Curious)
+			currentInvestigation.reset();
+	}
+
+	for (const NpcConcern& concern : mind.Concerns())
+	{
+		if (concern.type != NpcConcernType::Curious) continue;
+		if (currentInvestigation && currentInvestigation->causer == concern.subject && concern.time <= currentInvestigation->news) continue;
+
+		// A friend in trouble, else what it made of the subject: a sound it heard, or a glimpse.
+		InvestigationReason reason = InvestigationReason::TargetSeen;
+		const NpcRecord* person = mind.memory.Find(concern.subject, NpcRecordKind::Person);
+		if (concern.subject.rfind("trouble:", 0) == 0)
+			reason = InvestigationReason::NpcInTrouble;
+		else if (person != nullptr && person->source == NpcRecordSource::Heard)
+			reason = InvestigationReason::Noise;
+
+		TryStartInvestigation(reason, mind.ConcernPosition(concern), concern.subject, concern.time, now);
+	}
+
+	if (currentInvestigation == nullptr || coordinator == nullptr) return;
+
+	// A LookAt: the head on the place while news of it comes, and a little after; then the matter is settled for this NPC.
+	if (currentInvestigation->reason == InvestigationReason::LookAt)
+	{
+		if (now - currentInvestigation->news > Investigation::WatchTime)
+		{
+			const std::string causer = currentInvestigation->causer;
+			currentInvestigation.reset();
+			mind.Resolve(causer);
+			return;
+		}
+
+		body.Glance(currentInvestigation->target, now);
+		return;
+	}
+
+	// The walker keeps its claim while it goes; one that somebody else holds is looked at from here.
+	const std::string walker = coordinator->WalkerAt(currentInvestigation->target, now);
+	if (walker.empty() || walker == Id)
+	{
+		mind.RequestClaim(currentInvestigation->target);
+		return;
+	}
+
+	currentInvestigation->reason = InvestigationReason::LookAt;
+	body.Glance(currentInvestigation->target, now);
+}
+
+bool NpcBase::WalksToInvestigate(double now) const
+{
+	const CombatCoordinator* coordinator = CombatCoordinator::Get();
+	return currentInvestigation != nullptr && currentInvestigation->reason != InvestigationReason::LookAt && coordinator != nullptr
+		&& coordinator->WalkerAt(currentInvestigation->target, now) == Id;
+}
+
+void NpcBase::TryStartInvestigation(InvestigationReason reason, const vec3& target, const std::string& causer, double news, double now)
+{
+	if (dead) return;
+
+	// A friend in trouble is for those who can help: the fighters.
+	if (reason == InvestigationReason::NpcInTrouble && FindSkill("fight") == nullptr && FindSkill("melee") == nullptr) return;
+
+	if (currentInvestigation)
+	{
+		if (currentInvestigation->causer == causer)
+		{
+			currentInvestigation->Retarget(target, news);
+			return;
+		}
+
+		if (reason > currentInvestigation->reason) return;
+	}
+
+	currentInvestigation = std::make_unique<Investigation>();
+	currentInvestigation->Start(reason, target, causer, news, now);
+}
+
 const NpcFightStats* NpcBase::GetFightStats() const
 {
 	const FightSkill* fight = static_cast<const FightSkill*>(FindSkill("fight"));
@@ -383,6 +477,7 @@ void NpcBase::RunTheMind(double now, float dt)
 		body.Glance(makingOut, now);
 
 	SyncSituations(now);
+	SyncInvestigation(now);
 	panicking = mind.Panicking();
 }
 

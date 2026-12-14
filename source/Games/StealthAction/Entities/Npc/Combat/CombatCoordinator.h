@@ -169,6 +169,12 @@ public:
 	// The reserves of the bell at `point` were called when it was rung first (17.11).
 	bool ReservesCalled(const class AlarmPoint& point) const;
 
+	// ── Walkers (§12) ───────────────────────────────────────────────────────────────────────────────────────────────
+
+	// Of the NPCs that look into one place, the first to claim it walks there; the others watch. The NPC that holds a claim on a place within
+	// ClaimReach of `place` ("" when nobody does).
+	std::string WalkerAt(const glm::vec3& place, double now) const;
+
 	// ── Voices (§18.2) ──────────────────────────────────────────────────────────────────────────────────────────────
 
 	struct BarkEntry
@@ -212,7 +218,21 @@ private:
 		double time = -1.0e9;
 	};
 
+	// A place an NPC walks to, to look into it (not saved: the walkers claim again on their next update).
+	struct WalkerClaim
+	{
+		glm::vec3 spot = glm::vec3(0.0f);
+		std::string npcId;
+		double until = 0.0;
+	};
+
+	static constexpr float ClaimReach = 5.0f;
+	static constexpr double ClaimTime = 10.0;
+
+	void Claim(const NpcBase& npc, const glm::vec3& spot, double now);
+
 	std::vector<AreaAlarm> alarms;
+	std::vector<WalkerClaim> claims;
 	std::map<std::string, std::string> relations;             // "from>to" -> "friend", "neutral", "hostile": what scripts changed
 	std::vector<std::string> bellsCalled;                     // alarm points whose reserves have been called
 	std::vector<PendingBark> barkQueue;

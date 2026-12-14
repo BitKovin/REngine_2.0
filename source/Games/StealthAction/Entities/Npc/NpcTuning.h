@@ -141,7 +141,6 @@ struct NpcInvestigateTuning
 	float arriveRadius = 1.2f;
 	float speed = 2.2f;          // pace of a curious investigation
 	float retargetDistance = 2.5f; // news of the same subject this far from the point being checked re-plans the approach
-	float backupExtraDistance = 3.0f; // the backup covers from this much farther than the investigator looks from
 	float lookReach = 5.0f;      // on arrival the investigator looks round for where the target could have gone, within this reach of the point
 };
 
@@ -196,12 +195,6 @@ struct NpcMessageTuning
 	float shoutCooldown = 6.0f;   // an NPC shouts about the same subject at most this often
 	float reportCooldown = 20.0f; // an NPC tells the same squadmate what it knows at most this often
 	NpcMessageKindTuning alarm{ 60.0f, 0.0f }; // the area of an alarm point without a radius of its own; the bell is heard at once
-};
-
-struct NpcInvestigateRolesTuning
-{
-	int investigators = 1;
-	int backupsWhenWary = 1; // extra NPCs that cover the investigator when somebody in the situation is Wary or worse
 };
 
 // The chase flood (11.3).
@@ -413,7 +406,6 @@ struct NpcShareTuning
 struct NpcSituationTuning
 {
 	NpcMessageTuning messages;
-	NpcInvestigateRolesTuning investigate;
 	NpcChaseTuning chase;
 	NpcSearchTuning search;
 	NpcBodySearchTuning bodySearch;

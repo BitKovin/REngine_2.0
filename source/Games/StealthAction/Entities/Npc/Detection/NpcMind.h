@@ -318,6 +318,14 @@ public:
 		outbox.requests.push_back(std::move(request));
 	}
 
+	void RequestClaim(const vec3& place)
+	{
+		NpcRequest request;
+		request.type = NpcRequestType::Claim;
+		request.position = place;
+		outbox.requests.push_back(std::move(request));
+	}
+
 	void RequestWake(const std::string& body)
 	{
 		NpcRequest request;

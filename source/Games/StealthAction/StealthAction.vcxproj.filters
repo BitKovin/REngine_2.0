@@ -156,6 +156,9 @@
     <ClCompile Include="Entities\Npc\Skills\SkillInvestigate.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="Entities\Npc\Investigations\Investigation.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="Entities\Npc\Skills\SkillChase.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -717,6 +720,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Entities\Npc\Skills\SkillInvestigate.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Entities\Npc\Investigations\Investigation.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Entities\Npc\Detection\NpcMessage.h">

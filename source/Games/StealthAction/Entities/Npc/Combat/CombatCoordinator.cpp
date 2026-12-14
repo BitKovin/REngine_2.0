@@ -30,7 +30,6 @@ namespace
 	{
 		switch (kind)
 		{
-		case SituationKind::Investigate: return std::make_unique<InvestigateSituation>(subject, id);
 		case SituationKind::Combat: return std::make_unique<CombatSituation>(subject, id);
 		case SituationKind::Panic: return std::make_unique<PanicSituation>(subject, id);
 		default: return std::make_unique<SearchSituation>(subject, id);
@@ -217,9 +216,11 @@ void CombatCoordinator::Step(double now, float dt)
 	StepStatuses(now);
 	ArbitrateBarks(now);
 
-	// An alarm that has run out is gone.
+	// An alarm, or a claim, that has run out is gone.
 	alarms.erase(std::remove_if(alarms.begin(), alarms.end(),
 		[&](const AreaAlarm& alarm) { return now >= alarm.until; }), alarms.end());
+	claims.erase(std::remove_if(claims.begin(), claims.end(),
+		[&](const WalkerClaim& claim) { return now >= claim.until; }), claims.end());
 }
 
 NpcSituation& CombatCoordinator::OpenSituation(SituationKind kind, const std::string& subject, int statusId)
@@ -331,6 +332,10 @@ void CombatCoordinator::HandleRequest(NpcBase& npc, const NpcRequest& request, d
 		RingAlarm(npc, request, now);
 		break;
 
+	case NpcRequestType::Claim:
+		Claim(npc, request.position, now);
+		break;
+
 	case NpcRequestType::WakeBody:
 	{
 		// Somebody shakes a body awake: the one that lies there (it cannot act, so it is not looked for among those who can).
@@ -342,6 +347,45 @@ void CombatCoordinator::HandleRequest(NpcBase& npc, const NpcRequest& request, d
 		break;
 	}
 	}
+}
+
+// The walker keeps its claim fresh while it walks, and the claim follows the place as the news of it moves; a place somebody else holds
+// stays theirs. A claim of a walker that can no longer act counts for nothing.
+void CombatCoordinator::Claim(const NpcBase& npc, const glm::vec3& spot, double now)
+{
+	for (WalkerClaim& claim : claims)
+	{
+		// A claim of a walker that can no longer act is not "somebody else holds it".
+		if (FindActing(claim.npcId) == nullptr) continue;
+
+		if (now >= claim.until || glm::distance(claim.spot, spot) > ClaimReach) continue;
+
+		if (claim.npcId == npc.Id)
+		{
+			claim.spot = spot;
+			claim.until = now + ClaimTime;
+		}
+		return;
+	}
+
+	WalkerClaim claim;
+	claim.spot = spot;
+	claim.npcId = npc.Id;
+	claim.until = now + ClaimTime;
+	claims.push_back(std::move(claim));
+}
+
+std::string CombatCoordinator::WalkerAt(const glm::vec3& place, double now) const
+{
+	for (const WalkerClaim& claim : claims)
+	{
+		// A claim of a walker that is gone or cannot act is not a place somebody holds.
+		if (FindActing(claim.npcId) == nullptr) continue;
+
+		if (now < claim.until && glm::distance(claim.spot, place) <= ClaimReach)
+			return claim.npcId;
+	}
+	return std::string();
 }
 
 // A message is heard when its time comes and its sender can still act: killing the one who shouts before then keeps the
@@ -616,7 +660,7 @@ void CombatCoordinator::Deserialize(json& source)
 
 	for (const json& item : data.value("situations", json::array()))
 	{
-		const SituationKind kind = item.value("kind", SituationKind::Investigate);
+		const SituationKind kind = item.value("kind", SituationKind::Search);
 		const std::string subject = item.value("subject", std::string());
 		const int id = item.value("id", 0);
 

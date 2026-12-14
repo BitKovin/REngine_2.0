@@ -151,25 +151,6 @@ protected:
 	std::vector<SituationMember> members;
 };
 
-// A noise or a sighting to look into: one investigator goes, a backup covers when somebody is Wary, the others glance
-// and keep their routine (§12).
-class InvestigateSituation : public NpcSituation
-{
-public:
-
-	InvestigateSituation(const std::string& subject, int id) : NpcSituation(SituationKind::Investigate, subject, id) {}
-
-	void Open(CombatCoordinator& director, double now) override;
-	void Step(CombatCoordinator& director, double now, float dt) override;
-	void OnProgress(CombatCoordinator& director, const std::string& npcId, NpcProgress progress, double now) override;
-
-	std::string Describe(double now) const override;
-
-private:
-
-	void AssignRoles(CombatCoordinator& director);
-};
-
 // A hostile to find (§11.3, §11.4): the chasers run to where the flood points (a few hold the chokes round it), then the map
 // decides where the searchers go and what the watchers hold. A hostile somebody sees is fought, not searched for (the Combat
 // situation): whoever sees it again leaves this one. The subject can also be a body (§13.1): then there is nobody to chase,

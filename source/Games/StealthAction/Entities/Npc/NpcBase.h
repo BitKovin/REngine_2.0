@@ -31,6 +31,7 @@
 #include "Body/NpcBody.h"
 #include "Detection/NpcBodyInfo.h"
 #include "Detection/NpcMind.h"
+#include "Investigations/Investigation.h"
 #include "NpcTuning.h"
 #include "Skills/NpcFightStats.h"
 #include "Skills/NpcSkill.h"
@@ -348,6 +349,18 @@ public:
 	bool TreatsAsHostile(const std::string& id) const { return mind.IsHostile(id); }
 	const char* CurrentSkillId() const { return currentSkill ? currentSkill->Id() : ""; }
 
+	// What it is looking into on its own (null: nothing). InvestigateSkill runs it for the walker; a LookAt is a turn of the head.
+	const Investigation* GetInvestigation() const { return currentInvestigation.get(); }
+	Investigation* CurrentInvestigation() { return currentInvestigation.get(); }
+	void EndInvestigation() { currentInvestigation.reset(); }
+
+	// Whether it is the one who walks to the place it looks into (it holds the claim on it).
+	bool WalksToInvestigate(double now) const;
+
+	// Starts looking into `causer` at `target` (§12), unless what it looks into now is more important. News of the matter it looks into
+	// already only moves the place.
+	void TryStartInvestigation(InvestigationReason reason, const vec3& target, const std::string& causer, double news, double now);
+
 	// How the fight skill is doing (what the Combat situation and the tests look at); null for an NPC that cannot fight.
 	const NpcFightStats* GetFightStats() const;
 
@@ -401,6 +414,7 @@ private:
 
 	std::vector<std::unique_ptr<NpcSkill>> skills;
 	NpcSkill* currentSkill = nullptr;
+	std::unique_ptr<Investigation> currentInvestigation;
 	double currentSkillSince = 0.0;
 
 	struct PendingHit
@@ -459,6 +473,10 @@ private:
 
 	// Asks the director to take the NPC into the situations its concerns call for and to let it go of the others.
 	void SyncSituations(double now);
+
+	// What it is curious about is looked into: the newest news of each curious concern starts or moves an investigation, and one whose
+	// concern is settled (or became more than curious) ends. One that somebody else walks to becomes a LookAt.
+	void SyncInvestigation(double now);
 
 	// The steps of UpdateBrain, in order.
 	void LetGoOfTheSkill();

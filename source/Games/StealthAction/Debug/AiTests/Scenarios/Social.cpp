@@ -259,12 +259,10 @@ namespace AiTest
 
 		// ── Roles ────────────────────────────────────────────────────────────────────────────────────────────
 
-		// A noise three guards hear: one of them investigates (the nearest), a second covers because the noise made them wary,
-		// the third glances and keeps its routine.
-		void InvestigateRoles(Ctx& ctx)
+		// A noise three guards hear: one of them walks to look (the first to claim the place), the other two turn to it and watch from
+		// where they stand.
+		void InvestigateOneWalks(Ctx& ctx)
 		{
-			const NpcInvestigateRolesTuning& tuning = NpcSituationTuning::Get().investigate;
-
 			const glm::vec3 floor = Kit::CleanRoom(ctx);
 
 			// The noise is made at `floor`; the guards stand at 8, 11 and 14 m from it, each with a view of the spot.
@@ -291,10 +289,8 @@ namespace AiTest
 			ctx.puppet.Park(floor + Kit::FarAway);
 
 			bool glanced[3] = { false, false, false };
-			bool otherSkill[3] = { false, false, false };
+			bool watched[3] = { false, false, false };
 			float moved[3] = { 0.0f, 0.0f, 0.0f };
-			int investigators = 0, backups = 0, situations = 0, memberCount = 0;
-			NpcRole roles[3] = { NpcRole::None, NpcRole::None, NpcRole::None };
 
 			for (int step = 0; step < 150; ++step)
 			{
@@ -304,40 +300,23 @@ namespace AiTest
 				{
 					glanced[i] |= guards[i]->GetBody().Glancing(Time::GameTime);
 					moved[i] = std::max(moved[i], Kit::Flat(guards[i]->Position, start[i]));
-				}
 
-				const CombatCoordinator* director = CombatCoordinator::Get();
-				int investigatorsNow = 0, backupsNow = 0, situationsNow = 0;
-				for (const auto& situation : director->Situations())
-				{
-					if (situation->Kind() != SituationKind::Investigate) continue;
-					++situationsNow;
-					investigatorsNow += CountRole(*situation, NpcRole::Investigator);
-					backupsNow += CountRole(*situation, NpcRole::Backup);
-					memberCount = std::max(memberCount, static_cast<int>(situation->Members().size()));
-				}
-
-				investigators = std::max(investigators, investigatorsNow);
-				backups = std::max(backups, backupsNow);
-				situations = std::max(situations, situationsNow);
-
-				for (int i = 0; i < 3; ++i)
-				{
-					const NpcOrder order = director->FindSituation(SituationKind::Investigate, ctx.puppet.Id()) ? director->FindSituation(SituationKind::Investigate, ctx.puppet.Id())->OrderOf(guards[i]->Id) : NpcOrder();
-					if (order.role != NpcRole::None) roles[i] = order.role;
-					if (order.role == NpcRole::None && std::string(guards[i]->CurrentSkillId()) != "routine") otherSkill[i] = true;
+					const Investigation* investigation = guards[i]->GetInvestigation();
+					watched[i] |= investigation != nullptr && investigation->reason == InvestigationReason::LookAt;
 				}
 			}
 
-			ctx.Check(situations == 1, "one investigate situation for one noise (%d)", situations);
-			ctx.Check(memberCount == 3, "all three guards that heard it are in it (%d)", memberCount);
-			ctx.Check(investigators == tuning.investigators, "with %d investigator at a time (%d)", tuning.investigators, investigators);
-			ctx.Check(backups == tuning.backupsWhenWary, "and %d backup, because the noise made them wary (%d)", tuning.backupsWhenWary, backups);
-			ctx.Check(roles[0] == NpcRole::Investigator, "the nearest guard is the investigator (%s)", NpcRoleName(roles[0]));
-			ctx.Check(roles[1] == NpcRole::Backup, "the next one covers (%s)", NpcRoleName(roles[1]));
-			ctx.Check(roles[2] == NpcRole::None, "the farthest has no part (%s)", NpcRoleName(roles[2]));
-			ctx.Check(glanced[2] && moved[2] < 0.5f && otherSkill[2] == false, "it glances at the noise and keeps its routine (glanced %d, moved %.2f m, other skill %d)", glanced[2] ? 1 : 0, moved[2], otherSkill[2] ? 1 : 0);
-			ctx.Check(moved[0] > 2.0f, "the investigator walked to look (%.1f m)", moved[0]);
+			int walkers = 0;
+			for (int i = 0; i < 3; ++i)
+				walkers += moved[i] > 2.0f ? 1 : 0;
+
+			ctx.Check(walkers == 1, "one guard walks to look (%d walked: %.1f, %.1f, %.1f m)", walkers, moved[0], moved[1], moved[2]);
+			for (int i = 0; i < 3; ++i)
+			{
+				if (moved[i] > 2.0f) continue;
+				ctx.Check(glanced[i] && watched[i] && moved[i] < 0.5f, "the %s guard turns to it and watches from where it stands (glanced %d, watched %d, moved %.2f m)",
+					names[i], glanced[i] ? 1 : 0, watched[i] ? 1 : 0, moved[i]);
+			}
 		}
 
 		// An alarm four guards hear: one checks the place of the noise, the others search, at most two of them hold a choke point,
@@ -769,8 +748,8 @@ namespace AiTest
 		scenario.run = MessageKinds;
 		Register(scenario);
 
-		scenario.name = "social_investigate_roles";
-		scenario.run = InvestigateRoles;
+		scenario.name = "social_investigate_one_walks";
+		scenario.run = InvestigateOneWalks;
 		Register(scenario);
 
 		scenario.name = "social_search_roles";

@@ -549,8 +549,7 @@ namespace AiTest
 			ctx.Check(concern != nullptr && concern->type == NpcConcernType::Curious, "yellow full raises a curious concern, not a threat");
 			ctx.Check(mind.MeterValue(ctx.puppet.Id()) < meter.identify, "and red is not reached (%.2f)", mind.MeterValue(ctx.puppet.Id()));
 
-			const CombatCoordinator* director = CombatCoordinator::Get();
-			const bool investigates = ctx.WaitUntil([&] { return director->IsMember(GuardNpc(ctx).Id, SituationKind::Investigate, ctx.puppet.Id()); }, 1.0f);
+			const bool investigates = ctx.WaitUntil([&] { return GuardNpc(ctx).GetInvestigation() != nullptr && GuardNpc(ctx).GetInvestigation()->causer == ctx.puppet.Id(); }, 1.0f);
 			ctx.Check(investigates, "the guard goes to look into it");
 			ctx.Check(mind.MeterValue(ctx.puppet.Id()) < meter.identify, "before it has seen the target (%.2f)", mind.MeterValue(ctx.puppet.Id()));
 		}

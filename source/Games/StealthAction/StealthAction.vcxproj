@@ -437,6 +437,7 @@
     <ClCompile Include="Entities\Npc\Skills\SkillRoutine.cpp" />
     <ClCompile Include="Entities\Npc\Skills\SkillFollowOwner.cpp" />
     <ClCompile Include="Entities\Npc\Skills\SkillInvestigate.cpp" />
+    <ClCompile Include="Entities\Npc\Investigations\Investigation.cpp" />
     <ClCompile Include="Entities\Npc\Skills\SkillChase.cpp" />
     <ClCompile Include="Entities\Npc\Skills\SkillSearch.cpp" />
     <ClCompile Include="Entities\Npc\Skills\SkillSupport.cpp" />
@@ -618,6 +619,7 @@
     <ClInclude Include="Entities\Npc\Skills\SkillRoutine.h" />
     <ClInclude Include="Entities\Npc\Skills\SkillFollowOwner.h" />
     <ClInclude Include="Entities\Npc\Skills\SkillInvestigate.h" />
+    <ClInclude Include="Entities\Npc\Investigations\Investigation.h" />
     <ClInclude Include="Entities\Npc\Detection\NpcMessage.h" />
     <ClInclude Include="Entities\Npc\Skills\SkillChase.h" />
     <ClInclude Include="Entities\Npc\Skills\SkillSearch.h" />

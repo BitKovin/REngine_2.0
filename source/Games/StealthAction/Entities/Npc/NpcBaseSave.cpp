@@ -11,6 +11,8 @@ void NpcBase::Serialize(json& target)
 	json brain;
 	brain["mind"] = mind.Serialize(now);
 	brain["skill"] = currentSkill ? currentSkill->Id() : "";
+	if (currentInvestigation)
+		brain["investigation"] = currentInvestigation->Serialize(now);
 
 	json bodyState;
 	bodyState["unconscious"] = unconscious;
@@ -59,6 +61,14 @@ void NpcBase::Deserialize(json& source)
 			if (brain["skills"].contains(skill->Id()))
 				skill->Deserialize(brain["skills"][skill->Id()], now);
 		}
+	}
+
+	currentInvestigation.reset();
+	if (brain.contains("investigation"))
+	{
+		const json& saved = brain["investigation"];
+		currentInvestigation = std::make_unique<Investigation>();
+		currentInvestigation->Deserialize(saved, now);
 	}
 
 	// The skill that was running continues where it was: no Start, its state is what was saved.

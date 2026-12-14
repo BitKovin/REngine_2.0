@@ -27,12 +27,11 @@ namespace
 	constexpr float KeepOffDistance = 0.8f;
 	constexpr float KeepOffRadius = 0.6f;
 
-	// The matter is for the investigator of its investigate situation only.
-	bool IsInvestigator(const NpcContext& context, const std::string& subject)
+	// The matter is for the one who claimed the place only: the others who saw him carry on.
+	bool GoesToSpeak(const NpcContext& context, const NpcConcern& concern)
 	{
-		NpcOrder order;
-		std::string orderSubject;
-		return CombatCoordinator::FindOrder(context.npc.Id, SituationKind::Investigate, order, orderSubject) && orderSubject == subject && order.role == NpcRole::Investigator;
+		const CombatCoordinator* coordinator = CombatCoordinator::Get();
+		return coordinator != nullptr && coordinator->WalkerAt(context.mind.ConcernPosition(concern), context.now) == context.npc.Id;
 	}
 
 	vec3 OnGrid(const vec3& point)
@@ -53,7 +52,7 @@ float ConfrontSkill::Want(const NpcContext& context) const
 
 	const NpcConcern* concern = context.mind.TopConcern();
 	if (concern != nullptr && concern->type == NpcConcernType::Confront)
-		return IsInvestigator(context, concern->subject) ? 45.0f : 0.0f;
+		return GoesToSpeak(context, *concern) ? 45.0f : 0.0f;
 
 	// Warned, and the matter went with the trespass (he left, or put the weapon away): it stays to see that and to say thanks.
 	return Held(concern) ? 45.0f : 0.0f;
@@ -81,7 +80,6 @@ void ConfrontSkill::Begin(NpcContext& context, const NpcConcern& concern)
 // The matter is over: the stranger left, or put the weapon away, or the NPC found nothing; the situation and the Mind drop it.
 void ConfrontSkill::Settle(NpcContext& context)
 {
-	context.mind.Request(NpcRequestType::Progress, SituationKind::Investigate, subject, NpcProgress::Resolved);
 	context.mind.Resolve(subject);
 
 	if (context.mind.TopConcern() == nullptr)
