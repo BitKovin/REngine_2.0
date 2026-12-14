@@ -59,9 +59,9 @@ bool FightSkill::OutsideView(const Entity& target, const vec3& shooter, float ha
 	return glm::degrees(std::acos(std::clamp(cosine, -1.0f, 1.0f))) > halfAngle;
 }
 
-float FightSkill::Want(const NpcContext& context) const
+bool FightSkill::Wants(const NpcContext& context) const
 {
-	if (context.profile.fight.shoots == false) return 0.0f;
+	if (context.profile.fight.shoots == false) return false;
 
 	NpcOrder order;
 	std::string subject;
@@ -69,14 +69,21 @@ float FightSkill::Want(const NpcContext& context) const
 	if (CombatCoordinator::FindOrder(context.npc.Id, SituationKind::Combat, order, subject))
 	{
 		// Ringing the bell is the alarm runner's job (RaiseAlarmSkill). One that has been let go of a fight, with no target in
-		// sight, goes with the chase as soon as the search situation has orders for it (below the chase and search skills).
-		if (order.role == NpcRole::AlarmRunner || order.role == NpcRole::MeleeAttacker) return 0.0f;
-		if (order.role == NpcRole::Released) return 45.0f;
-		return 70.0f;
+		// sight, goes with the chase as soon as the search situation has orders for it (later in the list).
+		if (order.role == NpcRole::AlarmRunner || order.role == NpcRole::MeleeAttacker) return false;
+		return true;
 	}
 
 	// A frame or two between seeing the hostile and the situation existing.
-	return context.mind.SeesHostile() ? 70.0f : 0.0f;
+	return context.mind.SeesHostile();
+}
+
+// The Combat situation has let this NPC go of the fight: it goes with the chase as soon as the search situation has orders for it.
+bool FightSkill::Released(const NpcContext& context) const
+{
+	NpcOrder order;
+	std::string subject;
+	return CombatCoordinator::FindOrder(context.npc.Id, SituationKind::Combat, order, subject) && order.role == NpcRole::Released;
 }
 
 void FightSkill::Stop(NpcContext& context)

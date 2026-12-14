@@ -12,7 +12,7 @@ public:
 
 	const char* Id() const override { return "flee"; }
 
-	float Want(const NpcContext& context) const override;
+	bool Wants(const NpcContext& context) const override;
 	void Start(NpcContext& context) override;
 	void Update(NpcContext& context) override;
 	void Stop(NpcContext& context) override { stuckAt = -1.0; breakOutUntil = -1.0; }

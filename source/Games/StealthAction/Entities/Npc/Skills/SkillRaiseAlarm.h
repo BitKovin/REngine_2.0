@@ -28,10 +28,9 @@ public:
 
 	const char* Id() const override { return "raise_alarm"; }
 
-	float Want(const NpcContext& context) const override;
+	bool Wants(const NpcContext& context) const override;
 	void Update(NpcContext& context) override;
 	void Stop(NpcContext& context) override { ring.Reset(); }
-	float MinCommit() const override { return 1.0f; }
 
 	json Serialize(double now) const override;
 	void Deserialize(const json& data, double now) override;

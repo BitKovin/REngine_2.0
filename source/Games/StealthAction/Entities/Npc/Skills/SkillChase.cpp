@@ -13,16 +13,16 @@ void ChaseSkill::Reset()
 	look.Reset();
 }
 
-float ChaseSkill::Want(const NpcContext& context) const
+bool ChaseSkill::Wants(const NpcContext& context) const
 {
 	NpcOrder order;
 	std::string subject;
 
 	if (CombatCoordinator::FindOrder(context.npc.Id, SituationKind::Search, order, subject) == false || order.role != NpcRole::Chaser || order.hasDestination == false)
-		return 0.0f;
+		return false;
 
 	// In sight of it the NPC fights instead of running after news.
-	return context.mind.SeesHostile() ? 0.0f : 50.0f;
+	return context.mind.SeesHostile() == false;
 }
 
 void ChaseSkill::Update(NpcContext& context)

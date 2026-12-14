@@ -28,13 +28,13 @@ void SearchSkill::Reset()
 	look.Reset();
 }
 
-float SearchSkill::Want(const NpcContext& context) const
+bool SearchSkill::Wants(const NpcContext& context) const
 {
 	NpcOrder order;
 	std::string subject;
 
 	if (CombatCoordinator::FindOrder(context.npc.Id, SituationKind::Search, order, subject) == false || IsSearchRole(order.role) == false)
-		return 0.0f;
+		return false;
 
 	// The one who checks the place of a body looks after the body (TendBodySkill).
 	if (order.role == NpcRole::Checker)
@@ -42,11 +42,11 @@ float SearchSkill::Want(const NpcContext& context) const
 		const CombatCoordinator* director = CombatCoordinator::Get();
 		const SearchSituation* search = director ? dynamic_cast<const SearchSituation*>(director->FindSituationOf(context.npc.Id, SituationKind::Search, subject)) : nullptr;
 		if (search != nullptr && search->BodySubject())
-			return 0.0f;
+			return false;
 	}
 
 	// In sight of it the NPC fights instead of searching.
-	return context.mind.SeesHostile() ? 0.0f : 50.0f;
+	return context.mind.SeesHostile() == false;
 }
 
 void SearchSkill::Update(NpcContext& context)

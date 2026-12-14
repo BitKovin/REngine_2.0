@@ -17,9 +17,9 @@ namespace
 	}
 }
 
-float FollowOwnerSkill::Want(const NpcContext& context) const
+bool FollowOwnerSkill::Wants(const NpcContext& context) const
 {
-	return OwnerOf(context) != nullptr ? 15.0f : 0.0f;
+	return OwnerOf(context) != nullptr;
 }
 
 void FollowOwnerSkill::Update(NpcContext& context)

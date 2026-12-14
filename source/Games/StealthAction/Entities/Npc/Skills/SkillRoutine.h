@@ -11,7 +11,7 @@ public:
 
 	const char* Id() const override { return "routine"; }
 
-	float Want(const NpcContext& context) const override { return 10.0f; }
+	bool Wants(const NpcContext& context) const override { return true; }
 
 	void Start(NpcContext& context) override;
 	void Update(NpcContext& context) override;

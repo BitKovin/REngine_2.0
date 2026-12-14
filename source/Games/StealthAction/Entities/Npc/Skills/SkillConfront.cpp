@@ -46,16 +46,16 @@ namespace
 	}
 }
 
-float ConfrontSkill::Want(const NpcContext& context) const
+bool ConfrontSkill::Wants(const NpcContext& context) const
 {
-	if (context.profile.confront.enabled == false) return 0.0f;
+	if (context.profile.confront.enabled == false) return false;
 
 	const NpcConcern* concern = context.mind.TopConcern();
 	if (concern != nullptr && concern->type == NpcConcernType::Confront)
-		return GoesToSpeak(context, *concern) ? 45.0f : 0.0f;
+		return GoesToSpeak(context, *concern);
 
 	// Warned, and the matter went with the trespass (he left, or put the weapon away): it stays to see that and to say thanks.
-	return Held(concern) ? 45.0f : 0.0f;
+	return Held(concern);
 }
 
 // After the warning the skill keeps running while the concern is the same person's, or none: the concern is about the offence, and

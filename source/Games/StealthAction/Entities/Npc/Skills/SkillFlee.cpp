@@ -39,9 +39,9 @@ namespace
 	constexpr float FleeSpeed = 4.5f;
 }
 
-float FleeSkill::Want(const NpcContext& context) const
+bool FleeSkill::Wants(const NpcContext& context) const
 {
-	return context.mind.Panicking() ? 90.0f : 0.0f;
+	return context.mind.Panicking();
 }
 
 void FleeSkill::Start(NpcContext& context)

@@ -33,45 +33,46 @@ namespace
 	constexpr float GuardReach = 1.5f;
 }
 
-float MeleeSkill::Want(const NpcContext& context) const
+bool MeleeSkill::Wants(const NpcContext& context) const
 {
 	const NpcMeleeTuning& melee = context.profile.melee;
-	if (melee.attacks.count("slash") == 0) return 0.0f;
+	if (melee.attacks.count("slash") == 0) return false;
 
 	NpcOrder order;
 	std::string subject;
-	float want = 0.0f;
 
 	if (CombatCoordinator::FindOrder(context.npc.Id, SituationKind::Combat, order, subject))
 	{
-		if (order.role == NpcRole::AlarmRunner) return 0.0f;
-		want = order.role == NpcRole::Released ? 45.0f : 70.0f;
+		if (order.role == NpcRole::AlarmRunner) return false;
 	}
 	else if (context.mind.SeesHostile())
 	{
 		const NpcConcern* top = context.mind.TopConcern();
-		if (top == nullptr) return 0.0f;
+		if (top == nullptr) return false;
 		subject = top->subject;
-		want = 70.0f;
 	}
 	else
-	{
-		return 0.0f;
-	}
+		return false;
 
 	// A gunman with a blade draws it when the hostile is close and puts it away when it is not.
 	if (context.profile.fight.shoots)
 	{
 		const NpcRecord* record = context.mind.memory.Find(subject, NpcRecordKind::Person);
-		if (record == nullptr || melee.drawSwordUnder <= 0.0f) return 0.0f;
+		if (record == nullptr || melee.drawSwordUnder <= 0.0f) return false;
 
 		const float limit = drawn ? melee.sheatheOver : melee.drawSwordUnder;
-		if (Flat(context.npc.Position, record->position) > limit) return 0.0f;
-
-		want += 1.0f;
+		if (Flat(context.npc.Position, record->position) > limit) return false;
 	}
 
-	return want;
+	return true;
+}
+
+// The Combat situation has let this NPC go of the fight: it goes with the chase as soon as the search situation has orders for it.
+bool MeleeSkill::Released(const NpcContext& context) const
+{
+	NpcOrder order;
+	std::string subject;
+	return CombatCoordinator::FindOrder(context.npc.Id, SituationKind::Combat, order, subject) && order.role == NpcRole::Released;
 }
 
 void MeleeSkill::Stop(NpcContext& context)

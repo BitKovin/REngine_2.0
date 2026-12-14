@@ -19,11 +19,14 @@ public:
 
 	const char* Id() const override { return "melee"; }
 
-	float Want(const NpcContext& context) const override;
+	bool Wants(const NpcContext& context) const override;
 	void Start(NpcContext& context) override { drawn = true; }
+
+	// The Combat situation has let this NPC go of the fight: it goes with the chase as soon as the search situation has orders for it.
+	bool Released(const NpcContext& context) const;
+
 	void Update(NpcContext& context) override;
 	void Stop(NpcContext& context) override;
-	float MinCommit() const override { return 0.5f; }
 
 	std::string Describe(double now) const override { return mode; }
 

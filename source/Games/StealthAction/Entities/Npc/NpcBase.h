@@ -446,7 +446,6 @@ private:
 	std::vector<std::unique_ptr<NpcSkill>> skills;
 	NpcSkill* currentSkill = nullptr;
 	std::unique_ptr<Investigation> currentInvestigation;
-	double currentSkillSince = 0.0;
 
 	struct PendingHit
 	{
@@ -503,6 +502,7 @@ private:
 	void AnnounceDeath();                    // the first time it is seen dead: when, and the sound it makes falling
 	void UpdateUnconscious(double now);
 	void ChooseSkill(double now);
+	NpcSkill* DecideSkill();
 	NpcSkill* FindSkill(const std::string& id) const;
 
 	// Asks the director to take the NPC into the situations its concerns call for and to let it go of the others.

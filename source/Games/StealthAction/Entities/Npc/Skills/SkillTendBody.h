@@ -11,10 +11,9 @@ public:
 
 	const char* Id() const override { return "tend_body"; }
 
-	float Want(const NpcContext& context) const override;
+	bool Wants(const NpcContext& context) const override;
 	void Update(NpcContext& context) override;
 	void Stop(NpcContext& context) override { phase = Phase::Walk; }
-	float MinCommit() const override { return 2.0f; }
 
 	json Serialize(double now) const override;
 	void Deserialize(const json& data, double now) override;

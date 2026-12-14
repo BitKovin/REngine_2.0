@@ -14,12 +14,12 @@ namespace
 	}
 }
 
-float SupportSkill::Want(const NpcContext& context) const
+bool SupportSkill::Wants(const NpcContext& context) const
 {
 	// In sight of a hostile the NPC fights (FightSkill); once the shots have stopped the place is searched.
-	if (context.mind.SeesHostile()) return 0.0f;
+	if (context.mind.SeesHostile()) return false;
 
-	return context.mind.AllyFight(context.now, Window()) != nullptr ? 45.0f : 0.0f;
+	return context.mind.AllyFight(context.now, Window()) != nullptr;
 }
 
 void SupportSkill::Update(NpcContext& context)

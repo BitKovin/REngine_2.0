@@ -5,15 +5,15 @@
 
 #include <cstdio>
 
-float RaiseAlarmSkill::Want(const NpcContext& context) const
+bool RaiseAlarmSkill::Wants(const NpcContext& context) const
 {
 	NpcOrder order;
 	std::string subject;
 
-	if (CombatCoordinator::FindOrder(context.npc.Id, SituationKind::Combat, order, subject) == false) return 0.0f;
+	if (CombatCoordinator::FindOrder(context.npc.Id, SituationKind::Combat, order, subject) == false) return false;
 
 	// The bell is the job, even in sight of the intruder: the others take care of that.
-	return order.role == NpcRole::AlarmRunner && order.hasDestination ? 60.0f : 0.0f;
+	return order.role == NpcRole::AlarmRunner && order.hasDestination;
 }
 
 void RaiseAlarmSkill::Update(NpcContext& context)

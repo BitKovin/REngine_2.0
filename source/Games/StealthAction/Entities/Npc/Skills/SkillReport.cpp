@@ -44,33 +44,44 @@ namespace
 	}
 }
 
-float ReportSkill::Want(const NpcContext& context) const
+// The report that must be told now: a guard that came to a panicking NPC, or a report being told face to face.
+bool ReportSkill::Urgent(const NpcContext& context) const
 {
 	const NpcMind& mind = context.mind;
 
-	if (InHunt(context)) return 0.0f;
+	if (InHunt(context)) return false;
 
 	// A civilian in a panic runs from the danger and tells nobody: it reports once it has calmed down (14.2, 25.22). Flee owns it until then.
 	// The one exception is a guard that comes to it where it rests or hides: it tells that guard without going anywhere.
-	if (mind.Panicking()) return GuardCameToIt(context) ? 91.0f : 0.0f;
+	if (mind.Panicking()) return GuardCameToIt(context);
+
+	// Both stand still while a report is told (7); in a fight nobody does.
+	if (mind.Talking(context.now) && mind.SeesHostile() == false) return true;
+
+	// The standing report is not urgent; the frightened one was answered above.
+	return false;
+}
+
+bool ReportSkill::Wants(const NpcContext& context) const
+{
+	const NpcMind& mind = context.mind;
+
+	if (InHunt(context)) return false;
+
+	// A civilian in a panic runs from the danger and tells nobody: it reports once it has calmed down (14.2, 25.22). Flee owns it until then.
+	// The one exception is a guard that comes to it where it rests or hides: it tells that guard without going anywhere.
+	if (mind.Panicking()) return GuardCameToIt(context);
 
 	// Both stand still while a report is told (7); in a fight nobody does.
 	// A frightened one that has got to a guard stays to tell it: what it has to tell is what it ran for.
-	if (mind.Talking(context.now) && mind.SeesHostile() == false)
-	{
-		const NpcRecord* guard = mind.NearestAuthority(context.npc.Position, context.now);
-		const bool withGuard = guard != nullptr && Flat(context.npc.Position, guard->position) <= context.profile.report.arriveRadius * 2.0f;
-		return withGuard && mind.Panicking() ? 91.0f : 85.0f;
-	}
+	if (mind.Talking(context.now) && mind.SeesHostile() == false) return true;
 
-	if (mind.ReportDue() == false || mind.HasNews(context.now) == false) return 0.0f;
+	if (mind.ReportDue() == false || mind.HasNews(context.now) == false) return false;
 
 	const NpcRecord* guard = mind.NearestAuthority(context.npc.Position, context.now);
-	if (guard == nullptr) return 0.0f;
+	if (guard == nullptr) return false;
 
-	if (SafeToReport(context, *guard) == false) return 0.0f;
-
-	return mind.Panicking() ? 91.0f : 55.0f;
+	return SafeToReport(context, *guard);
 }
 
 // It never goes toward the danger to report (14.2, 25.15). It goes once it is safe (far from the danger and out of its sight for a while), when a

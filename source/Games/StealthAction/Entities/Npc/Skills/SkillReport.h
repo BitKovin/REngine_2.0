@@ -19,7 +19,11 @@ public:
 	// Whether going to `guard` takes it away from the danger it knows of (or there is none).
 	static bool SafeToReport(const NpcContext& context, const NpcRecord& guard);
 
-	float Want(const NpcContext& context) const override;
+	bool Wants(const NpcContext& context) const override;
+
+	// The report that must be told now: a guard that came to a panicking NPC, or a report being told face to face.
+	bool Urgent(const NpcContext& context) const;
+
 	void Start(NpcContext& context) override;
 	void Update(NpcContext& context) override;
 

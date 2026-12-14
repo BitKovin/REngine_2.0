@@ -1,8 +1,7 @@
 #pragma once
 
-// Behaviour (NPC_AI_DESIGN.md §8). A skill says how much it wants to run (`Want`), and the one that wants most runs and
-// writes the NPC's BodyIntent for the frame. A running skill keeps a small bonus inside its MinCommit, so near-equal
-// skills do not flicker; bands (10 routine ... 90 survival) keep the order obvious.
+// Behaviour (NPC_AI_DESIGN.md §8). A skill says whether it wants to run (`Wants`); NpcBase::DecideSkill keeps the ordered
+// list and the first skill that wants to run takes the body and writes the NPC's BodyIntent for the frame.
 
 #include <Helpers/JsonHelper.hpp>
 #include <Helpers/StringHelper.h> // the global `json` alias
@@ -38,8 +37,8 @@ public:
 
 	virtual const char* Id() const = 0;
 
-	// 0 = not now; otherwise the priority.
-	virtual float Want(const NpcContext& context) const = 0;
+	// Whether this skill wants to run now; the order is NpcBase::DecideSkill's list.
+	virtual bool Wants(const NpcContext& context) const = 0;
 
 	virtual void Start(NpcContext& context) {}
 
@@ -48,9 +47,6 @@ public:
 	virtual bool Yields(NpcContext& context, const NpcSkill* next) { return true; }
 	virtual void Update(NpcContext& context) = 0;
 	virtual void Stop(NpcContext& context) {}
-
-	// Seconds the skill keeps its place against skills that want about as much.
-	virtual float MinCommit() const { return 0.0f; }
 
 	virtual json Serialize(double now) const { return json::object(); }
 	virtual void Deserialize(const json& data, double now) {}

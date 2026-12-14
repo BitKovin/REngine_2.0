@@ -73,5 +73,4 @@ void NpcBase::Deserialize(json& source)
 
 	// The skill that was running continues where it was: no Start, its state is what was saved.
 	currentSkill = FindSkill(brain.value("skill", std::string()));
-	currentSkillSince = now - 10.0;
 }

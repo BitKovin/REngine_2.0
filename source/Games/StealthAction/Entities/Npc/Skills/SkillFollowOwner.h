@@ -10,7 +10,7 @@ public:
 
 	const char* Id() const override { return "follow_owner"; }
 
-	float Want(const NpcContext& context) const override;
+	bool Wants(const NpcContext& context) const override;
 	void Start(NpcContext& context) override { moving = false; }
 	void Update(NpcContext& context) override;
 

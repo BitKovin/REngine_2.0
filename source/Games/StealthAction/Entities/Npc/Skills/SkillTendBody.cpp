@@ -25,15 +25,15 @@ namespace
 	}
 }
 
-float TendBodySkill::Want(const NpcContext& context) const
+bool TendBodySkill::Wants(const NpcContext& context) const
 {
 	NpcOrder order;
 	std::string subject;
 
-	if (TendsBody(context, order, subject) == false) return 0.0f;
+	if (TendsBody(context, order, subject) == false) return false;
 
 	// In sight of a hostile the NPC fights instead.
-	return context.mind.SeesHostile() ? 0.0f : 52.0f;
+	return context.mind.SeesHostile() == false;
 }
 
 void TendBodySkill::Update(NpcContext& context)

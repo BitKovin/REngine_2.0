@@ -14,6 +14,8 @@
 #include "Skills/PanicCrowd.h"
 #include "Skills/SkillConfront.h"
 #include "Skills/SkillFight.h"
+#include "Skills/SkillMelee.h"
+#include "Skills/SkillReport.h"
 
 #include <algorithm>
 #include <sstream>
@@ -342,25 +344,58 @@ NpcSkill* NpcBase::FindSkill(const std::string& id) const
 	return nullptr;
 }
 
-// The skill that wants to run most runs; the running one keeps a small bonus inside its MinCommit (§8).
+// The ordered decision list (§8): the first line whose skill wants to run wins. The order is the old one, high to low.
+NpcSkill* NpcBase::DecideSkill()
+{
+	auto wants = [&](const char* id) -> NpcSkill*
+	{
+		NpcSkill* skill = FindSkill(id);
+		return skill != nullptr && skill->Wants(*context) ? skill : nullptr;
+	};
+
+	if (NpcSkill* skill = wants("avoid_hazard"); skill != nullptr) return skill;                    // a hazard reaches it
+
+	if (NpcSkill* report = wants("report"); report != nullptr && static_cast<const ReportSkill*>(report)->Urgent(*context))
+		return report;                                                                              // a report that must be told now
+
+	if (NpcSkill* skill = wants("flee"); skill != nullptr) return skill;                             // panic
+
+	// A fight this NPC is not let go of; the melee goes ahead of the fight, as the close blade used to win it.
+	if (NpcSkill* melee = wants("melee"); melee != nullptr && static_cast<const MeleeSkill*>(melee)->Released(*context) == false)
+		return melee;
+
+	if (NpcSkill* fight = wants("fight"); fight != nullptr && static_cast<const FightSkill*>(fight)->Released(*context) == false)
+		return fight;
+
+	if (NpcSkill* skill = wants("raise_alarm"); skill != nullptr) return skill;                      // the bell is the job
+
+	if (NpcSkill* skill = wants("report"); skill != nullptr) return skill;                           // the standing report
+
+	if (NpcSkill* skill = wants("tend_body"); skill != nullptr) return skill;                        // a body to look after
+
+	if (NpcSkill* skill = wants("chase"); skill != nullptr) return skill;                            // the chase flood points somewhere
+
+	if (NpcSkill* skill = wants("search"); skill != nullptr) return skill;                           // the search has orders
+
+	// Let go of the fight: the chase and the search go first; the rest of the list follows.
+	if (NpcSkill* melee = wants("melee"); melee != nullptr && static_cast<const MeleeSkill*>(melee)->Released(*context))
+		return melee;
+
+	if (NpcSkill* fight = wants("fight"); fight != nullptr && static_cast<const FightSkill*>(fight)->Released(*context))
+		return fight;
+
+	if (NpcSkill* skill = wants("support"); skill != nullptr) return skill;                          // a friend's gunfire was heard
+	if (NpcSkill* skill = wants("confront"); skill != nullptr) return skill;                         // a stranger to warn
+	if (NpcSkill* skill = wants("investigate"); skill != nullptr) return skill;                      // what it is curious about
+	if (NpcSkill* skill = wants("follow_owner"); skill != nullptr) return skill;                     // the dog keeps close
+	if (NpcSkill* skill = wants("routine"); skill != nullptr) return skill;                          // the task point
+
+	return nullptr;
+}
+
 void NpcBase::ChooseSkill(double now)
 {
-	NpcSkill* best = nullptr;
-	float bestWant = 0.0f;
-
-	for (const auto& skill : skills)
-	{
-		float want = skill->Want(*context);
-
-		if (want > 0.0f && skill.get() == currentSkill && now - currentSkillSince < skill->MinCommit())
-			want += 0.1f;
-
-		if (want > bestWant)
-		{
-			bestWant = want;
-			best = skill.get();
-		}
-	}
+	NpcSkill* best = DecideSkill();
 
 	// The running skill may have something to finish first (a seated NPC stands up); it keeps the body until it lets go.
 	if (currentSkill != nullptr && currentSkill->Yields(*context, best == currentSkill ? nullptr : best) == false)
@@ -372,7 +407,6 @@ void NpcBase::ChooseSkill(double now)
 		currentSkill->Stop(*context);
 
 	currentSkill = best;
-	currentSkillSince = now;
 
 	if (currentSkill)
 		currentSkill->Start(*context);
@@ -486,7 +520,7 @@ void NpcBase::HoldThroughTheHit()
 	context->intent.weapon = NpcWeaponState::Held;
 }
 
-// The skill that wants most runs, and writes the body's intent for the frame.
+// The skill the decision list picks runs, and writes the body's intent for the frame.
 void NpcBase::LetASkillRun(double now)
 {
 	NpcPerf::Scope cost(NpcPerf::Layer::Skill);

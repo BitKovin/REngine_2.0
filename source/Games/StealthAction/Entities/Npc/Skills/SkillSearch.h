@@ -14,11 +14,10 @@ public:
 
 	const char* Id() const override { return "search"; }
 
-	float Want(const NpcContext& context) const override;
+	bool Wants(const NpcContext& context) const override;
 	void Start(NpcContext& context) override { context.mind.Bark("search_start"); }
 	void Update(NpcContext& context) override;
 	void Stop(NpcContext& context) override { Reset(); }
-	float MinCommit() const override { return 1.0f; }
 
 	json Serialize(double now) const override;
 	void Deserialize(const json& data, double now) override;

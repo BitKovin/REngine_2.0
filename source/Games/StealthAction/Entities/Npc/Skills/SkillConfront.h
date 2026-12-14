@@ -13,10 +13,9 @@ public:
 
 	const char* Id() const override { return "confront"; }
 
-	float Want(const NpcContext& context) const override;
+	bool Wants(const NpcContext& context) const override;
 	void Update(NpcContext& context) override;
 	void Stop(NpcContext& context) override { active = false; }
-	float MinCommit() const override { return 1.5f; }
 
 	json Serialize(double now) const override;
 	void Deserialize(const json& data, double now) override;

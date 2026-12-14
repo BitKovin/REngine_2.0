@@ -12,7 +12,7 @@ public:
 
 	const char* Id() const override { return "avoid_hazard"; }
 
-	float Want(const NpcContext& context) const override;
+	bool Wants(const NpcContext& context) const override;
 	void Start(NpcContext& context) override;
 	void Update(NpcContext& context) override;
 	void Stop(NpcContext& context) override { hasPlace = false; }

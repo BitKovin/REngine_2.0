@@ -33,9 +33,9 @@ namespace
 	}
 }
 
-float AvoidHazardSkill::Want(const NpcContext& context) const
+bool AvoidHazardSkill::Wants(const NpcContext& context) const
 {
-	return Threatening(context) != nullptr ? 92.0f : 0.0f;
+	return Threatening(context) != nullptr;
 }
 
 void AvoidHazardSkill::Start(NpcContext& context)
