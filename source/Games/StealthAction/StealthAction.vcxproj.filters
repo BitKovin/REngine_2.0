@@ -111,6 +111,9 @@
     <ClCompile Include="Entities\Npc\NpcBaseSave.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="Entities\Npc\NpcBaseMessages.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="Entities\Npc\NpcGuard.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

@@ -1,8 +1,8 @@
 #pragma once
 
 // How NPCs tell each other (NPC_AI_DESIGN.md §7) and how they ask the CombatCoordinator for a part in a situation (§10).
-// An NPC never writes another NPC: it queues messages and requests in its outbox on its own thread, the CombatCoordinator
-// collects them on the main thread and puts what is for the others into their inboxes.
+// An NPC never writes another NPC: it queues messages and requests in its outbox on its own thread, NpcBase sends and
+// delivers the messages on the main thread into the inboxes of the others, and the CombatCoordinator takes the requests.
 
 #include "NpcMemory.h"
 

@@ -2,10 +2,10 @@
 
 // What the NPCs of a level share (NPC_AI_DESIGN.md §4, §7, §10): the message queue, the situations and the roles in them.
 // An Entity that the first NPC of a level makes (like the player start makes the player), saved with the level.
-// `LateUpdate` is the once-a-frame step on the main thread, after every NPC's update: it collects what the NPCs queued,
-// delivers the messages that are due, changes the situations and tells the NPCs what became of them. NPCs never write
-// each other; everything between them goes through here (§4.1 rule 3). It also keeps what belongs to no single NPC: the
-// alarms that were rung (§17.11) and who may speak when (§18.2).
+// `LateUpdate` is the once-a-frame step on the main thread, after every NPC's update: it takes what the NPCs queued (the
+// requests and the barks; NpcBase sends and delivers their messages), changes the situations and tells the NPCs what became of
+// them. NPCs never write each other; everything between them goes through here (§4.1 rule 3). It also keeps what belongs to no
+// single NPC: the alarms that were rung (§17.11) and who may speak when (§18.2).
 
 #include <Entity.h>
 
@@ -114,6 +114,9 @@ public:
 	// The status of the hunt for `subject` that this NPC is part of, null when it is part of none.
 	const TargetStatus* StatusFor(const std::string& npcId, const std::string& subject) const;
 
+	// The message tells the receiver about a player the sender is after: the two share one status of that hunt (10.1).
+	void LinkStatuses(const NpcMessage& message, const NpcBase& receiver);
+
 	// The most urgent status of the hunt for `subject` (the HUD of that player), null when it is not hunted.
 	const TargetStatus* StatusOfSubject(const std::string& subject) const;
 
@@ -132,13 +135,8 @@ public:
 	// Every player that is being fought somewhere in the level: the subjects of all the statuses that are in the Combat phase.
 	void SubjectsInCombat(std::vector<std::string>& out) const;
 
-	// Whether a shared fight (NpcMessageKind::Share, 25.20) from `sender` would reach `receiver` now: within the share radius, a fighter, friends of each
-	// other, not in Combat with the target already, a clear line between the eyes. Deliver asks it for every receiver; the tests ask it too.
-	bool ShareReaches(const NpcMessage& message, const NpcBase& sender, const NpcBase& receiver) const;
-	static bool Friends(const NpcBase& a, const NpcBase& b);
-
-	// Messages sent but not delivered yet (the tests look at them).
-	int PendingMessages() const { return static_cast<int>(pending.size()); }
+	// Messages sent but not delivered yet (the tests look at them); NpcBase keeps the queue.
+	int PendingMessages() const;
 
 	// ── Factions (§15) ──────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -189,7 +187,7 @@ public:
 	// The last barks that were said, newest last (the debug panel and the tests read it).
 	const std::vector<BarkEntry>& BarkLog() const { return barkLog; }
 
-	// Delivery of due messages, requests and the situations' steps; LateUpdate calls it once a frame.
+	// The requests and the barks of the NPCs, and the situations' steps; LateUpdate calls it once a frame.
 	void Step(double now, float dt);
 
 private:
@@ -245,7 +243,6 @@ private:
 
 	std::vector<NpcBase*> npcs;                                  // in the order they started
 	std::vector<std::unique_ptr<NpcSituation>> situations;
-	std::vector<NpcMessage> pending;                         // sent, due later
 	int nextSituationId = 1;
 	int alarmsRung = 0;
 
@@ -257,11 +254,8 @@ private:
 
 	void CollectFromNpcs(double now);
 	void HandleRequest(NpcBase& npc, const NpcRequest& request, double now);
-	void DeliverMessages(double now);
-	void Deliver(const NpcMessage& message);
 	void StepSituations(double now, float dt);
 	void StepStatuses(double now);
-	void LinkStatuses(const NpcMessage& message, const NpcBase& receiver);
 	TargetStatus* MutableStatusFor(const std::string& npcId, const std::string& subject);
 	bool Engaged(const std::string& npcId, const std::string& subject) const;
 

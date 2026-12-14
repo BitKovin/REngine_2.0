@@ -422,6 +422,7 @@
     <ClCompile Include="Entities\Npc\NpcBaseBrain.cpp" />
     <ClCompile Include="Entities\Npc\NpcBaseDamage.cpp" />
     <ClCompile Include="Entities\Npc\NpcBaseSave.cpp" />
+    <ClCompile Include="Entities\Npc\NpcBaseMessages.cpp" />
     <ClCompile Include="Entities\Npc\NpcGuard.cpp" />
     <ClCompile Include="Entities\Npc\NpcCivilian.cpp" />
     <ClCompile Include="Entities\Npc\NpcDog.cpp" />

@@ -174,5 +174,5 @@ void CombatCoordinator::RingAlarm(NpcBase& runner, const NpcRequest& request, do
 		message.bell = point->Name;
 	}
 
-	Deliver(message);
+	NpcBase::Deliver(message);
 }

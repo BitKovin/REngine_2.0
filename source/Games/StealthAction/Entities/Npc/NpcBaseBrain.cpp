@@ -562,6 +562,17 @@ void NpcBase::LateUpdate()
 {
 	NpcPerf::Scope cost(NpcPerf::Layer::Late);
 
+	// Once a frame for all of them: the messages that are due are sent and delivered (main thread, after every NPC's update).
+	if (CombatCoordinator::Get() != nullptr)
+	{
+		static double messagesSteppedAt = -1.0;
+		if (Time::GameTime != messagesSteppedAt)
+		{
+			messagesSteppedAt = Time::GameTime;
+			StepMessages(Time::GameTime);
+		}
+	}
+
 	BodyLateUpdate();
 
 	// The shots of the last update are heard (once a frame at most: the next shot is a few frames away).

@@ -41,7 +41,7 @@ void NpcMind::UpdateCombatClock(double now, const NpcPerceptionTuning& tuning)
 }
 
 // A fighter that has been in Combat with a target for more than `share.combatAfter` seconds passes him on: what it knows of him goes out as a message
-// every `share.interval` seconds, and the director gives it to the friendly fighters in sight of it within `share.radius` (CombatCoordinator::Deliver). Only news
+// every `share.interval` seconds, and NpcBase::Deliver gives it to the friendly fighters in sight of it within `share.radius`. Only news
 // that somebody saw lately is passed (the join window of a fight): the ones that pass a fight back and forth do not keep it going once he is gone.
 void NpcMind::UpdateShare(double now)
 {

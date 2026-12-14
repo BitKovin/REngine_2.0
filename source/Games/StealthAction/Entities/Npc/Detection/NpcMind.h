@@ -291,8 +291,8 @@ public:
 	// Meter value for a subject, 0 when there is none.
 	float MeterValue(const std::string& subject) const;
 
-	// Messages and requests for the director, and what it handed back. The NPC stamps the sender on the messages and the
-	// director empties the outbox (main thread, after the NPCs' updates); the inbox is filled the same way and read first.
+	// Messages and requests for the others, and what was handed back. NpcBase stamps the sender on the messages and empties the
+	// outbox (main thread, after the NPCs' updates), the director takes the requests; the inbox is filled the same way and read first.
 	NpcOutbox outbox;
 	NpcInbox inbox;
 

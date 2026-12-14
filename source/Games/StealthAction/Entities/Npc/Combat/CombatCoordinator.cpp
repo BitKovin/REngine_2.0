@@ -1,5 +1,5 @@
-// The director itself (NPC_AI_DESIGN.md §4, §7 and §10): the frame of it, the NPCs and the situations it keeps,
-// the messages that go between them, the voices, the save and the debug panel.
+// The director itself (NPC_AI_DESIGN.md §4, §7 and §10): the frame of it, the NPCs and the situations it keeps, the requests
+// and the barks it takes from them, the voices, the save and the debug panel. NpcBase sends and delivers their messages.
 
 #include "CombatCoordinator.h"
 
@@ -41,6 +41,9 @@ CombatCoordinator::CombatCoordinator()
 {
 	ClassName = "combat_coordinator";
 	SaveGame = true;
+
+	// No message of the level before this one is on its way.
+	NpcBase::SetPendingMessages({});
 }
 
 CombatCoordinator::~CombatCoordinator()
@@ -211,7 +214,6 @@ void CombatCoordinator::Step(double now, float dt)
 	NpcPerf::Scope cost(NpcPerf::Layer::Director);
 
 	CollectFromNpcs(now);
-	DeliverMessages(now);
 	StepSituations(now, dt);
 	StepStatuses(now);
 	ArbitrateBarks(now);
@@ -231,11 +233,9 @@ NpcSituation& CombatCoordinator::OpenSituation(SituationKind kind, const std::st
 	return *situations.back();
 }
 
-// What the NPCs queued on their own threads: messages wait for their time, requests are handled at once.
+// What the NPCs queued on their own threads: requests are handled at once (NpcBase::SendMessages takes their messages).
 void CombatCoordinator::CollectFromNpcs(double now)
 {
-	const NpcMessageTuning& tuning = NpcSituationTuning::Get().messages;
-
 	// Copied: a request can change who is registered (nothing does yet, but the loop must not care).
 	const std::vector<NpcBase*> list = npcs;
 
@@ -243,10 +243,11 @@ void CombatCoordinator::CollectFromNpcs(double now)
 	{
 		NpcOutbox& outbox = npc->mind.outbox;
 
-		// Off means off: whoever cannot act sends nothing, not even what it queued just before.
+		// Off means off: whoever cannot act asks for nothing, not even for what it queued just before.
 		if (npc->CanAct() == false)
 		{
-			outbox = NpcOutbox();
+			outbox.barks.clear();
+			outbox.requests.clear();
 			continue;
 		}
 
@@ -258,39 +259,9 @@ void CombatCoordinator::CollectFromNpcs(double now)
 			barkQueue.push_back(std::move(pending));
 		}
 
-		for (NpcMessage& message : outbox.messages)
-		{
-			// Only those with a radio can use one; a bell is rung at an alarm point (RaiseAlarm), not sent.
-			if (message.kind == NpcMessageKind::Radio && npc->GetProfile().radio == false) continue;
-			if (message.kind == NpcMessageKind::Alarm) continue;
-
-			// A shared fight (25.20) is not spoken: it is there at once, and its reach is the share radius.
-			static const NpcMessageKindTuning instant{ 0.0f, 0.0f };
-			const NpcMessageKindTuning& kind = message.kind == NpcMessageKind::Shout ? tuning.shout
-				: (message.kind == NpcMessageKind::Report ? tuning.report : (message.kind == NpcMessageKind::Share ? instant : tuning.radio));
-
-			message.senderId = npc->Id;
-			message.origin = npc->Position;
-			message.sentAt = now;
-			message.deliverAt = now + kind.delay;
-
-			// Told face to face: the one who is told stands and listens while it is told (7).
-			if (message.kind == NpcMessageKind::Report)
-			{
-				if (NpcBase* listener = FindActing(message.toId))
-				{
-					NpcListen listen;
-					listen.at = npc->Position;
-					listen.until = message.deliverAt;
-					listener->mind.inbox.listens.push_back(listen);
-				}
-			}
-
-			pending.push_back(std::move(message));
-		}
-
 		const std::vector<NpcRequest> requests = std::move(outbox.requests);
-		outbox = NpcOutbox();
+		outbox.barks.clear();
+		outbox.requests.clear();
 
 		for (const NpcRequest& request : requests)
 			HandleRequest(*npc, request, now);
@@ -388,114 +359,6 @@ std::string CombatCoordinator::WalkerAt(const glm::vec3& place, double now) cons
 	return std::string();
 }
 
-// A message is heard when its time comes and its sender can still act: killing the one who shouts before then keeps the
-// others in the dark (§7).
-void CombatCoordinator::DeliverMessages(double now)
-{
-	std::vector<NpcMessage> due;
-
-	pending.erase(std::remove_if(pending.begin(), pending.end(), [&](NpcMessage& message)
-	{
-		if (message.deliverAt > now) return false;
-		due.push_back(std::move(message));
-		return true;
-	}), pending.end());
-
-	for (const NpcMessage& message : due)
-	{
-		if (FindActing(message.senderId) == nullptr) continue;
-		Deliver(message);
-	}
-}
-
-void CombatCoordinator::Deliver(const NpcMessage& message)
-{
-	const NpcMessageTuning& tuning = NpcSituationTuning::Get().messages;
-	const NpcBase* sender = FindActing(message.senderId);
-	if (sender == nullptr) return;
-
-	for (NpcBase* receiver : npcs)
-	{
-		if (receiver->Id == message.senderId || receiver->CanAct() == false || receiver->observer == nullptr) continue;
-
-		const glm::vec3 ear = receiver->observer->position;
-		bool heard = false;
-		bool newsToo = true;   // false: only the sound of it reaches the receiver (a scream of the other side), not what it says
-
-		switch (message.kind)
-		{
-		// What one side calls out is news only to its friends: a bandit's "there he is" does not make the watch guard he means a hostile
-		// to the watch dog that overhears it. A scream is heard by everybody, but only as a sound.
-		case NpcMessageKind::Shout:
-			newsToo = Friends(*sender, *receiver);
-			heard = (newsToo || message.scream) && AiPerceptionSystem::MuffledDistance(message.origin, ear) <= tuning.shout.radius;
-			break;
-
-		case NpcMessageKind::Report:
-			heard = Friends(*sender, *receiver) && glm::distance(message.origin, ear) <= tuning.report.radius;
-			break;
-
-		case NpcMessageKind::Radio:
-			heard = receiver->GetFractionTag() == sender->GetFractionTag() && glm::distance(message.origin, ear) <= tuning.radio.radius;
-			break;
-
-		case NpcMessageKind::Alarm:
-			heard = glm::distance(message.origin, ear) <= message.radius || (message.bell.empty() == false && receiver->ReserveOf() == message.bell);
-			break;
-
-		case NpcMessageKind::Share:
-			heard = ShareReaches(message, *sender, *receiver);
-			break;
-		}
-
-		if (heard && newsToo)
-		{
-			receiver->mind.inbox.messages.push_back(message);
-			LinkStatuses(message, *receiver);
-		}
-		else if (heard)
-		{
-			NpcMessage sound = message;
-			sound.records.clear();
-			receiver->mind.inbox.messages.push_back(std::move(sound));
-		}
-	}
-}
-
-// The two factions are friends of each other (a faction is its own friend; neutral and hostile ones are not).
-bool CombatCoordinator::Friends(const NpcBase& a, const NpcBase& b)
-{
-	return RelationOf(a.GetFractionTag(), b.GetFractionTag()) == NpcRelation::Friend && RelationOf(b.GetFractionTag(), a.GetFractionTag()) == NpcRelation::Friend;
-}
-
-// A fight that `sender` passes on (25.20) reaches `receiver` when: they are within the share radius (eye to eye), the receiver can fight (a skill of
-// the fight, not broken or given up), the two factions are friends of each other (a faction is its own friend; neutral and hostile ones are not), the
-// receiver is not in Combat with that target already, and nothing of the world stands between the two pairs of eyes. The checks run from the cheapest
-// to the line trace, so the trace is made only for the few receivers that would take the fight over.
-bool CombatCoordinator::ShareReaches(const NpcMessage& message, const NpcBase& sender, const NpcBase& receiver) const
-{
-	if (sender.observer == nullptr) return false;
-
-	const NpcShareTuning& tuning = NpcSituationTuning::Get().share;
-	const glm::vec3 from = sender.observer->position;
-	const glm::vec3 to = receiver.observer->position;
-
-	if (glm::dot(from - to, from - to) > tuning.radius * tuning.radius) return false;
-
-	const NpcMind& mind = receiver.GetMind();
-	if (mind.CanFight() == false) return false;
-
-	if (Friends(sender, receiver) == false) return false;
-
-	for (const NpcRecord& record : message.records)
-	{
-		if (record.kind != NpcRecordKind::Person) continue;
-		if (record.subject == receiver.Id || mind.InCombatWith(record.subject)) return false;
-	}
-
-	return Physics::LineTrace(from, to, BodyType::WorldOpaque).hasHit == false;
-}
-
 // ── Voices ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
 int CombatCoordinator::SituationIdOf(const std::string& npcId) const
@@ -561,6 +424,11 @@ void CombatCoordinator::ArbitrateBarks(double now)
 	barkQueue.clear();
 }
 
+int CombatCoordinator::PendingMessages() const
+{
+	return static_cast<int>(NpcBase::PendingMessages().size());
+}
+
 // ── Save and load ───────────────────────────────────────────────────────────────────────────────────────────────
 
 void CombatCoordinator::Serialize(json& target)
@@ -594,7 +462,7 @@ void CombatCoordinator::Serialize(json& target)
 	data["situations"] = std::move(situationList);
 
 	json messageList = json::array();
-	for (const NpcMessage& message : pending)
+	for (const NpcMessage& message : NpcBase::PendingMessages())
 	{
 		json item = message;
 		item["sentAt"] = now - message.sentAt;
@@ -628,7 +496,7 @@ void CombatCoordinator::Deserialize(json& source)
 
 	situations.clear();
 	statuses.clear();
-	pending.clear();
+	NpcBase::SetPendingMessages({});
 	alarms.clear();
 	barkQueue.clear();
 	voices.clear();
@@ -684,6 +552,7 @@ void CombatCoordinator::Deserialize(json& source)
 		statuses.push_back(std::move(status));
 	}
 
+	std::vector<NpcMessage> pending;
 	for (const json& item : data.value("pending", json::array()))
 	{
 		NpcMessage message = item.get<NpcMessage>();
@@ -692,12 +561,15 @@ void CombatCoordinator::Deserialize(json& source)
 		message.records = NpcMemory::RecordsFromJson(item.value("records", json::array()), now);
 		pending.push_back(std::move(message));
 	}
+	NpcBase::SetPendingMessages(std::move(pending));
 }
 
 // ── Debug panel ─────────────────────────────────────────────────────────────────────────────────────────────────
 
 void CombatCoordinator::UpdateDebugUI()
 {
+	const std::vector<NpcMessage>& pending = NpcBase::PendingMessages();
+
 	if (situations.empty() && statuses.empty() && pending.empty() && alarms.empty() && barkLog.empty()) return;
 
 	const double now = Time::GameTime;

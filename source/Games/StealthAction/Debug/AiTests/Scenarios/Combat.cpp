@@ -4085,11 +4085,11 @@ namespace AiTest
 			CombatCoordinator::Get()->SetRelation("outsider", "watch", NpcRelation::Friend);
 			CombatCoordinator::Get()->SetRelation("watch", "outsider", NpcRelation::Friend);
 			ctx.Check(CombatCoordinator::RelationOf(bandit.GetFractionTag(), spotter.GetFractionTag()) == NpcRelation::Hostile, "the bandit's faction is hostile to the spotter's");
-			ctx.Check(director.ShareReaches(message, spotter, bandit) == false, "the share does not reach the bandit, which is within the radius with a clear line (%.1f m)", Kit::Flat(bandit.Position, spotter.Position));
+			ctx.Check(NpcBase::ShareReaches(message, spotter, bandit) == false, "the share does not reach the bandit, which is within the radius with a clear line (%.1f m)", Kit::Flat(bandit.Position, spotter.Position));
 
 			CombatCoordinator::Get()->SetRelation("bandit", "watch", NpcRelation::Friend);
 			CombatCoordinator::Get()->SetRelation("watch", "bandit", NpcRelation::Friend);
-			ctx.Check(director.ShareReaches(message, spotter, bandit), "and it does once the two factions are friends: the factions were all that held it back");
+			ctx.Check(NpcBase::ShareReaches(message, spotter, bandit), "and it does once the two factions are friends: the factions were all that held it back");
 			ctx.puppet.Park(pack.floor + Kit::FarAway);
 		}
 	}

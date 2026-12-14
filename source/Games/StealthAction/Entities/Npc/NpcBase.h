@@ -269,6 +269,34 @@ public:
 
 	const std::vector<std::string>& AccessZones() const { return access; }
 
+	// ── Messages (§7) ────────────────────────────────────────────────────────────────────────────────────────────────
+	// What the NPCs queue on their own threads: the outbox of every NPC is sent once a frame (LateUpdate), and the messages that
+	// are due are then delivered into the inboxes. The CombatCoordinator keeps the situations, the requests and the barks.
+
+	// The outbox of every NPC: the messages that are due are sent (their delay begins), the ones whose time has come are delivered.
+	static void StepMessages(double now);
+
+	// What every NPC queued: a message gets its sender, its origin and its time, the ones that cannot be sent (a radio without a
+	// radio, a bell) are dropped, and the outbox is emptied.
+	static void SendMessages(double now);
+
+	// The messages whose time has come are handed to the ones that can hear them; a message of a sender that cannot act is gone.
+	static void DeliverMessages(double now);
+
+	// One message to every NPC that can hear it: into its inbox, and the hunt it links (the director links the statuses).
+	static void Deliver(const NpcMessage& message);
+
+	// Messages sent but not delivered yet (the tests look at them).
+	static const std::vector<NpcMessage>& PendingMessages() { return pendingMessages; }
+	static void SetPendingMessages(std::vector<NpcMessage> messages);
+
+	// The two factions are friends of each other (a faction is its own friend; neutral and hostile ones are not).
+	static bool Friends(const NpcBase& a, const NpcBase& b);
+
+	// Whether a shared fight (NpcMessageKind::Share, 25.20) from `sender` would reach `receiver` now: within the share radius, a
+	// fighter, friends of each other, not in Combat with the target already, a clear line between the eyes.
+	static bool ShareReaches(const NpcMessage& message, const NpcBase& sender, const NpcBase& receiver);
+
 	// ── Bodies (§13.1) ──────────────────────────────────────────────────────────────────────────────────────────────
 	// What lies there when the NPC is dead or out cold, as whoever finds it can tell. The hooks below are what the player's
 	// verbs (takedowns, hiding places: later) call; nothing else changes an NPC's body state.
@@ -462,6 +490,9 @@ private:
 	void ApplyProfile();
 	void SetupObserver();
 	void CreateSkills();
+
+	// The messages that were sent and are due later (the director saves them with the level).
+	static inline std::vector<NpcMessage> pendingMessages;
 
 	void TakeHits(double now);
 	void StartPain(double now);
