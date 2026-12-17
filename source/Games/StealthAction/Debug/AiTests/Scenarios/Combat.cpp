@@ -2134,7 +2134,8 @@ namespace AiTest
 		{
 			const NpcCombatTuning& combat = NpcSituationTuning::Get().combat;
 
-			Pack pack = Surround(ctx, 2);
+			// Side by side, so both are in one fight: far apart each opens a fight of its own, and the test would hold the other one's.
+			Pack pack = Surround(ctx, 2, { 12.0f, 10.0f, 8.0f }, {}, true);
 			Watch watch;
 			Appear(ctx, pack);
 
@@ -2146,13 +2147,74 @@ namespace AiTest
 			if (HidingPlace(ctx, pack, hidden) == false)
 				ctx.Abort("no place near the start that none of the guards can see");
 
-			ctx.puppet.TeleportTo(hidden);
-			ctx.puppet.Hold(Posture::Still);
-			Run(ctx, pack, watch, Kit::HideTime());
+			// Poll every frame and park on the first frame no guard has seen him for more than the know window: a guard that
+			// glimpsed him at the hiding place a moment ago keeps following him for the know window (TrackKnown, combat.knowWindow s),
+			// so parking sooner would drag the fight's belief to the parked place 429 m away. If a guard sees him again at the hiding
+			// place, move to another hiding place out of every guard's sight, away from the guard that saw him, and poll again.
+			// At most 3 hiding places; each gets 10 s to go quiet.
+			constexpr int kMaxPlaces = 3;          // hiding places tried before giving up
+			constexpr double kQuietCap = 10.0;     // s: how long one hiding place may stay under watch before aborting
+			constexpr float kSeenAtRadius = 5.0f;  // m: he stands still, so a sight of him here lands within this of the hiding place
+			constexpr float kNextMinAway = 8.0f;   // m: the next hiding place is at least this far from the guard that saw him
+			constexpr float kNextMaxAway = 30.0f;  // m: ... and at most this far
+			const double freshFor = combat.knowWindow + 0.5;  // s: no guard has seen him for longer than this when the place is clear
+
+			int places = 1;
+			bool clear = false;
+			while (clear == false)
+			{
+				ctx.puppet.TeleportTo(hidden);
+				ctx.puppet.Hold(Posture::Still);
+
+				const NpcBase* watcher = nullptr;
+				const double parkBy = ctx.Now() + kQuietCap;
+				while (ctx.Now() < parkBy)
+				{
+					double lastSeen = -1.0;
+					for (const NpcBase* guard : pack.guards)
+					{
+						const NpcRecord* record = guard->GetMind().memory.Find(ctx.puppet.Id(), NpcRecordKind::Person);
+						if (record != nullptr) lastSeen = std::max(lastSeen, record->time);
+
+						// A guard that sees him at the hiding place: the guard's own perception holds a sight result of him whose
+						// point is the hiding place - he stands still, so a result of him here was written here. The record alone
+						// cannot tell a sight from the echo of one: a guard that saw him a moment ago keeps re-stamping it and
+						// tracks its place to his real one for the know window (TrackKnown), fresh and near the hiding place
+						// without seeing him, and the perception system refreshes its observers a quarter per frame, so the results
+						// between refreshes are the last ones - and their point is where he was then, not where he is.
+						if (guard->observer != nullptr)
+						{
+							for (const SightResult& result : guard->observer->sightResults)
+							{
+								if (result.target == nullptr || result.target->ownerId != ctx.puppet.Id()) continue;
+								if (Kit::Flat(result.point, hidden) <= kSeenAtRadius) { watcher = guard; break; }
+							}
+						}
+						if (watcher != nullptr) break;
+					}
+					if (watcher != nullptr) break;  // seen again at the hiding place: move out
+					if (lastSeen < 0.0 || ctx.Now() - lastSeen > freshFor)
+					{
+						clear = true;
+						break;
+					}
+					ctx.Step();
+					watch.Observe(ctx, pack);
+				}
+
+				if (clear) break;
+				if (watcher == nullptr) ctx.Abort("a guard keeps seeing the hiding place");
+				if (places == kMaxPlaces) ctx.Abort("a guard keeps seeing the hiding place through %d hiding places", kMaxPlaces);
+				if (HiddenAway(ctx, watcher->Position, kNextMinAway, kNextMaxAway, hidden) == false)
+					ctx.Abort("no other hiding place out of every guard's sight");
+				++places;
+			}
+			ctx.Metric("hiding_places", static_cast<double>(places));
+
 			ctx.puppet.Park(hidden + Kit::FarAway);
 
 			const double lostAt = ctx.Now();
-			double checkerAt = -1.0, lostFightAt = -1.0, searchAt = -1.0;
+			double checkerAt = -1.0, reachedAt = -1.0, lostFightAt = -1.0, searchAt = -1.0;
 			float closest = 1.0e9f;
 			bool regainer = false;
 
@@ -2176,7 +2238,11 @@ namespace AiTest
 						if (member.order.role != NpcRole::Checker) continue;
 						if (checkerAt < 0.0) checkerAt = ctx.Now();
 						if (const NpcBase* npc = CombatCoordinator::Get()->FindActing(member.npcId))
-							closest = std::min(closest, Kit::Flat(npc->Position, believed));
+						{
+							const float away = Kit::Flat(npc->Position, believed);
+							closest = std::min(closest, away);
+							if (reachedAt < 0.0 && away <= 3.5f) reachedAt = ctx.Now();
+						}
 					}
 				}
 
@@ -2184,12 +2250,21 @@ namespace AiTest
 			}
 
 			ctx.Metric("seconds_to_checker", checkerAt >= 0.0 ? checkerAt - lostAt : -1.0);
+			ctx.Metric("seconds_to_reached", reachedAt >= 0.0 ? reachedAt - lostAt : -1.0);
+			ctx.Metric("seconds_reached_to_lost", reachedAt >= 0.0 && lostFightAt >= 0.0 ? lostFightAt - reachedAt : -1.0);
 			ctx.Metric("seconds_to_lost", lostFightAt >= 0.0 ? lostFightAt - lostAt : -1.0);
 			ctx.Metric("seconds_to_search", searchAt >= 0.0 ? searchAt - lostAt : -1.0);
 			ctx.Check(regainer, "one of them moves to see the place (the regainer)");
 			ctx.Check(checkerAt >= 0.0 && checkerAt - lostAt <= combat.knowWindow + combat.checkAfter + 3.0, "the place is not confirmed: one walks to it (%.1f s after it lost him)", checkerAt - lostAt);
 			ctx.Check(closest <= 3.5f, "the checker gets to the place (%.1f m at the nearest)", closest);
-			ctx.Check(lostFightAt >= 0.0 && lostFightAt - lostAt <= combat.knowWindow + combat.unconfirmedTime + 1.0, "it finds it empty or the time runs out: the fight has lost him (%.1f s)", lostFightAt - lostAt);
+			// The new rule (32f986f6e): the fight is lost when the checker finds the place empty, or when the check has run
+			// checkMaxTime; it does not run out while the checker is on its way. The checker has to get within 3.5 m of the place
+			// to see it empty, so the fight is lost no later than 3 s after it reached the place (measured worst of 10 runs is
+			// 1.5 s); if the checker never got there, the check runs out at knowWindow + checkAfter + checkMaxTime.
+			const double lostBound = reachedAt >= 0.0
+				? (reachedAt - lostAt) + 3.0
+				: combat.knowWindow + combat.checkAfter + combat.checkMaxTime + 1.0;
+			ctx.Check(lostFightAt >= 0.0 && lostFightAt - lostAt <= lostBound, "it finds it empty or the time runs out: the fight has lost him (%.1f s after it lost him, the checker reached the place at %.1f s)", lostFightAt - lostAt, reachedAt - lostAt);
 			ctx.Check(searchAt >= 0.0 && searchAt >= lostFightAt - 0.5, "and the search starts once it has (%.1f s after, status %s)", searchAt - lostFightAt, StatusOf(ctx) != nullptr && StatusOf(ctx)->phase == TargetPhase::Combat ? "still Combat" : "not Combat");
 		}
 
