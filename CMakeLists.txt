@@ -223,7 +223,7 @@ platform_early_config()
 # ——————————————————————————————————————————————————————————
 # Engine static library
 # ——————————————————————————————————————————————————————————
-file(GLOB_RECURSE ENGINE_SOURCES
+file(GLOB_RECURSE ENGINE_SOURCES CONFIGURE_DEPENDS
     "${ENGINE_ROOT}/source/Engine/*.cpp"
     "${ENGINE_ROOT}/source/Engine/*.c"
 )
@@ -462,12 +462,12 @@ if(NOT ENGINE_AS_LIBRARY)
     # ——————————————————————————————————————————————————————————
     # Collect game sources
     # ——————————————————————————————————————————————————————————
-    file(GLOB_RECURSE GAME_SOURCES "${GAME_DIR}/*.cpp")
+    file(GLOB_RECURSE GAME_SOURCES CONFIGURE_DEPENDS "${GAME_DIR}/*.cpp")
 
     set(LEGACY_GAME_DIR "${ENGINE_ROOT}/source/Game")
     if(IS_DIRECTORY "${LEGACY_GAME_DIR}")
         message(STATUS "Legacy game directory found: ${LEGACY_GAME_DIR}")
-        file(GLOB_RECURSE LEGACY_GAME_SOURCES "${LEGACY_GAME_DIR}/*.cpp")
+        file(GLOB_RECURSE LEGACY_GAME_SOURCES CONFIGURE_DEPENDS "${LEGACY_GAME_DIR}/*.cpp")
         list(APPEND GAME_SOURCES ${LEGACY_GAME_SOURCES})
         list(REMOVE_DUPLICATES GAME_SOURCES)
     endif()

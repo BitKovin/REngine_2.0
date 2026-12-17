@@ -1,10 +1,888 @@
 {
-  "failed": 4,
-  "passed": 1,
+  "failed": 2,
+  "passed": 184,
   "scenarios": [
     {
       "metrics": {
-        "nearest_claim_to_him_m": 3.75
+        "seconds_to_reach_0.45_standing_12m": 1.933333434164524,
+        "seconds_to_reach_0.45_standing_20m": 2.9666668213903904,
+        "seconds_to_reach_0.45_standing_5m": 1.5000000782310963
+      },
+      "name": "sense_sight_distances",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 12.400000646710396,
+      "tier": "sense"
+    },
+    {
+      "metrics": {},
+      "name": "sense_sight_zones",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 21.20000110566616,
+      "tier": "sense"
+    },
+    {
+      "metrics": {
+        "seconds_to_reach_0.45_crouch_still": 3.7333335280418396,
+        "seconds_to_reach_0.45_crouch_walk": 2.833333481103182,
+        "seconds_to_reach_0.45_run": 1.2333333976566792,
+        "seconds_to_reach_0.45_still": 2.1000001095235348,
+        "seconds_to_reach_0.45_walk": 1.8000000938773155,
+        "strength_seconds_to_reach_0.45_crouch_still": 2.3569827526807785,
+        "strength_seconds_to_reach_0.45_crouch_walk": 1.5644007995724678,
+        "strength_seconds_to_reach_0.45_run": 0.6579810194671154,
+        "strength_seconds_to_reach_0.45_still": 1.3520465083420277,
+        "strength_seconds_to_reach_0.45_walk": 0.9487003665417433
+      },
+      "name": "sense_sight_motion",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 23.70000123605132,
+      "tier": "sense"
+    },
+    {
+      "metrics": {
+        "seconds_to_notice": 1.1000000573694706,
+        "seconds_to_red_full_total": 1.0333333872258663,
+        "seconds_to_yellow_full_total": 0.6333333663642406
+      },
+      "name": "sense_sight_identify",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 4.766666915267706,
+      "tier": "sense"
+    },
+    {
+      "metrics": {
+        "ratio": 1.1733333333333333,
+        "seconds_in_sight_to_identify_before": 2.5000001303851604,
+        "seconds_in_sight_to_red_full": 2.9333334863185883
+      },
+      "name": "sense_red_full_against_legacy_10m",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 5.066666930913925,
+      "tier": "sense"
+    },
+    {
+      "metrics": {
+        "ratio": 1.153061224489796,
+        "seconds_in_sight_to_identify_before": 3.2666668370366096,
+        "seconds_in_sight_to_red_full": 3.7666668631136417
+      },
+      "name": "sense_red_full_against_legacy_15m",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 5.8666669726371765,
+      "tier": "sense"
+    },
+    {
+      "metrics": {
+        "ratio": 1.1407407407407408,
+        "seconds_in_sight_to_identify_before": 4.500000234693289,
+        "seconds_in_sight_to_red_full": 5.1333336010575294
+      },
+      "name": "sense_red_full_against_legacy_20m",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 7.200000375509262,
+      "tier": "sense"
+    },
+    {
+      "metrics": {},
+      "name": "sense_yellow_full_investigates",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 3.633333522826433,
+      "tier": "sense"
+    },
+    {
+      "metrics": {
+        "seconds_marker_fades_out": 0.6666667014360428
+      },
+      "name": "sense_hud_markers",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 22.466667838394642,
+      "tier": "sense"
+    },
+    {
+      "metrics": {},
+      "name": "sense_hud_meter_npc",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 5.000000260770321,
+      "tier": "sense"
+    },
+    {
+      "metrics": {},
+      "name": "sense_map_classes",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 2.0000001043081284,
+      "tier": "sense"
+    },
+    {
+      "metrics": {},
+      "name": "sense_hearing_gunshot",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 12.200000636279583,
+      "tier": "sense"
+    },
+    {
+      "metrics": {},
+      "name": "sense_hearing_footsteps",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 7.000000365078449,
+      "tier": "sense"
+    },
+    {
+      "metrics": {
+        "seconds_to_reach_the_post": 3.7333335280418396
+      },
+      "name": "stealth_routine_post",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 15.233334127813578,
+      "tier": "stealth"
+    },
+    {
+      "metrics": {
+        "leg_1_seconds": 4.800000250339508,
+        "leg_2_seconds": 5.433333616703749,
+        "leg_3_seconds": 5.933333642780781,
+        "leg_4_seconds": 5.166666936129332,
+        "leg_5_seconds": 5.433333616703749,
+        "leg_6_seconds": 5.966666977852583
+      },
+      "name": "stealth_routine_patrol",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 32.7666683755815,
+      "tier": "stealth"
+    },
+    {
+      "metrics": {
+        "investigation_walk_speed": 2.1999850273132324,
+        "look_around_seconds": 3.0333334915339947,
+        "seconds_from_noise_to_first_step": 0.46666669100522995
+      },
+      "name": "stealth_investigate_noise",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 15.000000782310963,
+      "tier": "stealth"
+    },
+    {
+      "metrics": {
+        "seconds_alarmed": 7.100000370293856,
+        "seconds_from_shot_to_alarmed": 0.0,
+        "seconds_wary_to_calm": 59.96666979417205,
+        "seconds_wary_to_calm_after_the_search": 60.00000312924385
+      },
+      "name": "stealth_alert_cycle",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 140.4333406575024,
+      "tier": "stealth"
+    },
+    {
+      "metrics": {},
+      "name": "stealth_save_load_mid_investigation",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 16.300000850111246,
+      "tier": "stealth"
+    },
+    {
+      "metrics": {
+        "highest_meter_behind_the_guard": 0.2110673040151596
+      },
+      "name": "stealth_w1_crouch_behind_patrol",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 9.133333809673786,
+      "tier": "stealth"
+    },
+    {
+      "metrics": {},
+      "name": "stealth_w2_spotted_then_gone",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 34.200001783668995,
+      "tier": "stealth"
+    },
+    {
+      "metrics": {
+        "closest_to_the_seen_point": 1.2715681791305542,
+        "gaze_error_to_the_corner": 0.5352230668067932
+      },
+      "name": "stealth_investigate_corner_peek",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 27.13333474844694,
+      "tier": "stealth"
+    },
+    {
+      "metrics": {
+        "seconds_held_at_yellow_full": 24.933334633708
+      },
+      "name": "stealth_lost_target_holds_yellow",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 79.60000415146351,
+      "tier": "stealth"
+    },
+    {
+      "metrics": {
+        "seconds_red_half_crouching": 1.4666667431592941,
+        "seconds_red_half_formula": 0.5120000243186951
+      },
+      "name": "stealth_lost_target_respot_red_half",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 53.56666946038604,
+      "tier": "stealth"
+    },
+    {
+      "metrics": {
+        "seconds_to_hear_the_shout": 0.46666669100522995
+      },
+      "name": "social_shout_reaches_range",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 3.4666668474674225,
+      "tier": "social"
+    },
+    {
+      "metrics": {},
+      "name": "social_dead_shouter",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 4.800000250339508,
+      "tier": "social"
+    },
+    {
+      "metrics": {},
+      "name": "social_destroyed_shouter",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 4.400000229477882,
+      "tier": "social"
+    },
+    {
+      "metrics": {
+        "seconds_to_hear_the_radio": 1.0666667222976685,
+        "seconds_to_hear_the_report": 2.0666667744517326
+      },
+      "name": "social_message_kinds",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 8.133333757519722,
+      "tier": "social"
+    },
+    {
+      "metrics": {},
+      "name": "social_investigate_one_walks",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 7.566667061299086,
+      "tier": "social"
+    },
+    {
+      "metrics": {},
+      "name": "social_search_roles",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 3.7666668631136417,
+      "tier": "social"
+    },
+    {
+      "metrics": {
+        "seconds_lost_to_give_up": 79.20000413060188
+      },
+      "name": "social_lost_target_chase_search",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 96.80000504851341,
+      "tier": "social"
+    },
+    {
+      "metrics": {
+        "directions_looked_at": 4.0,
+        "stopped_frames": 329.0
+      },
+      "name": "social_search_looks_around",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 76.20000397413969,
+      "tier": "social"
+    },
+    {
+      "metrics": {
+        "gaze_on_frontier": 1.0
+      },
+      "name": "social_search_gaze",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 9.633333835750818,
+      "tier": "social"
+    },
+    {
+      "metrics": {},
+      "name": "social_search_no_leak",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 10.066667191684246,
+      "tier": "social"
+    },
+    {
+      "metrics": {},
+      "name": "social_body_found_tended",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 14.900000777095556,
+      "tier": "social"
+    },
+    {
+      "metrics": {},
+      "name": "social_body_finder_killed_first",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 30.300001580268145,
+      "tier": "social"
+    },
+    {
+      "metrics": {},
+      "name": "social_body_out_of_sight",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 12.00000062584877,
+      "tier": "social"
+    },
+    {
+      "metrics": {},
+      "name": "social_unconscious_wakes",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 47.50000247731805,
+      "tier": "social"
+    },
+    {
+      "metrics": {
+        "seconds_until_woken": 7.100000370293856
+      },
+      "name": "social_unconscious_woken_by_guard",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 9.100000474601984,
+      "tier": "social"
+    },
+    {
+      "metrics": {},
+      "name": "social_alarm_reaches_area",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 13.166667353361845,
+      "tier": "social"
+    },
+    {
+      "metrics": {
+        "rough_position_error": 7.905694007873535
+      },
+      "name": "social_alarm_rough_position",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 6.033333647996187,
+      "tier": "social"
+    },
+    {
+      "metrics": {},
+      "name": "social_alarm_runner_killed",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 34.066668443381786,
+      "tier": "social"
+    },
+    {
+      "metrics": {},
+      "name": "social_barks_arbitrated",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 46.800002440810204,
+      "tier": "social"
+    },
+    {
+      "metrics": {
+        "seconds_until_reported": 2.166666779667139
+      },
+      "name": "social_report_to_squadmate",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 2.166666779667139,
+      "tier": "social"
+    },
+    {
+      "metrics": {},
+      "name": "social_officer_radio",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 6.066666983067989,
+      "tier": "social"
+    },
+    {
+      "metrics": {},
+      "name": "social_save_load_with_body",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 16.800000876188278,
+      "tier": "social"
+    },
+    {
+      "metrics": {
+        "seconds_identify_to_first_shot": 1.0000000521540642
+      },
+      "name": "combat_engage",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 15.26666746288538,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "hit_rolls": 18.0,
+        "max_shooters": 2.0,
+        "player_damage": 55.0,
+        "player_worst_second": 10.0,
+        "shots": 139.0
+      },
+      "name": "combat_token_holders",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 32.30000168457627,
+      "tier": "combat"
+    },
+    {
+      "metrics": {},
+      "name": "combat_offscreen",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 33.00000172108412,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "reload_window": 1.5000000782310963
+      },
+      "name": "combat_reload",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 23.70000123605132,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "duck_completed": 3.0,
+        "duck_early_ends": 1.0,
+        "duck_episodes": 4.0,
+        "duck_longest_s": 4.733333580195904,
+        "duck_shortest_s": 3.100000161677599
+      },
+      "name": "combat_duck_holds",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 122.96667307987809,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "hit_chance_running": 0.2775709331035614,
+        "hit_chance_standing": 0.6133865118026733
+      },
+      "name": "combat_hit_chance",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 16.53333419561386,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "closest_distance": 0.9798659086227417
+      },
+      "name": "combat_close_in",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 9.000000469386578,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "max_watchers": 1.0,
+        "suppression_shots": 14.0
+      },
+      "name": "combat_target_hides",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 25.53333466500044,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "seconds_lost_to_fight_over": 18.266667619347572,
+        "seconds_lost_to_give_up": 79.96667083725333
+      },
+      "name": "combat_escape",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 111.43333914503455,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "seconds_from_last_evidence_to_fight_and_search_over": 61.466669872403145
+      },
+      "name": "combat_run_away",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 91.70000478252769,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "closest_guard_to_hidden_puppet_m": 1.7639986276626587,
+        "longest_guard_standing_still_s": 0.0
+      },
+      "name": "combat_two_guards_hunt",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 70.70000368729234,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "seconds_back_to_detected": 1.2333333976566792,
+        "seconds_gone_to_fight_over": 20.166667718440294
+      },
+      "name": "combat_fly_up",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 68.73333691805601,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "seconds_back_to_detected": 1.3666667379438877,
+        "seconds_gone_to_fight_over": 20.166667718440294
+      },
+      "name": "combat_leave_map",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 68.90000359341502,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "max_alarm_runners": 1.0
+      },
+      "name": "combat_alarm_with_bell",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 18.000000938773155,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "max_alarm_runners": 0.0
+      },
+      "name": "combat_alarm_without_bell",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 17.00000088661909,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "glances": 12.0
+      },
+      "name": "combat_pairs",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 23.000001199543476,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "seconds_stunned": 3.1666668318212032
+      },
+      "name": "combat_pain_rules",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 5.733333632349968,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "melee_hit_middle": 0.6185814338969067
+      },
+      "name": "combat_melee_lands_on_clip_event",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 8.466667108237743,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "most_swinging_at_once": 1.0,
+        "smallest_gap_between_swings": 1.700000088661909,
+        "swings": 6.0,
+        "yaw_drift_after_commit": 0.0
+      },
+      "name": "combat_swordsmen_attack",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 16.96666755154729,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "closest_m": 1.8148919343948364,
+        "seconds_from_reach_to_swing": 0.03333333507180214,
+        "seconds_to_reach": 5.466666951775551
+      },
+      "name": "combat_melee_in_reach_swings",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 8.500000443309546,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "gunmen_shots_while_in_reach": 2.0
+      },
+      "name": "combat_gunmen_shoot_beside_melee",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 10.666667222976685,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "sword_drawn_at_distance": 3.077455759048462
+      },
+      "name": "combat_hybrid_draws",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 10.233333867043257,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "blast_clearance": 1.8661723136901855,
+        "seconds_to_start_running": 0.36666668578982353
+      },
+      "name": "combat_blast_from_player",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 6.033333647996187,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "closest_to_under_him": 7.9324750900268555,
+        "seconds_left_to_fight_over": 20.166667718440294,
+        "seconds_to_unreachable": 2.833333481103182
+      },
+      "name": "combat_out_of_reach",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 52.600002743303776,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "hearer_closest_to_shooter": 8.34870433807373,
+        "hearer_walked": 5.11350154876709,
+        "seconds_to_fight": 7.033333700150251,
+        "seconds_to_hear_the_fight": 4.300000224262476,
+        "seconds_to_see_him": 5.066666930913925,
+        "seconds_to_support": 4.300000224262476
+      },
+      "name": "combat_ally_gunfire",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 30.000001564621925,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "frozen_2_to_10_s_into_search": 1.0,
+        "holders_at_chokes": 2.0,
+        "max_watchers": 2.0
+      },
+      "name": "combat_doorway_squad",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 34.533335134387016,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "blocked_reports": 2.0,
+        "seconds_to_check": 1.2666667327284813,
+        "seconds_to_second_report": 1.2666667327284813,
+        "seconds_to_shot": 6.566667009145021
+      },
+      "name": "combat_check_on_blocked_shot",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 23.333334550261497,
+      "tier": "combat"
+    },
+    {
+      "metrics": {},
+      "name": "combat_blocked_shots_send_the_checker",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 9.266667149960995,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "record_seconds_after_losing_him": 1.6000000834465027
+      },
+      "name": "combat_know_window",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 15.800000824034214,
+      "tier": "combat"
+    },
+    {
+      "metrics": {},
+      "name": "combat_sound_reconfirms",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 13.966667395085096,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "hiding_places": 2.0,
+        "seconds_reached_to_lost": 1.666666753590107,
+        "seconds_to_checker": 0.966666717082262,
+        "seconds_to_lost": 7.366667050868273,
+        "seconds_to_reached": 5.700000297278166,
+        "seconds_to_search": 7.400000385940075
+      },
+      "name": "combat_unconfirmed_place_is_checked",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 20.56666773930192,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "combat_hold_seconds": 15.000000782310963,
+        "hunting_seconds": 60.00000312924385,
+        "hunting_start_detection": 0.5
+      },
+      "name": "combat_status_timeline",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 92.0000047981739,
+      "tier": "combat"
+    },
+    {
+      "metrics": {},
+      "name": "combat_hold_resumes_on_sight",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 21.900001142174006,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "nearest_claim_to_him_m": 1000000000.0
       },
       "name": "combat_hunt_cheat_is_bounded",
       "note": "",
@@ -15,47 +893,1174 @@
     },
     {
       "metrics": {
-        "nearest_claim_to_him_m": 1000000000.0
+        "hunt_cells_looked_at_end": 2502.0,
+        "hunt_centre_drift_m": 0.0,
+        "hunt_centre_longest_move_m": 0.0,
+        "hunt_centre_moves": 0.0,
+        "hunt_centre_nearest_to_him_m": 24.060300827026367,
+        "hunt_claims": 79.0,
+        "hunt_claims_dropped": 0.0,
+        "hunt_claims_on_looked": 65.0,
+        "hunt_claims_on_walked_ground": 10.0,
+        "hunt_closest_claim_pair_m": 10.0,
+        "hunt_ground_squares": 134.0,
+        "hunt_longest_near_start_s": 4.100000381469727,
+        "hunt_longest_stand_s": 1.633333444595337,
+        "hunt_mean_distance_best_m": 17.152660369873047,
+        "hunt_mean_distance_first_m": 20.36612319946289,
+        "hunt_mean_distance_last_m": 20.78139305114746,
+        "hunt_nearest_claim_to_him_m": 8.417641639709473,
+        "hunt_seconds_watched": 59.96666979417205,
+        "hunt_share_of_claims_on_looked": 0.8227848101265823,
+        "hunt_share_of_claims_on_looked_with_others_left": 0.0,
+        "hunt_share_of_claims_on_walked_ground": 0.12658227848101267,
+        "hunt_stops": 2.0,
+        "hunt_stops_on_looked": 0.0,
+        "hunt_sweeps": 5.0
       },
-      "name": "combat_hunt_cheat_is_bounded",
-      "note": "",
-      "outcome": "failed",
-      "run": 2,
-      "simulatedSeconds": 74.50000388547778,
-      "tier": "combat"
-    },
-    {
-      "metrics": {
-        "nearest_claim_to_him_m": 1000000000.0
-      },
-      "name": "combat_hunt_cheat_is_bounded",
-      "note": "",
-      "outcome": "failed",
-      "run": 3,
-      "simulatedSeconds": 74.56667055562139,
-      "tier": "combat"
-    },
-    {
-      "metrics": {
-        "nearest_claim_to_him_m": 15.20690631866455
-      },
-      "name": "combat_hunt_cheat_is_bounded",
+      "name": "combat_hunt_sweeps_new_ground",
       "note": "",
       "outcome": "passed",
-      "run": 4,
-      "simulatedSeconds": 74.56667055562139,
+      "run": 1,
+      "simulatedSeconds": 88.66667129099369,
       "tier": "combat"
     },
     {
       "metrics": {
-        "nearest_claim_to_him_m": 1000000000.0
+        "hunt_cells_looked_at_end": 64.0,
+        "hunt_centre_drift_m": 58.33631134033203,
+        "hunt_centre_longest_move_m": 19.445436477661133,
+        "hunt_centre_moves": 3.0,
+        "hunt_centre_nearest_to_him_m": 8.838834762573242,
+        "hunt_claims": 55.0,
+        "hunt_claims_dropped": 0.0,
+        "hunt_claims_on_looked": 34.0,
+        "hunt_claims_on_walked_ground": 3.0,
+        "hunt_closest_claim_pair_m": 10.0,
+        "hunt_ground_squares": 105.0,
+        "hunt_longest_near_start_s": 7.933333873748779,
+        "hunt_longest_stand_s": 1.2000000476837158,
+        "hunt_mean_distance_best_m": 50.77535629272461,
+        "hunt_mean_distance_first_m": 62.776512145996094,
+        "hunt_mean_distance_last_m": 55.90821075439453,
+        "hunt_nearest_claim_to_him_m": 8.75,
+        "hunt_seconds_watched": 34.066668443381786,
+        "hunt_stops": 1.0,
+        "hunt_stops_on_looked": 0.0,
+        "hunt_sweeps": 4.0
       },
-      "name": "combat_hunt_cheat_is_bounded",
+      "name": "combat_hunt_drifts_toward_player",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 64.93333671987057,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "hunt_cells_looked_at_end": 2504.0,
+        "hunt_centre_drift_m": 0.0,
+        "hunt_centre_longest_move_m": 0.0,
+        "hunt_centre_moves": 0.0,
+        "hunt_centre_nearest_to_him_m": 24.060300827026367,
+        "hunt_claims": 75.0,
+        "hunt_claims_dropped": 0.0,
+        "hunt_claims_on_looked": 59.0,
+        "hunt_claims_on_walked_ground": 10.0,
+        "hunt_closest_claim_pair_m": 10.0,
+        "hunt_ground_squares": 106.0,
+        "hunt_longest_near_start_s": 5.333333492279053,
+        "hunt_longest_stand_s": 4.133333683013916,
+        "hunt_mean_distance_best_m": 18.42167854309082,
+        "hunt_mean_distance_first_m": 21.946001052856445,
+        "hunt_mean_distance_last_m": 20.926334381103516,
+        "hunt_nearest_claim_to_him_m": 8.829026222229004,
+        "hunt_seconds_watched": 44.966669011861086,
+        "hunt_stops": 2.0,
+        "hunt_stops_on_looked": 0.0,
+        "hunt_sweeps": 4.0
+      },
+      "name": "combat_hunt_fans_out",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 73.63333717361093,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "longest_search_stand": 0.0,
+        "seconds_to_reach_hiding_place": 4.4333335645496845
+      },
+      "name": "combat_search_presses_on",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 13.766667384654284,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "hunt_fastest_search_speed": 2.0831522941589355
+      },
+      "name": "combat_hunt_walks_and_must_see",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 42.26666887104511,
+      "tier": "combat"
+    },
+    {
+      "metrics": {},
+      "name": "combat_shared_combat_is_full_detection",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 13.733334049582481,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "groups_apart_m": 50.0,
+        "nearest_approach_of_first_group": 41.53606414794922
+      },
+      "name": "combat_statuses_follow_contact",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 40.300002101808786,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "mate_0_joined_s": 1.0333333872258663,
+        "mate_1_joined_s": 1.0333333872258663,
+        "mate_2_joined_s": 1.0333333872258663
+      },
+      "name": "combat_share_group",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 11.233333919197321,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "steps_before_the_share": 27.0
+      },
+      "name": "combat_share_waits_for_combat_time",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 10.300000537186861,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "wall_guard_first_line_s": 1.5000000782310963,
+        "wall_guard_joined_s": 1.5333334133028984,
+        "wall_guard_steps_with_a_line": 76.0
+      },
+      "name": "combat_share_needs_reach_and_line",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 13.433334033936262,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "b_joined_s": 1.0333333872258663,
+        "c_joined_s": 1.0333333872258663
+      },
+      "name": "combat_share_chains",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 11.333333924412727,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "rising_steps": 61.0
+      },
+      "name": "combat_share_ignores_rising_meter",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 10.533333882689476,
+      "tier": "combat"
+    },
+    {
+      "metrics": {
+        "stranger_saw_him": 0.0
+      },
+      "name": "combat_share_leaves_civilians_and_enemies",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 12.433333981782198,
+      "tier": "combat"
+    },
+    {
+      "metrics": {},
+      "name": "civilians_fear_gunshot",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 4.700000245124102,
+      "tier": "civilians"
+    },
+    {
+      "metrics": {
+        "flee_speed": 4.491841793060303,
+        "seconds_to_flee": 0.06666667014360428,
+        "seconds_to_panic": 0.06666667014360428
+      },
+      "name": "civilians_fear_violence_panic",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 16.50000086054206,
+      "tier": "civilians"
+    },
+    {
+      "metrics": {
+        "distance_from_body": 31.057878494262695,
+        "seconds_to_find": 2.666666805744171
+      },
+      "name": "civilians_fear_body",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 13.366667363792658,
+      "tier": "civilians"
+    },
+    {
+      "metrics": {},
+      "name": "civilians_fear_body_unconscious",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 5.366666946560144,
+      "tier": "civilians"
+    },
+    {
+      "metrics": {
+        "seconds_to_panic_at_11m": 1.3333334028720856,
+        "seconds_to_panic_at_14m": 1.200000062584877,
+        "seconds_to_panic_at_19m": -1.0,
+        "seconds_to_panic_at_3m": 0.9333333820104599,
+        "seconds_to_panic_at_7m": 1.1666667275130749
+      },
+      "name": "civilians_scream_by_distance",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 4.000000208616257,
+      "tier": "civilians"
+    },
+    {
+      "metrics": {
+        "closest_pair": 0.9116935133934021
+      },
+      "name": "civilians_panic_shares_places",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 12.00000062584877,
+      "tier": "civilians"
+    },
+    {
+      "metrics": {
+        "seconds_both_stood": 1.933333434164524,
+        "seconds_to_start_running": 18.733334310352802,
+        "seconds_to_tell": 25.600001335144043
+      },
+      "name": "civilians_witness_reports",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 32.60000170022249,
+      "tier": "civilians"
+    },
+    {
+      "metrics": {
+        "metres_run_before_the_kill": 2.057774543762207,
+        "records_told_to_the_guard": 0.0
+      },
+      "name": "civilians_witness_killed_on_the_way",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 46.366669084876776,
+      "tier": "civilians"
+    },
+    {
+      "metrics": {},
+      "name": "civilians_witness_killed_while_talking",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 35.53333518654108,
+      "tier": "civilians"
+    },
+    {
+      "metrics": {
+        "seconds_to_find": 2.666666805744171,
+        "seconds_to_tell": 31.166668292135
+      },
+      "name": "civilians_body_witness_reports",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 37.166668605059385,
+      "tier": "civilians"
+    },
+    {
+      "metrics": {
+        "recognised_at": 17.677669525146484
+      },
+      "name": "civilians_guard_recognised_at_range",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 4.000000208616257,
+      "tier": "civilians"
+    },
+    {
+      "metrics": {},
+      "name": "civilians_witness_icon_and_told_crime",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 32.60000170022249,
+      "tier": "civilians"
+    },
+    {
+      "metrics": {},
+      "name": "civilians_witness_silenced",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 30.500001590698957,
+      "tier": "civilians"
+    },
+    {
+      "metrics": {
+        "pelvis_off_0": 0.4087960720062256,
+        "pelvis_off_1": 0.3199952244758606,
+        "pelvis_off_2": 0.3496777415275574,
+        "pelvis_off_3": 0.43620121479034424,
+        "pelvis_off_4": 0.410712331533432
+      },
+      "name": "civilians_body_where_it_fell",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 9.866667181253433,
+      "tier": "civilians"
+    },
+    {
+      "metrics": {
+        "escort_distance": 2.2962448596954346,
+        "seconds_combat_after_warn": 5.033333595842123,
+        "seconds_final_after_warn": 3.0000001564621925
+      },
+      "name": "factions_trespass_warn_escort_combat",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 12.76666733250022,
+      "tier": "factions"
+    },
+    {
+      "metrics": {},
+      "name": "factions_trespass_leave_resolves",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 23.600001230835915,
+      "tier": "factions"
+    },
+    {
+      "metrics": {
+        "seconds_to_fight_after_return": 1.9666667692363262
+      },
+      "name": "factions_trespass_return_escalates",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 13.533334039151669,
+      "tier": "factions"
+    },
+    {
+      "metrics": {},
+      "name": "factions_trespass_return_late_warns_again",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 50.733335979282856,
+      "tier": "factions"
+    },
+    {
+      "metrics": {},
+      "name": "factions_zone_hostile_attacks",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 5.8666669726371765,
+      "tier": "factions"
+    },
+    {
+      "metrics": {},
+      "name": "factions_zone_public_is_fine",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 28.000001460313797,
+      "tier": "factions"
+    },
+    {
+      "metrics": {},
+      "name": "factions_crime_murder_seen",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 4.500000234693289,
+      "tier": "factions"
+    },
+    {
+      "metrics": {},
+      "name": "factions_crime_murder_unseen",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 14.50000075623393,
+      "tier": "factions"
+    },
+    {
+      "metrics": {},
+      "name": "factions_crime_assault_seen",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 3.5333335176110268,
+      "tier": "factions"
+    },
+    {
+      "metrics": {},
+      "name": "factions_crime_assault_allowed_in_zone",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 11.500000599771738,
+      "tier": "factions"
+    },
+    {
+      "metrics": {},
+      "name": "factions_crime_body_carry",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 3.100000161677599,
+      "tier": "factions"
+    },
+    {
+      "metrics": {},
+      "name": "factions_crime_body_carry_allowed_in_zone",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 11.000000573694706,
+      "tier": "factions"
+    },
+    {
+      "metrics": {},
+      "name": "factions_brandish_confronted",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 21.733334466814995,
+      "tier": "factions"
+    },
+    {
+      "metrics": {
+        "seconds_combat_after_warn": 5.033333595842123
+      },
+      "name": "factions_brandish_stays_armed",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 11.83333395048976,
+      "tier": "factions"
+    },
+    {
+      "metrics": {},
+      "name": "factions_brandish_allowed_in_zone",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 23.000001199543476,
+      "tier": "factions"
+    },
+    {
+      "metrics": {},
+      "name": "factions_guest_fears_and_reports",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 6.3333336636424065,
+      "tier": "factions"
+    },
+    {
+      "metrics": {},
+      "name": "factions_relations_runtime",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 0.5000000260770321,
+      "tier": "factions"
+    },
+    {
+      "metrics": {
+        "seconds_to_arrive": 6.033333647996187
+      },
+      "name": "factions_reserves_called",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 13.033334013074636,
+      "tier": "factions"
+    },
+    {
+      "metrics": {},
+      "name": "factions_reserves_need_a_ring",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 10.000000521540642,
+      "tier": "factions"
+    },
+    {
+      "metrics": {},
+      "name": "factions_authority_is_the_factions",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 1.5000000782310963,
+      "tier": "factions"
+    },
+    {
+      "metrics": {},
+      "name": "factions_neutral_without_crime",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 23.000001199543476,
+      "tier": "factions"
+    },
+    {
+      "metrics": {},
+      "name": "factions_zone_owners",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 20.766667749732733,
+      "tier": "factions"
+    },
+    {
+      "metrics": {},
+      "name": "factions_crime_near_body",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 7.466667056083679,
+      "tier": "factions"
+    },
+    {
+      "metrics": {},
+      "name": "factions_crime_near_shot",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 9.866667181253433,
+      "tier": "factions"
+    },
+    {
+      "metrics": {},
+      "name": "factions_crime_in_trouble_draws_guard",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 7.033333700150251,
+      "tier": "factions"
+    },
+    {
+      "metrics": {
+        "eye_peak": 0.699999988079071,
+        "far_nearest_gaze": 37.87653350830078,
+        "seconds_identify_from_cap": 0.9333333820104599,
+        "seconds_identify_from_zero": 1.7666667588055134
+      },
+      "name": "factions_suspicious_is_eyed",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 31.133334957063198,
+      "tier": "factions"
+    },
+    {
+      "metrics": {
+        "health_of_a": 25.0,
+        "health_of_b": 0.0,
+        "kicks_of_a": 2.0,
+        "kicks_of_b": 2.0,
+        "seconds_to_combat": 3.600000187754631,
+        "seconds_to_down": 36.866668589413166,
+        "seconds_to_first_hit": 5.566666956990957,
+        "shots_of_a": 35.0,
+        "shots_of_b": 30.0,
+        "traded_kill": 0.0
+      },
+      "name": "infighting_enemies_fight",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 56.86666963249445,
+      "tier": "infighting"
+    },
+    {
+      "metrics": {
+        "seconds_to_down": 15.933334164321423
+      },
+      "name": "infighting_melee_enemies_fight",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 35.933335207402706,
+      "tier": "infighting"
+    },
+    {
+      "metrics": {},
+      "name": "infighting_friends_do_not",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 30.000001564621925,
+      "tier": "infighting"
+    },
+    {
+      "metrics": {},
+      "name": "infighting_neutrals_do_not",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 30.000001564621925,
+      "tier": "infighting"
+    },
+    {
+      "metrics": {},
+      "name": "infighting_unseen_enemies_are_not_known",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 30.000001564621925,
+      "tier": "infighting"
+    },
+    {
+      "metrics": {},
+      "name": "dog_follows_owner",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 17.800000928342342,
+      "tier": "infighting"
+    },
+    {
+      "metrics": {},
+      "name": "tasks_release_chair_death",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 10.733333893120289,
+      "tier": "tasks"
+    },
+    {
+      "metrics": {},
+      "name": "tasks_release_chair_despawn",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 13.833334054797888,
+      "tier": "tasks"
+    },
+    {
+      "metrics": {},
+      "name": "tasks_release_smoke_knockout",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 21.233334440737963,
+      "tier": "tasks"
+    },
+    {
+      "metrics": {},
+      "name": "tasks_release_smoke_despawn",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 8.866667129099369,
+      "tier": "tasks"
+    },
+    {
+      "metrics": {},
+      "name": "tasks_glance_keeps_sitting",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 11.133333913981915,
+      "tier": "tasks"
+    },
+    {
+      "metrics": {},
+      "name": "tasks_curious_stands_first",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 20.533334404230118,
+      "tier": "tasks"
+    },
+    {
+      "metrics": {},
+      "name": "tasks_urgent_hit_cuts",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 4.333333559334278,
+      "tier": "tasks"
+    },
+    {
+      "metrics": {},
+      "name": "tasks_urgent_combat_close_cuts",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 3.5000001825392246,
+      "tier": "tasks"
+    },
+    {
+      "metrics": {},
+      "name": "tasks_chat_goes_on",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 35.33333517611027,
+      "tier": "tasks"
+    },
+    {
+      "metrics": {},
+      "name": "tasks_chat_partner_despawned",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 8.833333794027567,
+      "tier": "tasks"
+    },
+    {
+      "metrics": {},
+      "name": "tasks_chat_partner_killed",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 23.66666790097952,
+      "tier": "tasks"
+    },
+    {
+      "metrics": {},
+      "name": "tasks_chat_partner_interrupted_resumes",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 45.80000238865614,
+      "tier": "tasks"
+    },
+    {
+      "metrics": {},
+      "name": "tasks_chat_partner_never_comes",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 14.200000740587711,
+      "tier": "tasks"
+    },
+    {
+      "metrics": {},
+      "name": "tasks_chat_partner_missing",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 4.2000002190470695,
+      "tier": "tasks"
+    },
+    {
+      "metrics": {},
+      "name": "tasks_chat_partner_dead_beforehand",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 4.300000224262476,
+      "tier": "tasks"
+    },
+    {
+      "metrics": {},
+      "name": "tasks_waits_near_and_faces",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 24.16666792705655,
+      "tier": "tasks"
+    },
+    {
+      "metrics": {
+        "seconds_from_waiting_to_the_next_point": 23.633334565907717
+      },
+      "name": "tasks_wait_timeout_moves_on",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 26.700001392513514,
+      "tier": "tasks"
+    },
+    {
+      "metrics": {},
+      "name": "tasks_three_npcs_one_chair",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 25.833334680646658,
+      "tier": "tasks"
+    },
+    {
+      "metrics": {},
+      "name": "tasks_save_load_chair_moving",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 26.16666803136468,
+      "tier": "tasks"
+    },
+    {
+      "metrics": {},
+      "name": "tasks_save_load_chair_entering",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 25.766668010503054,
+      "tier": "tasks"
+    },
+    {
+      "metrics": {},
+      "name": "tasks_save_load_chair_loop",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 25.600001335144043,
+      "tier": "tasks"
+    },
+    {
+      "metrics": {},
+      "name": "tasks_save_load_smoking",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 16.233334179967642,
+      "tier": "tasks"
+    },
+    {
+      "metrics": {},
+      "name": "tasks_save_load_chatting",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 37.333335280418396,
+      "tier": "tasks"
+    },
+    {
+      "metrics": {},
+      "name": "tasks_save_load_waiting_for_turn",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 25.800001345574856,
+      "tier": "tasks"
+    },
+    {
+      "metrics": {},
+      "name": "tasks_save_load_old_save",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 25.666668005287647,
+      "tier": "tasks"
+    },
+    {
+      "metrics": {},
+      "name": "tasks_patrol_resumes_at_the_right_point",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 20.500001069158316,
+      "tier": "tasks"
+    },
+    {
+      "metrics": {
+        "lap_1_seconds": 16.133334174752235,
+        "lap_2_seconds": 16.53333419561386,
+        "lap_3_seconds": 16.466667525470257
+      },
+      "name": "tasks_patrol_three_laps",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 49.466669246554375,
+      "tier": "tasks"
+    },
+    {
+      "metrics": {},
+      "name": "tasks_chain_end_missing_target",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 26.66666805744171,
+      "tier": "tasks"
+    },
+    {
+      "metrics": {},
+      "name": "tasks_chain_end_self_target",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 26.96666807308793,
+      "tier": "tasks"
+    },
+    {
+      "metrics": {},
+      "name": "tasks_wary_does_not_smoke",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 67.76667020097375,
+      "tier": "tasks"
+    },
+    {
+      "metrics": {
+        "seconds_to_panic": 0.8000000417232513
+      },
+      "name": "panic_far_gunfire_scares",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 10.000000521540642,
+      "tier": "panic"
+    },
+    {
+      "metrics": {
+        "seconds_to_panic": 0.8333333767950535
+      },
+      "name": "panic_sees_shooter_flees",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 12.500000651925802,
+      "tier": "panic"
+    },
+    {
+      "metrics": {},
+      "name": "panic_blast_near_and_far",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 12.00000062584877,
+      "tier": "panic"
+    },
+    {
+      "metrics": {
+        "seconds_to_catch": 5.533333621919155
+      },
+      "name": "panic_contagion_catches",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 16.000000834465027,
+      "tier": "panic"
+    },
+    {
+      "metrics": {
+        "closest_to_the_danger": 5.0,
+        "metres_from_the_danger_at_the_end": 15.444162368774414,
+        "seconds_in_his_sight": 1.2666666666666673
+      },
+      "name": "panic_indoor_flight",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 32.000001668930054,
+      "tier": "panic"
+    },
+    {
+      "metrics": {
+        "crowd_width": 26.091447830200195
+      },
+      "name": "panic_crowd_spreads",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 42.000002190470695,
+      "tier": "panic"
+    },
+    {
+      "metrics": {},
+      "name": "panic_blocked_by_the_shooter_hides",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 17.00000088661909,
+      "tier": "panic"
+    },
+    {
+      "metrics": {},
+      "name": "panic_report_not_toward_the_danger",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 44.500002320855856,
+      "tier": "panic"
+    },
+    {
+      "metrics": {
+        "seconds_to_report": 18.86666765064001,
+        "seconds_to_tell": 25.73333467543125
+      },
+      "name": "panic_report_once_safe",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 31.733334988355637,
+      "tier": "panic"
+    },
+    {
+      "metrics": {
+        "least_metres_from_the_shooter": 35.266502380371094
+      },
+      "name": "panic_flees_far_out_of_sight",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 42.000002190470695,
+      "tier": "panic"
+    },
+    {
+      "metrics": {
+        "east_heading": 0.9999604225158691,
+        "sides_apart": 57.84901809692383,
+        "west_heading": 0.3330610394477844
+      },
+      "name": "panic_scatters_outward",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 37.000001929700375,
+      "tier": "panic"
+    },
+    {
+      "metrics": {
+        "mean_away_first": 22.439725875854492,
+        "mean_away_second": 25.335451126098633,
+        "mean_away_third": 32.24006271362305,
+        "moved_when_quiet": 0.0
+      },
+      "name": "panic_keeps_running_while_shooting",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 48.00000250339508,
+      "tier": "panic"
+    },
+    {
+      "metrics": {
+        "seconds_to_run_when_found": 0.13333334028720856
+      },
+      "name": "panic_trapped_hides_standing",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 18.000000938773155,
+      "tier": "panic"
+    },
+    {
+      "metrics": {
+        "metres_from_the_shooter_at_15_s": 30.482728958129883,
+        "seconds_to_rally": 18.56666763499379,
+        "seconds_to_report": 18.56666763499379
+      },
+      "name": "panic_ignores_guard_while_panicking",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 24.566667947918177,
+      "tier": "panic"
+    },
+    {
+      "metrics": {
+        "crowd_moved": 15.514993667602539,
+        "mean_metres_from_him_at_the_end": 44.4122314453125
+      },
+      "name": "panic_moving_shooter",
       "note": "",
       "outcome": "failed",
-      "run": 5,
-      "simulatedSeconds": 74.56667055562139,
-      "tier": "combat"
+      "run": 1,
+      "simulatedSeconds": 36.833335254341364,
+      "tier": "panic"
+    },
+    {
+      "metrics": {
+        "closest_return_m": 0.04554557800292969,
+        "seconds_status_alive": 43.20000225305557,
+        "seconds_to_all_calm_after": 20.000001043081284
+      },
+      "name": "panic_stays_scared_while_hunted",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 87.2000045478344,
+      "tier": "panic"
+    },
+    {
+      "metrics": {
+        "lowest_meter_after": 0.996666669845581,
+        "seconds_to_decay": 0.03333333507180214,
+        "seconds_to_leave_combat": 37.400001950562
+      },
+      "name": "panic_civilians_share_combat_detection",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 48.63333586975932,
+      "tier": "panic"
+    },
+    {
+      "metrics": {
+        "comeback_m": 3.9247703552246094,
+        "seen_seconds_max": 5.200000271201134,
+        "seen_seconds_mean": 3.0791668272577226
+      },
+      "name": "panic_flight_stays_hidden",
+      "note": "",
+      "outcome": "passed",
+      "run": 1,
+      "simulatedSeconds": 32.000001668930054,
+      "tier": "panic"
     }
   ]
 }

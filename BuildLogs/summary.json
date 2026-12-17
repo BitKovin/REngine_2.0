@@ -1,9 +1,51 @@
 [
   {
+    "Name": "windows",
+    "Success": true,
+    "DurationSeconds": 2.3100644,
+    "LogFilePath": "F:\\Git\\SdlWasmEngine\\BuildLogs\\windows.log",
+    "ErrorMessage": null
+  },
+  {
+    "Name": "bake",
+    "Success": true,
+    "DurationSeconds": 64.6792969,
+    "LogFilePath": "F:\\Git\\SdlWasmEngine\\BuildLogs\\bake.log",
+    "ErrorMessage": null
+  },
+  {
+    "Name": "gamedata",
+    "Success": true,
+    "DurationSeconds": 25.9580789,
+    "LogFilePath": "F:\\Git\\SdlWasmEngine\\BuildLogs\\gamedata.log",
+    "ErrorMessage": null
+  },
+  {
+    "Name": "gamedata-copy",
+    "Success": true,
+    "DurationSeconds": 3.3030268,
+    "LogFilePath": "F:\\Git\\SdlWasmEngine\\BuildLogs\\gamedata-copy.log",
+    "ErrorMessage": null
+  },
+  {
+    "Name": "linux",
+    "Success": false,
+    "DurationSeconds": 0.1640317,
+    "LogFilePath": "F:\\Git\\SdlWasmEngine\\BuildLogs\\linux.log",
+    "ErrorMessage": "Exit code 1 \u2014 see F:\\Git\\SdlWasmEngine\\BuildLogs\\linux.log"
+  },
+  {
     "Name": "emscripten",
     "Success": true,
-    "DurationSeconds": 67.8205289,
+    "DurationSeconds": 85.486379,
     "LogFilePath": "F:\\Git\\SdlWasmEngine\\BuildLogs\\emscripten.log",
+    "ErrorMessage": null
+  },
+  {
+    "Name": "windows-gdk",
+    "Success": true,
+    "DurationSeconds": 95.7576796,
+    "LogFilePath": "F:\\Git\\SdlWasmEngine\\BuildLogs\\windows-gdk.log",
     "ErrorMessage": null
   }
 ]
