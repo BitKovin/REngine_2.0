@@ -29,6 +29,9 @@ public static class ConfigureFingerprint
         if (config.Bake.Enabled)
             parts = parts.Append("aot").ToArray();
 
+        if (config.Package.Any)
+            parts = parts.Append("pkg:" + string.Join(' ', config.Package.CMakeArgs())).ToArray();
+
         var bytes = Encoding.UTF8.GetBytes(string.Join('\u0001', parts));
         return Convert.ToHexString(SHA256.HashData(bytes));
     }

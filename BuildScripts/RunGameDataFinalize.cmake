@@ -60,10 +60,16 @@ if(NOT GAMEDATA_PYTHON_EXECUTABLE)
     message(FATAL_ERROR "No python3/python interpreter found on PATH.")
 endif()
 
+# Optional packaging (Docs/PACKAGING.md): -DGAMEDATA_USED_ONLY=1, -DGAMEDATA_BUNDLES=1, -DGAMEDATA_MENU_MAP=<map>,
+# -DGAMEDATA_BUNDLE_MIN_MB=<n>, -DGAMEDATA_BAKE_DIR=<dir>. The web package lands next to the shared GameData.
+set(GAMEDATA_WEB_OUT "${GAMEDATA_SHARED_DIR}.web")
+include("${CMAKE_CURRENT_LIST_DIR}/GameDataPackage.cmake")
+
 message(STATUS "Finalizing GameData once: ${GAMEDATA_SOURCE} -> ${GAMEDATA_SHARED_DIR}")
 
 execute_process(
     COMMAND "${GAMEDATA_PYTHON_EXECUTABLE}" "${GAMEDATA_SCRIPT}" "${GAMEDATA_SOURCE}" "${GAMEDATA_SHARED_DIR}"
+            ${GAMEDATA_USED_ARGS} ${GAMEDATA_BUNDLE_ARGS}
     WORKING_DIRECTORY "${ENGINE_ROOT}"
     RESULT_VARIABLE GAMEDATA_FINALIZE_RESULT
 )

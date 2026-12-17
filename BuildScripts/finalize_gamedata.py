@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 
+import argparse
 import sys
 import shutil
 import subprocess
@@ -8,6 +9,9 @@ import json
 from pathlib import Path
 import zipfile
 import os
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # also under python -I
+import gamedata_package
 
 
 SIZE_THRESHOLD = 10 * 1024 * 1024      # 10 MB
@@ -376,22 +380,49 @@ def write_manifest(output_root):
     print(f"Wrote manifest: {manifest_path} ({len(manifest['entries'])} entries)")
 
 
+def parse_args():
+    parser = argparse.ArgumentParser(
+        description="Copy, unpack, optimise and compress a game's GameData (Docs/PACKAGING.md for the options).")
+    parser.add_argument("input", help="source GameData directory")
+    parser.add_argument("output", help="destination GameData directory (deleted first)")
+    parser.add_argument("--unpack-only", action="store_true",
+                        help="copy and unzip only: the bake work copy (Docs/BAKE.md)")
+    parser.add_argument("--used-from", metavar="DIR",
+                        help="the bake's per-map lists (Build/<Game>/Bake/maps). Without --used-only/--bundles-out this is an error")
+    parser.add_argument("--used-only", action="store_true",
+                        help="delete every file no list in --used-from mentions (everything under shaders/ stays)")
+    parser.add_argument("--menu-map", metavar="NAME",
+                        help="map whose list is the base set of --bundles-out (default: files every map reads)")
+    parser.add_argument("--bundles-out", metavar="DIR",
+                        help="also write the web package: DIR/GameData (base, loose) and DIR/bundles (zips + bundles.json)")
+    parser.add_argument("--bundle-min-mb", type=float, default=1.0, metavar="MB",
+                        help="bundles smaller than this are merged with the neighbour that wastes the fewest bytes (default 1)")
+    args = parser.parse_args()
+
+    if args.unpack_only and (args.used_only or args.bundles_out or args.used_from or args.menu_map):
+        parser.error("--unpack-only cannot be combined with the packaging options")
+    if (args.used_only or args.bundles_out) and not args.used_from:
+        parser.error("--used-only and --bundles-out need --used-from")
+    if args.used_from and not (args.used_only or args.bundles_out):
+        parser.error("--used-from does nothing without --used-only or --bundles-out")
+    if args.menu_map and not args.bundles_out:
+        parser.error("--menu-map needs --bundles-out")
+
+    return args
+
+
 def main():
 
-    args = sys.argv[1:]
-    unpack_only = "--unpack-only" in args
-    args = [a for a in args if a != "--unpack-only"]
+    args = parse_args()
 
-    if len(args) != 2:
-        print("Usage: finalize_gamedata.py <input> <output> [--unpack-only]")
-        sys.exit(1)
-
-    src = Path(args[0]).resolve()
-    dst = Path(args[1]).resolve()
+    src = Path(args.input).resolve()
+    dst = Path(args.output).resolve()
 
     if not src.exists():
         print(f"Input path does not exist: {src}")
         sys.exit(1)
+
+    lists = gamedata_package.read_used_lists(args.used_from) if args.used_from else None
 
     if dst.exists():
         shutil.rmtree(dst)
@@ -403,13 +434,24 @@ def main():
     # becomes a plain file we can reach)
     unpack_all_zips(dst)
 
-    if unpack_only:
+    if args.unpack_only:
         # The bake work copy (Docs/BAKE.md): plain files only, no optimisation, no compression, no manifest.
         print(f"Done (unpack only): {dst}")
         return
 
+    # Step 2b: drop what no map reads, before spending time on it (--used-only)
+    if lists is not None:
+        gamedata_package.report_missing(dst, lists)
+    if args.used_only:
+        gamedata_package.prune_unused(dst, lists)
+
     # Step 3: optimize every .glb file in place, in or out of archives
     optimize_all_glb_files(dst)
+
+    # Step 3b: the web package: base files + usage bundles (--bundles-out)
+    if args.bundles_out:
+        gamedata_package.write_bundles(
+            dst, Path(args.bundles_out).resolve(), lists, args.menu_map, int(args.bundle_min_mb * 1024 * 1024))
 
     # Step 4: compress resulting folders
     compress_top_level_dirs(dst)

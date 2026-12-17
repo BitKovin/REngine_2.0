@@ -45,6 +45,16 @@ public static class ConfigLoader
         if (config.Targets.Count == 0)
             throw new InvalidOperationException($"'{path}' defines no targets.");
 
+        if (config.Package.Any)
+        {
+            if (!config.Bake.Enabled)
+                throw new InvalidOperationException("Package.UsedOnly / Package.Bundles need Bake.Enabled: they use the per-map file lists the bake writes.");
+            if (!config.FinalizeGameDataOnce)
+                throw new InvalidOperationException("Package.UsedOnly / Package.Bundles need FinalizeGameDataOnce: the packaged GameData is produced once, after the bake.");
+            if (config.Package.BundleMinMb < 0)
+                throw new InvalidOperationException("Package.BundleMinMb must not be negative.");
+        }
+
         if (config.Bake.Enabled)
         {
             var bakeTarget = config.Targets.FirstOrDefault(t => t.Name.Equals(config.Bake.Target, StringComparison.OrdinalIgnoreCase));
@@ -123,6 +133,8 @@ public static class ConfigLoader
         MaxParallelism = 2,
         // Bake pipeline (Docs/BAKE.md). Off by default; enable it to bake rscript Native AOT code and per-map file manifests.
         Bake = new BakeOptions { Enabled = false, Target = "windows", MapTimeoutSeconds = 20 },
+        // GameData packaging (Docs/PACKAGING.md). Needs Bake.Enabled.
+        Package = new PackageOptions { UsedOnly = false, Bundles = false, MenuMap = "", BundleMinMb = 1 },
         Targets = new List<BuildTarget>
         {
             new()

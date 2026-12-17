@@ -30,7 +30,8 @@ public sealed class OrchestratorEngine
         var start = DateTimeOffset.Now;
         List<TargetResult> results;
 
-        if (_config.FinalizeGameDataOnce)
+        // With Package.UsedOnly / Package.Bundles the GameData needs the bake's per-map lists, so it is finalized after the bake instead.
+        if (_config.FinalizeGameDataOnce && !_config.Package.Any)
         {
             var gameDataResult = await GameDataFinalizer.RunAsync(
                 _config, _repoRootFull, _logRootFull, _dryRun, _forceGameData, cancellationToken);
@@ -52,12 +53,38 @@ public sealed class OrchestratorEngine
         }
 
         var earlyResults = new List<TargetResult>();   // the bake target's first build, the bake step, its rebuild
+
+        // Packaged GameData (Docs/PACKAGING.md): finalized once the bake lists exist; false = abort the run.
+        async Task<bool> RunPackagedGameDataAsync(BuildTarget? bakeTarget)
+        {
+            if (!_config.Package.Any) return true;
+
+            var packaged = await GameDataFinalizer.RunAsync(
+                _config, _repoRootFull, _logRootFull, _dryRun, _forceGameData, cancellationToken);
+            earlyResults.Add(packaged);
+            if (packaged.Success && bakeTarget is not null)
+            {
+                // the bake target was built before the packaged GameData existed: give it its copy now
+                var copy = await GameDataFinalizer.CopyToBakeTargetAsync(
+                    _config, bakeTarget, _repoRootFull, _logRootFull, _dryRun, cancellationToken);
+                earlyResults.Add(copy);
+                packaged = copy;
+            }
+            if (packaged.Success) { Console.WriteLine(); return true; }
+
+            Console.WriteLine();
+            Console.Error.WriteLine("GameData packaging failed — aborting before the other targets.");
+            PrintSummary(earlyResults, DateTimeOffset.Now - start);
+            WriteSummaryFile(earlyResults);
+            return false;
+        }
         if (_config.Bake.Enabled)
         {
             var bakeTarget = targets.FirstOrDefault(t => t.Name.Equals(_config.Bake.Target, StringComparison.OrdinalIgnoreCase));
             if (bakeTarget is null)
             {
                 Console.Error.WriteLine($"Warning: Bake is enabled but its target '{_config.Bake.Target}' is not among the targets to build (--only / disabled): the bake steps are skipped. Every target still gets -DENGINE_RSCRIPT_AOT=ON.");
+                if (!await RunPackagedGameDataAsync(null)) return earlyResults;
             }
             else
             {
@@ -108,6 +135,7 @@ public sealed class OrchestratorEngine
                         return earlyResults;
                     }
                 }
+                if (!await RunPackagedGameDataAsync(bakeTarget)) return earlyResults;
                 Console.WriteLine();
                 targets = targets.Where(t => t != bakeTarget).ToList();
             }

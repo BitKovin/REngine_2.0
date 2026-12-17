@@ -132,6 +132,15 @@ Details of the two bakes: `Docs/BAKE.md`. When `Enabled` is true:
 The step logs to `BuildLogs/bake.log` (the rebuild to `<target>-rebuild.log`) and appears as `bake` in the console summary and `summary.json`.
 `--dry-run` prints the bake steps instead of running them.
 
+## Package (used-only GameData, Emscripten bundles)
+
+Optional, off by default (`"Package": { "UsedOnly": false, "Bundles": false, "MenuMap": "", "BundleMinMb": 1 }`; `--init` writes it).
+Details: `Docs/PACKAGING.md`. Needs `Bake.Enabled` and `FinalizeGameDataOnce`, because the packaged GameData is built from the per-map
+lists of the bake. Every target gets the matching `-DGAMEDATA_USED_ONLY` / `-DGAMEDATA_BUNDLES` / `-DGAMEDATA_MENU_MAP` options and the
+order becomes: bake target build, bake, (rebuild), GameData finalize (`gamedata`), copy into the bake target (`gamedata-copy`), the other
+targets. `UsedOnly` drops every GameData file no map reads (all of `shaders/` stays); `Bundles` writes `Build/<Game>/GameData.web`
+(first-download files + `bundles/` zips and `bundles.json`) that the Emscripten target preloads / copies next to `main.html`.
+
 ## GDK configuration
 
 Xbox GDK and Windows GDK targets don't use `vcvarsall.bat` at all. Instead they activate through

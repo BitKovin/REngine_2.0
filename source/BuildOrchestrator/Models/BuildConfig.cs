@@ -36,6 +36,10 @@ public sealed class BuildConfig
     /// Disabled by default; a config without a "Bake" section behaves exactly as before.</summary>
     public BakeOptions Bake { get; set; } = new();
 
+    /// <summary>GameData packaging (Docs/PACKAGING.md): only the files the bake saw being read, and the Emscripten
+    /// zip bundles. Needs Bake and FinalizeGameDataOnce; off by default.</summary>
+    public PackageOptions Package { get; set; } = new();
+
     public List<BuildTarget> Targets { get; set; } = new();
 }
 
@@ -50,6 +54,38 @@ public sealed class BakeOptions
 
     /// <summary>A map bake run is killed after this many seconds and counts as failed.</summary>
     public int MapTimeoutSeconds { get; set; } = 20;
+}
+
+public sealed class PackageOptions
+{
+    /// <summary>Ship only the GameData files some map reads (everything under shaders/ stays).</summary>
+    public bool UsedOnly { get; set; } = false;
+
+    /// <summary>Emscripten: preload only the menu set and ship the rest as zip bundles grouped by usage.</summary>
+    public bool Bundles { get; set; } = false;
+
+    /// <summary>Map (file name without .bsp) whose files are the first download of the bundles. Empty: the files every map reads.</summary>
+    public string MenuMap { get; set; } = "";
+
+    /// <summary>Bundles smaller than this are merged with the neighbour that wastes the fewest bytes.</summary>
+    public double BundleMinMb { get; set; } = 1;
+
+    [JsonIgnore]
+    public bool Any => UsedOnly || Bundles;
+
+    /// <summary>The -D options of BuildScripts/GameDataPackage.cmake for this section (empty when nothing is enabled).</summary>
+    public List<string> CMakeArgs()
+    {
+        var args = new List<string>();
+        if (UsedOnly) args.Add("-DGAMEDATA_USED_ONLY=1");
+        if (Bundles)
+        {
+            args.Add("-DGAMEDATA_BUNDLES=1");
+            if (MenuMap.Length > 0) args.Add($"-DGAMEDATA_MENU_MAP={MenuMap}");
+            args.Add($"-DGAMEDATA_BUNDLE_MIN_MB={BundleMinMb.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
+        }
+        return args;
+    }
 }
 
 public sealed class BuildTarget

@@ -7,7 +7,8 @@ namespace REngine.BuildOrchestrator.Execution;
 /// target then either preloads directly (Emscripten) or copies from (everyone else) — see
 /// PrepareGameData.cmake / SKIP_GAMEDATA_FINALIZE on the engine side. Reuses TargetResult /
 /// ProcessRunner so this step shows up in the same console output, log file, and summary.json
-/// as every other target.</summary>
+/// as every other target. With Package.UsedOnly / Package.Bundles it runs after the bake instead of
+/// before everything (it needs the bake's per-map lists), see OrchestratorEngine.</summary>
 public static class GameDataFinalizer
 {
     public const string StepName = "gamedata";
@@ -48,6 +49,7 @@ public static class GameDataFinalizer
         var arguments = new List<string> { $"-DGAME_NAME={config.GameName}" };
         if (forceGameData)
             arguments.Add("-DFORCE_GAMEDATA=1");
+        arguments.AddRange(config.Package.CMakeArgs());
         arguments.Add("-P");
         arguments.Add(scriptPath);
 
@@ -64,6 +66,40 @@ public static class GameDataFinalizer
         return new TargetResult
         {
             Name = StepName,
+            Success = result.Success,
+            Duration = result.Duration,
+            LogFilePath = logFilePath,
+            ErrorMessage = result.Success ? null : $"Exit code {result.ExitCode} — see {logFilePath}",
+        };
+    }
+
+    /// <summary>Copies the finalized shared GameData into the bake target's output folder (Build/&lt;Game&gt;/windows/GameData):
+    /// that target is built before the packaged GameData exists, so its own POST_BUILD copy found nothing.</summary>
+    public static async Task<TargetResult> CopyToBakeTargetAsync(
+        BuildConfig config, BuildTarget bakeTarget, string repoRootFull, string logRootFull, bool dryRun,
+        CancellationToken cancellationToken)
+    {
+        const string stepName = "gamedata-copy";
+        var gameName = bakeTarget.GameName ?? config.GameName;
+        var logFilePath = Path.Combine(logRootFull, $"{stepName}.log");
+        var src = Path.Combine(repoRootFull, "Build", gameName, "GameData");
+        var dst = Path.Combine(repoRootFull, "Build", gameName, "windows", "GameData");
+        var arguments = new List<string>
+        {
+            $"-DSRC={src}", $"-DDST={dst}", "-P", Path.Combine(repoRootFull, "BuildScripts", "CopyGameData.cmake"),
+        };
+
+        if (dryRun)
+        {
+            Console.WriteLine($"[{stepName}] DRY RUN — would execute: cmake {string.Join(' ', arguments)}");
+            return new TargetResult { Name = stepName, Success = true, Duration = TimeSpan.Zero, LogFilePath = logFilePath };
+        }
+
+        Console.WriteLine($"[{stepName}] Copying the packaged GameData into '{bakeTarget.Name}'...");
+        var result = await ProcessRunner.RunAsync("cmake", arguments, repoRootFull, logFilePath, stepName, cancellationToken);
+        return new TargetResult
+        {
+            Name = stepName,
             Success = result.Success,
             Duration = result.Duration,
             LogFilePath = logFilePath,

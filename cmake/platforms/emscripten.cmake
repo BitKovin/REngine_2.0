@@ -99,7 +99,11 @@ function(platform_configure_game_target game_target)
     # pre-existing ordering issue: --preload-file needs GameData to already
     # exist AT LINK TIME, but a per-platform finalize only ran in POST_BUILD,
     # i.e. strictly after linking already completed.
-    if(SKIP_GAMEDATA_FINALIZE)
+    if(GAMEDATA_BUNDLES)
+        # only the base set is preloaded; the rest is downloaded at run time as bundles/*.zip
+        # (BuildScripts/PrepareGameData.cmake sets GAMEDATA_WEB_DIR, Docs/PACKAGING.md)
+        set(_gamedata_preload_dir "${GAMEDATA_WEB_DIR}/GameData")
+    elseif(SKIP_GAMEDATA_FINALIZE)
         set(_gamedata_preload_dir "${ENGINE_ROOT}/Build/${GAME_NAME}/GameData")
     else()
         set(_gamedata_preload_dir "${OUTPUT_BASE_DIR}/GameData")
