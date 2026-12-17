@@ -244,12 +244,23 @@ def _bundle_name(sig, all_maps):
 # Writing
 # ---------------------------------------------------------------------------------------------------------------------
 
-def _write_zip(zip_path, root, rels):
+def requested_spellings(lists):
+    """{casefolded path: the spelling the game asked for}, from the lists. Windows finds a file whatever its case, the web file systems do not: the bundles store each file under the spelling
+    the bake saw the game use (a map "testgraph" asks for scripts/levels/testgraph.g.rscript, the file on disk is testGraph.g.rscript)."""
+    spelled = {}
+    for name in sorted(lists):
+        for key, rel in lists[name].items():
+            spelled.setdefault(key, rel)
+    return spelled
+
+
+def _write_zip(zip_path, root, rels, names):
     # Entry names are relative to GameData, like the top-level zips finalize_gamedata.py makes: ZipVFS puts
     # the zip's own folder (below GameData/) in front of them, so the engine mounts a bundle that sits in GameData/.
+    # names: {path on disk: the name to store it under}.
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
-        for rel in sorted(rels):
-            info = zipfile.ZipInfo(rel, date_time=ZIP_DATE)
+        for rel in sorted(rels, key=lambda r: names[r]):
+            info = zipfile.ZipInfo(names[rel], date_time=ZIP_DATE)
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o644 << 16
             with open(root / rel, "rb") as src, zf.open(info, "w") as dst:
@@ -272,6 +283,7 @@ def write_bundles(root, out_dir, lists, menu_map, min_bytes, level_order=()):
 
     keep = used_keys(lists)
     base_keys = base_set(lists, menu_map)
+    spelled = requested_spellings(lists)
 
     files = [(rel, size) for rel, size in inventory(root) if _key(rel) in keep or is_always_kept(rel)]
     base = [(rel, size) for rel, size in files if _key(rel) in base_keys or is_always_kept(rel)]
@@ -300,8 +312,13 @@ def write_bundles(root, out_dir, lists, menu_map, min_bytes, level_order=()):
     base_dir.mkdir(parents=True)
     bundles_dir.mkdir(parents=True)
 
+    names = {rel: spelled.get(_key(rel), rel) for rel, _ in files}
+    for rel, name in sorted(names.items()):
+        if rel != name:
+            print(f"  stored as the game asks for it: {rel} -> {name}")
+
     for rel, _ in base:
-        target = base_dir / rel
+        target = base_dir / names[rel]
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(root / rel, target)
 
@@ -309,7 +326,7 @@ def write_bundles(root, out_dir, lists, menu_map, min_bytes, level_order=()):
     for name in sorted(named, key=lambda n: (n != "common", n)):
         g = named[name]
         tmp = bundles_dir / (name + ".tmp.zip")
-        _write_zip(tmp, root, g.files)
+        _write_zip(tmp, root, g.files, names)
         digest = _sha_file(tmp)[:10]
         final = bundles_dir / f"{name}.{digest}.zip"
         tmp.replace(final)
@@ -319,7 +336,7 @@ def write_bundles(root, out_dir, lists, menu_map, min_bytes, level_order=()):
             "size": final.stat().st_size,
             "bytes": g.size,
             "levels": sorted(g.sig),
-            "files": sorted(f"{root_name}/{rel}" for rel in g.files),
+            "files": sorted(f"{root_name}/{names[rel]}" for rel in g.files),
         })
 
     by_name = {b["name"]: b for b in bundles}
