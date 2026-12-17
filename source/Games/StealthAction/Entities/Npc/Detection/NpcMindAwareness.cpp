@@ -139,10 +139,6 @@ void NpcMind::DecayMeters(float dt, double now, const NpcPerceptionTuning& tunin
 
 	for (NpcMeter& meter : meters)
 	{
-		// Eyeing needs the sight of this update: out of sight the meter is no longer an eyeing one.
-		if (meter.sensed == false)
-			meter.eyeing = false;
-
 		if (meter.stimulated) continue;
 
 		// Lost and searched for: yellow full, not a bit less or more, until the search is over; then it decays like any other.
@@ -373,13 +369,11 @@ NpcMind::Stance NpcMind::Judge(NpcMeter& meter, const NpcBase* who, const Observ
 
 	const bool admitted = who != nullptr && (zone == nullptr || zone->Type() == AreaZoneType::Public || zone->Admits(*who));
 
-	// Eyeing a strange-looking person (the "suspicious" tag): set below, and read here from the last update.
+	// Eyeing a strange-looking person (the "suspicious" tag): set below, and read here from the last sighting. It stays set while the
+	// person is out of sight (a crouch dash breaks the sight all the time): the meter still sits past yellow by design, and the
+	// next sighting must not read that as a hostile.
 	const bool wasEyeing = meter.eyeing;
 	meter.eyeing = false;
-
-	// Already past yellow: it knows what this is. An eyeing meter sits past yellow by design (eyeLevel is above suspect):
-	// the reading does not apply to it.
-	if (meter.value > NpcPerceptionTuning::Get().meter.suspect && admitted == false && wasEyeing == false) return hostile;
 
 	if (who != nullptr && CombatCoordinator::RelationOf(faction, who->GetFractionTag()) == NpcRelation::Hostile) return hostile;
 	if (who == nullptr && NpcFactionTable::TraitsOf(faction).strangers == "hostile") return hostile;
@@ -390,6 +384,10 @@ NpcMind::Stance NpcMind::Judge(NpcMeter& meter, const NpcBase* who, const Observ
 	if (known != nullptr && known->detail == "hostile") return hostile;
 
 	const Crime crime = WorstCrime(target, zone, admitted, now);
+
+	// Already past yellow on a crime it sees: it knows what this is. Only a crime counts: a meter that sits past yellow without one
+	// (an eyeing one, eyeLevel is above suspect) is no reason to fight, and a crime seen earlier is in the memory (known, above).
+	if (crime != Crime::None && wasEyeing == false && meter.value > NpcPerceptionTuning::Get().meter.suspect && admitted == false) return hostile;
 
 	// A strange-looking person within eye range and no crime: the meter fills at the usual rate, but only up to eyeLevel of
 	// the identify level, and silently. With a crime the normal rules apply and continue from the current value.
