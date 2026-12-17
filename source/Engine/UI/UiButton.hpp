@@ -8,6 +8,7 @@
 #include "../Input.h"
 
 #include "UiNavigation.h"
+#include "Preload/UiPreload.h"
 
 class UiButton : public UiElement
 {
@@ -85,6 +86,11 @@ public:
         else if (onClick) onClick();
     }
 
+    void PreloadAssets() override
+    {
+        AssetRegistry::GetTextureFromFile(ImagePath, AssetLoadTier::VisualImmediately);
+    }
+
     void Draw() override
     {
         if (Level::ChangingLevel)
@@ -94,7 +100,10 @@ public:
         else
         {
             if (tex == nullptr)
+            {
+                UiPreload::NoteTexture(ImagePath);
                 tex = AssetRegistry::GetTextureFromFile(ImagePath);
+            }
         }
 
         // See UiImage::Draw() for why this doesn't overwrite tex itself.

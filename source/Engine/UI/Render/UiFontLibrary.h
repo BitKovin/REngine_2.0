@@ -35,6 +35,7 @@ public:
     // Unknown family falls back to "default". Sets `syntheticBold`/`syntheticItalic` when no matching face exists.
     static int ResolveFace(const std::string& family, int weight, bool italic, bool& syntheticBold, bool& syntheticItalic);
     static bool HasFamily(const std::string& family);
+    static bool IsFallbackFace(int face);   // a face added with AddFallback (only used for codepoints the family lacks)
 
     static const UiFaceMetrics& Metrics(int face);
     static const UiGlyph& Glyph(int face, uint32_t codepoint);     // generates on demand

@@ -8,6 +8,7 @@
 #include <UI/Elements/UiElem.h>
 #include <UI/Markup/UiDocument.h>
 #include <UI/Markup/UiMarkupLog.h>
+#include <UI/Menus/UiActions.h>
 #include <UI/Preview/UiDatabase.h>
 #include <UI/Style/UiComputedStyle.h>
 #include <UI/Style/UiCssParser.h>
@@ -225,6 +226,12 @@ std::vector<UiLint::Diagnostic> UiLint::Run()
         CheckSheet(*sheet, lint);
     for (const std::string& path : xml)
         CheckDocument(path, lint);
+
+    // A built-in action whose first argument is a file has to say what kind, or a preload cannot follow it (UiPreload).
+    for (const UiActionInfo& info : UiActions::Builtins())
+        if (info.Args.starts_with("path") && info.Path == UiActionPath::None)
+            lint.Add("error", "preload-action-path", "source/Engine/UI/Menus/UiActions.cpp", 0, 0, info.Name, "built-in action " + info.Name +
+                     " takes a path but declares no UiActionPath: pages it opens are not preloaded");
 
     UiMarkupLog::SetSink(nullptr);
 

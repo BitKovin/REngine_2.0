@@ -14,6 +14,7 @@
 #include <UI/Menus/UiActions.h>
 #include <UI/Menus/UiInputPrompts.h>
 #include <UI/Menus/UiMenuStack.h>
+#include <UI/Preload/UiPreload.h>
 #include <UI/UiNavigation.h>
 
 #include <SDL2/SDL.h>
@@ -122,8 +123,19 @@ KitPauseMenu::KitPauseMenu()
 
 // ── settings ──────────────────────────────────────────────────────────────
 
+void KitPreloadPages()
+{
+    for (const char* page : { kPause, kSettings, kInput, kConfirm, kRebind, kSaveLoad, "GameData/ui/kit/pages/video.xml", "GameData/ui/kit/pages/sound.xml",
+                              "GameData/ui/kit/pages/confirm_changes.xml", "GameData/ui/kit/focus_pointer.xml" })
+        UiPreload::Page(page);
+    for (const auto& tab : GameTabs())
+        UiPreload::Page(tab.second);
+    UiPreload::Images("kit input icons", InputIconLibrary::AllIconPaths());   // chosen by the bindings and the connected pad
+}
+
 void KitSettingsMenu::RegisterTab(const std::string& labelOrKey, const std::string& page)
 {
+    UiPreload::Page(page);   // the tab's page is shown later, in the settings page's frame
     for (auto& tab : GameTabs())
         if (tab.second == page)
         {

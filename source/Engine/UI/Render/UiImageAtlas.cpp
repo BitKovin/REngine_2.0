@@ -3,12 +3,14 @@
 #include <AssetRegistry.h>
 #include <Logger.hpp>
 #include <Texture.hpp>
+#include <UI/Preload/UiPreload.h>
 
 #include "UiSvg.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <iterator>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -207,6 +209,8 @@ namespace UiImageAtlas
             return entry.Image;
         }
 
+        UiPreload::NoteLoad(UiPreload::Kind::Image, key);
+
         Entry entry;
         entry.Path = path;
         Texture::Decoded decoded;
@@ -272,6 +276,13 @@ namespace UiImageAtlas
                 entry.Image.Pending = true;
         }
         return s_entries.emplace(key, std::move(entry)).first->second.Image;
+    }
+
+    void ForgetStandalone()
+    {
+        // Big images are textures of the asset registry, which frees what a level did not use: the atlas must not keep the handle.
+        for (auto it = s_entries.begin(); it != s_entries.end();)
+            it = it->second.Standalone ? s_entries.erase(it) : std::next(it);
     }
 
     void Update()

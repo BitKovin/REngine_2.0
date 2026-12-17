@@ -180,6 +180,19 @@ void AssetRegistry::ReloadShaders()
 
 }
 
+bool AssetRegistry::IsTextureResident(const std::string& filename)
+{
+	std::lock_guard<std::recursive_mutex> lock(cacheMutex);
+	const auto it = textureCache.find(filename);
+	return it != textureCache.end() && it->second != nullptr && it->second->valid;
+}
+
+bool AssetRegistry::IsVideoResident(const std::string& filename)
+{
+	std::lock_guard<std::recursive_mutex> lock(cacheMutex);
+	return videoCache.find(filename) != videoCache.end();
+}
+
 Texture* AssetRegistry::GetTextureFromFile(string filename, AssetLoadTier requestedTier)
 {
 	std::lock_guard<std::recursive_mutex> lock(cacheMutex);

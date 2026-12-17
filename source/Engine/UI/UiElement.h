@@ -395,6 +395,10 @@ public:
 
     virtual void Draw();
 
+    // Loads every asset this element's Draw would fetch (UiPreload::Native / UiPreload::Tree call it at level load, so the first frame it
+    // draws does not read a file). An element that fetches nothing keeps the empty default.
+    virtual void PreloadAssets() {}
+
     bool HasLateDrawInTree();
 
     static glm::vec2 WorldToScreenSpace(const glm::vec3& pos);

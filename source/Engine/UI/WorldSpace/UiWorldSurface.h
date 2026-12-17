@@ -110,6 +110,7 @@ public:
     // ── statistics (ui_stats, tests)
     static int RenderCount();                    // surface re-renders since the start
     static int SurfaceCount();
+    static void PreloadContent();                // UiPreload::Tree over the native content of every surface (billboards add elements to ContentRoot() directly)
 
     UiSurfaceViewport& SurfaceRoot() { return m_viewport; }
 

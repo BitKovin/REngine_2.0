@@ -1,0 +1,29 @@
+# Phase 9: a second level load starts a new epoch (registry textures were freed, the sound buffers cleared): everything the kit shows is loaded
+# again inside that load, nothing dangles, and walking the pause menu afterwards reads no file for the first time.
+wait 8
+console level.load testgraph
+wait 15
+reset_lazy_loads
+action pause
+wait_frames 10
+expect_stack depth == 1
+console ui_focus psettings
+wait_frames 3
+action ui_confirm
+wait_frames 15
+console ui_focus tabinput
+wait_frames 3
+action ui_confirm
+wait_frames 15
+console ui_focus tabsound
+wait_frames 3
+action ui_confirm
+wait_frames 15
+action ui_cancel
+wait_frames 12
+action ui_cancel
+wait_frames 12
+expect_stack depth == 0
+expect_lazy_loads == 0
+expect_ui_errors 0
+quit

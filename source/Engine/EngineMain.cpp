@@ -21,6 +21,7 @@
 #include <UI/UiDragDrop.h>
 #include <UI/Render/UiLayers.h>
 #include <UI/Render/UiGpu.h>
+#include <UI/Preload/UiPreload.h>
 #include <UI/UiSystem.h>
 #include <UI/Preview/UiDatabase.h>
 #include <UI/Render/UiPainterTestCard.h>
@@ -754,6 +755,7 @@ void EngineMain::MainLoop()
     if (LoadingFrames == 2)
     {
         AssetRegistry::EndLevelLoad();
+        UiPreload::Arm();   // from here on a UI file read outside a preload is a lazy load
     }
 
     TickBakeMapFiles(LoadingFrames > 0);

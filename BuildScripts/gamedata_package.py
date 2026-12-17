@@ -125,6 +125,27 @@ def report_missing(root, lists):
             print(f"  ... and {len(missing) - 20} more")
 
 
+def report_unread_ui(root, lists):
+    """UI pages and style sheets that no map read. Nothing preloads them (UiPreload::Page in the LoadAssets of what opens the page,
+    Docs/UI/Rework/P9_PRELOAD.md), so the game would read them while it runs, and --used-only deletes them."""
+    used = used_keys(lists)
+    unread = []
+    for rel, _ in inventory(root):
+        k = _key(rel)
+        if not k.startswith("ui/") or not k.endswith((".xml", ".css")) or "/tests/" in k:
+            continue
+        if k not in used:
+            unread.append(rel)
+
+    if unread:
+        print(f"Warning: {len(unread)} UI file(s) were read by no map (a page opened only while the game runs is read lazily; "
+              f"add UiPreload::Page(\"<page>\") to the LoadAssets of what opens it):")
+        for rel in unread[:20]:
+            print(f"  {rel}")
+        if len(unread) > 20:
+            print(f"  ... and {len(unread) - 20} more")
+
+
 def prune_unused(root, lists):
     """used-only: delete every file no list mentions (shaders/ stays), then empty directories."""
     root = Path(root)

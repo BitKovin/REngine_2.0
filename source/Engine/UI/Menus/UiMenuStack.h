@@ -1,5 +1,6 @@
 #pragma once
 #include <UI/Elements/UiElemPanel.h>
+#include <UI/Preload/UiPreload.h>
 
 #include <functional>
 #include <memory>
@@ -38,7 +39,7 @@ public:
 
     // Pages with confirm-changes="true" journal the setting changes made through bound widgets. Back with changes pushes
     // `ConfirmChangesPage`; these resolve it from there (the confirm page is on top, the settings page under it).
-    inline static std::string ConfirmChangesPage = "GameData/ui/kit/pages/confirm_changes.xml";
+    inline static UiPreload::PagePath ConfirmChangesPage = "GameData/ui/kit/pages/confirm_changes.xml";   // a game that sets another page has it preloaded
     void ResolveChanges(bool apply);
 
     // UiSystem hooks
@@ -88,7 +89,7 @@ namespace UiMenus
     void Clear();
     bool IsOpen();
 
-    inline std::string PauseMenu;                  // when non-empty: the "pause" action pushes it if the stack is empty
+    inline UiPreload::PagePath PauseMenu;          // when non-empty: the "pause" action pushes it if the stack is empty (assigning a path preloads the page)
     inline std::function<void(bool paused)> OnPauseChanged;
 
     // Frame of the last Back(); the pause action does not reopen a menu that was just closed with the same key.

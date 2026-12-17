@@ -351,6 +351,11 @@ void SoundManager::UpdateFmod()
 // Asset management
 // =============================================================================
 
+bool SoundManager::IsFileBufferLoaded(const std::string& path)
+{
+    return loadedBuffers.find(path) != loadedBuffers.end();
+}
+
 SoundBufferData SoundManager::LoadOrGetSoundFileBuffer(const std::string& path)
 {
     alGetError();

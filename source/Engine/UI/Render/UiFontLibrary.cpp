@@ -3,10 +3,12 @@
 #include <FileSystem/FileSystem.h>
 #include <Logger.hpp>
 #include <UI/Markup/UiMarkupLog.h>
+#include <UI/Preload/UiPreload.h>
 #include <includedLibraries/stb_truetype.h>
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <unordered_map>
@@ -213,6 +215,12 @@ void UiFontLibrary::AddFallback(const std::string& path)
         Fallbacks().push_back((int)Faces().size() - 1);
 }
 
+bool UiFontLibrary::IsFallbackFace(int face)
+{
+    EnsureDefault();
+    return std::find(Fallbacks().begin(), Fallbacks().end(), face) != Fallbacks().end();
+}
+
 bool UiFontLibrary::HasFamily(const std::string& family)
 {
     EnsureDefault();
@@ -276,6 +284,12 @@ const UiGlyph& UiFontLibrary::Glyph(int face, uint32_t cp)
     const auto found = cache.find(key);
     if (found != cache.end())
         return found->second;
+
+    {
+        char code[24];
+        std::snprintf(code, sizeof(code), " U+%04X", cp);
+        UiPreload::NoteLoad(UiPreload::Kind::Font, Faces()[face].Path + code);
+    }
 
     UiGlyph glyph;
     int glyphIndex = 0;

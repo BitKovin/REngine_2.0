@@ -32,6 +32,19 @@ public:
 
     virtual ~UiText() = default;
 
+    // The font is loaded by the constructor; the glyphs are rasterised when text is measured. A later text is made of the usual
+    // characters (letters, digits, punctuation) and of this text in the current language.
+    void PreloadAssets() override
+    {
+        if (font == UiRenderer::INVALID_FONT)
+            return;
+        std::string usual;
+        for (char c = 32; c < 127; ++c)
+            usual += c;
+        UiRenderer::MeasureText(usual, font);
+        UiRenderer::MeasureText(Localisation::LocalizeString(text), font);
+    }
+
     virtual void Update() override
     {
         size = GetSize();

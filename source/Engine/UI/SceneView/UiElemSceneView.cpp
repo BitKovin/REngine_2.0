@@ -11,6 +11,7 @@
 #include <DrawCommands/StaticMeshDrawCommand.h>
 #include <Renderer/Abstractions/ViewIdManager.h>
 #include <UI/Markup/UiTagRegistry.h>
+#include <UI/Preload/UiPreload.h>
 #include <UI/Render/UiGpu.h>
 #include <UI/Render/UiPainter.h>
 #include <UI/UiSystem.h>
@@ -182,6 +183,7 @@ void UiSceneModel::SetSource(const std::string& path)
         m_mesh->CastShadows = false;
         m_mesh->IncludeInEntityBounds = false;
         m_mesh->TwoSided = m_twoSided;
+        UiPreload::NoteLoad(UiPreload::Kind::Model, path);
         m_mesh->LoadFromFile(path, AssetLoadTier::Visual);
         m_state = State::Loading;
         m_transformDirty = true;

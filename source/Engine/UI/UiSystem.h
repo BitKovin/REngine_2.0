@@ -39,6 +39,10 @@ public:
     static void RegisterViewport(UiElement& viewport);   // another viewport whose roots are updated by their owner (UpdateRootsUnder), never by the main update
     static bool IsRegisteredViewport(const UiElement* viewport);
     static void ResetViewport();         // universal UI reset (level change): clears the viewport, then re-attaches the menu stack
+
+    // Preloading (UiPreload, Docs/UI/Rework/P9_PRELOAD.md).
+    static void PreloadPass(UiElem& root);   // style, layout and paint of an unattached tree at the viewport's size: the loaders run, nothing is shown
+    static void WarmFrame();                 // the end of a level load, before the loading screen closes: the first frame's work, done once, in the window
     static void RequestGameThreadTest(const std::string& path);   // console command ui_gamethread_test
 
     // Accessibility. The root font size (rem) is 24 x TextScale; changing it restyles every root.

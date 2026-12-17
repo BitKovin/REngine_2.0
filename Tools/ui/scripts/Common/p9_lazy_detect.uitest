@@ -1,0 +1,17 @@
+# Phase 9: the tripwire. A page nothing preloaded is a lazy load: it is counted (and named [UI-LAZY] in the log). The same kind of page
+# after UiPreload::Page (ui_preload runs that one line) loads nothing when it is shown.
+wait 8
+reset_lazy_loads
+console ui_load GameData/ui/kit/tests/p8_scene.xml
+wait 3
+expect_lazy_loads >= 1 document
+expect_lazy_loads >= 1
+console ui_unload_all
+wait_frames 5
+console ui_preload GameData/ui/kit/tests/p7_svg.xml
+wait_frames 5
+reset_lazy_loads
+console ui_load GameData/ui/kit/tests/p7_svg.xml
+wait 3
+expect_lazy_loads == 0
+quit

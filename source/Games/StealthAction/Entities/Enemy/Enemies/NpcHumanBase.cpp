@@ -954,6 +954,7 @@ void NpcHumanBase::LoadAssets()
     Entity::LoadAssets();
     StealthGore::LoadAssets();
     getFromRagdollAnimation->LoadFromFile("GameData/animations/npc/standUp.glb");
+    DebuffFactory::Instance().PreloadAssets();   // the icons of the debuff row over the head (UiNpcDebuffs)
 }
 
 void NpcHumanBase::Destroy()

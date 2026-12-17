@@ -3,6 +3,7 @@
 #include <Localization/Localisation.h>
 #include <UI/Elements/UiElem.h>
 #include <UI/Markup/UiMarkupLog.h>
+#include <UI/Preload/UiPreload.h>
 #include <UI/UiSystem.h>
 
 #include <cstdio>
@@ -88,8 +89,10 @@ namespace
             bool hasNumber = false;
             if (!Lookup(element, name, value, number, hasNumber))
             {
+                // A preload paints pages before the game has set their variables (the HUD's are set by its first Refresh): not a warning
+                // yet, and the real frame still reports a variable that stays unset.
                 auto& warned = const_cast<UiElem&>(element).m_warnedMissingVars;
-                if (!warned[name])
+                if (!UiPreload::InScope() && !warned[name])
                 {
                     warned[name] = true;
                     UiMarkupLog::Warning(element.ScopeFile, 0, 0, "variable '" + name + "' is not set");

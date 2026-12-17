@@ -11,11 +11,15 @@ struct UiActionCall
     std::vector<std::string> Args;
 };
 
+// What the first argument of a built-in action names, so a preload can follow it (UiPreload::Page).
+enum class UiActionPath { None, Layout, Sound };
+
 struct UiActionInfo
 {
     std::string Name;
     std::string Args;          // signature for tools, e.g. "path"
     std::string Description;
+    UiActionPath Path = UiActionPath::None;   // an action whose first argument is a file must say so (lint checks it)
 };
 
 struct UiEventInfo

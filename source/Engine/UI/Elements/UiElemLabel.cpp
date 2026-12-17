@@ -3,7 +3,11 @@
 #include <AssetRegistry.h>
 #include <Texture.hpp>
 #include <UI/Menus/UiInputPrompts.h>
+#include <UI/Preload/UiPreload.h>
+#include <UI/Render/UiImageAtlas.h>
+#include <UI/Render/UiSvg.h>
 
+#include <algorithm>
 #include <cmath>
 
 bool UiElemLabel::ApplyAttribute(const std::string& name, const std::string& value)
@@ -119,6 +123,22 @@ void UiElemLabel::PaintContent(UiPainter& painter, const UiRect& content)
         const std::string path = icon.IsAction ? UiInputPrompts::Resolve(icon.Ref) : icon.Ref;
         if (path.empty())
             continue;
+        // inline icons (input prompts) come from the image atlas like every image: UiPreload::Images loads the icons a game can show
+        const UiAtlasImage image = UiImageAtlas::Get(path, UiSvg::IsSvgPath(path) ? std::max(icon.W, icon.H) * painter.PixelScale() : 0.f);
+        const UiRect rect{ icon.X + ox, icon.Y + oy, icon.W, icon.H };
+        const glm::vec4 tint(1.f, 1.f, 1.f, m_paintOpacity);
+        if (image.Valid)
+        {
+            painter.Image(rect, image.Texture, image.Uv, tint);
+            continue;
+        }
+        if (image.Pending)
+        {
+            MarkPaintDirty();   // paint again once the texture has loaded
+            continue;
+        }
+        // the atlas could not decode it (a missing file): the asset registry's own handling, as before
+        UiPreload::NoteTexture(path);
         Texture* texture = AssetRegistry::GetTextureFromFile(path);
         if (texture == nullptr)
             continue;
@@ -127,7 +147,6 @@ void UiElemLabel::PaintContent(UiPainter& painter, const UiRect& content)
             MarkPaintDirty();   // paint again once the texture has loaded
             continue;
         }
-        painter.Image(UiRect{ icon.X + ox, icon.Y + oy, icon.W, icon.H }, texture->getHandle(), glm::vec4(0.f, 0.f, 1.f, 1.f),
-                      glm::vec4(1.f, 1.f, 1.f, m_paintOpacity));
+        painter.Image(rect, texture->getHandle(), glm::vec4(0.f, 0.f, 1.f, 1.f), tint);
     }
 }

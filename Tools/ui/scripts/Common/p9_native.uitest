@@ -1,0 +1,13 @@
+# Phase 9: a native (C++) element handed to the engine while a level loads is preloaded; one that is not reads its file on its first draw
+# and the tripwire says so. ui_native_probe puts a UiImage on the viewport (raw = nothing preloaded it).
+wait 8
+reset_lazy_loads
+console ui_native_probe GameData/texture0.jpg
+wait_frames 20
+expect_lazy_loads == 0 texture
+console ui_native_probe_clear
+console ui_native_probe GameData/texture1.jpg raw
+wait 1
+expect_lazy_loads >= 1 texture
+console ui_native_probe_clear
+quit

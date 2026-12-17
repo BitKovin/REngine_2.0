@@ -444,6 +444,7 @@ def main():
     # Step 2b: drop what no map reads, before spending time on it (--used-only)
     if lists is not None:
         gamedata_package.report_missing(dst, lists)
+        gamedata_package.report_unread_ui(dst, lists)
     if args.used_only:
         gamedata_package.prune_unused(dst, lists)
 

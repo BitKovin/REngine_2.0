@@ -1,6 +1,7 @@
 #pragma once
 
 #include "UiElement.h"
+#include "Preload/UiPreload.h"
 #include "../Texture.hpp"
 #include "../AssetRegistry.h"
 
@@ -67,8 +68,20 @@ public:
         directionFinal = Direction;
     }
 
+    void PreloadAssets() override
+    {
+        AssetRegistry::GetTextureFromFile(BackgroundImage, AssetLoadTier::VisualImmediately);
+        AssetRegistry::GetTextureFromFile(ProgressImage, AssetLoadTier::VisualImmediately);
+    }
+
     void Draw() override
     {
+        if (!m_noted)
+        {
+            m_noted = true;
+            UiPreload::NoteTexture(BackgroundImage);
+            UiPreload::NoteTexture(ProgressImage);
+        }
         Texture* bgTex = AssetRegistry::GetTextureFromFile(BackgroundImage);
         if (!bgTex->valid) bgTex = AssetRegistry::GetTextureFromFile("GameData/textures/generic/white.png");
 
@@ -106,6 +119,7 @@ public:
     }
 
 private:
+    bool m_noted = false;   // the first draw told the preload tripwire which textures this bar uses
     float progressFinal = 0.f;
     UiProgressDirection directionFinal = UiProgressDirection::LeftToRight;
 

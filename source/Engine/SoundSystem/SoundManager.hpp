@@ -52,6 +52,7 @@ public:
 
     // ── Asset management ─────────────────────────────────────────────────────
     static SoundBufferData                    LoadOrGetSoundFileBuffer(const std::string& path);
+    static bool                               IsFileBufferLoaded(const std::string& path);   // cached already (LoadOrGetSoundFileBuffer would not read the file)
     static std::shared_ptr<SoundInstance>     GetSoundFromPath(const std::string& path);
     static void                               CleanAllData();
 

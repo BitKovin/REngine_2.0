@@ -2,6 +2,7 @@
 
 #include <FileSystem/FileSystem.h>
 #include <UI/Markup/UiMarkupLog.h>
+#include <UI/Preload/UiPreload.h>
 #include <UI/Preview/UiDatabase.h>
 #include <includedLibraries/pugixml/pugixml.hpp>
 
@@ -284,6 +285,7 @@ std::shared_ptr<UiDocumentDef> UiDocumentCache_Get(const std::string& path)
     const auto it = cache.find(path);
     if (it != cache.end())
         return it->second;
+    UiPreload::NoteLoad(UiPreload::Kind::Document, path);
     auto def = Parse(path);
     cache[path] = def;
     UiDatabase::MarkDirty("document " + path);

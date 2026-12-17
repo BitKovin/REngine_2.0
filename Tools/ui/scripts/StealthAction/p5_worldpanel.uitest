@@ -1,5 +1,8 @@
 # Phase 5: a WorldPanel centres on the projected point, clamps to the screen edge behind the camera, hides without clamp-to-edge
 wait 6
+console ui_preload GameData/ui/kit/tests/p5_worldpanel.xml
+wait_frames 5
+reset_lazy_loads
 console ui_load GameData/ui/kit/tests/p5_worldpanel.xml
 wait_frames 8
 worldpanel_at wp 5 0 0
@@ -27,5 +30,6 @@ worldpanel_at wp 5 0 0
 wait_frames 6
 expect_worldpanel wp hidden == 0
 expect_worldpanel wp centre_dist < 2
+expect_lazy_loads == 0
 expect_ui_errors 0
 quit

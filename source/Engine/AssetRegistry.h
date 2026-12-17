@@ -101,6 +101,15 @@ public:
 
     static inline bool LoadingConstantAssets = false;
 
+    // True between BeginLevelLoad and EndLevelLoad (the grace frames after the level shows included), and while constant assets load:
+    // every load in this window is recorded as used and is part of the level's packaged files.
+    static bool IsLevelLoading() { return loadingLevel || LoadingConstantAssets; }
+
+    // Whether the texture (video) is in the cache and ready right now. Never loads: the UI preload tripwire asks before a native
+    // element's first draw, to tell a load from a cache hit.
+    static bool IsTextureResident(const std::string& filename);
+    static bool IsVideoResident(const std::string& filename);
+
     // How many milliseconds ProcessPendingUploads() may spend per frame.
     // Time-based rather than byte-based - GPU upload cost varies too much by
     // hardware for a fixed byte budget to be portable.

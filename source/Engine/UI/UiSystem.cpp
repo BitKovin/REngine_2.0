@@ -1,4 +1,5 @@
 #include "UiSystem.h"
+#include <AssetRegistry.h>
 #include <UI/Render/UiGpu.h>
 
 #include <Console/Console.h>
@@ -40,6 +41,7 @@
 #include <UI/Test/UiTestTerminal.h>
 #include <UI/WorldSpace/UiWorldSurface.h>
 #include <UI/Menus/UiMenuStack.h>
+#include <UI/Preload/UiPreload.h>
 #include <UI/Preview/UiDatabase.h>
 #include <UI/Studio/UiInspect.h>
 #include <UI/Studio/UiLint.h>
@@ -573,6 +575,7 @@ namespace
         if (changed.empty())
             return;
 
+        UiPreload::Scope reloadScope(false);   // the files read again here are not lazy loads
         bool componentChanged = false;
         for (const std::string& path : changed)
         {
@@ -599,6 +602,7 @@ namespace
         UiStyleResolver::ResetWarnings();
         if (componentChanged)
             UiComponentRegistry::Discover();
+        UiPreload::InvalidateAll();   // the closures of the pages are computed again from the new files
 
         std::vector<std::shared_ptr<UiElem>> reloadable = LiveRoots();
         for (int i = 0; i < UiMenus::Stack().Depth(); ++i)
@@ -1517,6 +1521,7 @@ void UiSystem::Init()
     UiTestRunner::RegisterCommand("sim_device", TestSimDevice);
     UiTestRunner::RegisterCommand("prompt_provider_test", TestPromptProvider);
     UiTestTerminal::RegisterCommands();
+    UiPreload::RegisterCommands();
     UiTestRunner::RegisterCommand("expect_engine", TestExpectEngine);
     UiTestRunner::RegisterCommand("expect_stack", TestExpectStack);
     UiTestRunner::RegisterCommand("expect_class", TestExpectClass);
@@ -1711,8 +1716,44 @@ void UiSystem::QueueEvent(UiElem& element, const std::string& event)
 
 int UiSystem::FrameIndex() { return g_frameCounter; }
 
+void UiSystem::PreloadPass(UiElem& root)
+{
+    const glm::vec2 size = EngineMain::Viewport.GetSize();
+    root.m_styleDirty = true;
+    root.m_layoutDirty = true;
+    UiStyleResolver::ResolveRoot(root);
+    root.m_styleDirty = false;
+    UiFlowLayout::LayoutRoot(root, size, glm::mat3(1.f));
+    root.m_layoutDirty = false;
+    Record(root);
+}
+
+static void FinalizeRoot(UiElem& root);   // below
+
+void UiSystem::WarmFrame()
+{
+    if (!g_initialised || UiPreload::Disabled())
+        return;
+    UiPreload::ProcessQueue();
+    UiPreload::Scope scope(false);
+    KitPreloadPages();   // the pages the kit opens by code: nothing names them in markup
+    // textures the native elements fall back to and draw by default while another one streams in
+    for (const char* path : { "GameData/textures/generic/white.png", "GameData/textures/ui/white.png" })
+        AssetRegistry::GetTextureFromFile(path, AssetLoadTier::VisualImmediately);
+    // what the first frame of every page that already lives would load: style, layout and paint, then the native tree
+    for (auto& root : LiveRoots())
+        if (IsUnderViewport(root.get()))
+            FinalizeRoot(*root);
+    UiPreload::Tree(EngineMain::Viewport);
+    UiWorldSurface::PreloadContent();   // the native content of billboards and world panels
+    UiPreload::WarmFonts();
+    UiFontLibrary::FlushUploads();
+    UiImageAtlas::Update();
+}
+
 void UiSystem::ResetViewport()
 {
+    UiPreload::BeginEpoch();
     UiMenus::Stack().Reset();   // forced and silent: the pause menu and every page above it go with the level
     EngineMain::Viewport.ClearChildren();
     UiHost::Reset();   // the HUD and overlay pages go too, silently
@@ -1894,6 +1935,7 @@ void UiSystem::Update()
         return;
     UiGpu::CpuTimer cpuTimer(UiGpu::kCpuUpdate);
     ++g_frameCounter;
+    UiPreload::ProcessQueue();   // pages other threads asked to preload
 
     if (!g_previewPath.empty() && !g_previewLoaded && g_frameCounter >= 10)
     {

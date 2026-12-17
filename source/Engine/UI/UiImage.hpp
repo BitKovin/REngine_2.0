@@ -5,6 +5,7 @@
 #include "../Texture.hpp"
 #include "../AssetRegistry.h"
 #include "../Level.hpp"
+#include "Preload/UiPreload.h"
 
 class UiImage : public UiElement
 {
@@ -13,6 +14,11 @@ public:
 
     UiImage() {}
     ~UiImage() {}
+
+    void PreloadAssets() override
+    {
+        AssetRegistry::GetTextureFromFile(ImagePath, AssetLoadTier::VisualImmediately);
+    }
 
     void Draw() override
     {
@@ -23,7 +29,10 @@ public:
         else
         {
             if (tex == nullptr)
+            {
+                UiPreload::NoteTexture(ImagePath);
                 tex = AssetRegistry::GetTextureFromFile(ImagePath);
+            }
         }
 
         // tex may still be streaming in (lazy load outside a level load -

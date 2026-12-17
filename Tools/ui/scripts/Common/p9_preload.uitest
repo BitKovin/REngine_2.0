@@ -1,0 +1,47 @@
+# Phase 9: the pages of the kit are loaded while the level loads; walking all of them afterwards reads no file for the first time.
+wait 8
+reset_lazy_loads
+action pause
+wait_frames 10
+expect_stack depth == 1
+expect_stack top contains pause.xml
+console ui_focus psettings
+wait_frames 3
+action ui_confirm
+wait_frames 15
+expect_stack depth == 2
+expect_stack top contains settings.xml
+console ui_focus tabinput
+wait_frames 3
+action ui_confirm
+wait_frames 15
+console ui_focus tabsound
+wait_frames 3
+action ui_confirm
+wait_frames 15
+console ui_focus tabvideo
+wait_frames 3
+action ui_confirm
+wait_frames 15
+action ui_cancel
+wait_frames 12
+action ui_cancel
+wait_frames 12
+expect_stack depth == 0
+# pages the kit opens by code, from no markup
+console ui_push GameData/ui/kit/pages/saveload.xml
+wait_frames 15
+console ui_pop
+wait_frames 15
+console ui_push GameData/ui/kit/pages/rebind.xml
+wait_frames 15
+console ui_pop
+wait_frames 15
+expect_stack depth == 0
+expect_lazy_loads == 0 document
+expect_lazy_loads == 0 image
+expect_lazy_loads == 0 sound
+expect_lazy_loads == 0 model
+expect_lazy_loads == 0
+expect_ui_errors 0
+quit

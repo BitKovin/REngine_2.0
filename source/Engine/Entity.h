@@ -217,20 +217,7 @@ public:
 
 	void Deserialize(json& source);
 
-	void LoadAssetsIfNeeded()
-	{
-		if (AssetsLoaded == false)
-		{
-			LoadAssets();
-			AssetsLoaded = true;
-
-			if (Level::Current->IsEntityTypeLoaded(ClassName) == false)
-			{
-				Level::Current->AddLoadedEntityType(ClassName);
-			}
-
-		}
-	}
+	void LoadAssetsIfNeeded();
 
 	bool HasTag(string tag)
 	{

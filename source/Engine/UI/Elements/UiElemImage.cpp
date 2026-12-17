@@ -2,6 +2,7 @@
 
 #include <AssetRegistry.h>
 #include <Texture.hpp>
+#include <UI/Preload/UiPreload.h>
 #include <UI/Render/UiImageAtlas.h>
 #include <UI/Render/UiSvg.h>
 
@@ -31,6 +32,7 @@ bool UiElemImage::Fetch(UiAtlasImage& out)
             return out.Valid;
         // decoding failed (a missing file): the asset registry's own handling, as before
         m_standalone = true;
+        UiPreload::NoteTexture(m_src);
         m_texture = AssetRegistry::GetTextureFromFile(m_src);
     }
     if (m_texture == nullptr || !m_texture->valid)

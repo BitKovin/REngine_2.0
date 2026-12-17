@@ -341,6 +341,8 @@ Level* Level::OpenLevel(string filePath)
 	Time::Update();
 	Time::Update();
 
+	UiSystem::WarmFrame();   // the first frame of every UI that lives now, done inside the load window (P9)
+
 	LoadingScreenSystem::Update(1);
 
 	Physics::ResetSimulation();

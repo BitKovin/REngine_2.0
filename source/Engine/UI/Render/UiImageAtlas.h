@@ -24,6 +24,9 @@ namespace UiImageAtlas
     UiAtlasImage Get(const std::string& path, float displayLongSidePx = 0.f);
     // Uploads the new image regions and rebuilds the affected mip levels. Called at the end of UiSystem::Update.
     void Update();
+    // A new level starts to load: images that are standalone textures of the asset registry are asked for again (the registry frees
+    // what a level did not use). Images packed into the atlas stay.
+    void ForgetStandalone();
     void Shutdown();
     int PageCount();
 }

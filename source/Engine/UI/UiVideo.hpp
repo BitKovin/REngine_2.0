@@ -7,6 +7,7 @@
 #include "../Level.hpp"
 #include "../Video/VideoInstance.h"
 #include "../Time.hpp"
+#include "Preload/UiPreload.h"
 
 class UiVideo : public UiElement
 {
@@ -25,10 +26,16 @@ public:
             videoInstance->Update(Time::DeltaTimeNoTimeScale);
     }
 
+    void PreloadAssets() override
+    {
+        AssetRegistry::GetVideoFromFile(VideoPath);
+    }
+
     void Draw() override
     {
         if (videoInstance == nullptr)
         {
+            UiPreload::NoteVideo(VideoPath);
             Video* video = AssetRegistry::GetVideoFromFile(VideoPath);
             if (!video) { UiElement::Draw(); return; }
             videoInstance = make_unique<VideoInstance>(video);

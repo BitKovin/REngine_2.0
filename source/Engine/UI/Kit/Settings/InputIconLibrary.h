@@ -22,6 +22,7 @@
 #include <string>
 #include <algorithm>
 #include <cctype>
+#include <vector>
 
 #include "InputBindingTypes.h"
 
@@ -67,6 +68,40 @@ public:
 
         std::string iconPath = GetGamepadIconName(DetectConnectedPlatform(), slot.button);
         return iconPath.empty() ? MissingIcon : std::string(BasePath) + iconPath;
+    }
+
+    // Every icon the two lookups above can return, for every key, mouse button and controller family: the icon shown depends on what the
+    // player binds and which pad is plugged in, so the page cannot name them. Loaded with the level (KitPreloadPages).
+    static std::vector<std::string> AllIconPaths()
+    {
+        std::vector<std::string> paths;
+        paths.push_back(MissingIcon);
+        for (int button = 0; button <= MouseButton::Side2 + 1; ++button)
+            paths.push_back(std::string(BasePath) + GetMouseIconName(static_cast<uint8_t>(button)));
+        for (int key = 0; key < SDL_NUM_SCANCODES; ++key)
+        {
+            const std::string name = GetKeyIconName(static_cast<SDL_Scancode>(key));
+            if (!name.empty())
+                paths.push_back(std::string(BasePath) + name);
+        }
+        for (GamepadIconPlatform platform : { GamepadIconPlatform::Xbox, GamepadIconPlatform::PS4, GamepadIconPlatform::PS5, GamepadIconPlatform::Switch })
+        {
+            // the pad's own buttons, then the two triggers, which sit after Max
+            std::vector<int> buttons;
+            for (int button = 0; button < static_cast<int>(GamepadButton::Max); ++button)
+                buttons.push_back(button);
+            buttons.push_back(static_cast<int>(GamepadButton::LeftTrigger));
+            buttons.push_back(static_cast<int>(GamepadButton::RightTrigger));
+            for (int button : buttons)
+            {
+                const std::string name = GetGamepadIconName(platform, static_cast<GamepadButton>(button));
+                if (!name.empty())
+                    paths.push_back(std::string(BasePath) + name);
+            }
+        }
+        std::sort(paths.begin(), paths.end());
+        paths.erase(std::unique(paths.begin(), paths.end()), paths.end());
+        return paths;
     }
 
 private:

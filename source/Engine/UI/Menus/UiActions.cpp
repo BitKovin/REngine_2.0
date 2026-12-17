@@ -6,6 +6,7 @@
 #include <UI/Elements/UiElem.h>
 #include <UI/Markup/UiMarkupLog.h>
 #include <UI/Menus/UiMenuStack.h>
+#include <UI/Preload/UiPreload.h>
 #include <UI/UiDragDrop.h>
 #include <UI/UiNavigation.h>
 
@@ -237,16 +238,16 @@ const std::vector<UiActionInfo>& UiActions::Builtins()
         { "ApplyChanges", "", "On the confirm-changes page: keeps the changed settings and closes it and the page under it" },
         { "Back", "", "Runs back on the element's menu stack (the main stack when it is on none)" },
         { "Clear", "", "Pops every page of the element's menu stack" },
-        { "ContextMenu", "path", "Pushes a context menu page on the element's menu stack, placed where the context menu was requested" },
+        { "ContextMenu", "path", "Pushes a context menu page on the element's menu stack, placed where the context menu was requested", UiActionPath::Layout },
         { "DiscardChanges", "", "On the confirm-changes page: restores the settings the page changed and closes it and the page under it" },
         { "Pop", "", "Pops the top page of the element's menu stack" },
-        { "PlaySound", "path", "Plays a 2D UI sound" },
-        { "Push", "path", "Pushes a layout on the element's menu stack (the main stack when it is on none)" },
-        { "PushMenu", "path", "Pushes a layout on the main menu stack" },
+        { "PlaySound", "path", "Plays a 2D UI sound", UiActionPath::Sound },
+        { "Push", "path", "Pushes a layout on the element's menu stack (the main stack when it is on none)", UiActionPath::Layout },
+        { "PushMenu", "path", "Pushes a layout on the main menu stack", UiActionPath::Layout },
         { "Quit", "", "Asks the engine to quit" },
         { "Raise", "event", "Fires the on<event> attribute of the enclosing component instance, handled from its parent" },
         { "RemoveClass", "selector, class", "Removes a class from the element found by #id or id path" },
-        { "Replace", "path", "Replaces the top page of the element's menu stack with a layout" },
+        { "Replace", "path", "Replaces the top page of the element's menu stack with a layout", UiActionPath::Layout },
         { "SetFocus", "selector", "Moves navigation focus to the element found by #id or id path" },
         { "ToggleClass", "selector, class", "Toggles a class on the element found by #id or id path" },
     };
@@ -267,7 +268,11 @@ void UiActions::PlaySoundPath(const std::string& path, float volume)
     // anyway), an FMOD event ("event:/...") has no known length and is removed after 10 seconds.
     float lifetime = 10.f;
     if (!path.starts_with("event:"))
+    {
+        if (!SoundManager::IsFileBufferLoaded(path))
+            UiPreload::NoteLoad(UiPreload::Kind::Sound, path);
         lifetime = SoundManager::LoadOrGetSoundFileBuffer(path).duration + 0.5f;
+    }
     SoundPlayer::PlayOneshot(path, lifetime, volume, true);
 }
 

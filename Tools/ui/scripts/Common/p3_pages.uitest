@@ -1,5 +1,8 @@
 # Phase 3 pages: a pushed page starts from its :entering style, a popped page stays until its :leaving transition has run.
 wait 6
+console ui_preload GameData/ui/kit/tests/p3_page.xml
+wait_frames 5
+reset_lazy_loads
 console ui_push GameData/ui/kit/tests/p3_page.xml
 wait_frames 1
 expect pg opacity_now < 1
@@ -13,4 +16,5 @@ expect_exists pg
 expect pg opacity_now < 1
 wait 0.5
 expect_missing pg
+expect_lazy_loads == 0
 quit

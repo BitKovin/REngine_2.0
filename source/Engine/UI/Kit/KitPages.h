@@ -13,6 +13,10 @@
 // Registers the code-behind of every kit page and the kit settings. Called by UiSystem::Init.
 void KitInit();
 
+// Preloads every page the kit opens by code (the pause menu, settings with its tabs, dialogs, rebinding, save and load, the focus
+// pointer) and the tabs games registered. Called by UiSystem::WarmFrame, so a game writes nothing for the kit.
+void KitPreloadPages();
+
 // Makes the kit pause page the pause menu of the main stack and shows the prompt icons of the kit's icon library.
 // `onPauseChanged` is the game's way of pausing or resuming (PauseGameManager lives in the games).
 void KitSetupMenus(std::function<void(bool paused)> onPauseChanged);

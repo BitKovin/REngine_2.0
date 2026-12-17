@@ -1,5 +1,8 @@
 # Phase 8: a scene view renders a model; it re-renders only when something changed; a drag orbits the camera
 wait 6
+console ui_preload GameData/ui/kit/tests/p8_scene.xml
+wait_frames 5
+reset_lazy_loads
 console ui_load GameData/ui/kit/tests/p8_scene.xml
 set_var sv spin 0
 wait 5
@@ -26,4 +29,5 @@ wait_frames 6
 expect_scene sv yaw != 0
 expect_scene sv dragging == 0
 ui_screenshot p8_scene_c
+expect_lazy_loads == 0
 quit

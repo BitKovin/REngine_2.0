@@ -5,6 +5,7 @@
 #include "UiImage.hpp"
 #include "UiRenderer.h"
 #include "UiNavigation.h"
+#include "Preload/UiPreload.h"
 #include "../Texture.hpp"
 #include "../AssetRegistry.h"
 #include "../EngineMain.h"
@@ -244,6 +245,11 @@ public:
     }
 
     // ── Draw ──────────────────────────────────────────────────────────────────
+    void PreloadAssets() override
+    {
+        AssetRegistry::GetTextureFromFile(ImagePath, AssetLoadTier::VisualImmediately);
+    }
+
     void Draw() override
     {
         if (Level::ChangingLevel)
@@ -252,6 +258,7 @@ public:
         }
         else if (tex == nullptr)
         {
+            UiPreload::NoteTexture(ImagePath);
             tex = AssetRegistry::GetTextureFromFile(ImagePath);
         }
 

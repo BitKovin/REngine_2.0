@@ -590,6 +590,7 @@
     <ClCompile Include="UI\Markup\UiDocument.cpp" />
     <ClCompile Include="UI\Markup\UiTagRegistry.cpp" />
     <ClCompile Include="UI\Markup\UiBuilder.cpp" />
+    <ClCompile Include="UI\Preload\UiPreload.cpp" />
     <ClCompile Include="UI\Preview\UiDatabase.cpp" />
     <ClCompile Include="UI\Preview\UiPreviewRegistry.cpp" />
     <ClCompile Include="UI\Render\UiFontLibrary.cpp" />
@@ -955,6 +956,7 @@
     <ClInclude Include="UI\Markup\UiDocument.h" />
     <ClInclude Include="UI\Markup\UiTagRegistry.h" />
     <ClInclude Include="UI\Markup\UiBuilder.h" />
+    <ClInclude Include="UI\Preload\UiPreload.h" />
     <ClInclude Include="UI\Preview\UiDatabase.h" />
     <ClInclude Include="UI\Preview\UiPreviewRegistry.h" />
     <ClInclude Include="UI\Render\UiFontLibrary.h" />

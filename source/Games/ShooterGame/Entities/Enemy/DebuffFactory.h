@@ -4,6 +4,7 @@
 #include <functional>
 #include <memory>
 #include <vector>
+#include <AssetRegistry.h>
 #include "Debuff.h"
 
 class DebuffFactory
@@ -42,6 +43,17 @@ public:
         }
         return names;
 	}
+
+    // The icons the debuff row over an NPC draws (UiNpcDebuffs): read with the level, so the first debuff does not wait for a file.
+    void PreloadAssets() const
+    {
+        for (const auto& pair : registry_)
+        {
+            const std::shared_ptr<Debuff> debuff = pair.second();
+            if (debuff && !debuff->iconPath.empty())
+                AssetRegistry::GetTextureFromFile(debuff->iconPath);
+        }
+    }
 
 private:
     std::unordered_map<std::string, DebuffCreator> registry_;

@@ -1,0 +1,10 @@
+# Phase 9: the scratch build a preload paints has the same elements and ids as the real build of the same document (pages without a
+# code-behind class; one with a class adds elements from code). Building it registers nothing and leaves the stack alone.
+wait 6
+expect_inert_match GameData/ui/kit/tests/p1_components.xml
+expect_inert_match GameData/ui/kit/tests/p3_design.xml
+expect_inert_match GameData/ui/kit/tests/p5_hud.xml
+expect_inert_match GameData/ui/kit/tests/p8_scene.xml
+expect_stack depth == 0
+expect_ui_errors 0
+quit

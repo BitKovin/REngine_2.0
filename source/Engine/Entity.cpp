@@ -2,6 +2,7 @@
 #include "LevelObjectFactory.h"
 
 #include <EngineMain.h>
+#include <UI/Preload/UiPreload.h>
 #include <mutex>
 #include <unordered_set>
 #include <tracy/tracy/Tracy.hpp>
@@ -50,6 +51,24 @@ Entity* Entity::Spawn(std::string technicalName, bool imOwner)
 	return entity;
 }
 
+void Entity::LoadAssetsIfNeeded()
+{
+	if (AssetsLoaded == false)
+	{
+		{
+			UiPreload::Owner owner(ClassName);   // names this entity in the report of a UI load nothing preloaded
+			LoadAssets();
+		}
+		AssetsLoaded = true;
+
+		if (Level::Current->IsEntityTypeLoaded(ClassName) == false)
+		{
+			Level::Current->AddLoadedEntityType(ClassName);
+		}
+
+	}
+}
+
 void Entity::PreloadEntityType(std::string technicalName)
 {
 
@@ -60,6 +79,7 @@ void Entity::PreloadEntityType(std::string technicalName)
 	if (entity)
 	{
 		//entity->Start();
+		UiPreload::Owner owner(technicalName);
 		entity->LoadAssets();
 		entity->SaveGame = false;
 		entity->DestroyOnPlace();
@@ -126,6 +146,7 @@ void Entity::PreloadEntityTypeAsync(std::string technicalName)
 				//entity->Start();
 				{
 					ZoneScopedN("LoadAssets");
+					UiPreload::Owner owner(technicalName);
 					entity->LoadAssets();
 				}
 

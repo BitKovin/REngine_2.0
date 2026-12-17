@@ -3,6 +3,7 @@
 #include "../Style/UiComputedStyle.h"
 #include "../UiNavigation.h"
 #include "../UiRenderer.h"
+#include "../Preload/UiPreload.h"
 #include "../UiSystem.h"
 
 #include <BgfxStateManager.h>
@@ -102,6 +103,7 @@ void UiWorldSurface::SetContent(std::shared_ptr<UiElement> element)
     ClearContent();
     if (!element)
         return;
+    UiPreload::NoteTree(element);
     m_viewport.AddChild(element);
     if (UiElem::IsElem(element.get()))
     {
@@ -276,6 +278,17 @@ bool UiWorldSurface::IsFocused() const { return g_focused == this; }
 bool UiWorldSurface::IsAimingAtInteractive() { return g_aimed != nullptr && g_aimed->m_overInteractive; }
 int UiWorldSurface::RenderCount() { return g_renderCount; }
 int UiWorldSurface::SurfaceCount() { std::lock_guard<std::recursive_mutex> lock(g_listMutex); return static_cast<int>(g_surfaces.size()); }
+
+void UiWorldSurface::PreloadContent()
+{
+    std::vector<UiWorldSurface*> surfaces;
+    {
+        std::lock_guard<std::recursive_mutex> lock(g_listMutex);
+        surfaces = g_surfaces;
+    }
+    for (UiWorldSurface* surface : surfaces)
+        UiPreload::Tree(surface->ContentRoot());
+}
 
 void UiWorldSurface::EnterFocus()
 {

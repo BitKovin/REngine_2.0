@@ -5,6 +5,7 @@
 #include <UI/Layout/UiLayoutSerializer.h>
 #include <UI/Markup/UiMarkupLog.h>
 #include <UI/Markup/UiTagRegistry.h>
+#include <UI/Preload/UiPreload.h>
 #include <UI/Reflection/UiElementRegistry.h>
 #include <UI/UiSystem.h>
 
@@ -381,8 +382,10 @@ std::shared_ptr<UiElem> UiBuilder::BuildSnippet(UiElem& owner, UiElem& parent, c
 std::shared_ptr<UiElem> UiElem::LoadNested(const std::string& path)
 {
     UiSystem::AssertUiThread();
+    UiPreload::NoteRequest(path);
     std::shared_ptr<UiElem> element;
-    if (UiTagRegistry::Factory behind = UiTagRegistry::FindCodeBehind(path))
+    // an inert build (a preload) constructs no game class: it would run game code
+    if (UiTagRegistry::Factory behind = UiPreload::IsInert() ? nullptr : UiTagRegistry::FindCodeBehind(path))
     {
         element = behind();
     }
@@ -414,8 +417,9 @@ std::shared_ptr<UiElem> UiElem::LoadNested(const std::string& path)
 std::shared_ptr<UiElem> UiElem::Load(const std::string& path)
 {
     UiSystem::AssertUiThread();
+    UiPreload::NoteRequest(path);
     std::shared_ptr<UiElem> element;
-    if (UiTagRegistry::Factory behind = UiTagRegistry::FindCodeBehind(path))
+    if (UiTagRegistry::Factory behind = UiPreload::IsInert() ? nullptr : UiTagRegistry::FindCodeBehind(path))
     {
         element = behind();
     }
