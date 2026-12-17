@@ -279,7 +279,7 @@
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>JPH_DEBUG_RENDERER;DESKTOP;WINDOWS;TRACY_ENABLE;TRACY_ON_DEMAND;%(PreprocessorDefinitions);WIN32;_WINDOWS;_HAS_EXCEPTIONS=0;NDEBUG;JPH_OBJECT_STREAM;JPH_USE_AVX2;JPH_USE_AVX;JPH_USE_SSE4_1;JPH_USE_SSE4_2;JPH_USE_LZCNT;JPH_USE_TZCNT;JPH_USE_F16C;JPH_USE_FMADD;_CRT_SECURE_NO_WARNINGS</PreprocessorDefinitions>
+      <PreprocessorDefinitions>JPH_DEBUG_RENDERER;DESKTOP;WINDOWS;TRACY_ENABLE;TRACY_ON_DEMAND;%(PreprocessorDefinitions);WIN32;_WINDOWS;_HAS_EXCEPTIONS=0;NDEBUG;JPH_OBJECT_STREAM;JPH_USE_AVX2;JPH_USE_AVX;JPH_USE_SSE4_1;JPH_USE_SSE4_2;JPH_USE_LZCNT;JPH_USE_TZCNT;JPH_USE_F16C;JPH_USE_FMADD;_CRT_SECURE_NO_WARNINGS;BX_CONFIG_DEBUG=0</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
@@ -303,7 +303,7 @@
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>JPH_DEBUG_RENDERER;DESKTOP;WINDOWS;%(PreprocessorDefinitions);WIN32;_WINDOWS;_HAS_EXCEPTIONS=0;NDEBUG;JPH_OBJECT_STREAM;JPH_USE_AVX2;JPH_USE_AVX;JPH_USE_SSE4_1;JPH_USE_SSE4_2;JPH_USE_LZCNT;JPH_USE_TZCNT;JPH_USE_F16C;JPH_USE_FMADD;DISTRIBUTION;_CRT_SECURE_NO_WARNINGS</PreprocessorDefinitions>
+      <PreprocessorDefinitions>JPH_DEBUG_RENDERER;DESKTOP;WINDOWS;%(PreprocessorDefinitions);WIN32;_WINDOWS;_HAS_EXCEPTIONS=0;NDEBUG;JPH_OBJECT_STREAM;JPH_USE_AVX2;JPH_USE_AVX;JPH_USE_SSE4_1;JPH_USE_SSE4_2;JPH_USE_LZCNT;JPH_USE_TZCNT;JPH_USE_F16C;JPH_USE_FMADD;DISTRIBUTION;_CRT_SECURE_NO_WARNINGS;BX_CONFIG_DEBUG=0</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
@@ -525,6 +525,7 @@
     <ClCompile Include="SaveSystem\GameSaveSystem.cpp" />
     <ClCompile Include="SaveSystem\GameSettings.cpp" />
     <ClCompile Include="SaveSystem\LevelSaveSystem.cpp" />
+    <ClCompile Include="Scripting\IncludeResolver.cpp" />
     <ClCompile Include="Scripting\RsApiTest.cpp" />
     <ClCompile Include="Scripting\ScriptHost.cpp" />
     <ClCompile Include="Shader.cpp" />
@@ -872,6 +873,7 @@
     <ClInclude Include="SaveSystem\GameSettings.h" />
     <ClInclude Include="SaveSystem\LevelSaveData.h" />
     <ClInclude Include="SaveSystem\LevelSaveSystem.h" />
+    <ClInclude Include="Scripting\IncludeResolver.h" />
     <ClInclude Include="Scripting\RsApi.h" />
     <ClInclude Include="Scripting\RsEngineTypes.h" />
     <ClInclude Include="Scripting\ScriptHost.h" />

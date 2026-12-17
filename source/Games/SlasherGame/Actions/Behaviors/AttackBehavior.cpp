@@ -21,11 +21,11 @@
 //     The airborne victims of that attack hover as long as it runs too, and the attacker's `victimHold` after it: the
 //     attacker's hits decide how long a juggled body stays up.
 //     A successful launch that also launches the attacker gives the attacker the same hit-specific hover as its victim;
-//     a time-triggered leap alone does not. The same hit lifts attacker and victim a little and - victim in the air too -
-//     settles the victim once at the attack's ideal distance and the attacker's height
-//     (CombatCharacter::SetAirPull; the destination is fixed at the hit, nothing follows the attacker). Before the
-//     hover the attacker chases the target's height (rising with a launched target, coming down onto a grounded one);
-//     hovering it keeps its own height. Landing, the move simply goes on on the ground. In the air the target is one
+//     a time-triggered leap alone does not. An airborne melee hit lets the player match the selected target's height;
+//     swinging at air never changes the player's vertical velocity. The hit lifts attacker and victim a little and,
+//     when their horizontal spacing is greater than ideal, pulls the victim horizontally toward ideal distance only
+//     (CombatCharacter::SetAirPull; the destination is fixed at the hit). The victim is never vertically aligned to
+//     the player. Landing, the move simply goes on on the ground. In the air the target is one
 //     within targeting.airHeightRange above / below - an enemy standing far below is not chased.
 //     A plunge (an attack whose air version dives - the drop) hops by plunge.rise as it starts in the air (the weapon
 //     goes up), falls fast from plunge.start - steering onto the target below - and holds its strike from plunge.hold
@@ -36,7 +36,7 @@
 //     follow-ups never do); a launcher started in the air is weaker with every use since landing (airCombat.launch*).
 struct AttackAirParams
 {
-	bool matchTargetHeight = true;   // before it hovers, chase the target's height while in the air
+	bool matchTargetHeight = true;   // after a successful airborne melee hit, match the target's height
 	bool needsTarget = false;        // in the air the move only starts with an airborne target in reach (the launcher)
 
 	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(AttackAirParams, matchTargetHeight, needsTarget)
@@ -209,22 +209,19 @@ public:
 		const bool closeGap = tracking.magnetRange > 0.0f && distance <= tracking.magnetRange && context.Time <= tracking.resolvedMagnetUntil;
 		character.RequestMagnet(target->Position, tracking.idealDistance, arrival, tracking.maxMagnetSpeed, closeGap);
 
-		// In the air, chase the target's height until a hit starts the hover: its vertical speed (a launched target
-		// rises, a hanging one stays, a grounded one stands) plus a pull toward its height - the attacker reaches an
-		// enemy that hangs above it, or comes down onto a grounded one. Hovering, the attacker keeps its own height (the
-		// small gravity is its own, it falls before the enemies it juggles); the hits settle the enemy level with it.
+		// Height matching is earned by a successful airborne melee hit. A target alone is not enough: an attack
+		// that misses must leave the player's vertical velocity to gravity / the normal movement systems. Once a hit
+		// lands, the player follows the selected target's vertical speed and closes the height difference. The enemy
+		// is not vertically moved toward the player; its hit lift and hover remain independent.
 		// A plunge move's height is its own: the hop, then the dive.
-		if (airborne && !params.plunge.IsSet() && params.air.matchTargetHeight && distance <= tracking.searchRange)
+		if (airborne && hitInAir && !params.plunge.IsSet() && params.air.matchTargetHeight && distance <= tracking.searchRange)
 		{
 			auto* body = dynamic_cast<CombatCharacter*>(target);
-			const bool targetAirborne = body != nullptr && !body->IsGrounded();
-			if (!(character.IsAirHovering() && targetAirborne))
-			{
-				const float follow = body != nullptr ? body->GetVelocity().y : 0.0f;
-				const float pull = std::clamp((target->Position.y - character.Position.y) * HeightMatchRate, -MaxHeightMatchSpeed, MaxHeightMatchSpeed);
-				character.SetVerticalSpeed(follow + pull);
-			}
+			const float follow = body != nullptr ? body->GetVelocity().y : 0.0f;
+			const float pull = std::clamp((target->Position.y - character.Position.y) * HeightMatchRate, -MaxHeightMatchSpeed, MaxHeightMatchSpeed);
+			character.SetVerticalSpeed(follow + pull);
 		}
+
 	}
 
 	// What a landed hit means in the air (§5.8). Order matters: the victim's own part (hover, lift) already ran.
@@ -275,16 +272,17 @@ public:
 		if (victimHold > 0.0f)
 			airVictims.push_back({ EntityHandle::FromEntity(victim), victimHold });
 
-		// Both rise a little - and the victim is settled at the attack's distance and the attacker's height, once.
+		// Both bodies receive the hit's slight lift independently. The victim may also be pulled horizontally
+		// toward the attack's ideal spacing; its vertical movement is never adjusted to the attacker's height.
 		const AirCombatData& air = character.GetData()->airCombat;
 		const float lift = result.request->airLift >= 0.0f ? result.request->airLift : air.hitLift;
 		character.LiftTo(lift);
 		character.RecoverAirLaunch();
 
-		const float rise = AirJuggle::RiseHeight(lift, character.GetData()->movement.gravity);
-		const AirJuggle::Pull pull = AirJuggle::PlanPull(character.Position.x, character.Position.y, character.Position.z,
-			victim->Position.x, victim->Position.y, victim->Position.z, context.Move.tracking.idealDistance, rise, victim->GetData()->airCombat);
-		victim->SetAirPull(glm::vec3(pull.dx, pull.dy, pull.dz), pull.horizontal);
+		const AirJuggle::Pull pull = AirJuggle::PlanPull(character.Position.x, character.Position.z,
+			victim->Position.x, victim->Position.z, context.Move.tracking.idealDistance, victim->GetData()->airCombat);
+		if (pull.horizontal)
+			victim->SetAirPull(glm::vec3(pull.dx, 0.0f, pull.dz));
 	}
 
 	// A plunge holds its strike (and the open hit window) while it falls.

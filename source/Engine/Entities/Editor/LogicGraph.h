@@ -67,10 +67,11 @@ public:
 	{
 		rs::ScriptHost& host = rs::ScriptHost::Shared();
 		std::string errors;
-		auto module = host.Compile(source, &errors);
-		if (!module) { std::fprintf(stderr, "logic_graph '%s': compile failed:\n%s\n", scriptPath.c_str(), errors.c_str()); return false; }
+		const std::string inGameData = "GameData/" + scriptPath;
+		auto module = host.Compile(source, inGameData, &errors);
+		if (!module) { std::fprintf(stderr, "logic_graph '%s': compile failed:\n%s\n", inGameData.c_str(), errors.c_str()); return false; }
 		instance = host.Instantiate(module, this, scriptPath);
-		if (!instance) { std::fprintf(stderr, "logic_graph '%s': could not create the instance\n", scriptPath.c_str()); return false; }
+		if (!instance) { std::fprintf(stderr, "logic_graph '%s': could not create the instance\n", inGameData.c_str()); return false; }
 
 		sourceLines.clear();
 		{

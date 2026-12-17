@@ -322,6 +322,18 @@ private:
         std::vector<std::string> attempted;
         bool ok = false;
         if (cfg_.resolver) ok = cfg_.resolver->Resolve(req, found, attempted);
+        if (ok) {   // recorded for Native AOT: the requests and what they resolved to (the same request is listed once)
+            bool known = false;
+            for (const IncludeRecord& r : out_.includes)
+                if (r.request.name == req.name && r.request.angled == req.angled && r.request.includingPath == req.includingPath) { known = true; break; }
+            if (!known) {
+                IncludeRecord rec;
+                rec.request = req;
+                rec.resolvedPath = found.path;
+                rec.hash = HashString(found.text);
+                out_.includes.push_back(std::move(rec));
+            }
+        }
         if (!ok && cfg_.builtinLibs) {
             auto it = cfg_.builtinLibs->find(req.name);
             if (it != cfg_.builtinLibs->end()) {

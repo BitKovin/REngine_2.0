@@ -473,6 +473,31 @@ void Module::BuildIndex() {
     functionsByName_.clear();
     globalByName_.clear();
     globalById_.clear();
+    literals_ = detail::StrTable();
+    for (size_t i = 0; i < strings.size(); ++i) {
+        const uint32_t hash = detail::StrTable::Hash(strings[i]);
+        if (literals_.Find(strings[i], hash, strings) == UINT32_MAX) literals_.Insert(static_cast<uint32_t>(i), hash);
+    }
+    arrayLayouts_.assign(types.types.size(), detail::ArrayLayout());
+    for (const TypeDesc& t : types.types) {
+        if (t.kind != TypeKind::DynArray || t.elem >= types.types.size()) continue;
+        detail::ArrayLayout& l = arrayLayouts_[t.elem];
+        if (l.stride != 0) continue;
+        std::vector<StructLeaf> leaves;
+        types.Leaves(t.elem, leaves);
+        l.stride = types.Slots(t.elem);
+        l.isSigned.assign(l.stride, 0);
+        uint32_t width = leaves.empty() ? 8 : 1;
+        for (const StructLeaf& leaf : leaves) {
+            TypeId lt = leaf.type;
+            if (types.Get(lt).kind == TypeKind::Enum) lt = types.Get(lt).underlying;
+            const bool byte = lt == tid::Bool || lt == tid::I8 || lt == tid::U8;
+            const bool small = byte || lt == tid::I16 || lt == tid::U16 || lt == tid::I32 || lt == tid::U32 || lt == tid::F32;
+            width = std::max(width, byte ? 1u : small ? 4u : 8u);
+            if (leaf.slot < l.stride) l.isSigned[leaf.slot] = lt >= tid::I8 && lt <= tid::I64;
+        }
+        l.width = width;
+    }
     for (size_t i = 0; i < functions.size(); ++i) {
         functionById_[functions[i].stableId] = static_cast<int32_t>(i);
         if (!(functions[i].flags & kFnInternal)) functionsByName_[functions[i].name].push_back(static_cast<int32_t>(i));

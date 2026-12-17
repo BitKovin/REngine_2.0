@@ -265,7 +265,7 @@ bool NpcMind::Sees(const std::string& subject) const
 	return false;
 }
 
-bool NpcMind::MakingOut(vec3& point, std::string* subject) const
+bool NpcMind::MakingOut(vec3& point, std::string* subject, bool* eyeing) const
 {
 	const NpcMeterTuning& tuning = NpcPerceptionTuning::Get().meter;
 
@@ -279,6 +279,7 @@ bool NpcMind::MakingOut(vec3& point, std::string* subject) const
 
 		point = meter.position;
 		if (subject != nullptr) *subject = meter.subject;
+		if (eyeing != nullptr) *eyeing = meter.eyeing && rising == false;
 		return true;
 	}
 	return false;

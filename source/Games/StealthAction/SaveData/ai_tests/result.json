@@ -1,60 +1,60 @@
 {
-  "failed": 0,
-  "passed": 5,
+  "failed": 4,
+  "passed": 1,
   "scenarios": [
     {
       "metrics": {
-        "gunmen_shots_while_in_reach": 2.0
+        "nearest_claim_to_him_m": 3.75
       },
-      "name": "combat_gunmen_shoot_beside_melee",
+      "name": "combat_hunt_cheat_is_bounded",
       "note": "",
-      "outcome": "passed",
+      "outcome": "failed",
       "run": 1,
-      "simulatedSeconds": 10.066667191684246,
+      "simulatedSeconds": 74.56667055562139,
       "tier": "combat"
     },
     {
       "metrics": {
-        "gunmen_shots_while_in_reach": 2.0
+        "nearest_claim_to_him_m": 1000000000.0
       },
-      "name": "combat_gunmen_shoot_beside_melee",
+      "name": "combat_hunt_cheat_is_bounded",
       "note": "",
-      "outcome": "passed",
+      "outcome": "failed",
       "run": 2,
-      "simulatedSeconds": 10.500000547617674,
+      "simulatedSeconds": 74.50000388547778,
       "tier": "combat"
     },
     {
       "metrics": {
-        "gunmen_shots_while_in_reach": 2.0
+        "nearest_claim_to_him_m": 1000000000.0
       },
-      "name": "combat_gunmen_shoot_beside_melee",
+      "name": "combat_hunt_cheat_is_bounded",
       "note": "",
-      "outcome": "passed",
+      "outcome": "failed",
       "run": 3,
-      "simulatedSeconds": 10.000000521540642,
+      "simulatedSeconds": 74.56667055562139,
       "tier": "combat"
     },
     {
       "metrics": {
-        "gunmen_shots_while_in_reach": 5.0
+        "nearest_claim_to_him_m": 15.20690631866455
       },
-      "name": "combat_gunmen_shoot_beside_melee",
+      "name": "combat_hunt_cheat_is_bounded",
       "note": "",
       "outcome": "passed",
       "run": 4,
-      "simulatedSeconds": 13.10000068321824,
+      "simulatedSeconds": 74.56667055562139,
       "tier": "combat"
     },
     {
       "metrics": {
-        "gunmen_shots_while_in_reach": 1.0
+        "nearest_claim_to_him_m": 1000000000.0
       },
-      "name": "combat_gunmen_shoot_beside_melee",
+      "name": "combat_hunt_cheat_is_bounded",
       "note": "",
-      "outcome": "passed",
+      "outcome": "failed",
       "run": 5,
-      "simulatedSeconds": 11.666667275130749,
+      "simulatedSeconds": 74.56667055562139,
       "tier": "combat"
     }
   ]

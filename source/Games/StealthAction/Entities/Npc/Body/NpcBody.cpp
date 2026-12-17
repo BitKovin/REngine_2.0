@@ -35,9 +35,10 @@ namespace
 	}
 }
 
-void NpcBody::Glance(const vec3& point, double now)
+void NpcBody::Glance(const vec3& point, double now, float speedScale)
 {
 	glancePoint = point;
+	glanceSpeedScale = speedScale;
 	glanceUntil = now + profile->glanceTime;
 }
 
@@ -228,6 +229,7 @@ vec3 NpcBody::Facing(const vec3& moveDirection, float dt) const
 void NpcBody::ApplyGaze(const BodyIntent& intent, float dt, double now)
 {
 	hasGazeTarget = false;
+	float speedScale = 1.0f;
 
 	// The gun is up: the head stays on what it aims at, and nothing else takes the gaze (§9.2).
 	const bool aiming = intent.facing == BodyFacing::Position && weapon == NpcWeaponState::Aimed;
@@ -241,6 +243,7 @@ void NpcBody::ApplyGaze(const BodyIntent& intent, float dt, double now)
 	{
 		hasGazeTarget = true;
 		gazeTarget = glancePoint;
+		speedScale = glanceSpeedScale;
 	}
 	else if (intent.hasGaze)
 	{
@@ -273,7 +276,7 @@ void NpcBody::ApplyGaze(const BodyIntent& intent, float dt, double now)
 	wantedYaw = std::clamp(wantedYaw, -tuning.headYawLimit, tuning.headYawLimit);
 	wantedPitch = std::clamp(wantedPitch, -tuning.headPitchLimit, tuning.headPitchLimit);
 
-	const float headSpeed = intent.headSpeed >= 0.0f ? intent.headSpeed : tuning.headSpeed;
+	const float headSpeed = (intent.headSpeed >= 0.0f ? intent.headSpeed : tuning.headSpeed) * speedScale;
 
 	gazeYaw = Approach(gazeYaw, wantedYaw, headSpeed * dt);
 	gazePitch = Approach(gazePitch, wantedPitch, headSpeed * dt);

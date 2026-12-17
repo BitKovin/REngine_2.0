@@ -21,6 +21,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <set>
 #include <optional>
 #include <tuple>
@@ -45,7 +46,7 @@ namespace rscript {
 // ---------------------------------------------------------------------------
 // Versions of independently-versioned formats (spec section 17.1).
 // ---------------------------------------------------------------------------
-constexpr uint32_t kBytecodeFormatVersion = 11;   // .smod layout + instruction set
+constexpr uint32_t kBytecodeFormatVersion = 12;   // .smod layout + instruction set
 constexpr uint32_t kSnapshotFormatVersion = 3;   // script snapshot layout
 constexpr uint32_t kLanguageVersion = 1;
 
@@ -369,11 +370,11 @@ enum class Op : uint16_t {
     ArrSt,       // a=src b=array c=offset register imm=k: data[R[c] + k] = a
     ArrLen,      // a=dst b=array
     ArrCopy,     // a=dst b=array: independent copy (value semantics)
-    ArrAdd,      // a=array(in/out) b=first value register imm=stride (| kArrNoStrings: elements hold no string handles)
+    ArrAdd,      // a=array(in/out) b=first value register imm=stride | element type << 16 | kArrNoStrings (see detail::kArrStrideMask)
     ArrRemove,   // a=array b=index register imm=stride
     ArrClear,    // a=array
-    ArrResize,   // a=array(in/out) b=length register imm=stride
-    ArrReserve,  // a=array(in/out) b=capacity register imm=stride
+    ArrResize,   // a=array(in/out) b=length register imm as ArrAdd
+    ArrReserve,  // a=array(in/out) b=capacity register imm as ArrAdd
     ArrGet,      // a=dst b=array c=index register: single-slot element read, bounds-checked (fast path)
     ArrPut,      // a=src b=array c=index register: single-slot element write, bounds-checked (fast path)
     ArrLdF,      // a=dst b=array c=index register imm=(stride<<16)|field: a = element[c].field, one handle decode, bounds-checked
@@ -415,7 +416,7 @@ enum class Op : uint16_t {
     DeferEnd,    // end of a cleanup block
     Trap,        // imm=string constant index (message)
     // appended after Trap so that the numbering of every older opcode (and thus saved modules) is unchanged
-    ArrAlgo,     // a=array(in/out) b=first argument register c=sub-operation | element kind << 8 imm=stride (| kArrNoStrings): see detail::ArrAlgoOp
+    ArrAlgo,     // a=array(in/out) b=first argument register c=sub-operation | element kind << 8 imm as ArrAdd: see detail::ArrAlgoOp
     OpCount
 };
 #undef RSCRIPT_FAMILY
@@ -538,6 +539,8 @@ struct FunctionInfo {
     uint32_t flags = 0;
     uint32_t outSlots = 0;                // slots of by-reference parameters returned after the result (see ARCHITECTURE: copy-in/copy-out)
     uint32_t codeStart = 0, codeEnd = 0;  // [start, end) in Module::code
+    void (*nativeBody)() = nullptr;       // Native AOT: the aot::NativeBodyFn that runs this function as C++ (run time only, never serialized)
+    bool nativeOnWorkers = false;         // ... also on worker threads: the body never needs the owner thread
     uint32_t numRegs = 0;
     uint32_t fileIndex = 0;
     std::vector<ResumePoint> resumes;
@@ -570,6 +573,94 @@ struct StrKeyHash {
     size_t operator()(std::string_view s) const { return std::hash<std::string_view>()(s); }
 };
 
+namespace detail {
+// Text -> index into a list of strings: open addressing over (hash, index) pairs, so a lookup touches the text of a string only when its hash
+// matches. Used for the literals of a module and for the strings a script instance creates.
+class StrTable {
+public:
+    static uint32_t Hash(std::string_view s) {   // in memory only, never stored
+        constexpr uint64_t k = 0x9E3779B97F4A7C15ull;
+        const char* p = s.data();
+        size_t n = s.size();
+        uint64_t h = (static_cast<uint64_t>(n) + 1) * k;
+        auto mix = [&h](uint64_t v) { h = (h ^ v) * k; h ^= h >> 32; };
+        auto load = [](const char* q, size_t bytes) { uint64_t v = 0; std::memcpy(&v, q, bytes); return v; };
+        if (n >= 8) {
+            for (; n > 8; n -= 8, p += 8) mix(load(p, 8));
+            mix(load(p + n - 8, 8));            // the last 8 bytes, overlapping what was read
+        } else if (n >= 4) {
+            mix(load(p, 4) | (load(p + n - 4, 4) << 32));
+        } else if (n > 0) {
+            mix(static_cast<unsigned char>(p[0]) | (static_cast<uint64_t>(static_cast<unsigned char>(p[n / 2])) << 8) | (static_cast<uint64_t>(static_cast<unsigned char>(p[n - 1])) << 16));
+        }
+        h *= 0xD6E8FEB86659FD93ull;              // a difference in the last bytes has reached only the upper half so far
+        return static_cast<uint32_t>(h ^ (h >> 32));
+    }
+    // The index of the string with this text, or UINT32_MAX.
+    uint32_t Find(std::string_view s, uint32_t hash, const std::vector<std::string>& texts) const {
+        if (slots_.empty()) return UINT32_MAX;
+        const size_t mask = slots_.size() - 1;
+        for (size_t i = hash & mask;; i = (i + 1) & mask) {
+            const Entry& e = slots_[i];
+            if (e.index1 == 0) return UINT32_MAX;
+            if (e.hash == hash && Same(texts[e.index1 - 1], s)) return e.index1 - 1;
+        }
+    }
+    void Insert(uint32_t index, uint32_t hash) {   // not in the table yet
+        if ((count_ + 1) * 2 > slots_.size()) Rehash(slots_.empty() ? 64 : slots_.size() * 2);
+        Put(Entry{hash, index + 1});
+        ++count_;
+    }
+    size_t Count() const { return count_; }
+    // Keeps the entries `alive(index)` is true for.
+    template <class F> void Retain(F alive) {
+        std::vector<Entry> old;
+        old.swap(slots_);
+        size_t n = 0;
+        for (const Entry& e : old) if (e.index1 != 0 && alive(e.index1 - 1)) ++n;
+        size_t size = 64;
+        while (size < n * 4) size *= 2;
+        slots_.assign(size, Entry());
+        for (const Entry& e : old) if (e.index1 != 0 && alive(e.index1 - 1)) Put(e);
+        count_ = n;
+    }
+
+private:
+    static bool Same(const std::string& a, std::string_view b) {   // short texts without a library call
+        const size_t n = b.size();
+        if (a.size() != n) return false;
+        if (n < 8 || n > 16) return std::memcmp(a.data(), b.data(), n) == 0;
+        uint64_t x[2], y[2];
+        std::memcpy(&x[0], a.data(), 8); std::memcpy(&x[1], a.data() + n - 8, 8);
+        std::memcpy(&y[0], b.data(), 8); std::memcpy(&y[1], b.data() + n - 8, 8);
+        return x[0] == y[0] && x[1] == y[1];
+    }
+    struct Entry { uint32_t hash = 0, index1 = 0; };   // index + 1; 0 = empty
+    void Put(const Entry& e) {
+        const size_t mask = slots_.size() - 1;
+        size_t i = e.hash & mask;
+        while (slots_[i].index1 != 0) i = (i + 1) & mask;
+        slots_[i] = e;
+    }
+    void Rehash(size_t size) {
+        std::vector<Entry> old;
+        old.swap(slots_);
+        slots_.assign(size, Entry());
+        for (const Entry& e : old) if (e.index1 != 0) Put(e);
+    }
+    std::vector<Entry> slots_;
+    size_t count_ = 0;
+};
+
+// How a dynamic array stores its elements. Elements whose values all fit in four bytes (bool and 8-bit integers: one) are packed, so a float[] or
+// an array of { float x, y; int32 id; } takes the memory it would take in C++. Registers stay 64-bit slots.
+struct ArrayLayout {
+    uint32_t stride = 0;                  // slots per element; 0 = the type is no array's element type
+    uint32_t width = 8;                   // bytes per slot in the buffer: 1, 4 or 8
+    std::vector<uint8_t> isSigned;        // per slot of an element: sign-extended when it is read into a register
+};
+}  // namespace detail
+
 struct Module {
     std::string moduleId;                 // stable asset/module identity
     uint32_t scriptStateVersion = 1;      // from the build manifest (CompileOptions), never from source
@@ -601,6 +692,8 @@ struct Module {
     std::unordered_map<std::string, std::vector<int32_t>, StrKeyHash, std::equal_to<>> functionsByName_;
     std::unordered_map<std::string, int32_t> globalByName_;
     std::unordered_map<std::string, int32_t> globalById_;
+    detail::StrTable literals_;           // text -> index into `strings`
+    std::vector<detail::ArrayLayout> arrayLayouts_;   // by element TypeId
 };
 
 bool SerializeModule(const Module& module, std::vector<uint8_t>& out);
@@ -714,6 +807,17 @@ struct NativeDecl {
     std::string retType;                      // override of the C++-derived result type ("" = keep)
     std::vector<std::vector<CallbackSig>> callbacks;   // by parameter index (receiver = 0); empty = not a callback
     std::string doc, category;
+    void (*direct)() = nullptr;               // see Direct()
+    std::string directCode;
+
+    // A typed entry for Native AOT code, next to the slot thunk (RegisterRaw; natives registered from a C++ signature get one by themselves).
+    // `f` receives the `fn` of the registration, the call context, then one C++ value per argument SLOT: bool, intN_t / uintN_t, float or
+    // double for the scalars (an enum is its underlying type), uint64_t for everything else (handles, strings as NativeCall::Str reads them,
+    // arrays); a struct argument is its fields one after the other (vec3 = three floats). A result of one slot is returned; for more
+    // `f` takes a `Slot* result` right after the call context and returns void. It reports errors with NativeCall::Fail, like any native.
+    //   decl.Direct(+[](void (*fn)(), NativeCall& c, uint64_t self, float x, float y, float z) { ... });
+    // Ignored (the thunk is used) when the signature does not match the registered script types. Scripts run by the interpreter use the thunk.
+    template <class R, class... A> NativeDecl& Direct(R (*f)(void (*)(), NativeCall&, A...));
 
     // Parameter list in script syntax: "target, speed = 1.0" (names, optional defaults; types come from C++).
     NativeDecl& Params(const std::string& list);
@@ -738,6 +842,10 @@ struct NativeFunction {
     std::vector<std::string> paramDefaults;   // parallel to paramTypes (may be shorter); "" = required
     std::string doc, category;
     size_t declaredNames = 0, acceptedNames = 0;   // names given by NativeDecl::Params vs names that fit the parameters (Engine::ValidateRegistry)
+    // Typed entries used by Native AOT code instead of the thunk (no argument slots). Null when the signature has no typed form.
+    void (*direct)() = nullptr;               // R (*)(void (*fn)(), NativeCall&, A...) over the canonical C++ types (see NativeDecl::Direct)
+    std::string directCode;                   // the canonical types `direct` was made for (detail::CanonCode)
+    bool exact = false;                       // `fn` itself is `R (*)(A...)` over the canonical types: it can be called as it is
     // False for the entries of an imported manifest (Engine::ImportManifest): they compile but cannot run.
     bool Implemented() const { return thunk != nullptr || (async && async->start); }
 };
@@ -1099,6 +1207,79 @@ template <bool WithCall, class R, class... A> struct Thunk {
     }
 };
 
+// ---- typed native entries for Native AOT code -------------------------------------------------------------------------------------------
+// The canonical C++ type of a one-slot value: fixed-width integers, bool, float, double; uint64_t (the raw slot) for handles, strings, arrays.
+template <class T> constexpr bool IsCanonScalar = std::is_same_v<T, bool> || std::is_same_v<T, float> || std::is_same_v<T, double> || IsPlainInt<T>;
+template <class T> struct CanonT {
+    static auto Pick() {
+        if constexpr (std::is_enum_v<T>) return typename CanonT<std::underlying_type_t<T>>::type{};
+        else if constexpr (!IsCanonScalar<T>) return uint64_t{};
+        else if constexpr (!IsPlainInt<T>) return T{};
+        else if constexpr (std::is_signed_v<T>) {
+            if constexpr (sizeof(T) == 1) return int8_t{}; else if constexpr (sizeof(T) == 2) return int16_t{};
+            else if constexpr (sizeof(T) == 4) return int32_t{}; else return int64_t{};
+        } else {
+            if constexpr (sizeof(T) == 1) return uint8_t{}; else if constexpr (sizeof(T) == 2) return uint16_t{};
+            else if constexpr (sizeof(T) == 4) return uint32_t{}; else return uint64_t{};
+        }
+    }
+    using type = decltype(Pick());
+};
+template <> struct CanonT<void> { using type = void; };
+template <class T> using Canon = typename CanonT<T>::type;
+// One letter per canonical type; '*' = a result of several slots (written through a Slot*).
+template <class T> constexpr char CanonCode() {
+    if constexpr (std::is_void_v<T>) return 'v';
+    else if constexpr (std::is_same_v<T, bool>) return 'b';
+    else if constexpr (std::is_same_v<T, float>) return 'f';
+    else if constexpr (std::is_same_v<T, double>) return 'd';
+    else if constexpr (std::is_same_v<T, Slot*>) return '*';
+    else if constexpr (std::is_signed_v<T>) return sizeof(T) == 1 ? 'c' : sizeof(T) == 2 ? 's' : sizeof(T) == 4 ? 'i' : 'l';
+    else return sizeof(T) == 1 ? 'C' : sizeof(T) == 2 ? 'S' : sizeof(T) == 4 ? 'I' : 'L';
+}
+// The same text for the script types of a registered native ("f:ff" for float Max(float, float)); empty when it has no typed form.
+std::string CanonCodeOf(const NativeRegistry& reg, const std::vector<std::string>& paramTypes, const std::string& retType);
+
+template <class T> Canon<T> ToCanon(NativeCall& call, const T& v) {
+    if constexpr (IsCanonScalar<T> || std::is_enum_v<T>) return static_cast<Canon<T>>(v);
+    else return ToSlot<T>(call, v).bits;
+}
+template <class T> T FromCanon(NativeCall& call, Canon<T> v) {
+    if constexpr (IsCanonScalar<T> || std::is_enum_v<T>) return static_cast<T>(v);
+    else return FromSlot<T>(call, Slot::FromU(v));
+}
+template <bool WithCall, class R, class... A> struct DirectThunk {
+    using Fn = std::conditional_t<WithCall, R (*)(NativeCall&, A...), R (*)(A...)>;
+    static Canon<std::decay_t<R>> Invoke(void (*fn)(), NativeCall& call, Canon<std::decay_t<A>>... a) { return Call(reinterpret_cast<Fn>(fn), call, a...); }
+    template <auto F> static Canon<std::decay_t<R>> InvokeStatic(void (*)(), NativeCall& call, Canon<std::decay_t<A>>... a) { return Call(F, call, a...); }
+
+private:
+    template <class F> static inline Canon<std::decay_t<R>> Call(F f, NativeCall& call, Canon<std::decay_t<A>>... a) {
+        (void)call;
+        if constexpr (std::is_void_v<R>) {
+            if constexpr (WithCall) f(call, FromCanon<std::decay_t<A>>(call, a)...); else f(FromCanon<std::decay_t<A>>(call, a)...);
+        } else {
+            if constexpr (WithCall) return ToCanon<std::decay_t<R>>(call, f(call, FromCanon<std::decay_t<A>>(call, a)...));
+            else return ToCanon<std::decay_t<R>>(call, f(FromCanon<std::decay_t<A>>(call, a)...));
+        }
+    }
+};
+// A registered struct passed by value takes several slots: no typed entry (the thunk reads its layout).
+template <class T> bool IsOneSlotNow() {
+    if constexpr (std::is_void_v<T> || AlwaysOneSlot<T>) return true;
+    else if constexpr (MaybeStruct<T>) return !StructReg<T>::layout;
+    else return false;
+}
+template <bool WithCall, class R, class... A> void SetDirect(NativeFunction& nf) {
+    if constexpr ((std::is_void_v<R> || AlwaysOneSlot<std::decay_t<R>> || MaybeStruct<std::decay_t<R>>) && ((AlwaysOneSlot<std::decay_t<A>> || MaybeStruct<std::decay_t<A>>) && ...)) {
+        if (!IsOneSlotNow<std::decay_t<R>>() || !(IsOneSlotNow<std::decay_t<A>>() && ...)) return;
+        nf.direct = reinterpret_cast<void (*)()>(&DirectThunk<WithCall, R, A...>::Invoke);
+        nf.directCode = std::string(1, CanonCode<Canon<std::decay_t<R>>>()) + ":";
+        ((nf.directCode += CanonCode<Canon<std::decay_t<A>>>()), ...);
+        nf.exact = !WithCall && std::is_same_v<R, Canon<std::decay_t<R>>> && (std::is_same_v<A, Canon<std::decay_t<A>>> && ...);
+    }
+}
+
 // The canonical script type name of a C++ type (see Engine::RegisterFunction); "<unregistered type>" when the registry does not know it.
 template <class T> std::string TypeNameOf(const NativeRegistry& reg);
 template <class Tuple, size_t... I> std::string TupleTypeName(const NativeRegistry& reg, std::index_sequence<I...>) {
@@ -1133,6 +1314,14 @@ template <class T> concept HasXYZ = HasXY<T> && requires(T t) { t.z; };
 template <class T> concept HasXYZW = HasXYZ<T> && requires(T t) { t.w; };
 template <class T> using VecScalar = std::remove_cvref_t<decltype(std::declval<T&>().x)>;
 }  // namespace detail
+
+template <class R, class... A> NativeDecl& NativeDecl::Direct(R (*f)(void (*)(), NativeCall&, A...)) {
+    direct = reinterpret_cast<void (*)()>(f);
+    directCode = std::string(1, detail::CanonCode<R>()) + ":";
+    ((directCode += detail::CanonCode<A>()), ...);
+    if (directCode.compare(0, 3, "v:*") == 0) directCode = "*:" + directCode.substr(3);   // a multi-slot result through `Slot* result`
+    return *this;
+}
 
 // One field of a host struct (Engine::RegisterStruct): Field("x", &Vec3::x). Fields are laid out in the order they are listed, which
 // must be the script struct's declaration order. A field may be a scalar, string, handle, enum or an already registered struct.
@@ -1466,11 +1655,22 @@ struct CompileOptions {
     uint64_t maxExpandedTokens = 4000000;
 };
 
+// One `#include` the compiler resolved through the host's IIncludeResolver, in the order the preprocessor asked (builtin libraries are
+// not recorded: their text is part of the registry fingerprint). Native AOT stores these to prove that the includes of a script still
+// resolve to the same files with the same contents.
+struct IncludeRecord {
+    IncludeRequest request;       // exactly what the preprocessor asked the resolver for
+    std::string resolvedPath;     // SourceFile::path the resolver returned
+    uint64_t hash = 0;            // HashString of the text it returned (Dependency::hash)
+};
+
 struct CompileResult {
     bool ok = false;
     std::shared_ptr<const Module> module;
     std::vector<Diagnostic> diagnostics;
     std::vector<Dependency> dependencies;
+    std::vector<IncludeRecord> includes;     // every include resolved through the host resolver (also filled by a Native AOT hit)
+    bool nativeAot = false;                  // the module came from the Native AOT table (rscript_aot.h), not from the compiler
     bool HasErrors() const;
     std::string FormatDiagnostics() const;
 };
@@ -1623,6 +1823,19 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
+// Result of running a script thread (the interpreter and native AOT bodies): Completed = the entry frame returned, Suspended = waiting
+// (await / sleep), Faulted = a fault was raised, NeedsOwner = a worker thread hit an owner-only operation and hands the task back.
+enum class RunStatus : uint8_t { Completed, Suspended, Faulted, NeedsOwner };
+
+enum class LogSeverity : uint8_t { Info, Warning, Error };
+using LogCallback = std::function<void(LogSeverity, const std::string&)>;
+
+// Merges two JSON objects with disjoint keys into one file: `editorApi` (the node editor's {"functions", "events", ...}) and `manifest`
+// (Engine::ExportManifest). The result starts with "schema": 2 and is laid out one array element per line, so it diffs well. Both
+// loaders (rgraph::Library::LoadFunctionsJson and Engine::ImportManifest) ignore the keys they do not know, so the merged file is
+// a valid input for each. Returns an empty string and fills `error` when an input is not an object or the key sets overlap.
+std::string MergeApiJson(const std::string& editorApi, const std::string& manifest, std::string* error = nullptr);
+
 class Engine {
 public:
     Engine();                                // registers the standard scalar math natives
@@ -1643,6 +1856,17 @@ public:
     template <class R, class... A>
     void RegisterFunction(const std::string& name, R (*fn)(NativeCall&, A...), NativeInfo info = NativeInfo(), NativeDecl decl = NativeDecl()) {
         AddNative<true, R, A...>(name, reinterpret_cast<void (*)()>(fn), info, std::move(decl), false);
+    }
+    // The same with the function as a template argument: engine.RegisterFunction<&PlayerX>("PlayerX"). Script code compiled ahead of time
+    // (Native AOT) then reaches the function through one indirect call whatever its parameter types are, and the host compiler can inline the
+    // function into the adapter. Prefer it for small functions that scripts call often.
+    template <auto Fn>
+    void RegisterFunction(const std::string& name, NativeInfo info = NativeInfo(), NativeDecl decl = NativeDecl()) {
+        AddStatic<Fn>(name, Fn, info, std::move(decl), false);
+    }
+    template <auto Fn>
+    void RegisterMethod(const std::string& typeName, const std::string& name, NativeInfo info = NativeInfo(), NativeDecl decl = NativeDecl()) {
+        AddStatic<Fn>(typeName + "." + name, Fn, info, std::move(decl), true);
     }
     // A native with an explicit signature and a hand-written thunk, for hosts that describe their API at run time (one reflection table
     // instead of one C++ function per native). `paramTypes` are canonical script type names (the receiver first for a method) and `retType`
@@ -1854,6 +2078,11 @@ public:
     // run (CreateInstance refuses a module that uses them). Standard library natives are not exported (every Engine registers them).
     std::string ExportManifest() const;
     bool ImportManifest(const std::string& json, std::string* error = nullptr);
+    // A 32-digit hex fingerprint of everything in the registry that can change what a script compiles to: natives with parameter names,
+    // defaults, effects, async data, handle families, structs, enums, externs. Stricter than the registry signature (which ignores
+    // parameter names and defaults), independent of registration order, and equal for a live registry and the manifest imported from it.
+    // Documentation and categories are not part of it. Native AOT modules are only used when it matches.
+    std::string RegistryFingerprint() const;
     // Checks the host registrations (everything beyond the standard library) the way a call site would, without compiling a script:
     // parameter names (duplicates, more names than parameters), a required parameter after a defaulted one, defaults that do not parse
     // or do not type-check against their parameter, and signatures that do not resolve. Returns one message per problem; empty = fine.
@@ -1871,6 +2100,19 @@ public:
     // current convention in place when the axes are not an orthonormal frame.
     bool SetMathConvention(const MathConvention& convention, std::string* error = nullptr);
     const MathConvention& GetMathConvention() const { return mathConvention_; }
+
+    // --- logging and Native AOT (rscript_aot.h) ---------------------------------
+    // The engine reports problems that are not compile errors (a Native AOT module that is stale, a script that is not in the table)
+    // through this callback; without one they are dropped.
+    void SetLogCallback(LogCallback callback) { log_ = std::move(callback); }
+    // nativeAotStrict: when a script is not served from a non-empty Native AOT table (no entry, or a stale one) the engine logs an
+    // error and asserts, so a build that must ship AOT code cannot silently fall back to the compiler. Default false: it logs a
+    // warning and compiles the script as usual.
+    void SetNativeAotStrict(bool strict) { nativeAotStrict_ = strict; }
+    bool NativeAotStrict() const { return nativeAotStrict_; }
+    // Turns the Native AOT lookup in Compile off (the compiler is always used). Default true.
+    void SetNativeAotEnabled(bool enabled) { nativeAotEnabled_ = enabled; }
+    bool NativeAotEnabled() const { return nativeAotEnabled_; }
 
     // --- instances -------------------------------------------------------------
     std::unique_ptr<Instance> CreateInstance(std::shared_ptr<const Module> module, const InstanceDesc& desc,
@@ -1891,14 +2133,25 @@ public:
 
 private:
     friend class Instance;
+    template <auto Fn, class R, class... A>
+    void AddStatic(const std::string& name, R (*fn)(A...), NativeInfo info, NativeDecl decl, bool method) {
+        AddNative<false, R, A...>(name, reinterpret_cast<void (*)()>(fn), info, std::move(decl), method, &detail::DirectThunk<false, R, A...>::template InvokeStatic<Fn>);
+    }
+    template <auto Fn, class R, class... A>
+    void AddStatic(const std::string& name, R (*fn)(NativeCall&, A...), NativeInfo info, NativeDecl decl, bool method) {
+        AddNative<true, R, A...>(name, reinterpret_cast<void (*)()>(fn), info, std::move(decl), method, &detail::DirectThunk<true, R, A...>::template InvokeStatic<Fn>);
+    }
     template <bool WithCall, class R, class... A>
-    void AddNative(const std::string& name, void (*fn)(), NativeInfo info, NativeDecl decl, bool method) {
+    void AddNative(const std::string& name, void (*fn)(), NativeInfo info, NativeDecl decl, bool method,
+                   decltype(&detail::DirectThunk<WithCall, R, A...>::Invoke) staticDirect = nullptr) {
         NativeFunction nf;
         nf.name = name;
         nf.info = info;
         if (info.pure) { nf.info.domain = ThreadDomain::Any; nf.info.effects = kFxNone; nf.info.deterministic = true; }
         nf.fn = fn;
         nf.thunk = &detail::Thunk<WithCall, R, A...>::Invoke;
+        detail::SetDirect<WithCall, R, A...>(nf);
+        if (nf.direct && !nf.exact && staticDirect) nf.direct = reinterpret_cast<void (*)()>(staticDirect);
         nf.retType = TypeNameOf<R>();
         (nf.paramTypes.push_back(TypeNameOf<std::decay_t<A>>()), ...);
         FinishNative(std::move(nf), std::move(decl), method);
@@ -1910,6 +2163,17 @@ private:
     void AddEnum(EnumTypeInfo info);
     void RegisterStandardNatives();
     void RegisterStringNatives();   // src/rscript_stdlib_string.cpp: string members, ParseInt32 ... ParseBool
+
+    void Log(LogSeverity severity, const std::string& message) const { if (log_) log_(severity, message); }
+    LogCallback log_;
+    bool nativeAotStrict_ = false;
+    bool nativeAotEnabled_ = true;
+    uint32_t configGeneration_ = 0;                  // bumped by AddBuiltinLibrary / SetMathConvention (part of the fingerprint cache key)
+    mutable std::mutex fingerprintMutex_;            // Compile may run on several threads
+    mutable std::string fingerprintCache_;
+    mutable uint64_t fingerprintKey_ = 0;
+    mutable std::set<std::string> aotWarned_;        // one warning per script and reason
+    friend struct AotAccess;
 
     NativeRegistry registry_;
     struct BuiltinCounts { size_t natives = 0, handles = 0, externs = 0, structs = 0, enums = 0; } builtin_;   // registered by the constructor (not exported)
@@ -1978,6 +2242,7 @@ template <class R, class... A> Function<R(A...)> Instance::BindImpl(R (*)(A...),
 // Implementation details shared by the rscript_*.cpp files.
 // ===========================================================================
 #ifdef RSCRIPT_INTERNAL
+#define RSCRIPT_INTERNAL_INCLUDED 1
 
 #include <string>
 
@@ -2077,6 +2342,7 @@ struct PPConfig {
 struct PPResult {
     std::vector<Token> tokens;       // ends with Eof
     std::vector<Dependency> deps;    // deterministic order of first inclusion
+    std::vector<IncludeRecord> includes;   // every include answered by the host resolver, in request order
 };
 bool Preprocess(const SourceFile& root, const PPConfig& config, DiagSink& sink, PPResult& out);
 
@@ -2367,7 +2633,8 @@ struct SuspendInfo {
     TaskId awaited = 0;
     uint32_t resume = 0;      // resume point index
 };
-enum class RunStatus : uint8_t { Completed, Suspended, Faulted, NeedsOwner };
+
+using ::rscript::RunStatus;   // defined with the public types (native AOT bodies return it too)
 
 // Everything the interpreter needs to execute one logical thread of script. Used for synchronous
 // calls (a temporary context) and for coroutine tasks (stored inside the task).
@@ -2377,6 +2644,10 @@ struct ExecContext {
     std::vector<DeferRec> defers;
     std::vector<uint32_t> cleanupRet;
     int64_t fuel = 0;          // remaining budget ticks
+    uint32_t nativeDepth = 0;  // Native AOT functions currently active on the C++ stack (bounded: see kMaxNativeDepth in rscript_aot_rt.h)
+    // Native AOT functions call each other without frames; a context started by one (aot::CallOut) counts the calls below it here.
+    uint32_t depthBias = 0;
+    std::vector<Fault> secondary;   // faults of cleanups that already ran in such a context (reported with the primary fault)
     Slot ret;
     Fault fault;
     TaskId taskId = 0;         // 0 for synchronous calls
@@ -2385,8 +2656,14 @@ struct ExecContext {
 
 // One dynamic-array buffer of the instance heap. A handle is kArrayTag | gen << 32 | (index + 1); handle 0 is the empty array.
 constexpr uint32_t kMaxConcatOperands = 64;     // most strings one Op::ConcatN joins (code generator cap and verifier limit)
-constexpr int32_t kArrNoStrings = 0x40000000;   // flag in the stride operand of ArrAdd/ArrResize/ArrReserve
-constexpr int32_t kArrStrideMask = 0x3FFFFFFF;
+// The immediate of ArrAdd / ArrResize / ArrReserve / ArrAlgo: slots per element | element TypeId << 16 (0 = unknown: plain slots) | kArrNoStrings.
+constexpr int32_t kArrNoStrings = 0x40000000;
+constexpr int32_t kArrStrideMask = 0xFFFF;
+constexpr int32_t kArrTypeShift = 16, kArrTypeMask = 0x3FFF;
+inline TypeId ArrElemType(int32_t imm) { return static_cast<TypeId>((imm >> kArrTypeShift) & kArrTypeMask); }
+inline const ArrayLayout* ArrLayoutOf(const Module& m, TypeId elem) {   // null: plain slots
+    return elem < m.arrayLayouts_.size() && m.arrayLayouts_[elem].stride != 0 && m.arrayLayouts_[elem].width < 8 ? &m.arrayLayouts_[elem] : nullptr;
+}
 // Sub-operations of Op::ArrAlgo (operand c, low byte). Argument registers start at b; IndexOf / Contains write their result to R[b].
 enum ArrAlgoOp : uint16_t {
     kAlgoInsert = 1,       // R[b] = index in [0, length], R[b + 1 ..] = the element
@@ -2412,31 +2689,91 @@ enum ArrAlgoOp : uint16_t {
 };
 // Element kinds for IndexOf / Contains / Sort (operand c, high byte).
 enum ArrKind : uint16_t { kKindBits = 0, kKindSigned = 1, kKindF32 = 2, kKindF64 = 3, kKindString = 4 };
+// One dynamic array: `length` elements of `stride` slots, each slot `width` bytes wide.
 struct ArrayBuf {
-    std::vector<Slot> data;
     bool noStrings = false;        // elements can never hold a dynamic-string handle: the string collector skips the buffer
-    uint32_t stride = 1;
-    uint32_t gen = 1;
     bool live = false;
     bool mark = false;
-};
-constexpr uint64_t kArrayTag = 1ull << 62;
+    uint32_t stride = 1;
+    uint32_t width = 8;
+    uint32_t gen = 1;
+    size_t length = 0;             // elements
+    size_t capacity = 0;           // elements there is room for
+    const ArrayLayout* layout = nullptr;   // not null when width < 8
+    std::unique_ptr<uint64_t[]> mem;
+    size_t words = 0;              // size of `mem`
 
-// Heterogeneous hash/equality over dynamic-string indices, so the intern table can be probed with a string_view
-// (no key allocation) while storing only 4-byte indices.
-struct StrHash {
-    using is_transparent = void;
-    const std::vector<std::string>* v;
-    size_t operator()(uint32_t i) const { return std::hash<std::string_view>()((*v)[i]); }
-    size_t operator()(std::string_view s) const { return std::hash<std::string_view>()(s); }
+    size_t Slots() const { return length * stride; }
+    size_t ElemBytes() const { return static_cast<size_t>(stride) * width; }
+    unsigned char* Bytes() { return reinterpret_cast<unsigned char*>(mem.get()); }
+    const unsigned char* Bytes() const { return reinterpret_cast<const unsigned char*>(mem.get()); }
+    unsigned char* Elem(size_t i) { return Bytes() + i * ElemBytes(); }
+    const unsigned char* Elem(size_t i) const { return Bytes() + i * ElemBytes(); }
+    // One slot of element i.
+    Slot Get(size_t i, uint32_t field) const {
+        if (width == 8) return reinterpret_cast<const Slot*>(mem.get())[i * stride + field];
+        const bool sign = layout->isSigned[field] != 0;
+        const unsigned char* p = Elem(i) + static_cast<size_t>(field) * width;
+        if (width == 1) return sign ? Slot::FromI(static_cast<signed char>(*p)) : Slot::FromU(*p);
+        uint32_t v;
+        std::memcpy(&v, p, 4);
+        return sign ? Slot::FromI(static_cast<int32_t>(v)) : Slot::FromU(v);
+    }
+    void Set(size_t i, uint32_t field, Slot v) {
+        if (width == 8) { reinterpret_cast<Slot*>(mem.get())[i * stride + field] = v; return; }
+        unsigned char* p = Elem(i) + static_cast<size_t>(field) * width;
+        if (width == 1) { *p = static_cast<unsigned char>(v.bits); return; }
+        const uint32_t x = static_cast<uint32_t>(v.bits);
+        std::memcpy(p, &x, 4);
+    }
+    // An empty buffer for elements of this shape; memory is kept.
+    void Shape(uint32_t slotsPerElement, const ArrayLayout* packed) {
+        stride = slotsPerElement;
+        layout = packed;
+        width = packed ? packed->width : 8;
+        length = 0;
+        capacity = words * 8 / ElemBytes();
+    }
+    void Reserve(size_t elements) {
+        if (elements <= capacity) return;
+        const size_t need = (elements * ElemBytes() + 7) / 8;
+        auto grown = std::make_unique_for_overwrite<uint64_t[]>(need);
+        if (length) std::memcpy(grown.get(), mem.get(), length * ElemBytes());
+        mem = std::move(grown);
+        words = need;
+        capacity = words * 8 / ElemBytes();
+    }
+    void Resize(size_t elements) {   // new elements are zero
+        if (elements > capacity) Reserve(std::max(elements, std::max<size_t>(capacity * 2, 4)));
+        if (elements > length) std::memset(Elem(length), 0, (elements - length) * ElemBytes());
+        length = elements;
+    }
+    void Erase(size_t first, size_t count) {
+        if (first + count < length) std::memmove(Elem(first), Elem(first + count), (length - first - count) * ElemBytes());
+        length -= count;
+    }
+    void Free() { mem.reset(); words = 0; capacity = 0; length = 0; }
+    // Arrays built by host code start as plain slots; compiled code that knows the element type packs them when it first sees them.
+    void Pack(const ArrayLayout& to) {
+        ArrayBuf n;
+        n.Shape(stride, &to);
+        n.Reserve(length);
+        n.length = length;
+        for (size_t i = 0; i < length; ++i) for (uint32_t f = 0; f < stride; ++f) n.Set(i, f, Get(i, f));
+        mem = std::move(n.mem);
+        words = n.words;
+        width = n.width;
+        layout = &to;
+        capacity = n.capacity;
+    }
 };
-struct StrEq {
-    using is_transparent = void;
-    const std::vector<std::string>* v;
-    bool operator()(uint32_t a, uint32_t b) const { return a == b; }
-    bool operator()(uint32_t a, std::string_view b) const { return std::string_view((*v)[a]) == b; }
-    bool operator()(std::string_view a, uint32_t b) const { return a == std::string_view((*v)[b]); }
-};
+// Copies n elements between arrays of one element type (which may be the same array, overlapping).
+inline void CopyElems(ArrayBuf& to, size_t at, const ArrayBuf& from, size_t first, size_t n) {
+    if (n == 0) return;
+    if (to.width == from.width) { std::memmove(to.Elem(at), from.Elem(first), n * to.ElemBytes()); return; }
+    for (size_t i = 0; i < n; ++i) for (uint32_t f = 0; f < to.stride; ++f) to.Set(at + i, f, from.Get(first + i, f));
+}
+constexpr uint64_t kArrayTag = 1ull << 62;
 
 // Task::func of a native async operation (a task without script code).
 constexpr uint32_t kNativeTaskFunc = 0xFFFFFFFFu;
@@ -2601,6 +2938,13 @@ struct TimerLater {
     bool operator()(const TimerEntry& a, const TimerEntry& b) const { return a.due > b.due || (a.due == b.due && a.seq > b.seq); }
 };
 
+// Scratch state of native code that runs (see RunContext): what a NativeCall and the fault paths need.
+struct NativeScratch {
+    NativeCall call;
+    FaultKind fkind = FaultKind::None;
+    std::string fmsg, err, joined;
+};
+
 }  // namespace detail
 
 struct Instance::Impl {
@@ -2623,7 +2967,7 @@ struct Instance::Impl {
     std::vector<detail::ExecContext*> activeCtx;         // contexts executing on the owner thread (GC roots)
     std::vector<uint8_t> strState;                       // per dynamic string: 0 free, 1 live, 2 marked (during a collection)
     std::vector<uint32_t> freeStrings;
-    std::unordered_set<uint32_t, detail::StrHash, detail::StrEq> dynIndex{16, detail::StrHash{&dynStrings}, detail::StrEq{&dynStrings}};
+    detail::StrTable dynIndex;                           // text -> index into dynStrings
     size_t dynBytes = 0;
     size_t strLive = 0;
     size_t strGcThreshold = 1024;
@@ -2640,7 +2984,8 @@ struct Instance::Impl {
     std::vector<detail::Task*> scratchSafe, scratchOwner, scratchWoken;
     double RemainingOf(const detail::Task& t) const { return t.state == TaskState::WaitingFrames ? t.due - frameClock : t.due - timerClock; }
     void RebuildTimers();                                // after a snapshot restore
-    std::vector<std::unique_ptr<detail::ExecContext>> ctxPool;   // reusable synchronous-call contexts (one per nesting level)
+    detail::NativeScratch nativeScratch;                 // Native AOT: for the outermost native function running on the owner thread
+    bool nativeScratchBusy = false;
     std::deque<TaskId> finishedRoot;
     TaskId nextTaskId = 1;
     uint64_t nextSeq = 1;
@@ -2649,8 +2994,16 @@ struct Instance::Impl {
     uint64_t pumpTicks = 0;
     int32_t onStart = -1, onUpdate = -1, onStop = -1, onAfterRestore = -1;   // optional lifecycle functions
 
-    std::string_view Str(Slot s) const;
+    static constexpr uint64_t kDynStringBit = 1ull << 63;   // a string handle: an index into dynStrings with this bit set, else a literal of the module
+    std::string_view Str(Slot s) const {
+        const uint64_t h = s.bits;
+        if (h & kDynStringBit) { const uint64_t i = h & ~kDynStringBit; return i < dynStrings.size() ? std::string_view(dynStrings[static_cast<size_t>(i)]) : std::string_view(); }
+        return h < module->strings.size() ? std::string_view(module->strings[static_cast<size_t>(h)]) : std::string_view();
+    }
+    // The handle of a text. One text has one handle (a literal of the module is found as that literal), so equal strings have equal handles.
     bool Intern(std::string_view s, Slot& out);
+    bool uniqueStrings = false;                          // ... provided the module lists no literal twice (the compiler does not)
+    bool StrEqual(Slot a, Slot b) const { return a.bits == b.bits || (!uniqueStrings && Str(a) == Str(b)); }
     bool CreateTask(uint32_t func, const Slot* args, TaskId parent, TaskId& out, std::string& err, bool autoRelease = false);
     // Starts the native async operation `nativeIdx` with the arguments in registers `args` (owner thread).
     bool StartNativeOp(int32_t nativeIdx, const Slot* args, TaskId parent, TaskId& out, std::string& err, bool autoRelease);
@@ -2671,8 +3024,9 @@ struct Instance::Impl {
     }
     bool ArrValid(Slot h) const { return h.bits == 0 || ArrIndex(h) != SIZE_MAX; }
     size_t ArrIndex(Slot h) const;                                     // SIZE_MAX when invalid
-    bool ArrAlloc(uint32_t stride, size_t slots, Slot& out, std::string& err, bool noStrings = false);   // new zeroed buffer
-    bool ArrGrow(detail::ArrayBuf& b, size_t newSlots, std::string& err);        // account for + resize (zero fill)
+    // A new zeroed array of `length` elements. `layout` (null: plain slots) must outlive it: it belongs to the module.
+    bool ArrAlloc(uint32_t stride, size_t length, Slot& out, std::string& err, bool noStrings = false, const detail::ArrayLayout* layout = nullptr);
+    bool ArrGrow(detail::ArrayBuf& b, size_t newLength, std::string& err);       // account for + resize (zero fill)
     void ReleaseArray(size_t index);                                   // free one buffer immediately
     void CollectArrays();
     // Dynamic strings are reclaimed by a conservative mark-and-sweep (globals, register files, task slots, array contents).
@@ -2699,8 +3053,27 @@ struct InstanceAccess {
 };
 
 // VM entry points (rscript_vm.cpp)
+bool ArrAlgoExec(Instance::Impl& im, Slot* R, const Instr& in, FaultKind& fkind, std::string& fmsg);   // Op::ArrAlgo on the registers at R
+void LocationOf(const Module& m, uint32_t pc, std::string& file, uint32_t& line, uint32_t& col);
 bool PrepareCall(Instance& inst, ExecContext& ctx, uint32_t func, const Slot* args, size_t nargs);
-RunStatus RunContext(Instance& inst, ExecContext& ctx, bool worker);
+
+// An ExecContext borrowed for one synchronous call; nested calls borrow further ones. Every thread keeps a few and all instances share them: a call
+// allocates nothing, and a host that updates thousands of instances one after the other keeps using the same warm memory. The state is whatever the
+// last call left, except for taskId: PrepareCall resets the rest.
+class ContextLease {
+public:
+    ContextLease();
+    ~ContextLease();
+    ContextLease(const ContextLease&) = delete;
+    ContextLease& operator=(const ContextLease&) = delete;
+    ExecContext& operator*() const { return *c_; }
+    ExecContext* operator->() const { return c_; }
+
+private:
+    ExecContext* c_;
+};
+// Runs the top frame of `ctx` until the frame stack is down to `stopDepth` frames (0 = until the whole thread of script ends).
+RunStatus RunContext(Instance& inst, ExecContext& ctx, bool worker, uint32_t stopDepth = 0);
 void UnwindDefers(Instance& inst, ExecContext& ctx, std::vector<Fault>* secondary);
 void CancelTaskById(Instance& inst, TaskId id);   // cancels a task (and its children), running its cleanups
 Fault MakeFault(const Module& m, const ExecContext& ctx, FaultKind kind, const std::string& msg, uint32_t pc);
@@ -2737,6 +3110,11 @@ inline bool MulOvU64(uint64_t a, uint64_t b, uint64_t& r) {
 }
 
 // ---- helpers ----------------------------------------------------------------
+// The text ToString gives a number, written to `buf` (kNumberChars characters are enough); returns its length.
+constexpr size_t kNumberChars = 64;
+size_t FormatInt(char* buf, int64_t v);
+size_t FormatUInt(char* buf, uint64_t v);
+size_t FormatReal(char* buf, double v);   // like printf("%.9g"), independent of the locale
 std::string FormatFloat(double v);
 std::string CanonicalSignature(const std::string& name, const std::vector<std::string>& params, const std::string& ret);
 bool IsValidUtf8(const std::string& s);

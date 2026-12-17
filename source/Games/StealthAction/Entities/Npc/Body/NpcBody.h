@@ -111,8 +111,8 @@ public:
 		melee.Setup(newProfile);
 	}
 
-	// The head turns to a noticed point for the profile's glance time.
-	void Glance(const vec3& point, double now);
+	// The head turns to a noticed point for the profile's glance time, at `speedScale` of its usual speed.
+	void Glance(const vec3& point, double now, float speedScale = 1.0f);
 
 	// Applies the intent for this frame (before NpcBase moves the body).
 	void Apply(const BodyIntent& intent, float dt, double now);
@@ -191,6 +191,7 @@ private:
 
 	vec3 glancePoint = vec3();
 	double glanceUntil = -1.0;
+	float glanceSpeedScale = 1.0f;
 
 	// What the head aims at this frame (a glance, else the intent's gaze).
 	bool hasGazeTarget = false;

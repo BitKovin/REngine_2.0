@@ -340,14 +340,14 @@ bool SlotToSaved(Instance& inst, TypeId t, Slot s, SavedValue& out, std::string&
             std::vector<StructLeaf> leaves;
             m.types.Leaves(d.elem, leaves);
             uint32_t stride = ab->stride;
-            size_t len = ab->data.size() / stride;
+            const size_t len = ab->length;
             if (stride != m.types.Slots(d.elem)) { err = "array element size mismatch"; return false; }
             out.u = len;
             out.items.reserve(len * leaves.size());
             for (size_t e = 0; e < len; ++e)
                 for (const auto& lf : leaves) {
                     SavedValue item;
-                    if (!SlotToSaved(inst, lf.type, ab->data[e * stride + lf.slot], item, err)) return false;
+                    if (!SlotToSaved(inst, lf.type, ab->Get(e, lf.slot), item, err)) return false;
                     out.items.push_back(std::move(item));
                 }
             return true;
@@ -408,11 +408,15 @@ bool SavedToSlot(Instance& inst, TypeId t, const SavedValue& v, Slot& out, std::
             uint32_t stride = m.types.Slots(d.elem);
             if (v.u == 0) { out = Slot(); return v.items.empty() || (err = "array length does not match its contents", false); }
             if (v.u > im.limits.maxArraySlots || v.items.size() != v.u * leaves.size()) { err = "array length does not match its contents"; return false; }
-            if (!im.ArrAlloc(stride, static_cast<size_t>(v.u) * stride, out, err)) return false;
+            if (!im.ArrAlloc(stride, static_cast<size_t>(v.u), out, err, false, detail::ArrLayoutOf(m, d.elem))) return false;
             detail::ArrayBuf* ab = im.ArrGet(out);
             for (size_t e = 0; e < v.u; ++e)
-                for (size_t li = 0; li < leaves.size(); ++li)
-                    if (!SavedToSlot(inst, leaves[li].type, v.items[e * leaves.size() + li], ab->data[e * stride + leaves[li].slot], err)) return false;
+                for (size_t li = 0; li < leaves.size(); ++li) {
+                    Slot x;
+                    if (!SavedToSlot(inst, leaves[li].type, v.items[e * leaves.size() + li], x, err)) return false;
+                    ab = im.ArrGet(out);
+                    ab->Set(e, leaves[li].slot, x);
+                }
             if (m.types.IsMap(t)) {   // entries are kept sorted by key: handles are re-resolved and enumerators renumbered on restore, so sort again
                 const TypeKind kk = m.types.Get(m.types.Get(d.elem).fields[0].type).kind;
                 if (kk == TypeKind::Handle || kk == TypeKind::Enum) {
@@ -420,12 +424,12 @@ bool SavedToSlot(Instance& inst, TypeId t, const SavedValue& v, Slot& out, std::
                     std::vector<size_t> order(static_cast<size_t>(v.u));
                     for (size_t i = 0; i < order.size(); ++i) order[i] = i;
                     std::stable_sort(order.begin(), order.end(), [&](size_t x, size_t y) {
-                        const Slot a = ab->data[x * stride], b = ab->data[y * stride];
+                        const Slot a = ab->Get(x, 0), b = ab->Get(y, 0);
                         return isSigned ? a.I() < b.I() : a.U() < b.U();
                     });
-                    std::vector<Slot> sorted(ab->data.size());
-                    for (size_t i = 0; i < order.size(); ++i) std::copy_n(ab->data.begin() + static_cast<std::ptrdiff_t>(order[i] * stride), stride, sorted.begin() + static_cast<std::ptrdiff_t>(i * stride));
-                    ab->data = std::move(sorted);
+                    std::vector<unsigned char> sorted(ab->length * ab->ElemBytes());
+                    for (size_t i = 0; i < order.size(); ++i) std::memcpy(sorted.data() + i * ab->ElemBytes(), ab->Elem(order[i]), ab->ElemBytes());
+                    if (!sorted.empty()) std::memcpy(ab->Bytes(), sorted.data(), sorted.size());
                 }
             }
             return true;

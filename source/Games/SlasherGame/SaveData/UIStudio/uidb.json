@@ -15,7 +15,7 @@
     "worldSurface": true
   },
   "engine": {
-    "buildId": "Dec  2 2026 22:07:28",
+    "buildId": "Dec 17 2026 15:28:33",
     "previewProtocol": 1,
     "version": "1"
   },
@@ -388,48 +388,6 @@
         {
           "kind": "document",
           "path": "ui/kit/focus_pointer.xml"
-        }
-      ],
-      "supportsLiveCapture": false
-    },
-    {
-      "animationScenarios": [],
-      "category": "Documents",
-      "description": "Layout document",
-      "host": {
-        "kind": "viewport"
-      },
-      "id": "document:ui/kit/pages/confirm.xml",
-      "kind": "document",
-      "name": "ui/kit/pages/confirm.xml",
-      "parameters": [],
-      "requiredCapabilities": [],
-      "scenarios": [],
-      "sourceRefs": [
-        {
-          "kind": "document",
-          "path": "ui/kit/pages/confirm.xml"
-        }
-      ],
-      "supportsLiveCapture": false
-    },
-    {
-      "animationScenarios": [],
-      "category": "Documents",
-      "description": "Layout document",
-      "host": {
-        "kind": "viewport"
-      },
-      "id": "document:ui/kit/pages/pause.xml",
-      "kind": "document",
-      "name": "ui/kit/pages/pause.xml",
-      "parameters": [],
-      "requiredCapabilities": [],
-      "scenarios": [],
-      "sourceRefs": [
-        {
-          "kind": "document",
-          "path": "ui/kit/pages/pause.xml"
         }
       ],
       "supportsLiveCapture": false
@@ -4260,24 +4218,6 @@
         "component": false,
         "imports": [],
         "path": "ui/kit/focus_pointer.xml",
-        "styleSheets": [
-          "ui/theme.css",
-          "ui/kit/styles/kit.css"
-        ]
-      },
-      {
-        "component": false,
-        "imports": [],
-        "path": "ui/kit/pages/confirm.xml",
-        "styleSheets": [
-          "ui/theme.css",
-          "ui/kit/styles/kit.css"
-        ]
-      },
-      {
-        "component": false,
-        "imports": [],
-        "path": "ui/kit/pages/pause.xml",
         "styleSheets": [
           "ui/theme.css",
           "ui/kit/styles/kit.css"

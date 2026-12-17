@@ -4,6 +4,8 @@
 #define RSCRIPT_INTERNAL
 #endif
 #include "../rscript.h"
+#include "../rscript_aot.h"
+#include "../rscript_aot_rt.h"
 
 #include <charconv>
 #include <cmath>
@@ -30,7 +32,7 @@ Slot NativeCall::MakeArray(const Slot* elems, size_t count, bool hasStrings) {
     std::string err;
     if (!im->ArrAlloc(1, count, out, err, !hasStrings)) { Fail(err, FaultKind::OutOfMemory); return Slot(); }
     detail::ArrayBuf* b = im->ArrGet(out);
-    std::copy(elems, elems + count, b->data.begin());
+    for (size_t i = 0; i < count; ++i) b->Set(i, 0, elems[i]);
     return out;
 }
 
@@ -39,7 +41,8 @@ bool NativeCall::ReadArray(Slot handle, std::vector<Slot>& out) const {
     if (handle.bits == 0) return true;   // the empty array
     detail::ArrayBuf* b = instance->GetImpl()->ArrGet(handle);
     if (!b || b->stride != 1) return false;
-    out = b->data;
+    out.resize(b->length);
+    for (size_t i = 0; i < out.size(); ++i) out[i] = b->Get(i, 0);
     return true;
 }
 
@@ -53,30 +56,20 @@ Slot NativeCall::MakeStr(std::string_view v) {
 // ---------------------------------------------------------------------------
 // Instance::Impl
 // ---------------------------------------------------------------------------
-namespace {
-constexpr uint64_t kDynStringBit = 1ull << 63;
-}
-
-std::string_view Instance::Impl::Str(Slot s) const {
-    uint64_t h = s.bits;
-    if (h & kDynStringBit) {
-        uint64_t idx = h & ~kDynStringBit;
-        return idx < dynStrings.size() ? std::string_view(dynStrings[static_cast<size_t>(idx)]) : std::string_view();
-    }
-    return h < module->strings.size() ? std::string_view(module->strings[static_cast<size_t>(h)]) : std::string_view();
-}
-
 bool Instance::Impl::Intern(std::string_view s, Slot& out) {
     if (s.size() > limits.maxStringBytes) return false;
-    auto it = dynIndex.find(s);
-    if (it != dynIndex.end()) { out = Slot::FromU(*it | kDynStringBit); return true; }
+    const uint32_t hash = detail::StrTable::Hash(s);
+    const uint32_t found = dynIndex.Find(s, hash, dynStrings);
+    if (found != UINT32_MAX) { out = Slot::FromU(found | kDynStringBit); return true; }
+    const uint32_t literal = module->literals_.Find(s, hash, module->strings);
+    if (literal != UINT32_MAX) { out = Slot::FromU(literal); return true; }
     if (strLive >= limits.maxDynamicStrings) return false;
     uint32_t idx;
     if (!freeStrings.empty()) { idx = freeStrings.back(); freeStrings.pop_back(); }
     else { idx = static_cast<uint32_t>(dynStrings.size()); dynStrings.emplace_back(); strState.push_back(0); }
     dynStrings[idx].assign(s);
     strState[idx] = 1;
-    dynIndex.insert(idx);
+    dynIndex.Insert(idx, hash);
     ++strLive;
     dynBytes += s.size();
     if (strLive >= std::min<size_t>(strGcThreshold, limits.maxDynamicStrings - limits.maxDynamicStrings / 8) || dynBytes >= strBytesThreshold) strGcWanted = true;
@@ -107,17 +100,17 @@ void Instance::Impl::CollectStrings() {
         mark(t.pendingRest.data(), t.pendingRest.size());
         mark(t.resultRest.data(), t.resultRest.size());
     }
-    for (const detail::ArrayBuf& b : arrays) if (b.live && !b.noStrings) mark(b.data.data(), b.data.size());
+    for (const detail::ArrayBuf& b : arrays) if (b.live && !b.noStrings && b.width == 8) mark(reinterpret_cast<const Slot*>(b.mem.get()), b.Slots());
     for (size_t i = 0; i < strState.size(); ++i) {
         if (strState[i] == 2) { strState[i] = 1; continue; }
         if (strState[i] != 1) continue;
-        dynIndex.erase(static_cast<uint32_t>(i));       // must happen before the text is cleared (hash is over the text)
         dynBytes -= dynStrings[i].size();
         if (dynStrings[i].capacity() > 256) std::string().swap(dynStrings[i]); else dynStrings[i].clear();
         strState[i] = 0;
         freeStrings.push_back(static_cast<uint32_t>(i));
         --strLive;
     }
+    dynIndex.Retain([this](uint32_t i) { return strState[i] == 1; });
     strGcWanted = false;
     strGcThreshold = std::max<size_t>(1024, strLive * 2);
     strBytesThreshold = std::max<size_t>(1u << 20, dynBytes * 2);
@@ -140,10 +133,10 @@ size_t Instance::Impl::ArrIndex(Slot h) const {
 void Instance::Impl::ReleaseArray(size_t i) {
     detail::ArrayBuf& b = arrays[i];
     if (!b.live) return;
-    arraySlotsLive -= b.data.size();
+    arraySlotsLive -= b.Slots();
     // Keep the capacity of small buffers so the next array reusing this entry needs no allocation (a steady-state
     // loop that creates and drops arrays never touches the system allocator); big buffers are returned.
-    if (b.data.capacity() > 4096) std::vector<Slot>().swap(b.data); else b.data.clear();
+    if (b.words > 4096) b.Free(); else b.length = 0;
     b.live = false;
     b.mark = false;
     b.gen = (b.gen + 1) & 0x3FFFFFFFu;
@@ -179,7 +172,8 @@ void Instance::Impl::CollectArrays() {
     arrayGcThreshold = std::max<size_t>(4096, arraySlotsLive * 2);
 }
 
-bool Instance::Impl::ArrAlloc(uint32_t stride, size_t slots, Slot& out, std::string& err, bool noStrings) {
+bool Instance::Impl::ArrAlloc(uint32_t stride, size_t length, Slot& out, std::string& err, bool noStrings, const detail::ArrayLayout* layout) {
+    const size_t slots = length * stride;
     bool collected = false;
     if (!gcInhibit && (arrayAllocsSinceGc >= 4096 || arraySlotsLive + slots > arrayGcThreshold)) { CollectArrays(); collected = true; }
     if (arraySlotsLive + slots > limits.maxArraySlots) {
@@ -198,26 +192,27 @@ bool Instance::Impl::ArrAlloc(uint32_t stride, size_t slots, Slot& out, std::str
     detail::ArrayBuf& b = arrays[idx];
     b.live = true;
     b.mark = false;
-    b.stride = stride;
     b.noStrings = noStrings;
-    b.data.assign(slots, Slot());
+    b.Shape(stride, layout);
+    b.Resize(length);
     arraySlotsLive += slots;
     ++arrayAllocsSinceGc;
     out = Slot::FromU(detail::kArrayTag | (static_cast<uint64_t>(b.gen) << 32) | (static_cast<uint64_t>(idx) + 1));
     return true;
 }
 
-bool Instance::Impl::ArrGrow(detail::ArrayBuf& b, size_t newSlots, std::string& err) {
-    size_t cur = b.data.size();
-    if (newSlots > cur) {
-        if (newSlots - cur > limits.maxArraySlots || arraySlotsLive + (newSlots - cur) > limits.maxArraySlots) {
+bool Instance::Impl::ArrGrow(detail::ArrayBuf& b, size_t newLength, std::string& err) {
+    if (newLength > b.length) {
+        if (newLength > limits.maxArraySlots) { err = "dynamic array memory limit exceeded"; return false; }
+        const size_t more = (newLength - b.length) * b.stride;
+        if (arraySlotsLive + more > limits.maxArraySlots) {
             // try to reclaim garbage once before giving up (b itself stays reachable through its holder's register)
             if (!gcInhibit) CollectArrays();
-            if (arraySlotsLive + (newSlots - cur) > limits.maxArraySlots) { err = "dynamic array memory limit exceeded"; return false; }
+            if (arraySlotsLive + more > limits.maxArraySlots) { err = "dynamic array memory limit exceeded"; return false; }
         }
-        arraySlotsLive += newSlots - cur;
-    } else arraySlotsLive -= cur - newSlots;
-    b.data.resize(newSlots, Slot());
+        arraySlotsLive += more;
+    } else arraySlotsLive -= (b.length - newLength) * b.stride;
+    b.Resize(newLength);
     return true;
 }
 
@@ -436,42 +431,27 @@ bool CanConvertValue(const Module& m, TypeId t, const ScriptValue& v) {
 // ---------------------------------------------------------------------------
 namespace {
 
-#define RS_MATH1(NAME, FN)                                   \
-    float F_##NAME(float x) { return FN(x); }                \
-    double D_##NAME(double x) { return FN(x); }
-RS_MATH1(Sqrt, std::sqrt)
-RS_MATH1(Sin, std::sin)
-RS_MATH1(Cos, std::cos)
-RS_MATH1(Tan, std::tan)
-RS_MATH1(Asin, std::asin)
-RS_MATH1(Acos, std::acos)
-RS_MATH1(Atan, std::atan)
-RS_MATH1(Exp, std::exp)
-RS_MATH1(Log, std::log)
-RS_MATH1(Floor, std::floor)
-RS_MATH1(Ceil, std::ceil)
-RS_MATH1(Round, std::round)
-RS_MATH1(Trunc, std::trunc)
+// The scalar math natives are the inline functions Native AOT code uses (aot::lib): one definition, so both give the same values.
+#define RS_MATH1(NAME)                                             \
+    float F_##NAME(float x) { return aot::lib::NAME(x); }          \
+    double D_##NAME(double x) { return aot::lib::NAME(x); }
+RS_MATH1(Sqrt) RS_MATH1(Sin) RS_MATH1(Cos) RS_MATH1(Tan) RS_MATH1(Asin) RS_MATH1(Acos) RS_MATH1(Atan) RS_MATH1(Exp) RS_MATH1(Log)
+RS_MATH1(Floor) RS_MATH1(Ceil) RS_MATH1(Round) RS_MATH1(Trunc)
 #undef RS_MATH1
-float F_Atan2(float y, float x) { return std::atan2(y, x); }
-double D_Atan2(double y, double x) { return std::atan2(y, x); }
-float F_Pow(float a, float b) { return std::pow(a, b); }
-double D_Pow(double a, double b) { return std::pow(a, b); }
-float F_Fmod(float a, float b) { return std::fmod(a, b); }
-double D_Fmod(double a, double b) { return std::fmod(a, b); }
-bool F_IsNaN(float x) { return std::isnan(x); }
-bool D_IsNaN(double x) { return std::isnan(x); }
-bool F_IsFinite(float x) { return std::isfinite(x); }
-bool D_IsFinite(double x) { return std::isfinite(x); }
+float F_Atan2(float y, float x) { return aot::lib::Atan2(y, x); }
+double D_Atan2(double y, double x) { return aot::lib::Atan2(y, x); }
+float F_Pow(float a, float b) { return aot::lib::Pow(a, b); }
+double D_Pow(double a, double b) { return aot::lib::Pow(a, b); }
+float F_Fmod(float a, float b) { return aot::lib::Fmod(a, b); }
+double D_Fmod(double a, double b) { return aot::lib::Fmod(a, b); }
+bool F_IsNaN(float x) { return aot::lib::IsNaN(x); }
+bool D_IsNaN(double x) { return aot::lib::IsNaN(x); }
+bool F_IsFinite(float x) { return aot::lib::IsFinite(x); }
+bool D_IsFinite(double x) { return aot::lib::IsFinite(x); }
 
-std::string FmtI(int64_t v) { char buf[24]; auto r = std::to_chars(buf, buf + sizeof buf, v); return std::string(buf, r.ptr); }
-std::string FmtU(uint64_t v) { char buf[24]; auto r = std::to_chars(buf, buf + sizeof buf, v); return std::string(buf, r.ptr); }
-std::string FmtF(double v) {
-    // same text as printf("%.9g"), but locale-independent and without the printf machinery
-    char buf[64];
-    auto r = std::to_chars(buf, buf + sizeof buf, v, std::chars_format::general, 9);
-    return std::string(buf, r.ptr);
-}
+std::string FmtI(int64_t v) { char buf[detail::kNumberChars]; return std::string(buf, detail::FormatInt(buf, v)); }
+std::string FmtU(uint64_t v) { char buf[detail::kNumberChars]; return std::string(buf, detail::FormatUInt(buf, v)); }
+std::string FmtF(double v) { char buf[detail::kNumberChars]; return std::string(buf, detail::FormatReal(buf, v)); }
 std::string FmtF32(float v) { return FmtF(static_cast<double>(v)); }
 std::string FmtB(bool v) { return v ? "true" : "false"; }
 std::string ToStr_I8(int8_t v) { return FmtI(v); }
@@ -484,6 +464,21 @@ std::string ToStr_U32(uint32_t v) { return FmtU(v); }
 std::string ToStr_U64(uint64_t v) { return FmtU(v); }
 
 }  // namespace
+
+size_t detail::FormatInt(char* buf, int64_t v) {
+    if (v >= 0) return FormatUInt(buf, static_cast<uint64_t>(v));
+    buf[0] = '-';
+    return 1 + FormatUInt(buf + 1, 0 - static_cast<uint64_t>(v));
+}
+size_t detail::FormatUInt(char* buf, uint64_t v) {
+    if (v < 10) { buf[0] = static_cast<char>('0' + v); return 1; }
+    if (v < 100) { buf[0] = static_cast<char>('0' + v / 10); buf[1] = static_cast<char>('0' + v % 10); return 2; }
+    return static_cast<size_t>(std::to_chars(buf, buf + kNumberChars, v).ptr - buf);
+}
+size_t detail::FormatReal(char* buf, double v) {
+    if (v != v) { std::memcpy(buf, "nan", 3); return 3; }   // the sign of a NaN depends on the processor and on constant folding
+    return static_cast<size_t>(std::to_chars(buf, buf + kNumberChars, v, std::chars_format::general, 9).ptr - buf);
+}
 
 void Engine::RegisterStandardNatives() {
     const NativeInfo pure = NativeInfo::Pure();
@@ -530,7 +525,34 @@ Engine::Engine() {
 }
 Engine::~Engine() = default;
 
-void Engine::AddBuiltinLibrary(const std::string& name, const std::string& source) { builtinLibs_[name] = source; }
+void Engine::AddBuiltinLibrary(const std::string& name, const std::string& source) { builtinLibs_[name] = source; ++configGeneration_; }
+
+namespace {
+// Appends the canonical letter of every slot of a script type; false when the registry does not know the type.
+bool AppendCanon(const NativeRegistry& reg, const std::string& type, std::string& out, int depth = 0) {
+    static const struct { const char* name; char code; } kScalars[] = {
+        {"bool", 'b'}, {"int8", 'c'}, {"int16", 's'}, {"int32", 'i'}, {"int64", 'l'}, {"uint8", 'C'}, {"uint16", 'S'}, {"uint32", 'I'},
+        {"uint64", 'L'}, {"float", 'f'}, {"double", 'd'}, {"string", 'L'}};
+    for (const auto& s : kScalars) if (type == s.name) { out += s.code; return true; }
+    if (type.size() > 2 && type.compare(type.size() - 2, 2, "[]") == 0) { out += 'L'; return true; }
+    if (type.compare(0, 9, "callback<") == 0 || reg.FindHandle(type)) { out += 'L'; return true; }
+    if (const EnumTypeInfo* e = reg.FindEnum(type)) return AppendCanon(reg, e->underlying, out, depth);
+    if (const StructTypeInfo* s = depth < 16 ? reg.FindStruct(type) : nullptr) {
+        for (const auto& f : s->fields) if (!AppendCanon(reg, f.type, out, depth + 1)) return false;
+        return !s->fields.empty();
+    }
+    return false;
+}
+}  // namespace
+std::string detail::CanonCodeOf(const NativeRegistry& reg, const std::vector<std::string>& paramTypes, const std::string& retType) {
+    std::string r;
+    if (retType == "void") r = "v";
+    else if (!AppendCanon(reg, retType, r)) return std::string();
+    if (r.size() > 1) r = "*";
+    r += ":";
+    for (const std::string& p : paramTypes) if (!AppendCanon(reg, p, r)) return std::string();
+    return r;
+}
 
 void Engine::FinishNative(NativeFunction nf, NativeDecl decl, bool method) {
     const size_t n = nf.paramTypes.size();
@@ -555,6 +577,11 @@ void Engine::FinishNative(NativeFunction nf, NativeDecl decl, bool method) {
     }
     nf.doc = std::move(decl.doc);
     nf.category = std::move(decl.category);
+    if (decl.direct) { nf.direct = decl.direct; nf.directCode = std::move(decl.directCode); nf.exact = false; }
+    if (nf.direct && nf.directCode != detail::CanonCodeOf(registry_, nf.paramTypes, nf.retType)) {   // a type override changed what a slot holds
+        nf.direct = nullptr;
+        nf.exact = false;
+    }
     nf.signature = detail::CanonicalSignature(nf.name, nf.paramTypes, nf.retType);
     if (registry_.FindBySignature(nf.signature)) return;   // first registration wins
     registry_.natives.push_back(std::move(nf));
@@ -580,6 +607,7 @@ void Engine::AddEnum(EnumTypeInfo info) {
 
 CompileResult Engine::Compile(const SourceFile& root, const CompileOptions& options) {
     CompileResult res;
+    if (aot::detail::TryServe(*this, root, options, res)) return res;   // a precompiled Native AOT module (rscript_aot.h)
     detail::DiagSink sink;
     sink.AddFile("<unknown>");   // source id 0 is reserved for location-less diagnostics
 
@@ -618,8 +646,12 @@ CompileResult Engine::Compile(const SourceFile& root, const CompileOptions& opti
     }
     res.diagnostics = std::move(sink.diags);
     res.dependencies = pp.deps;
+    res.includes = pp.includes;
     res.ok = ok && !res.HasErrors();
     if (res.ok) res.module = mod;
+#ifdef RSCRIPT_AOT_CORPUS
+    aot::detail::CorpusRecord(*this, root, options, res);
+#endif
     return res;
 }
 
@@ -648,6 +680,7 @@ std::unique_ptr<Instance> Engine::CreateInstance(std::shared_ptr<const Module> m
     im.limits = desc.limits;
 
     const Module& m = *module;
+    im.uniqueStrings = m.literals_.Count() == m.strings.size();
     bool ok = true;
     for (const auto& n : m.natives) {
         const NativeFunction* f = registry_.FindBySignature(n.signature);
@@ -749,27 +782,12 @@ void ReportFault(Instance& inst, const Fault& f) {
     if (h) h(f);
 }
 
-// Borrows a pooled ExecContext for one synchronous call (nested calls from natives take further ones), so a call
-// does not allocate stack/frame vectors.
-struct CtxLease {
-    Instance::Impl& im;
-    std::unique_ptr<ExecContext> c;
-    explicit CtxLease(Instance::Impl& i) : im(i) {
-        if (!im.ctxPool.empty()) { c = std::move(im.ctxPool.back()); im.ctxPool.pop_back(); }
-        else c = std::make_unique<ExecContext>();
-    }
-    ~CtxLease() {
-        if (c->stack.capacity() > (1u << 14)) { std::vector<Slot>().swap(c->stack); }
-        im.ctxPool.push_back(std::move(c));
-    }
-};
-
 // Runs a function to completion on a pooled context. No CallResult, no ScriptValue: the typed host API uses this directly.
 // On failure the fault is reported to the instance (fault list and handler) and copied to *faultOut when given.
 bool RunSyncCore(Instance& inst, uint32_t func, const Slot* args, size_t n, Slot& ret, Fault* faultOut, std::string* err, std::vector<Slot>* retAll = nullptr) {
     Instance::Impl& im = *inst.GetImpl();
-    CtxLease lease(im);
-    ExecContext& ctx = *lease.c;
+    const detail::ContextLease lease;
+    ExecContext& ctx = *lease;
     if (!detail::PrepareCall(inst, ctx, func, args, n)) { if (err) *err = "could not prepare the call"; return false; }
     ctx.fuel = static_cast<int64_t>(im.limits.maxTicksPerCall);
     RunStatus st = detail::RunContext(inst, ctx, false);
@@ -1495,9 +1513,15 @@ void Instance::UpdateCoroutines(double deltaTime) {
     if (stopped_ || impl_->inPump) return;
     Impl& im = *impl_;
     if (!(deltaTime >= 0)) deltaTime = 0;
-    im.inPump = true;
     simTime_ += deltaTime;
     im.pumpTicks = 0;
+    if (im.tasks.Empty() && im.ready.empty() && im.timerHeap.empty() && im.frameHeap.empty() && im.frameNext.empty() && im.releaseQueue.empty() && im.finishedRoot.empty() &&
+        tickets_.empty()) {   // a script without coroutines: only the clocks move
+        im.timerClock += deltaTime;
+        im.frameClock += 1;
+        return;
+    }
+    im.inPump = true;
 
     // 1. advance the timer and frame clocks exactly once; tasks whose time has come wake in registration order. Sleeping
     //    tasks sit in min-heaps (stale entries of cancelled tasks are dropped when they surface), so idle tasks cost nothing.

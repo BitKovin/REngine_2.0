@@ -214,7 +214,7 @@ public:
 	bool SeesHostile() const { return hostileSensed; }
 
 	// A person in sight whose awareness is going up and is not full yet: it is being made out, and the head stays on it (9.2). Where it is seen.
-	bool MakingOut(vec3& point, std::string* subject = nullptr) const;
+	bool MakingOut(vec3& point, std::string* subject = nullptr, bool* eyeing = nullptr) const;
 
 	// When a hostile was last in sight.
 	double LastHostileTime() const { return lastHostileTime; }

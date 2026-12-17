@@ -13,6 +13,7 @@
 #include "../Logger.hpp"
 #include "../Time.hpp"
 #include "../RandomHelper.h"
+#include "IncludeResolver.h"
 
 // ---- free functions every script can call (they show up as nodes in the node editor) --------------------------------------------------------
 namespace {
@@ -264,7 +265,7 @@ Entity* ScriptHost::Resolve(unsigned long long raw) {
     return e && !e->Destroyed ? e : nullptr;
 }
 
-ScriptHost::ScriptHost() : engine_(std::make_unique<rscript::Engine>()) {
+ScriptHost::ScriptHost() : engine_(std::make_unique<rscript::Engine>()), includeResolver_(std::make_unique<RIncludeResolver>()) {
     rscript::Engine& en = *engine_;
     rscript::HandleTypeInfo root;   // lets a handle live across an await and into a save. Placeholder id: the ECS id; stable level ids come with the logic_graph entity.
     root.toStable = [](uint64_t raw, std::string& id) { id = std::to_string(raw); return true; };
@@ -373,11 +374,12 @@ ScriptHost& ScriptHost::Shared() {
     return host;
 }
 
-std::shared_ptr<const rscript::Module> ScriptHost::Compile(const std::string& source, std::string* errors) {
+std::shared_ptr<const rscript::Module> ScriptHost::Compile(const std::string& source, const std::string& sourceFilePath, std::string* errors) {
     rscript::CompileOptions o;
     o.moduleId = "script";
+    o.resolver = includeResolver_.get();
     rscript::SourceFile f;
-    f.path = "main.rscript";
+    f.path = sourceFilePath;
     f.text = source;
     rscript::CompileResult r = engine_->Compile(f, o);
     if (!r.ok) { if (errors) *errors = r.FormatDiagnostics(); return nullptr; }
@@ -443,7 +445,7 @@ std::string ScriptHost::SelfTest() {
     SelfTestClass testClass;
     ScriptHost host;
     std::string err;
-    auto m = host.Compile("void Run() { Entity e = Self(); e.DestroyWithDelay(1.5); }", &err);
+    auto m = host.Compile("void Run() { Entity e = Self(); e.DestroyWithDelay(1.5); }", "scripts/selftest_destroy.rscript", &err);
     if (!m) return "compile failed: " + err;
     std::unique_ptr<Entity> e(new Entity());
     auto inst = host.Instantiate(m, e.get(), "selftest");
@@ -477,20 +479,20 @@ std::string ScriptHost::SelfTest() {
     }
 
     {   // level actions from a script
-        auto fa = host.Compile("void F() { Entity e = Self(); e.Fire(\"noop\"); e.FireTargets(\"nobody\", \"noop\"); }", &err);
+        auto fa = host.Compile("void F() { Entity e = Self(); e.Fire(\"noop\"); e.FireTargets(\"nobody\", \"noop\"); }", "scripts/selftest_fire.rscript", &err);
         if (!fa) return "Fire script: compile failed: " + err;
         auto instFa = host.Instantiate(fa, e.get(), "selftest-fire");
         if (!instFa || !instFa->Call("F").Ok()) return "Fire script faulted";
     }
     // vec3 argument
-    auto mv = host.Compile("void Move() { Entity e = Self(); e.Teleport(vec3(1.0, 2.0, 3.0)); }", &err);
+    auto mv = host.Compile("void Move() { Entity e = Self(); e.Teleport(vec3(1.0, 2.0, 3.0)); }", "scripts/selftest_vec3.rscript", &err);
     if (!mv) return "vec3 script: compile failed: " + err;
     auto instMv = host.Instantiate(mv, e.get(), "selftest-vec3");
     if (!instMv || !instMv->Call("Move").Ok()) return "vec3 script faulted";
     if (e->Position.x != 1.0f || e->Position.y != 2.0f || e->Position.z != 3.0f) return "Teleport did not receive the vec3";
     {   // vec3 and string results
         e->Name = "gate";
-        auto rv = host.Compile("global float py = 0.0; global int32 nlen = 0; void Read() { Entity s = Self(); vec3 p = s.GetPosition(); py = p.y; nlen = int32(s.GetName().Length); }", &err);
+        auto rv = host.Compile("global float py = 0.0; global int32 nlen = 0; void Read() { Entity s = Self(); vec3 p = s.GetPosition(); py = p.y; nlen = int32(s.GetName().Length); }", "scripts/selftest_results.rscript", &err);
         if (!rv) return "result script: compile failed: " + err;
         auto instRv = host.Instantiate(rv, e.get(), "selftest-results");
         if (!instRv || !instRv->Call("Read").Ok()) return "result script faulted";
@@ -502,7 +504,7 @@ std::string ScriptHost::SelfTest() {
         "global float got = 0.0; global int32 calls = 0;\n"
         "void OnHit(Entity<SelfTestDoor> d, float f) { got = f; calls += 1; }\n"
         "void OnceHit() { calls += 100; }\n"
-        "void Setup(Entity<SelfTestDoor> d) { d.OnHit.Subscribe(OnHit); d.OnHit.SubscribeOnce(OnceHit); }", &err);
+        "void Setup(Entity<SelfTestDoor> d) { d.OnHit.Subscribe(OnHit); d.OnHit.SubscribeOnce(OnceHit); }", "scripts/selftest_events.rscript", &err);
     if (!m2) return "event script: compile failed: " + err;
     auto inst2 = host.Instantiate(m2, e.get(), "selftest-events");
     if (!inst2) return "could not create the event instance";
@@ -519,7 +521,7 @@ std::string ScriptHost::SelfTest() {
     auto m4 = host.Compile(
         "global float mx = 0.0; global int32 slen = 0;\n"
         "void OnMove(vec3 p, string s) { mx = p.x; slen = int32(s.Length); }\n"
-        "void Setup(Entity<SelfTestDoor> d) { d.OnMove.Subscribe(OnMove); }", &err);
+        "void Setup(Entity<SelfTestDoor> d) { d.OnMove.Subscribe(OnMove); }", "scripts/selftest_payload.rscript", &err);
     if (!m4) return "payload script: compile failed: " + err;
     auto inst4 = host.Instantiate(m4, e.get(), "selftest-payload");
     if (!inst4 || !inst4->Call("Setup", rscript::ScriptValue::Handle(HandleOf(e.get()))).Ok()) return "payload script: Setup failed";
@@ -530,7 +532,7 @@ std::string ScriptHost::SelfTest() {
         std::unique_ptr<Entity> who(new Entity());
         auto m5 = host.Compile(
             "void OnEnter(Entity who) { who.Teleport(vec3(7.0, 8.0, 9.0)); }\n"
-            "void Setup(Entity<SelfTestDoor> d) { d.OnEnter.Subscribe(OnEnter); }", &err);
+            "void Setup(Entity<SelfTestDoor> d) { d.OnEnter.Subscribe(OnEnter); }", "scripts/selftest_entity_payload.rscript", &err);
         if (!m5) return "entity payload script: compile failed: " + err;
         auto inst5 = host.Instantiate(m5, e.get(), "selftest-entity-payload");
         if (!inst5 || !inst5->Call("Setup", rscript::ScriptValue::Handle(HandleOf(e.get()))).Ok()) return "entity payload script: Setup failed";
@@ -543,7 +545,7 @@ std::string ScriptHost::SelfTest() {
         std::unique_ptr<Counter> counter(new Counter());
         auto m6 = host.Compile(
             "global int32 asCounter = -1; global int32 asDoor = -1; global int32 asSelf = -1;\n"
-            "void Check(Entity e) { asCounter = e.As<Counter>() != null ? 1 : 0; asDoor = e.As<Door>() != null ? 1 : 0; Entity<Counter> c = e.As<Counter>(); asSelf = c == e ? 1 : 0; }", &err);
+            "void Check(Entity e) { asCounter = e.As<Counter>() != null ? 1 : 0; asDoor = e.As<Door>() != null ? 1 : 0; Entity<Counter> c = e.As<Counter>(); asSelf = c == e ? 1 : 0; }", "scripts/selftest_cast.rscript", &err);
         if (!m6) return "cast script: compile failed: " + err;
         auto inst6 = host.Instantiate(m6, e.get(), "selftest-cast");
         if (!inst6 || !inst6->Call("Check", rscript::ScriptValue::Handle(HandleOf(counter.get()))).Ok()) return "cast script faulted";
@@ -555,7 +557,7 @@ std::string ScriptHost::SelfTest() {
     // Wait
     auto m3 = host.Compile(
         "global float waited = 0.0; global int32 done = 0;\n"
-        "coroutine void W(Entity<SelfTestDoor> d) { Option<float> r = await d.OnHit.Wait(); done += 1; waited = match (r) { None => -1.0, Some(x) => x }; }", &err);
+        "coroutine void W(Entity<SelfTestDoor> d) { Option<float> r = await d.OnHit.Wait(); done += 1; waited = match (r) { None => -1.0, Some(x) => x }; }", "scripts/selftest_wait.rscript", &err);
     if (!m3) return "wait script: compile failed: " + err;
     auto inst3 = host.Instantiate(m3, e.get(), "selftest-wait");
     if (!inst3) return "could not create the wait instance";

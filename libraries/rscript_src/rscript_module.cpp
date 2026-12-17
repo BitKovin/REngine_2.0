@@ -613,6 +613,7 @@ bool VerifyModule(const Module& m, std::vector<Diagnostic>& errors) {
             if (op == Op::ArrOff || op == Op::ArrAdd || op == Op::ArrRemove || op == Op::ArrResize || op == Op::ArrReserve) {
                 const bool flagged = op == Op::ArrAdd || op == Op::ArrResize || op == Op::ArrReserve;
                 const int64_t stride = flagged ? (in.imm & detail::kArrStrideMask) : in.imm;
+                if (flagged && detail::ArrElemType(in.imm) != 0 && (detail::ArrElemType(in.imm) >= ntypes || m.types.types[detail::ArrElemType(in.imm)].slots != stride)) bad(at + "invalid array element type");
                 if (in.imm < 0 || stride <= 0) bad(at + "invalid array stride");
                 else if (op == Op::ArrAdd && static_cast<uint64_t>(in.b) + static_cast<uint64_t>(stride) > f.numRegs) bad(at + "array element exceeds the register file");
             }
@@ -633,6 +634,7 @@ bool VerifyModule(const Module& m, std::vector<Diagnostic>& errors) {
                 }
                 scalarOnly = sub == detail::kAlgoIndexOf || sub == detail::kAlgoContains || sub == detail::kAlgoSort || sub == detail::kAlgoRemove || (sub >= detail::kAlgoSum && sub <= detail::kAlgoMax);
                 if (in.imm < 0 || stride == 0) bad(at + "invalid array stride");
+                else if (detail::ArrElemType(in.imm) != 0 && (detail::ArrElemType(in.imm) >= ntypes || m.types.types[detail::ArrElemType(in.imm)].slots != stride)) bad(at + "invalid array element type");
                 else if (sub >= detail::kAlgoMapGet && sub <= detail::kAlgoMapTryGet && (stride < 2 || kind == detail::kKindF32 || kind == detail::kKindF64)) bad(at + "invalid map operation");
                 else if (kind > detail::kKindString) bad(at + "invalid array element kind");
                 else if (scalarOnly && stride != 1) bad(at + "array search and sort need single-slot elements");

@@ -500,10 +500,11 @@ void NpcBase::RunTheMind(double now, float dt)
 	mind.ClearEvents();
 
 	// What it is making out keeps the head: a glance that runs out while it still looks at somebody it is not sure of would turn the head away
-	// from him with the awareness half full.
+	// from him with the awareness half full. Eyeing a strange-looking person turns the head slowly.
 	vec3 makingOut;
-	if (mind.MakingOut(makingOut))
-		body.Glance(makingOut, now);
+	bool eyeing = false;
+	if (mind.MakingOut(makingOut, nullptr, &eyeing))
+		body.Glance(makingOut, now, eyeing ? NpcFactionTable::Get().suspicion.eyeHeadSpeed : 1.0f);
 
 	SyncSituations(now);
 	SyncInvestigation(now);

@@ -13,9 +13,9 @@
 //   * HANG CLOCK: runs from a body's first hover of an airtime until it lands. Past `maxHangTime` gravity grows back
 //     over `hangFade` however often the body is hit - no infinite juggles. Only the player has a limit of her own
 //     (maxHangTime > 0): an enemy hangs as long as she keeps hitting it, so her limit is the juggle's.
-//   * PULL: a melee hit in the air settles its victim once - toward the attacker's height (plus the slight rise of the
-//     hit) and the attack's ideal distance. The destination is fixed at the hit: the victim never follows the
-//     attacker afterwards.
+//   * PULL: a melee hit in the air may pull its victim horizontally toward the attack's ideal distance. The
+//     destination is fixed at the hit: the victim never follows the attacker afterwards. Vertical motion is left
+//     to the victim's own hit lift, launch and gravity.
 // `Air` is CharacterData's AirCombatData (any type with the same members works).
 namespace AirJuggle
 {
@@ -118,27 +118,17 @@ namespace AirJuggle
 		}
 	};
 
-	// The height a vertical speed lifts a body by under `gravity` (the slight rise of a hit).
-	inline float RiseHeight(float upwardSpeed, float gravity)
-	{
-		return gravity > 1e-3f ? upwardSpeed * upwardSpeed / (2.0f * gravity) : 0.0f;
-	}
-
-	// What a melee hit in the air does to its victim's position: the displacement it covers. Horizontal: closing the
-	// gap to the attack's ideal distance - only a gap up to pullRange (a victim further off than that is out of the
-	// attack's reach: nothing pulls it), never pushing it away. Vertical: to the attacker's height plus the hit's
-	// `rise` - or just the rise if the heights are more than pullMaxHeight apart.
+	// What a melee hit in the air does to its victim's horizontal position: close a gap to the attack's ideal
+	// distance, but only when the victim is within pullRange. Never push a victim away.
 	struct Pull
 	{
 		float dx = 0.0f;
-		float dy = 0.0f;
 		float dz = 0.0f;
 		bool horizontal = false;
 	};
 
 	template <class Air>
-	inline Pull PlanPull(float attackerX, float attackerY, float attackerZ, float victimX, float victimY, float victimZ,
-		float idealDistance, float rise, const Air& air)
+	inline Pull PlanPull(float attackerX, float attackerZ, float victimX, float victimZ, float idealDistance, const Air& air)
 	{
 		Pull pull;
 		const float toAttackerX = attackerX - victimX;
@@ -151,29 +141,26 @@ namespace AirJuggle
 			pull.dz = toAttackerZ / distance * gap;
 			pull.horizontal = true;
 		}
-		pull.dy = std::fabs(attackerY - victimY) <= air.pullMaxHeight ? attackerY + rise - victimY : rise;
 		return pull;
 	}
 
-	// The velocity that covers what is left of a pull (error = destination - position) by its end. Capped, so a long
-	// way is not a teleport.
+	// The horizontal velocity that covers what is left of a pull (error = destination - position) by its end.
+	// Capped, so a long way is not a teleport. This intentionally has no vertical component.
 	struct Velocity
 	{
 		float x = 0.0f;
-		float y = 0.0f;
 		float z = 0.0f;
 	};
 
-	inline Velocity PullVelocity(float errorX, float errorY, float errorZ, float timeLeft, float deltaTime, float maxSpeed)
+	inline Velocity PullVelocity(float errorX, float errorZ, float timeLeft, float deltaTime, float maxSpeed)
 	{
 		const float time = std::max(timeLeft, std::max(deltaTime, 1e-3f));
-		Velocity velocity{ errorX / time, errorY / time, errorZ / time };
-		const float speed = std::sqrt(velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z);
+		Velocity velocity{ errorX / time, errorZ / time };
+		const float speed = std::sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
 		if (speed > maxSpeed && speed > 1e-6f)
 		{
 			const float scale = maxSpeed / speed;
 			velocity.x *= scale;
-			velocity.y *= scale;
 			velocity.z *= scale;
 		}
 		return velocity;

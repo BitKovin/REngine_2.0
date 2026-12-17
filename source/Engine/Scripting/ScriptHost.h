@@ -11,7 +11,7 @@
 
 namespace rscript { class Engine; class Instance; struct Module; }
 class Entity;
-
+class RIncludeResolver;
 namespace rs {
 
 class ScriptHost {
@@ -20,7 +20,7 @@ public:
     ~ScriptHost();
 
     // Compiles source text; on failure returns null and fills `errors`.
-    std::shared_ptr<const rscript::Module> Compile(const std::string& source, std::string* errors);
+    std::shared_ptr<const rscript::Module> Compile(const std::string& source, const std::string& sourceFilePath, std::string* errors);
     // `owner` is what `Self()` returns inside the script (the logic_graph entity later).
     std::unique_ptr<rscript::Instance> Instantiate(std::shared_ptr<const rscript::Module> module, Entity* owner, const std::string& instanceId);
 
@@ -46,6 +46,7 @@ public:
 
 private:
     std::unique_ptr<rscript::Engine> engine_;
+    std::unique_ptr<RIncludeResolver> includeResolver_;
 };
 
 } // namespace rs

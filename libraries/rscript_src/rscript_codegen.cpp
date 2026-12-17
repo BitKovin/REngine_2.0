@@ -1105,7 +1105,10 @@ private:
         for (const StructLeaf& l : lv) if (l.type == tid::String) return true;
         return false;
     }
-    int32_t ArrStrideOperand(TypeId elem) const { return static_cast<int32_t>(Slots(elem)) | (HoldsStrings(elem) ? 0 : detail::kArrNoStrings); }
+    int32_t ArrStrideOperand(TypeId elem) const {
+        const int32_t type = elem <= static_cast<TypeId>(detail::kArrTypeMask) ? static_cast<int32_t>(elem) << detail::kArrTypeShift : 0;
+        return static_cast<int32_t>(Slots(elem)) | type | (HoldsStrings(elem) ? 0 : detail::kArrNoStrings);
+    }
     uint16_t GenInitList(Expr& e, int dst) {
         if (TD(e.type).kind == TypeKind::DynArray) {
             uint32_t stride = Slots(TD(e.type).elem);

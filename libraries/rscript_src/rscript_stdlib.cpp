@@ -1,6 +1,10 @@
 // rscript_stdlib.cpp - embedded standard libraries written in rscript itself (<math/random>, <math/interpolation>, ...)
 // plus the few pure natives they are built on. Everything here is deterministic and platform independent.
+#ifndef RSCRIPT_INTERNAL
+#define RSCRIPT_INTERNAL
+#endif
 #include "../rscript.h"
+#include "../rscript_aot_rt.h"
 
 #include <cstdint>
 
@@ -10,12 +14,8 @@ namespace {
 // SplitMix64 building blocks. Script integer arithmetic is overflow-checked, so the wrapping steps live here.
 // The algorithm is frozen: a RandomStream saved by one version must continue identically in any later version.
 // A different algorithm would have to be a different struct type.
-uint64_t Rand64Advance(uint64_t state) { return state + 0x9E3779B97F4A7C15ull; }
-uint64_t Rand64Mix(uint64_t z) {
-    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
-    z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
-    return z ^ (z >> 31);
-}
+uint64_t Rand64Advance(uint64_t state) { return aot::lib::Rand64Advance(state); }
+uint64_t Rand64Mix(uint64_t z) { return aot::lib::Rand64Mix(z); }
 
 const char* const kRandomLibrary = R"RS(#pragma once
 // <math/random>: deterministic, explicitly seeded random streams (SplitMix64).

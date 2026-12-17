@@ -728,7 +728,7 @@ int main(int argc, char* args[])
         Logger::Log("headless mode");
     }
 
-    bgfx::RendererType::Enum renderApi = bgfx::RendererType::Direct3D11;   // default to Direct3D11 on Windows
+    bgfx::RendererType::Enum renderApi = bgfx::RendererType::Direct3D12;   // default to Direct3D11 on Windows
 
     auto renderApiOverride = args_m.find("renderapi");
     if (renderApiOverride != args_m.end())

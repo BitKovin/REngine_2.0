@@ -11,8 +11,10 @@
 
 namespace bx
 {
-	BX_ERROR_RESULT(kErrorAccess,       BX_MAKEFOURCC('b', 'x', 1, 1) );
-	BX_ERROR_RESULT(kErrorNotDirectory, BX_MAKEFOURCC('b', 'x', 1, 2) );
+	BX_ERROR_RESULT(kErrorAccess,          BX_MAKEFOURCC('b', 'x', 1, 1) );
+	BX_ERROR_RESULT(kErrorNotDirectory,    BX_MAKEFOURCC('b', 'x', 1, 2) );
+	BX_ERROR_RESULT(kErrorFileNotFound,    BX_MAKEFOURCC('b', 'x', 5, 1) );
+	BX_ERROR_RESULT(kErrorFileUnsupported, BX_MAKEFOURCC('b', 'x', 5, 6) );
 
 	constexpr int32_t kMaxFilePath = 1024;
 
@@ -27,6 +29,10 @@ namespace bx
 			Executable, //!< Executable file path.
 			Home,       //!< User's home directory.
 			Temp,       //!< Temporary directory.
+			Downloads,  //!< User's downloads directory.
+			Config,     //!< User's application configuration directory.
+			Data,       //!< User's application data directory.
+			Cache,      //!< User's application cache directory.
 
 			Count
 		};

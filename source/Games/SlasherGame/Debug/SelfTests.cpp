@@ -474,41 +474,39 @@ namespace
 		test.Check(heroSink < hero.maxHangTime + hero.hangFade + 2.0f, "the player hit forever still comes down (%.1f s)", heroSink);
 		test.Check(enemySink >= 3.0f / air.maxFallSpeed - 0.1f, "an enemy kept hit only sinks at the hover's speed (%.1f s for 3 m)", enemySink);
 
-		// ---- the settle a melee hit gives: once, toward a destination fixed at the hit
+		// ---- the settle a melee hit gives: horizontal spacing only, once, toward a destination fixed at the hit
 		AirCombatData pullAir;
 		const float ideal = 1.5f;
-		const AirJuggle::Pull far = AirJuggle::PlanPull(0.0f, 3.0f, 0.0f, ideal + 0.5f, 3.2f, 0.0f, ideal, 0.15f, pullAir);
+		const AirJuggle::Pull far = AirJuggle::PlanPull(0.0f, 0.0f, ideal + 0.5f, 0.0f, ideal, pullAir);
 		test.Check(far.horizontal && std::abs(far.dx + 0.5f) < 1e-4f && std::abs(far.dz) < 1e-4f, "a victim 0.5 m too far is pulled in (dx %.2f)", far.dx);
-		test.Check(std::abs(far.dy - (3.0f + 0.15f - 3.2f)) < 1e-4f, "...and levelled with the attacker plus the hit's rise (dy %.2f)", far.dy);
-		const AirJuggle::Pull near = AirJuggle::PlanPull(0.0f, 3.0f, 0.0f, 1.0f, 3.0f, 0.0f, ideal, 0.15f, pullAir);
+		const AirJuggle::Pull near = AirJuggle::PlanPull(0.0f, 0.0f, 1.0f, 0.0f, ideal, pullAir);
 		test.Check(!near.horizontal, "a victim closer than the ideal distance is not pushed away");
-		const AirJuggle::Pull out = AirJuggle::PlanPull(0.0f, 3.0f, 0.0f, ideal + pullAir.pullRange + 0.5f, 3.0f, 0.0f, ideal, 0.15f, pullAir);
+		const AirJuggle::Pull out = AirJuggle::PlanPull(0.0f, 0.0f, ideal + pullAir.pullRange + 0.5f, 0.0f, ideal, pullAir);
 		test.Check(!out.horizontal, "a victim out of reach (dashed away) is not pulled at all");
-		const AirJuggle::Pull high = AirJuggle::PlanPull(0.0f, 3.0f, 0.0f, 1.5f, 3.0f + pullAir.pullMaxHeight + 1.0f, 0.0f, ideal, 0.15f, pullAir);
-		test.Check(std::abs(high.dy - 0.15f) < 1e-4f, "a victim far above or below only rises with the hit");
 
-		// Played out: the victim ends at the destination planned at the hit - the attacker dashing away changes nothing.
+		// Played out: only XZ is corrected. The victim's Y position is untouched while the attacker dashes away.
 		{
 			float victimX = ideal + 0.5f;
-			float victimY = 3.2f;
+			const float victimY = 3.2f;
+			float victimZ = 0.0f;
 			const float destX = victimX + far.dx;
-			const float destY = victimY + far.dy;
+			const float destZ = victimZ + far.dz;
 			float attackerX = 0.0f;
 			float timeLeft = pullAir.pullTime;
 			while (timeLeft > 0.0f)
 			{
 				attackerX -= 12.0f * frame;   // the player dashes away
-				const AirJuggle::Velocity v = AirJuggle::PullVelocity(destX - victimX, destY - victimY, 0.0f, timeLeft, frame, pullAir.pullMaxSpeed);
+				const AirJuggle::Velocity v = AirJuggle::PullVelocity(destX - victimX, destZ - victimZ, timeLeft, frame, pullAir.pullMaxSpeed);
 				victimX += v.x * frame;
-				victimY += v.y * frame;
+				victimZ += v.z * frame;
 				timeLeft -= frame;
 			}
-			test.Check(std::abs(victimX - destX) < 0.02f && std::abs(victimY - destY) < 0.02f && std::abs(victimX - attackerX) > 3.0f,
-				"the settle ends where the hit planned it, whatever the attacker does next (victim x %.2f, attacker x %.2f)", victimX, attackerX);
+			test.Check(std::abs(victimX - destX) < 0.02f && std::abs(victimZ - destZ) < 1e-4f
+				&& std::abs(victimY - 3.2f) < 1e-4f && std::abs(victimX - attackerX) > 3.0f,
+				"the settle corrects horizontal spacing only and does not follow the attacker (victim x %.2f, attacker x %.2f)", victimX, attackerX);
 		}
-		const AirJuggle::Velocity capped = AirJuggle::PullVelocity(10.0f, 0.0f, 0.0f, 0.1f, frame, pullAir.pullMaxSpeed);
+		const AirJuggle::Velocity capped = AirJuggle::PullVelocity(10.0f, 0.0f, 0.1f, frame, pullAir.pullMaxSpeed);
 		test.Check(std::abs(capped.x - pullAir.pullMaxSpeed) < 1e-3f, "a long way is not a teleport: the pull speed is capped");
-		test.Check(std::abs(AirJuggle::RiseHeight(2.5f, 21.0f) - 0.1488f) < 1e-3f, "the default hit lift is a rise of about 0.15 m");
 
 		// ---- the launcher in the air
 		const float first = AirJuggle::LaunchScale(0.0f, air);

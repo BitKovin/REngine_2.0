@@ -80,14 +80,34 @@ ask (write the question down and return it); never guess a design decision.
 13. **Testing:** automated tests first (`-ai_test`), then the user tests the feel in the game.
 14. **Other games:** none now, but the bone names come from a rig struct so another skeleton can be used later.
 
-## 2. Open questions (defaults chosen; the user may override them)
+## 2. Answered questions (the user, 2026-12-14)
 
-| # | Question | Default used in this document |
-|---|----------|-------------------------------|
-| Q1 | Fixing the hitbox-mass bug (A1) changes ragdoll weight in **every** game that has masses in its `.skmm`. Global fix or opt-in? | Global fix (the data already says what the masses are). |
-| Q2 | With a separate `head` body, which hitboxes count as headshots? | `neck_01` keeps x5 and the new `head` gets x5 too, so headshots do not change. |
-| Q3 | Where do the stumble clips come from (UE 5.9 GaiA/Kimodo by the user, or Kimodo standalone)? | Phase H waits for the clips. Everything else works without them (locomotion fallback, section 7.4). |
-| Q4 | Bullet hits and the pain ladder: see section 8.3. | Flinch and falter from bullets do nothing to the AI; stagger and knockdown stay. |
+| # | Question | Answer |
+|---|----------|--------|
+| Q1 | Fixing the hitbox-mass bug (A1) changes ragdoll weight in **every** game that has masses in its `.skmm`. Global fix or opt-in? | **Global fix.** |
+| Q2 | With a separate `head` body, which hitboxes count as headshots? | **`neck_01` keeps x5 and the new `head` gets x5 too.** |
+| Q3 | Where do the stumble clips come from? | **The user generates them** from the prompts in phase H. Until then the existing walk and run clips of `base.glb` stand in for them (section 5.8). |
+| Q4 | Bullet hits and the pain ladder (section 8.3). | Mapping as in 8.3, plus the balancing rules (decision 15 below). |
+
+15. **Balancing rules** (Q4): while the NPC is balancing (`IsBalancing()`, section 5.5), it cannot crouch or run (its
+    AI's crouch and run requests become standing and walking). An NPC that is crouched when it starts balancing falls.
+    A fall stops every action: the AI does nothing until the get-up has finished.
+
+## 2a. The NPC code is being rewritten first (read before phase 0)
+
+Before this work starts, the StealthAction NPC code is rewritten back to its older shape (a few C++ archetype classes;
+plan: `C:\Users\bogda_\.claude\plans\binary-squishing-dolphin-of-6331ace1-1f2f-4ad4-b040-2406bf0322e7.md`). Everything
+in this document that names StealthAction NPC code (section 4.3, phase 0 and the test scenarios, phases F and G, section
+8) describes that code as it was on 2026-12-13. So:
+
+1. The engine phases (A1, A2, B, C, D, E) do not depend on the NPC code, except that their tests spawn a guard.
+2. Before phase 0, F and G: check every NPC symbol the phase names (`NpcBase`, `Npc`, `NpcBody`, `NpcPain`,
+   `StartPain`, `hitPain`, `lastDamageCause`, `CauseOf`, `isStunned`, `Kit::SpawnGuard`, ...) against the current code.
+3. Where the rewrite renamed or moved something, find the place that now does the same job (for example "where the
+   NPC applies its gait and crouch each frame", "where a hit picks its pain level") and write the mapping into section 11
+   of this document **before** coding (old name -> new name, file:line).
+4. Where no place does the same job any more, stop and ask. Do not rebuild removed NPC code to make this document fit.
+5. The engine module (`source/Engine/BodyReaction/`) must never include StealthAction headers.
 
 ---
 
@@ -373,7 +393,14 @@ struct BodyReactionTuning
 	float aimDisturbanceScale = 1.0f;
 
 	// --- Stumble clips ---
+	float balancingCapture = 0.08f;      // m of capture distance from which the NPC counts as balancing (section 5.5)
+	bool crouchedFallsWhenBalancing = true; // a crouched NPC that starts balancing falls
+
 	const char* stumbleClipFile = "GameData/animations/npc/stumble.glb";
+	// Stand-ins until the stumble clips exist (section 5.8): clips of this file, in the order f, b, l, r.
+	const char* fallbackClipFile = "GameData/models/npc/base.glb";
+	const char* fallbackSmallClips[4] = { "walk", "walk_b", "walk_l", "walk_r" };
+	const char* fallbackBigClips[4] = { "run", "run_b", "run_l", "run_r" };
 	float bigStumbleCapture = 0.45f;     // m: from here on the big clip of a direction is used
 	float plantHeight = 0.04f;           // m above the lowest foot height of a clip = foot planted
 	float footIkBlendTime = 0.05f;
@@ -487,10 +514,16 @@ Starts when the balance model says StartStumble. State `Stumbling`, event `Stumb
 **Movement:** the capsule moves with `StumbleVelocity() = disturbance`; the owner adds `keepMoveFraction` of the AI's
 own walk velocity (section 8.2). The NPC keeps facing and aiming as its AI says.
 
-**Steps without clips (fallback, works before phase H):** the existing locomotion animator already plays walk or strafe
-clips from the capsule velocity, so the legs walk along. Every `stumbleStepTime` seconds call `balance.ConsumeStep()`.
+**Crouched:** the owner tells the module every frame before `Update` whether the NPC is crouched (`SetCrouched(bool)`).
+If it is crouched and `crouchedFallsWhenBalancing`, then in the frame it starts balancing (`IsBalancing()` turns true)
+it falls instead: fall request of kind BalanceLost, direction = the disturbance's direction (the mesh's backward
+direction if the disturbance is zero), speed = the disturbance's length.
 
-**Steps with clips (phase H):**
+**Steps without any clips (last resort, only when neither the stumble file nor the stand-in clips could be loaded):**
+the locomotion animator already plays walk or strafe clips from the capsule velocity, so the legs walk along. Every
+`stumbleStepTime` seconds call `balance.ConsumeStep()`.
+
+**Steps with clips** (the stumble clips, or their stand-ins from section 5.8; the steps below are the same for both):
 1. Direction label from the disturbance relative to the mesh facing: `f = dot(dir, MathHelper::GetForwardVector(mesh->Rotation))`,
    `r = dot(dir, MathHelper::GetRightVector(mesh->Rotation))`; the largest of `f, -f, r, -r` picks `f / b / r / l` (the
    way the body travels). Size: `small` when `Capture() < bigStumbleCapture`, else `big`. Clip name:
@@ -540,7 +573,15 @@ clips from the capsule velocity, so the legs walk along. Every `stumbleStepTime`
 * One file, `tuning.stumbleClipFile`, eight clips: `stumble_f_small`, `stumble_f_big`, `stumble_b_small`, `stumble_b_big`,
   `stumble_l_small`, `stumble_l_big`, `stumble_r_small`, `stumble_r_big`. `f` = the body travels forward (pushed from
   behind), `b` = travels backward (pushed from the front), `l` / `r` = travels to its left / right.
-* Missing file or missing clip: that direction uses the fallback (section 5.7). Never crash, log once.
+* **Stand-ins until the user's clips exist (Q3):** if `stumbleClipFile` does not exist or lacks any of the eight
+  clips, load `fallbackClipFile` instead and use `fallbackSmallClips[dir]` / `fallbackBigClips[dir]` (dir order f, b, l,
+  r) in place of `stumble_<dir>_small` / `_big`. They are played once, not looping, through exactly the same steps
+  (travel removal, layering, plant detection, foot lock, step counting). Log once which file is used. When the user drops
+  `stumble.glb` in, it is picked up with no code change.
+* Check the stand-ins once (log of the analysis): each clip's pelvis travel should point the way its label says
+  (`walk_l`: to the character's left, and so on). If the travel is zero (clips made in place), the label cannot be
+  checked: say so in the report. If it points the other way, swap the two names in the table and say so.
+* If neither file gives a clip for a direction: that direction uses the last resort of section 5.7. Never crash, log once.
 * Each `ReactiveBody` owns one `Animation` object (engine class, a `SkeletalMesh` that is never drawn), created and loaded
   in `ReactiveBody::LoadAssets` the same way as `getFromRagdollAnimation` in `NpcBase::LoadAssets`
   (`new Animation(owner)`, `LoadFromFile(path)`; delete it in the destructor). Playback during a stumble, exactly like the
@@ -616,6 +657,10 @@ public:
 
 	BodyReactionState State() const;
 	bool IsActive() const;                    // anything but Upright
+	// Stumbling, or the capture distance is at least tuning.balancingCapture (decision 15). The owner then blocks
+	// crouching and running.
+	bool IsBalancing() const;
+	void SetCrouched(bool crouched);          // owner, every frame before Update
 	vec3 StumbleVelocity() const;             // zero unless Stumbling
 	quat AimDisturbance() const;
 	std::vector<BodyReactionEvent> TakeEvents();
@@ -996,6 +1041,20 @@ Notes:
   hears about the hit (`TakeHits` calls `mind.OnDamaged` for every queued hit).
 * `OnBalanceLost(fall)`: `StartPain(NpcPainLevel::Knockdown, Time::GameTime)` (the AI treats it as a knockdown;
   `painStats.knockdowns` counts it). Do it under the same thread rules as `TakeHits` (it runs in the NPC's own update).
+* **Balancing rules (decision 15).** Names as of 2026-12-13; map them first (section 2a).
+  * Every frame before `reaction->Update`: `reaction->SetCrouched(controller->isCrouched)` (in `UpdateBodyReaction`).
+  * Where the NPC turns its AI's wish into gait and stance each frame (2026-12-13: `NpcBody::Apply`, which sets
+    `npc.crouchRequested = intent.crouch` and `npc.speed = PaceFor(intent)`): while `reaction && reaction->IsBalancing()`,
+    use a copy of the wish with run turned into walk (`NpcGait::Run` -> `NpcGait::Walk`, and an explicit speed above the
+    profile's walk speed lowered to the walk speed) and crouch turned off. The AI's own wish is not changed, so it
+    crouches or runs again once the balancing is over.
+  * Falls: already no action. A fall goes through `StartStunnedRagdoll`; while the NPC is a ragdoll or getting up
+    (2026-12-13: `isStunned()`), no skill runs (`Npc` update: `LetASkillRun` only when `isStunned() == false`), and
+    `OnBalanceLost` starts a knockdown pain on top. After the rewrite, check that this is still true; if a skill can act
+    while the NPC is down, stop and ask.
+* Tests for these rules (add to the phase F scenarios): `reaction_no_run_while_balancing` (a guard told to run is
+  pushed 1.5 m/s: while `IsBalancing()`, its own speed is at most the walk speed and it does not crouch when told to);
+  `reaction_crouched_falls` (a crouched guard pushed 1 m/s falls; kind BalanceLost).
 
 **F3. Raw weapon impulses.** Today an impulse on a standing NPC's hitbox does nothing (the body is kinematic). With
 powered bodies it would push them a second time, on top of the reaction's own impulse. So these calls apply their
@@ -1112,7 +1171,8 @@ than 0.3 m above the ground in the first 0.2 s (no pop up). The user then looks 
 
 ### Phase H: stumble clips (content)
 
-Waits for the clips (Q3). Specification for whoever makes them:
+The user makes the clips (Q3); until then the stand-ins of section 5.8 are used, so nothing waits for this phase.
+Specification for the clips:
 * Skeleton: the StealthAction NPC skeleton (UE4-style, as `GameData/models/npc/base.glb`).
 * Eight clips (names in section 5.8), 30 fps. `small`: 1 to 2 steps, 0.6 to 0.9 s, about 0.5 m of travel. `big`: 3 to 4
   steps, 1.2 to 1.6 s, about 1.5 m, arms flailing for balance.
@@ -1120,9 +1180,25 @@ Waits for the clips (Q3). Specification for whoever makes them:
 * Travel stays in the clip (root or pelvis), facing does not turn. Clear foot plants (feet flat on the ground between
   steps).
 * `l` and `r` may be made as one clip and mirrored.
-* Prompt example for a generator: "a man is shoved hard in the chest and stumbles three steps backward, arms flailing,
-  then regains balance", with a straight 1.5 m path backwards and the idle pose at the first and last frame.
-* Packed into `source/Games/StealthAction/GameData/animations/npc/stumble.glb`.
+* Packed into `source/Games/StealthAction/GameData/animations/npc/stumble.glb`, clip names exactly as in section 5.8.
+
+Prompts (text-to-motion generator such as GaiA / Kimodo). For every clip: key the first and last frame to the idle pose
+(the first frame of `base.glb`'s `idle`), give a straight path of the stated length in the stated direction, and keep
+the character facing the same way the whole time (it does not turn towards where it goes).
+
+| Clip | Length, path | Prompt |
+|------|--------------|--------|
+| `stumble_b_small` | 0.7 s, 0.5 m backward | "A man standing upright is shoved in the chest. He takes one quick step backward, his torso tilting back and his arms lifting slightly away from his body, then plants his feet and stands still again." |
+| `stumble_b_big` | 1.4 s, 1.5 m backward | "A man is shoved hard in the chest. He stumbles three steps backward, leaning back off balance, arms flailing out to the sides to keep from falling, then catches himself and stands still, facing forward the whole time." |
+| `stumble_f_small` | 0.7 s, 0.5 m forward | "A man standing upright is pushed in the back. He takes one quick step forward, his upper body pitching forward and his arms swinging out in front, then catches himself and stands still." |
+| `stumble_f_big` | 1.4 s, 1.5 m forward | "A man is shoved hard from behind. He stumbles three steps forward, bent over and off balance, arms reaching forward and flailing, nearly falling, then regains his balance and stands upright, still facing forward." |
+| `stumble_l_small` | 0.7 s, 0.5 m to his left | "A man standing upright is pushed on his right shoulder. He takes one sidestep to his left, his torso tilting left and his right arm lifting out for balance, then stands still, facing forward." |
+| `stumble_l_big` | 1.4 s, 1.5 m to his left | "A man is shoved hard on his right side. He staggers three crossing sidesteps to his left, leaning left off balance, both arms flung out to the sides, then catches himself and stands still, facing forward the whole time." |
+| `stumble_r_small` | 0.7 s, 0.5 m to his right | Mirror of `stumble_l_small` ("pushed on his left shoulder ... sidestep to his right"). |
+| `stumble_r_big` | 1.4 s, 1.5 m to his right | Mirror of `stumble_l_big` ("shoved hard on his left side ... sidesteps to his right"). |
+
+If a generator turns the character towards the path, add "without turning his body, he keeps facing straight ahead".
+If the feet slide, add "each foot is planted flat on the ground between steps".
 
 Then: check `StumbleClips` analysis output (log each clip's duration, plant intervals, average speed once) and run the
 phase F tests again (with clips). Add `reaction_stumble_feet_planted`: during a stumble with clips, a planted foot's
@@ -1161,8 +1237,10 @@ report.
 
 ### 7.4 Without clips
 
-Until phase H the stumble uses the locomotion animator (the capsule moves, the walk or strafe clip plays) and one step
-every `stumbleStepTime`. Every behaviour and test of phase F works with it. The clips only make it look like a stumble.
+Until the user's clips exist, the stumble plays the walk and run clips of `base.glb` as stand-ins (section 5.8), with
+the same layering, foot lock and step counting as the real clips. Every behaviour and test of phase F works with them;
+the real clips only make it look like a stumble. If even the stand-ins are missing, the locomotion animator plays and a
+step is counted every `stumbleStepTime`.
 
 ### 7.5 Saving
 
@@ -1232,3 +1310,11 @@ fall over a railing starts before the capsule hits it.
     once (A3 step 1); if the lookup gives the mesh node, stop and ask (renaming nodes in the model is the user's call).
 12. **Bone matrices carry the model's scale** (centimetre models). Decompose and drop the scale before treating a bone
     matrix as a rigid transform (A3, B, G); `AnimationPose` model transforms keep it, which is right for poses.
+
+## 11. NPC code mapping after the rewrite (filled in before phase 0)
+
+Written by whoever starts phase 0, as section 2a says: one line per NPC symbol this document names, old name ->
+new name and file:line, or "gone" (then stop and ask). Empty until then.
+
+| Name in this document (2026-12-13) | Now (after the rewrite) |
+|------------------------------------|-------------------------|

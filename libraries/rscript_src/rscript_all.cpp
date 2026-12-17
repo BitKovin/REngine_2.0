@@ -1,4 +1,7 @@
 // rscript_all.cpp - unity build: add this single file to a project instead of the individual sources.
+//
+// This is everything an application needs to run scripts, from text or from Native AOT code that was generated earlier and is linked in. The
+// Native AOT generator is not in here: it belongs to the offline tool (aotc/rscript_aotc_all.cpp + tools/rscript_aotc.cpp).
 #include "rscript_support.cpp"
 #include "rscript_lexer.cpp"
 #include "rscript_preprocessor.cpp"
@@ -18,3 +21,5 @@
 #include "rscript_snapshot.cpp"
 #include "rscript_manifest.cpp"
 #include "rscript_langservice.cpp"
+#include "rscript_aot.cpp"
+#include "rscript_aot_rt.cpp"

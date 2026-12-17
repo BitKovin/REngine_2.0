@@ -7,12 +7,24 @@
 #define BX_CONFIG_H_HEADER_GUARD
 
 #ifndef BX_CONFIG_DEBUG
-#define BX_CONFIG_DEBUG 0
+#	error "BX_CONFIG_DEBUG must be defined in build script!"
 #endif // BX_CONFIG_DEBUG
 
 #ifndef BX_CONFIG_ALLOCATOR_DEBUG
 #	define BX_CONFIG_ALLOCATOR_DEBUG BX_CONFIG_DEBUG
 #endif // BX_CONFIG_ALLOCATOR_DEBUG
+
+#ifndef BX_CONFIG_CRT_PROCESS
+#	define BX_CONFIG_CRT_PROCESS !(0  \
+			|| BX_CRT_NONE            \
+			|| BX_PLATFORM_EMSCRIPTEN \
+			|| BX_PLATFORM_IOS        \
+			|| BX_PLATFORM_PS4        \
+			|| BX_PLATFORM_PS5        \
+			|| BX_PLATFORM_WINRT      \
+			|| BX_PLATFORM_XBOXONE    \
+			)
+#endif // BX_CONFIG_CRT_PROCESS
 
 #ifndef BX_CONFIG_SUPPORTS_THREADING
 #	define BX_CONFIG_SUPPORTS_THREADING !(0 \
@@ -20,7 +32,7 @@
 			)
 #endif // BX_CONFIG_SUPPORTS_THREADING
 
-/// Use fused multiply-add instructions for bx::mad and simd_f32_madd/msub/nmsub.
+/// Use fused multiply-add instructions for bx::mad, simd_f32_madd/msub/nmsub and simd_f64_madd/nmsub.
 #ifndef BX_CONFIG_FMA
 #	if BX_CPU_X86 \
 	&& (defined(__FMA__) || (BX_COMPILER_MSVC && defined(__AVX2__) ) )
@@ -102,6 +114,13 @@ static_assert(2 <= BX_CONFIG_MAX_ALLOCATOR_HANDLES && BX_CONFIG_MAX_ALLOCATOR_HA
 #ifndef BX_CONFIG_HEAP_THREAD_SPAN_EMPTY_SEGMENTS
 #	define BX_CONFIG_HEAP_THREAD_SPAN_EMPTY_SEGMENTS 4
 #endif // BX_CONFIG_HEAP_THREAD_SPAN_EMPTY_SEGMENTS
+
+/// Checks `ThreadSpanAllocatorT` free blocks, for debugging: a freed block is filled, and one
+/// written after it was freed (or whose free list link isn't a block of its size) stops with
+/// what's in it when it's handed out again. Slow.
+#ifndef BX_CONFIG_HEAP_CHECK
+#	define BX_CONFIG_HEAP_CHECK 0
+#endif // BX_CONFIG_HEAP_CHECK
 
 /// Time in milliseconds pages of empty segments are kept before they're returned to the OS.
 #ifndef BX_CONFIG_HEAP_SHARED_SPAN_PURGE_DELAY_MS

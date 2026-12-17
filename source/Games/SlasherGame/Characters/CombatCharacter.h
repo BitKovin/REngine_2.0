@@ -152,10 +152,10 @@ public:
 	bool IsAirHovering() const { return data && airBody.IsHovering(data->airCombat); }   // hover that can still be felt
 	void LiftTo(float upwardSpeed);                                            // vertical speed at least this (m/s)
 
-	// A melee hit between two airborne fighters settles the victim once (AirJuggle::PlanPull): it covers
-	// `displacement` within airCombat.pullTime, on top of nothing else - the destination is fixed now, whatever the
-	// attacker does next. Called on the main thread by the attacker's hit; never for player-controlled bodies.
-	void SetAirPull(const glm::vec3& displacement, bool horizontal);
+	// A melee hit between two airborne fighters may pull the victim horizontally toward ideal spacing. The
+	// destination is fixed at the hit and covered within airCombat.pullTime; vertical hit lift / gravity are untouched.
+	// Called on the main thread by the attacker's hit; never for player-controlled bodies.
+	void SetAirPull(const glm::vec3& horizontalDisplacement);
 
 	// The launcher in the air is weaker with every use (airCombat.launch*). PeekAirLaunchScale: the strength of one
 	// started now (1 on the ground). AddAirLaunchStrain: one connected. RecoverAirLaunch: a melee hit of the combo.
@@ -262,9 +262,8 @@ private:
 	float pendingLift = 0.0f;                 // LiftTo this frame (m/s, 0 = none)
 	float pendingHorizontalLimit = -1.0f;
 	AirJuggle::Body airBody;                  // hover timers and the hang clock of this airtime (local seconds)
-	glm::vec3 pullDestination = glm::vec3(0.0f);   // SetAirPull: where the victim settles
-	float pullRemaining = 0.0f;               // local seconds of the settle left
-	bool pullHorizontal = false;
+	glm::vec3 pullDestination = glm::vec3(0.0f);   // SetAirPull: fixed horizontal destination at the hit
+	float pullRemaining = 0.0f;               // local seconds of horizontal settle left
 	float launchScale = 1.0f;                 // strength of the launching hits of the running attack
 	float appliedDilation = 1.0f;             // time dilation of the velocity handed to the physics last frame
 	float yaw = 0.0f;

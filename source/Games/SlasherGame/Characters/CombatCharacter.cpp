@@ -920,8 +920,9 @@ void CombatCharacter::ApplyMovement(float deltaTime)
 		pendingLift = 0.0f;
 	}
 
-	// The settle a melee hit in the air gave this body (SetAirPull): toward a destination fixed at the hit, covered in
-	// pullTime. It is the hit's doing and nothing else - the attacker is not followed.
+	// The settle a melee hit in the air gave this body (SetAirPull) is horizontal only. Its destination is fixed
+	// at the hit and covered in pullTime; the attacker's later movement is irrelevant. Never replace vertical speed
+	// here: the victim's hit lift, launch and gravity continue normally.
 	if (pullRemaining > 0.0f)
 	{
 		if (grounded)
@@ -931,13 +932,9 @@ void CombatCharacter::ApplyMovement(float deltaTime)
 		else
 		{
 			const glm::vec3 error = pullDestination - Position;
-			const AirJuggle::Velocity pull = AirJuggle::PullVelocity(error.x, error.y, error.z, pullRemaining, deltaTime, airData.pullMaxSpeed);
-			if (pullHorizontal)
-				horizontal = glm::vec3(pull.x, 0.0f, pull.z);
-			vertical = pull.y;
+			const AirJuggle::Velocity pull = AirJuggle::PullVelocity(error.x, error.z, pullRemaining, deltaTime, airData.pullMaxSpeed);
+			horizontal = glm::vec3(pull.x, 0.0f, pull.z);
 			pullRemaining -= deltaTime;
-			if (pullRemaining <= 0.0f)
-				vertical = 0.0f;   // arrived: no leftover rise
 		}
 	}
 
@@ -1140,14 +1137,12 @@ void CombatCharacter::LiftTo(float upwardSpeed)
 	pendingLift = std::max(pendingLift, upwardSpeed);
 }
 
-void CombatCharacter::SetAirPull(const glm::vec3& displacement, bool horizontal)
+void CombatCharacter::SetAirPull(const glm::vec3& horizontalDisplacement)
 {
 	if (!data || IsDead() || IsPlayerControlled())
 		return;
-	pullDestination = Position + displacement;
-	pullHorizontal = horizontal;
+	pullDestination = Position + glm::vec3(horizontalDisplacement.x, 0.0f, horizontalDisplacement.z);
 	pullRemaining = data->airCombat.pullTime;
-	pendingLift = 0.0f;   // the destination already holds the rise of the hit
 }
 
 float CombatCharacter::PeekAirLaunchScale() const
@@ -1486,8 +1481,8 @@ void CombatCharacter::AddHitRecoil(const glm::vec3& direction, float strength)
 // where it came from:
 //   melee    the body hovers the attacker's `victimHold` (or the hit's longer air.stall; 0: no hover - it falls at
 //            once) - every hit restarts the timer - and rises a little (hitLift, or the hit's air.lift). When the
-//            attacker is in the air too its AttackBehavior settles the victim next (SetAirPull), which also takes over
-//            the rise, and keeps it hovering while that attack runs.
+//            attacker is in the air too its AttackBehavior may pull the victim horizontally toward ideal spacing
+//            (SetAirPull); the victim's vertical hit lift is preserved.
 //   bullet   it keeps its height: the vertical motion stops, and it hovers the shooter's `firearmHold` (every bullet restarts it),
 //            then gravity fades in. Bullets alone do not keep a body up for long - they hold it for the next combo.
 //   a launch keeps its own speed. A player-controlled victim is not stopped by an enemy's bullets.

@@ -581,6 +581,7 @@ bool Engine::SetMathConvention(const MathConvention& convention, std::string* er
         return false;
     }
     mathConvention_ = convention;
+    ++configGeneration_;
     detail::InstallMathLibraries(*this, mathConvention_);
     return true;
 }

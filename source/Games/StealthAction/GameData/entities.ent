@@ -72,22 +72,87 @@ same as func_group but isn't part of visibility
         <angle key="angle" name="Yaw Angle" value="0" />
         <string key="targetname" name="Name" />
         <target key="target" name="Start Task" />
-        <string key="classname" name="Classname" value="npc_guard">The classname of the entity.</string>
+        <string key="squad" name="Squad">NPCs with the same squad name know each other.</string>
+        <string key="reserve" name="Reserve of">The name of the alarm point that calls this NPC: it comes when that bell rings, wherever it stands. A reserve is called once.</string>
+        <string key="classname" name="Classname" value="npc_guard">A gunman of the town watch.</string>
         <angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Full rotation: Pitch Yaw Roll in degrees.</angles>
         <integer key="spawnflags" name="Spawnflags" value="0">Bitmask of spawning flags.</integer>
         <flag key="no_dificuly_easy" name="Don't spawn on Easy" bit="0" />
         <flag key="no_dificuly_normal" name="Don't spawn on Normal" bit="1" />
         <flag key="no_dificuly_hard" name="Don't spawn on Hard" bit="2" />
     </point>
-    <point name="npc" color="0.8 0.2 0.2" box="-16 -16 -32 16 16 32">
+    <point name="npc_guard_melee" color="0.2 0.45 0.8" box="-16 -16 -32 16 16 32">
         <angle key="angle" name="Yaw Angle" value="0" />
         <string key="targetname" name="Name" />
         <target key="target" name="Start Task" />
-        <string key="profile" name="Profile" value="guard">Role profile in GameData/ai/roles (guard, officer, civilian, swordsman ...).</string>
         <string key="squad" name="Squad">NPCs with the same squad name know each other.</string>
-        <string key="faction" name="Faction">The faction of the NPC when it is not the one of its profile (GameData/ai/factions.json).</string>
         <string key="reserve" name="Reserve of">The name of the alarm point that calls this NPC: it comes when that bell rings, wherever it stands. A reserve is called once.</string>
-        <string key="classname" name="Classname" value="npc">The classname of the entity.</string>
+        <string key="classname" name="Classname" value="npc_guard_melee">A swordsman of the town watch.</string>
+        <angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Full rotation: Pitch Yaw Roll in degrees.</angles>
+        <integer key="spawnflags" name="Spawnflags" value="0">Bitmask of spawning flags.</integer>
+        <flag key="no_dificuly_easy" name="Don't spawn on Easy" bit="0" />
+        <flag key="no_dificuly_normal" name="Don't spawn on Normal" bit="1" />
+        <flag key="no_dificuly_hard" name="Don't spawn on Hard" bit="2" />
+    </point>
+    <point name="npc_guard_hybrid" color="0.3 0.3 0.9" box="-16 -16 -32 16 16 32">
+        <angle key="angle" name="Yaw Angle" value="0" />
+        <string key="targetname" name="Name" />
+        <target key="target" name="Start Task" />
+        <string key="squad" name="Squad">NPCs with the same squad name know each other.</string>
+        <string key="reserve" name="Reserve of">The name of the alarm point that calls this NPC: it comes when that bell rings, wherever it stands. A reserve is called once.</string>
+        <string key="classname" name="Classname" value="npc_guard_hybrid">A gunman of the town watch who draws a sword when a hostile comes close.</string>
+        <angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Full rotation: Pitch Yaw Roll in degrees.</angles>
+        <integer key="spawnflags" name="Spawnflags" value="0">Bitmask of spawning flags.</integer>
+        <flag key="no_dificuly_easy" name="Don't spawn on Easy" bit="0" />
+        <flag key="no_dificuly_normal" name="Don't spawn on Normal" bit="1" />
+        <flag key="no_dificuly_hard" name="Don't spawn on Hard" bit="2" />
+    </point>
+    <point name="npc_officer" color="0.1 0.2 0.6" box="-16 -16 -32 16 16 32">
+        <angle key="angle" name="Yaw Angle" value="0" />
+        <string key="targetname" name="Name" />
+        <target key="target" name="Start Task" />
+        <string key="squad" name="Squad">NPCs with the same squad name know each other.</string>
+        <string key="reserve" name="Reserve of">The name of the alarm point that calls this NPC: it comes when that bell rings, wherever it stands. A reserve is called once.</string>
+        <string key="classname" name="Classname" value="npc_officer">A watch officer: a gunman with a radio.</string>
+        <angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Full rotation: Pitch Yaw Roll in degrees.</angles>
+        <integer key="spawnflags" name="Spawnflags" value="0">Bitmask of spawning flags.</integer>
+        <flag key="no_dificuly_easy" name="Don't spawn on Easy" bit="0" />
+        <flag key="no_dificuly_normal" name="Don't spawn on Normal" bit="1" />
+        <flag key="no_dificuly_hard" name="Don't spawn on Hard" bit="2" />
+    </point>
+    <point name="npc_bandit" color="0.8 0.2 0.2" box="-16 -16 -32 16 16 32">
+        <angle key="angle" name="Yaw Angle" value="0" />
+        <string key="targetname" name="Name" />
+        <target key="target" name="Start Task" />
+        <string key="squad" name="Squad">NPCs with the same squad name know each other.</string>
+        <string key="reserve" name="Reserve of">The name of the alarm point that calls this NPC: it comes when that bell rings, wherever it stands. A reserve is called once.</string>
+        <string key="classname" name="Classname" value="npc_bandit">A bandit gunman: hostile to the watch and to strangers.</string>
+        <angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Full rotation: Pitch Yaw Roll in degrees.</angles>
+        <integer key="spawnflags" name="Spawnflags" value="0">Bitmask of spawning flags.</integer>
+        <flag key="no_dificuly_easy" name="Don't spawn on Easy" bit="0" />
+        <flag key="no_dificuly_normal" name="Don't spawn on Normal" bit="1" />
+        <flag key="no_dificuly_hard" name="Don't spawn on Hard" bit="2" />
+    </point>
+    <point name="npc_bandit_melee" color="0.8 0.35 0.2" box="-16 -16 -32 16 16 32">
+        <angle key="angle" name="Yaw Angle" value="0" />
+        <string key="targetname" name="Name" />
+        <target key="target" name="Start Task" />
+        <string key="squad" name="Squad">NPCs with the same squad name know each other.</string>
+        <string key="reserve" name="Reserve of">The name of the alarm point that calls this NPC: it comes when that bell rings, wherever it stands. A reserve is called once.</string>
+        <string key="classname" name="Classname" value="npc_bandit_melee">A bandit swordsman.</string>
+        <angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Full rotation: Pitch Yaw Roll in degrees.</angles>
+        <integer key="spawnflags" name="Spawnflags" value="0">Bitmask of spawning flags.</integer>
+        <flag key="no_dificuly_easy" name="Don't spawn on Easy" bit="0" />
+        <flag key="no_dificuly_normal" name="Don't spawn on Normal" bit="1" />
+        <flag key="no_dificuly_hard" name="Don't spawn on Hard" bit="2" />
+    </point>
+    <point name="npc_bandit_hybrid" color="0.9 0.2 0.3" box="-16 -16 -32 16 16 32">
+        <angle key="angle" name="Yaw Angle" value="0" />
+        <string key="targetname" name="Name" />
+        <target key="target" name="Start Task" />
+        <string key="squad" name="Squad">NPCs with the same squad name know each other.</string>
+        <string key="reserve" name="Reserve of">The name of the alarm point that calls this NPC: it comes when that bell rings, wherever it stands. A reserve is called once.</string>
+        <string key="classname" name="Classname" value="npc_bandit_hybrid">A bandit gunman who draws a sword when a hostile comes close.</string>
         <angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Full rotation: Pitch Yaw Roll in degrees.</angles>
         <integer key="spawnflags" name="Spawnflags" value="0">Bitmask of spawning flags.</integer>
         <flag key="no_dificuly_easy" name="Don't spawn on Easy" bit="0" />
@@ -96,7 +161,7 @@ same as func_group but isn't part of visibility
     </point>
     <point name="alarm_point" color="1 0.3 0.1" box="-8 -8 -8 8 8 8">
         <string key="targetname" name="Name" />
-        <real key="radius" name="Alarm Radius" value="0">Metres round the point that are alarmed when it rings (0: the default of GameData/ai/situations.json).</real>
+        <real key="radius" name="Alarm Radius" value="0">Metres round the point that are alarmed when it rings (0: the default, 60 m).</real>
         <string key="classname" name="Classname" value="alarm_point">The classname of the entity.</string>
         <angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Full rotation: Pitch Yaw Roll in degrees.</angles>
         <integer key="spawnflags" name="Spawnflags" value="0">Bitmask of spawning flags.</integer>
@@ -105,7 +170,21 @@ same as func_group but isn't part of visibility
         <angle key="angle" name="Yaw Angle" value="0" />
         <string key="targetname" name="Name" />
         <target key="target" name="Start Task" />
-        <string key="classname" name="Classname" value="npc_civilian">The classname of the entity.</string>
+        <string key="squad" name="Squad">NPCs with the same squad name know each other.</string>
+        <string key="classname" name="Classname" value="npc_civilian">A townsperson: panics and runs from danger, tells a guard what it saw.</string>
+        <angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Full rotation: Pitch Yaw Roll in degrees.</angles>
+        <integer key="spawnflags" name="Spawnflags" value="0">Bitmask of spawning flags.</integer>
+        <flag key="no_dificuly_easy" name="Don't spawn on Easy" bit="0" />
+        <flag key="no_dificuly_normal" name="Don't spawn on Normal" bit="1" />
+        <flag key="no_dificuly_hard" name="Don't spawn on Hard" bit="2" />
+    </point>
+    <point name="npc_guard_dog" color="0.55 0.4 0.6" box="-16 -16 -32 16 16 16">
+        <angle key="angle" name="Yaw Angle" value="0" />
+        <string key="targetname" name="Name" />
+        <target key="target" name="Start Task" />
+        <target key="owner" name="Owner">The name of the NPC this dog keeps close to (it follows him and defends him).</target>
+        <string key="squad" name="Squad">NPCs with the same squad name know each other.</string>
+        <string key="classname" name="Classname" value="npc_guard_dog">A guard dog of the watch.</string>
         <angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Full rotation: Pitch Yaw Roll in degrees.</angles>
         <integer key="spawnflags" name="Spawnflags" value="0">Bitmask of spawning flags.</integer>
         <flag key="no_dificuly_easy" name="Don't spawn on Easy" bit="0" />
@@ -119,7 +198,9 @@ same as func_group but isn't part of visibility
     <group name="area_zone" color="0.9 0.6 0.1">
         <string key="targetname" name="Name">A named zone is also the area of the events inside it: a body found there keeps the whole zone on alert.</string>
         <string key="type" name="Type" value="public">public: strangers are fine. restricted: a stranger trespasses (warning, escort out, then attack). hostile: a stranger is a threat.</string>
-        <string key="allow" name="Allowed acts">Crimes that are no crime here, separated by spaces: brandish assault murder feeding.</string>
+        <string key="allow" name="Allowed acts">Crimes that are no crime here, separated by spaces: brandish assault bodyCarry murder.</string>
+        <string key="factions" name="Owner factions">The factions the zone is for, separated by spaces (watch bandit citizen). Empty: every faction. A hostile zone of the bandits is nothing to a watch guard.</string>
+        <string key="access" name="Access">Who is let in without a word: factions and NPC names, separated by spaces.</string>
         <string key="classname" name="Classname" value="area_zone">The classname of the entity.</string>
     </group>
     <group name="trigger" color="0 0.5 1">

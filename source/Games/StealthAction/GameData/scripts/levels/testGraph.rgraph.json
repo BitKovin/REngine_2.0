@@ -5,14 +5,6 @@
   "name": "testGraph",
   "nodes": [
     {
-      "guid": "n_bccfed98",
-      "kind": "event.start",
-      "symbol": "OnStart",
-      "title": "On Start",
-      "x": -6.6,
-      "y": 21
-    },
-    {
       "guid": "n_56353e71",
       "kind": "event.entity",
       "props": {
@@ -23,8 +15,8 @@
       },
       "symbol": "OnEnteredEDede531c",
       "title": "On Entered (#e_dede531c)",
-      "x": -79.4703704,
-      "y": -222.811852
+      "x": -455.544892,
+      "y": -225.154995
     },
     {
       "guid": "n_4d1752f5",
@@ -35,8 +27,192 @@
       },
       "symbol": "GetName",
       "title": "Get Name",
-      "x": 122,
-      "y": -139.5
+      "x": -254.074521,
+      "y": -141.843143
+    },
+    {
+      "guid": "n_487e3058",
+      "kind": "call",
+      "props": {
+        "function": "Door.Open"
+      },
+      "symbol": "Open",
+      "title": "Open",
+      "x": 460.9368,
+      "y": -236.336
+    },
+    {
+      "guid": "n_3c88b3cf",
+      "kind": "entity.ref",
+      "props": {
+        "class": "Door",
+        "id": "e_8dc9c978"
+      },
+      "symbol": "FuncDoor",
+      "title": "func_door",
+      "x": 319.4368,
+      "y": -110.336
+    },
+    {
+      "guid": "n_dd9f8804",
+      "kind": "call",
+      "props": {
+        "function": "Door.Open"
+      },
+      "symbol": "Open2",
+      "title": "Open",
+      "x": 630.294121,
+      "y": -239.193508
+    },
+    {
+      "guid": "n_8db17ef9",
+      "kind": "entity.ref",
+      "props": {
+        "class": "Door",
+        "id": "e_94244ad0"
+      },
+      "symbol": "FuncDoor2",
+      "title": "func_door",
+      "x": 472.968169,
+      "y": -99.0892587
+    },
+    {
+      "guid": "n_5860d4b0",
+      "kind": "event.entity",
+      "props": {
+        "class": "Trigger",
+        "event": "OnExited",
+        "id": "e_dede531c",
+        "name": ""
+      },
+      "symbol": "OnExitedEDede531c",
+      "title": "On Exited (#e_dede531c)",
+      "x": -530.326841,
+      "y": 11.820851
+    },
+    {
+      "guid": "n_0443b70a",
+      "kind": "entity.ref",
+      "props": {
+        "class": "Door",
+        "id": "e_8dc9c978"
+      },
+      "symbol": "FuncDoor3",
+      "title": "func_door",
+      "x": 13.5072656,
+      "y": 150.558507
+    },
+    {
+      "guid": "n_a4b46a93",
+      "kind": "entity.ref",
+      "props": {
+        "class": "Door",
+        "id": "e_94244ad0"
+      },
+      "symbol": "FuncDoor4",
+      "title": "func_door",
+      "x": 239.534176,
+      "y": 109.882766
+    },
+    {
+      "guid": "n_c406b81d",
+      "kind": "call",
+      "props": {
+        "function": "Door.Close"
+      },
+      "symbol": "Close",
+      "title": "Close",
+      "x": 216.230833,
+      "y": -2.79066332
+    },
+    {
+      "guid": "n_27b6b28c",
+      "kind": "call",
+      "props": {
+        "function": "Door.Close"
+      },
+      "symbol": "Close2",
+      "title": "Close",
+      "x": 457.690885,
+      "y": 31.8882994
+    },
+    {
+      "guid": "n_08a192b1",
+      "kind": "call",
+      "props": {
+        "function": "Entity.HasTag",
+        "pure": "1",
+        "tag": "player"
+      },
+      "symbol": "HasTag",
+      "title": "Has Tag",
+      "x": -97.8730149,
+      "y": -103.629921
+    },
+    {
+      "guid": "n_c8382d9b",
+      "kind": "flow.branch",
+      "symbol": "Branch",
+      "title": "Branch",
+      "x": 146.446465,
+      "y": -220.483288
+    },
+    {
+      "guid": "n_71c6f8a0",
+      "kind": "call",
+      "props": {
+        "function": "Entity.HasTag",
+        "pure": "1",
+        "tag": "player"
+      },
+      "symbol": "HasTag2",
+      "title": "Has Tag",
+      "x": -358.306985,
+      "y": 126.302591
+    },
+    {
+      "guid": "n_e41c1a9e",
+      "kind": "flow.branch",
+      "symbol": "Branch2",
+      "title": "Branch",
+      "x": -159.855754,
+      "y": 36.1241122
+    },
+    {
+      "guid": "n_92968a04",
+      "kind": "entity.ref",
+      "props": {
+        "class": "Trigger",
+        "id": "e_dede531c"
+      },
+      "symbol": "Trigger",
+      "title": "trigger",
+      "x": -641.792701,
+      "y": -286.423108
+    },
+    {
+      "guid": "n_047bcd01",
+      "kind": "call",
+      "props": {
+        "function": "Entity.GetName",
+        "pure": "1"
+      },
+      "symbol": "GetName2",
+      "title": "Get Name",
+      "x": -309.181081,
+      "y": -353.562787
+    },
+    {
+      "guid": "n_56a29dbe",
+      "kind": "call",
+      "props": {
+        "function": "Entity.As<Counter>",
+        "pure": "1"
+      },
+      "symbol": "CastToCounter",
+      "title": "Cast To Counter",
+      "x": -501.484971,
+      "y": -359.333398
     },
     {
       "guid": "n_ed7fa5d2",
@@ -46,8 +222,8 @@
       },
       "symbol": "Print",
       "title": "Print",
-      "x": 329.4,
-      "y": -222.6
+      "x": -47.8193924,
+      "y": -224.943143
     }
   ],
   "schema": 1,
@@ -60,16 +236,112 @@
       "toPin": "self"
     },
     {
-      "from": "n_4d1752f5",
+      "from": "n_3c88b3cf",
+      "fromPin": "Entity",
+      "to": "n_487e3058",
+      "toPin": "self"
+    },
+    {
+      "from": "n_8db17ef9",
+      "fromPin": "Entity",
+      "to": "n_dd9f8804",
+      "toPin": "self"
+    },
+    {
+      "from": "n_487e3058",
+      "fromPin": "Then",
+      "to": "n_dd9f8804",
+      "toPin": "In"
+    },
+    {
+      "from": "n_0443b70a",
+      "fromPin": "Entity",
+      "to": "n_c406b81d",
+      "toPin": "self"
+    },
+    {
+      "from": "n_c406b81d",
+      "fromPin": "Then",
+      "to": "n_27b6b28c",
+      "toPin": "In"
+    },
+    {
+      "from": "n_a4b46a93",
+      "fromPin": "Entity",
+      "to": "n_27b6b28c",
+      "toPin": "self"
+    },
+    {
+      "from": "n_56353e71",
+      "fromPin": "who",
+      "to": "n_08a192b1",
+      "toPin": "self"
+    },
+    {
+      "from": "n_c8382d9b",
+      "fromPin": "True",
+      "to": "n_487e3058",
+      "toPin": "In"
+    },
+    {
+      "from": "n_08a192b1",
       "fromPin": "Result",
-      "to": "n_ed7fa5d2",
-      "toPin": "text"
+      "to": "n_c8382d9b",
+      "toPin": "Condition"
+    },
+    {
+      "from": "n_71c6f8a0",
+      "fromPin": "Result",
+      "to": "n_e41c1a9e",
+      "toPin": "Condition"
+    },
+    {
+      "from": "n_e41c1a9e",
+      "fromPin": "True",
+      "to": "n_c406b81d",
+      "toPin": "In"
+    },
+    {
+      "from": "n_5860d4b0",
+      "fromPin": "Then",
+      "to": "n_e41c1a9e",
+      "toPin": "In"
+    },
+    {
+      "from": "n_5860d4b0",
+      "fromPin": "who",
+      "to": "n_71c6f8a0",
+      "toPin": "self"
     },
     {
       "from": "n_56353e71",
       "fromPin": "Then",
-      "to": "n_ed7fa5d2",
+      "to": "n_c8382d9b",
       "toPin": "In"
+    },
+    {
+      "from": "n_92968a04",
+      "fromPin": "Entity",
+      "to": "n_56a29dbe",
+      "toPin": "self"
+    },
+    {
+      "from": "n_56a29dbe",
+      "fromPin": "Result",
+      "to": "n_047bcd01",
+      "toPin": "self"
+    },
+    {
+      "from": "n_ed7fa5d2",
+      "fromPin": "Then",
+      "to": "n_c8382d9b",
+      "toPin": "In"
+    },
+    {
+      "from": "n_047bcd01",
+      "fromPin": "Result",
+      "to": "n_ed7fa5d2",
+      "toPin": "text"
     }
   ]
 }
