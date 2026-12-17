@@ -129,7 +129,13 @@ bool Investigation::Update(NpcContext& context)
 		intent.speed = tuning.speed;
 
 		if (context.body.Arrived() || FlatDistance(context.npc.Position, target) <= tuning.arriveRadius)
+		{
+			// It has the one it came for in plain view: nothing left to look round for (whatever is wrong with him is the meter's matter).
+			if (context.mind.Sees(causer))
+				return false;
+
 			EnterPhase(context, Phase::LookAround);
+		}
 		break;
 	}
 
