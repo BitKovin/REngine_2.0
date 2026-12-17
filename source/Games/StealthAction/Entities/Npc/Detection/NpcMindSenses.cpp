@@ -130,6 +130,11 @@ void NpcMind::SenseSubject(const SightResult& result, const NpcBase* who, float 
 	const float before = meter.value;
 	meter.value = std::min(1.0f, meter.value + fill * dt);
 
+	// Seeing nobody do anything wrong adds nothing: a meter a noise raised runs down as usual while he stands in view, instead of
+	// being held where it is (and the guard looking round at him for good).
+	if (stance.suspicion <= 0.0f && meter.eyeing == false)
+		meter.value = std::max(0.0f, meter.value - meterTuning.decay * dt);
+
 	// Eyeing alone never carries the meter past eyeLevel of the identify level; a higher value (a crime seen before) is left to decay.
 	if (meter.eyeing)
 		meter.value = std::min(meter.value, std::max(before, suspicionTuning.eyeLevel * meterTuning.identify));
