@@ -1,6 +1,6 @@
 {
   "RepoRoot": ".",
-  "GameName": "ShooterGame",
+  "GameName": "StealthAction",
   "LogDirectory": "BuildLogs",
   "Parallel": false,
   "MaxParallelism": 2,
@@ -124,5 +124,17 @@
       }
     }
   ],
-  "FinalizeGameDataOnce": true
+  "FinalizeGameDataOnce": true,
+  "Bake": {
+    "Enabled": true,
+    "Target": "windows",
+    "MapTimeoutSeconds": 20
+  },
+  "Package": {
+    "UsedOnly": true,
+    "Bundles": true,
+    "MenuMap": "",
+    "LevelOrder": [],
+    "BundleMinMb": 1
+  }
 }

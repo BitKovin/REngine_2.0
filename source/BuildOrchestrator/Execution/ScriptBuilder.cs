@@ -32,6 +32,11 @@ public static class ScriptBuilder
             case TargetKind.Emscripten:
                 sb.AppendLine("echo === Activating Emscripten environment ===");
                 sb.AppendLine($"call \"{target.Emscripten!.EmsdkEnvScript}\"");
+                // emcc / em++ / emcmake start "python.exe" from PATH; on a machine where that is the Microsoft Store stub in WindowsApps
+                // (it exists but cannot run anything) every compile fails, so put a Python that works in front.
+                var python = ExecutableCheck.FindPython();
+                if (python is not null && Path.GetFileName(python).Equals("python.exe", StringComparison.OrdinalIgnoreCase))
+                    sb.AppendLine($"set \"PATH={Path.GetDirectoryName(python)};%PATH%\"");
                 break;
             case TargetKind.XboxGdk:
             case TargetKind.WindowsGdk:

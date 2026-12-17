@@ -241,6 +241,12 @@ set(ENGINE_BAKE_DIR "" CACHE PATH "Bake output folder (default Build/<GAME_NAME>
 if(ENGINE_RSCRIPT_AOT)
     target_compile_definitions(engine PUBLIC ENGINE_RSCRIPT_AOT=1)
 endif()
+if(EMSCRIPTEN)
+    # xxhash.h (rscript_aot.cpp) includes emscripten's arm_neon.h under -msimd128, and does it inside its own extern "C" block: the C++ templates of
+    # emscripten.h then fail to compile there. Having emscripten.h in first (outside the block) makes that include a no-op.
+    set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/source/Engine/includedLibraries/rscript_include_all.cpp" PROPERTIES
+        COMPILE_OPTIONS "-include;emscripten/emscripten.h")
+endif()
 
 # Standard C++ exception handling — applied to our targets only, not globally,
 # to avoid D9025 warnings from vendored libs that disable exceptions themselves.

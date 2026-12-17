@@ -1301,7 +1301,7 @@ namespace AiTest
 			ctx.Info("the status was on for %.1f s; %d of %zu were scared, %d went Steady again, the most any came back toward the fight %.1f m",
 				statusAlive, scared, crowd.size(), calmed, returned);
 			for (size_t i = 0; i < crowd.size(); ++i)
-				ctx.Info("%s: scared %s, calm again %s, farthest %.1f m, back %.1f m, now %s", crowd[i]->Name,
+				ctx.Info("%s: scared %s, calm again %s, farthest %.1f m, back %.1f m, now %s", crowd[i]->Name.c_str(),
 					watched[i].scared ? "yes" : "no", watched[i].calmed ? "yes" : "no", watched[i].farthest, watched[i].returned,
 					Doing(*crowd[i]).c_str());
 

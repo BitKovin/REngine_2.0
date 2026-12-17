@@ -74,7 +74,7 @@ public static class BakeStep
         if (!File.Exists(exe)) return Failed($"The game exe was not built: {exe}", true);
         if (!Directory.Exists(sourceGameData)) return Failed($"GameData not found: {sourceGameData} (Bake supports the games under source/Games/<GameName>)", true);
 
-        var python = new[] { "python", "python3", "py" }.FirstOrDefault(c => ExecutableCheck.IsAvailable(c));
+        var python = ExecutableCheck.FindPython();
         if (python is null) return Failed("python not found on the host PATH (needed for finalize_gamedata.py --unpack-only).", true);
 
         // ---- step 4: the unpacked work copy -----------------------------------------------------------------------------------------------
