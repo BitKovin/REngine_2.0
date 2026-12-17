@@ -19,6 +19,9 @@ namespace FileSystemEngine
     std::vector<std::string> GetFilesInPath(const std::string& path);
     uint32_t GetFileModificationTime(const std::string& path);
 
+    // Index an archive that appeared after startup (a downloaded web bundle, Docs/PACKAGING.md) in every zip layer. False if none took it.
+    bool MountArchive(const std::string& path);
+
     // Read log (used by the map file manifest bake, Docs/BAKE.md): while active, every successful ReadFile / ReadFileBinary / WriteFile /
     // WriteFileBinary of a path below "GameData/" is recorded (normalized, deduplicated). Probes of missing files do not count. Thread-safe.
     void StartReadLog();

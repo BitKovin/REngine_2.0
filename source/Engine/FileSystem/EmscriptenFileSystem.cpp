@@ -1,4 +1,5 @@
 #include "EmscriptenFileSystem.h"
+#include "FileSystem.h"
 #include <fstream>
 #include <sstream>
 
@@ -66,6 +67,41 @@ EM_JS(void, WriteFileJS, (const char* relPath, const char* content), {
 }
     });
 
+// ---- web bundles: the page side is the WebBundles object of emscriptenAssets/index.html ----
+
+// Takes the next downloaded bundle from the page, writes it to /GameData/<file>, copies its file name to nameOut.
+// 0 = nothing waiting, 1 = installed, 2 = this one failed (the page will download it again), call again.
+EM_JS(int, WebBundlesInstallJS, (char* nameOut, int capacity), {
+    if (typeof WebBundles === 'undefined') return 0;
+    const item = WebBundles.takeDownloaded();
+    if (!item) return 0;
+    try {
+        FS.writeFile('/GameData/' + item.file, new Uint8Array(item.data));
+    } catch (e) {
+        console.error('WebBundles: writing', item.file, 'failed:', e);
+        WebBundles.installFailed(item.file);
+        return 2;
+    }
+    const bytes = new TextEncoder().encode(item.file);
+    if (bytes.length + 1 > capacity) { WebBundles.installFailed(item.file); return 2; }
+    HEAPU8.set(bytes, nameOut);
+    HEAPU8[nameOut + bytes.length] = 0;
+    return 1;
+});
+
+EM_JS(void, WebBundlesMountedJS, (const char* file, int ok), {
+    if (typeof WebBundles !== 'undefined') WebBundles.mounted(UTF8ToString(file), ok !== 0);
+});
+
+EM_JS(int, WebBundlesLevelReadyJS, (const char* levelPath), {
+    if (typeof WebBundles === 'undefined') return 1;
+    return WebBundles.levelReady(UTF8ToString(levelPath)) ? 1 : 0;
+});
+
+EM_JS(void, WebBundlesStartBackgroundJS, (const char* levelPath), {
+    if (typeof WebBundles !== 'undefined') WebBundles.startBackground(UTF8ToString(levelPath));
+});
+
 #endif
 
 EmscriptenFileSystem::EmscriptenFileSystem()
@@ -124,6 +160,34 @@ std::optional<std::vector<uint8_t>> EmscriptenFileSystem::ReadSaveFileBinary(con
     return std::nullopt;
 #else
     return NativeFileSystem::ReadSaveFileBinary(path);
+#endif
+}
+
+void EmscriptenFileSystem::PumpBundles() {
+#ifdef __EMSCRIPTEN__
+    char file[256];
+    for (;;) {
+        const int r = WebBundlesInstallJS(file, (int)sizeof(file));
+        if (r == 0) break;
+        if (r == 2) continue;
+
+        const bool ok = FileSystemEngine::MountArchive(std::string("GameData/") + file);
+        WebBundlesMountedJS(file, ok ? 1 : 0);
+    }
+#endif
+}
+
+bool EmscriptenFileSystem::IsLevelReady(const std::string& levelPath) {
+#ifdef __EMSCRIPTEN__
+    return WebBundlesLevelReadyJS(levelPath.c_str()) != 0;
+#else
+    return true;
+#endif
+}
+
+void EmscriptenFileSystem::StartBackgroundDownload(const std::string& currentLevelPath) {
+#ifdef __EMSCRIPTEN__
+    WebBundlesStartBackgroundJS(currentLevelPath.c_str());
 #endif
 }
 

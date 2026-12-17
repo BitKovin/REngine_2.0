@@ -223,10 +223,12 @@ def _bundle_name(sig, all_maps):
 # Writing
 # ---------------------------------------------------------------------------------------------------------------------
 
-def _write_zip(zip_path, root, rels, root_name):
+def _write_zip(zip_path, root, rels):
+    # Entry names are relative to GameData, like the top-level zips finalize_gamedata.py makes: ZipVFS puts
+    # the zip's own folder (below GameData/) in front of them, so the engine mounts a bundle that sits in GameData/.
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         for rel in sorted(rels):
-            info = zipfile.ZipInfo(f"{root_name}/{rel}", date_time=ZIP_DATE)
+            info = zipfile.ZipInfo(rel, date_time=ZIP_DATE)
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o644 << 16
             with open(root / rel, "rb") as src, zf.open(info, "w") as dst:
@@ -241,7 +243,7 @@ def _sha_file(path):
     return h.hexdigest()
 
 
-def write_bundles(root, out_dir, lists, menu_map, min_bytes):
+def write_bundles(root, out_dir, lists, menu_map, min_bytes, level_order=()):
     """Split the used files of root into <out_dir>/GameData (base, loose) and <out_dir>/bundles (zips + bundles.json)."""
     root = Path(root)
     out_dir = Path(out_dir)
@@ -255,6 +257,12 @@ def write_bundles(root, out_dir, lists, menu_map, min_bytes):
     rest = [(rel, size) for rel, size in files if not (_key(rel) in base_keys or is_always_kept(rel))]
 
     levels = sorted(lists)
+    unknown = [n for n in level_order if n not in lists]
+    if unknown:
+        raise SystemExit(f"error: --level-order names unknown map(s) {', '.join(unknown)}: known maps are {', '.join(levels)}")
+    # background download order: the named levels first, then the rest alphabetically; the menu map is already in the base set
+    order = [n for n in level_order if n != menu_map]
+    order += [n for n in levels if n not in order and n != menu_map]
     groups = plan_bundles(rest, lists, min_bytes)
 
     named = {}
@@ -280,7 +288,7 @@ def write_bundles(root, out_dir, lists, menu_map, min_bytes):
     for name in sorted(named, key=lambda n: (n != "common", n)):
         g = named[name]
         tmp = bundles_dir / (name + ".tmp.zip")
-        _write_zip(tmp, root, g.files, root_name)
+        _write_zip(tmp, root, g.files)
         digest = _sha_file(tmp)[:10]
         final = bundles_dir / f"{name}.{digest}.zip"
         tmp.replace(final)
@@ -307,6 +315,7 @@ def write_bundles(root, out_dir, lists, menu_map, min_bytes):
         "version": BUNDLES_JSON_VERSION,
         "root": root_name,
         "menuMap": menu_map or None,
+        "order": order,
         "base": {"files": len(base), "bytes": sum(s for _, s in base)},
         "bundles": bundles,
         "levels": level_info,

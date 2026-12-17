@@ -40,8 +40,6 @@ private:
 
 	std::recursive_mutex loadedEntitiesLock = std::recursive_mutex();
 
-	static std::string pendingLoadLevelPath;
-
 	std::vector<LevelObject*> pendingAddLevelObjects;
 
 	std::unordered_set<std::string> loadedEntityTypes;
@@ -66,6 +64,8 @@ private:
 
 
 public:
+
+	static std::string pendingLoadLevelPath;
 
 	std::string Identifier = ""; //used for level traversal memory to keep in memory same file, but under different keys for save game. Keep empty to use file path instead.
 

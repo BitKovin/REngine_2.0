@@ -23,6 +23,7 @@ option(SKIP_GAMEDATA_FINALIZE
 option(GAMEDATA_USED_ONLY "Package only the GameData files some map reads (needs the bake's Bake/maps lists); shaders/ is always kept in full" OFF)
 option(GAMEDATA_BUNDLES   "Emscripten: preload only the menu set and ship the rest as zip bundles grouped by usage (needs the bake's Bake/maps lists)" OFF)
 set(GAMEDATA_MENU_MAP "" CACHE STRING "Map whose files are the first download of the GAMEDATA_BUNDLES web package (default: the files every map reads)")
+set(GAMEDATA_LEVEL_ORDER "" CACHE STRING "GAMEDATA_BUNDLES: comma separated maps the web build downloads first in the background (default: alphabetical)")
 set(GAMEDATA_BUNDLE_MIN_MB 1 CACHE STRING "GAMEDATA_BUNDLES: bundles smaller than this are merged")
 
 if(GAMEDATA_BUNDLES AND NOT EMSCRIPTEN)

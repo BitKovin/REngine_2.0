@@ -395,6 +395,8 @@ def parse_args():
                         help="map whose list is the base set of --bundles-out (default: files every map reads)")
     parser.add_argument("--bundles-out", metavar="DIR",
                         help="also write the web package: DIR/GameData (base, loose) and DIR/bundles (zips + bundles.json)")
+    parser.add_argument("--level-order", metavar="A,B,C",
+                        help="maps a web build downloads first in the background, in this order (default: alphabetical)")
     parser.add_argument("--bundle-min-mb", type=float, default=1.0, metavar="MB",
                         help="bundles smaller than this are merged with the neighbour that wastes the fewest bytes (default 1)")
     args = parser.parse_args()
@@ -405,8 +407,8 @@ def parse_args():
         parser.error("--used-only and --bundles-out need --used-from")
     if args.used_from and not (args.used_only or args.bundles_out):
         parser.error("--used-from does nothing without --used-only or --bundles-out")
-    if args.menu_map and not args.bundles_out:
-        parser.error("--menu-map needs --bundles-out")
+    if (args.menu_map or args.level_order) and not args.bundles_out:
+        parser.error("--menu-map and --level-order need --bundles-out")
 
     return args
 
@@ -451,7 +453,8 @@ def main():
     # Step 3b: the web package: base files + usage bundles (--bundles-out)
     if args.bundles_out:
         gamedata_package.write_bundles(
-            dst, Path(args.bundles_out).resolve(), lists, args.menu_map, int(args.bundle_min_mb * 1024 * 1024))
+            dst, Path(args.bundles_out).resolve(), lists, args.menu_map, int(args.bundle_min_mb * 1024 * 1024),
+            [n for n in (args.level_order or "").split(",") if n])
 
     # Step 4: compress resulting folders
     compress_top_level_dirs(dst)

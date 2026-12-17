@@ -134,7 +134,7 @@ public static class ConfigLoader
         // Bake pipeline (Docs/BAKE.md). Off by default; enable it to bake rscript Native AOT code and per-map file manifests.
         Bake = new BakeOptions { Enabled = false, Target = "windows", MapTimeoutSeconds = 20 },
         // GameData packaging (Docs/PACKAGING.md). Needs Bake.Enabled.
-        Package = new PackageOptions { UsedOnly = false, Bundles = false, MenuMap = "", BundleMinMb = 1 },
+        Package = new PackageOptions { UsedOnly = false, Bundles = false, MenuMap = "", LevelOrder = new List<string>(), BundleMinMb = 1 },
         Targets = new List<BuildTarget>
         {
             new()

@@ -10,6 +10,7 @@
 #                            (consumed by the Emscripten build; ignored by every other platform)
 #   GAMEDATA_MENU_MAP        map whose files are the first download of the web package
 #                            (default: the files every map reads)
+#   GAMEDATA_LEVEL_ORDER     comma separated maps a web build downloads first in the background
 #   GAMEDATA_BUNDLE_MIN_MB   bundles below this size are merged (default 1)
 #   GAMEDATA_BAKE_DIR        where the bake wrote Bake/maps (default ENGINE_BAKE_DIR, else Build/<GAME_NAME>/Bake)
 #
@@ -44,5 +45,8 @@ if(GAMEDATA_BUNDLES)
     list(APPEND GAMEDATA_BUNDLE_ARGS --bundles-out "${GAMEDATA_WEB_OUT}" --bundle-min-mb "${GAMEDATA_BUNDLE_MIN_MB}")
     if(GAMEDATA_MENU_MAP)
         list(APPEND GAMEDATA_BUNDLE_ARGS --menu-map "${GAMEDATA_MENU_MAP}")
+    endif()
+    if(GAMEDATA_LEVEL_ORDER)
+        list(APPEND GAMEDATA_BUNDLE_ARGS --level-order "${GAMEDATA_LEVEL_ORDER}")
     endif()
 endif()

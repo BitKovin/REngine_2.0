@@ -67,6 +67,9 @@ public sealed class PackageOptions
     /// <summary>Map (file name without .bsp) whose files are the first download of the bundles. Empty: the files every map reads.</summary>
     public string MenuMap { get; set; } = "";
 
+    /// <summary>Maps (file names without .bsp) the web build downloads first in the background, in this order; the rest follow alphabetically.</summary>
+    public List<string> LevelOrder { get; set; } = new();
+
     /// <summary>Bundles smaller than this are merged with the neighbour that wastes the fewest bytes.</summary>
     public double BundleMinMb { get; set; } = 1;
 
@@ -82,6 +85,7 @@ public sealed class PackageOptions
         {
             args.Add("-DGAMEDATA_BUNDLES=1");
             if (MenuMap.Length > 0) args.Add($"-DGAMEDATA_MENU_MAP={MenuMap}");
+            if (LevelOrder.Count > 0) args.Add($"-DGAMEDATA_LEVEL_ORDER={string.Join(',', LevelOrder)}");
             args.Add($"-DGAMEDATA_BUNDLE_MIN_MB={BundleMinMb.ToString(System.Globalization.CultureInfo.InvariantCulture)}");
         }
         return args;

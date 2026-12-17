@@ -127,6 +127,16 @@ namespace FileSystemEngine
         return combined;
     }
 
+    bool MountArchive(const std::string& path) {
+        std::lock_guard<std::mutex> lock(g_fsMutex);
+        bool mounted = false;
+        for (auto& fs : g_fileSystems) {
+            if (auto* zip = dynamic_cast<ZipVFS*>(fs.get()))
+                mounted = zip->AddArchive(path) || mounted;
+        }
+        return mounted;
+    }
+
     uint32_t GetFileModificationTime(const std::string& path) {
         std::lock_guard<std::mutex> lock(g_fsMutex);
         for (auto& fs : g_fileSystems) {

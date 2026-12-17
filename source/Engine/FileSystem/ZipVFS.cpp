@@ -64,6 +64,20 @@ bool ZipVFS::Init() {
     return true;
 }
 
+bool ZipVFS::AddArchive(const std::string& zipPath) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    if (!m_backend) return false;
+    if (std::find(m_zipFiles.begin(), m_zipFiles.end(), zipPath) != m_zipFiles.end()) return true;
+
+    if (!indexSingleZip(zipPath, "", 0)) {
+        SDL_Log("ZipVFS::AddArchive: failed to index '%s'", zipPath.c_str());
+        return false;
+    }
+    m_zipFiles.push_back(zipPath);
+    SDL_Log("ZipVFS::AddArchive: indexed '%s', %zu virtual path(s) total", zipPath.c_str(), m_index.size());
+    return true;
+}
+
 void ZipVFS::Shutdown() {
     std::lock_guard<std::mutex> lock(m_mutex);
     m_index.clear();

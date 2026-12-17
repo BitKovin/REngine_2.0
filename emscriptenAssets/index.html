@@ -83,12 +83,45 @@
                 background: #8b4513;
             }
 
+        /* Level data download (WebBundles below): shown at the top while a level waits for its bundles */
+        #bundleBar {
+            display: none;
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            z-index: 20;
+            padding: 8px 14px 6px;
+            background: rgba(0, 0, 0, 0.78);
+            color: #d4c8b8;
+            font-size: 14px;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+        }
+
+        #bundleBar .track {
+            height: 8px;
+            margin-top: 6px;
+            background: #1a1515;
+        }
+
+        #bundleBar .fill {
+            height: 100%;
+            width: 0;
+            background: #8b4513;
+        }
+
         #emscripten_logo, #controls, #output {
             display: none;
         }
     </style>
 </head>
 <body>
+    <div id="bundleBar">
+        <div id="bundleText">Loading level data</div>
+        <div class="track"><div class="fill" id="bundleFill"></div></div>
+    </div>
+
     <div id="loading">
         <div class="emscripten" id="status">Initializing</div>
         <div class="emscripten">
@@ -299,6 +332,194 @@
         }
 
         }());
+    </script>
+
+    <!-- WebBundles: background download of the level data bundles (Docs/PACKAGING.md).
+         The page loads bundles/bundles.json, the engine (EmscriptenFileSystem) asks for levels, takes the downloaded zips,
+         writes them into the virtual file system and mounts them. Without bundles/bundles.json every call answers "ready". -->
+    <script type="text/javascript">
+        var WebBundles = (function () {
+            var BASE = "bundles/";
+            var MAX_BACKGROUND = 2;      // parallel downloads while nothing waits
+            var MAX_WAITING = 4;         // while a level load is held
+            var RETRY_MS = 3000;
+
+            var indexState = "loading";  // loading | ready | none
+            var index = null;            // bundles.json
+            var bundles = {};            // name -> { name, file, size, state, loaded, data, tries, retryAt }
+            var downloaded = [];         // bundles waiting to be taken by the engine
+            var want = null;             // { map, names } while a level load waits for its bundles
+            var background = null;       // level names, in download order, once the menu is up
+
+            var bar = document.getElementById("bundleBar");
+            var barText = document.getElementById("bundleText");
+            var barFill = document.getElementById("bundleFill");
+
+            function normalize(path) {
+                return String(path).replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
+            }
+
+            function levelInfo(mapPath) {
+                if (!index) return null;
+                var p = normalize(mapPath);
+                for (var name in index.levels) {
+                    if (normalize(index.levels[name].map) === p) return index.levels[name];
+                }
+                return null;
+            }
+
+            function levelName(mapPath) {
+                var p = normalize(mapPath);
+                for (var name in index.levels) {
+                    if (normalize(index.levels[name].map) === p) return name;
+                }
+                return null;
+            }
+
+            function fail(b) {
+                b.state = "idle";
+                b.loaded = 0;
+                b.data = null;
+                b.tries++;
+                b.retryAt = Date.now() + Math.min(RETRY_MS * b.tries, 15000);
+                console.warn("WebBundles: " + b.file + " failed (try " + b.tries + "), retrying");
+            }
+
+            function download(b) {
+                b.state = "loading";
+                b.loaded = 0;
+                fetch(BASE + b.file).then(function (response) {
+                    if (!response.ok) throw new Error("HTTP " + response.status);
+                    if (!response.body || !response.body.getReader) {
+                        return response.arrayBuffer().then(function (buf) { b.loaded = buf.byteLength; return buf; });
+                    }
+                    var reader = response.body.getReader();
+                    var chunks = [];
+                    return (function read() {
+                        return reader.read().then(function (r) {
+                            if (r.done) {
+                                var out = new Uint8Array(b.loaded), at = 0;
+                                chunks.forEach(function (c) { out.set(c, at); at += c.length; });
+                                return out.buffer;
+                            }
+                            chunks.push(r.value);
+                            b.loaded += r.value.length;
+                            return read();
+                        });
+                    })();
+                }).then(function (buf) {
+                    if (buf.byteLength !== b.size) throw new Error("size " + buf.byteLength + " instead of " + b.size);
+                    b.data = buf;
+                    b.state = "downloaded";
+                    downloaded.push(b);
+                }).catch(function (e) {
+                    console.warn("WebBundles: " + b.file + ": " + e);
+                    fail(b);
+                });
+            }
+
+            // Starts downloads: the bundles a held level load waits for first, then the background order.
+            function pump() {
+                if (indexState !== "ready") return;
+                var queue = [];
+                var add = function (names) { names.forEach(function (n) { if (queue.indexOf(n) < 0) queue.push(n); }); };
+                if (want) add(want.names);
+                if (background) background.forEach(function (lvl) { add(index.levels[lvl].bundles); });
+
+                var now = Date.now();
+                var active = Object.keys(bundles).filter(function (n) { return bundles[n].state === "loading"; }).length;
+                var limit = want ? MAX_WAITING : MAX_BACKGROUND;
+                for (var i = 0; i < queue.length && active < limit; i++) {
+                    var b = bundles[queue[i]];
+                    if (b.state === "idle" && b.retryAt <= now) { download(b); active++; }
+                }
+            }
+
+            function updateBar() {
+                if (!want) { bar.style.display = "none"; return; }
+                var total = 0, loaded = 0, retrying = false;
+                want.names.forEach(function (n) {
+                    var b = bundles[n];
+                    total += b.size;
+                    loaded += (b.state === "downloaded" || b.state === "mounted") ? b.size : b.loaded;
+                    if (b.tries > 0 && b.state === "idle") retrying = true;
+                });
+                var mb = function (x) { return (x / 1048576).toFixed(1); };
+                barText.textContent = (retrying ? "Download failed, retrying - " : "Loading level data - ") + mb(loaded) + " / " + mb(total) + " MB";
+                barFill.style.width = (total > 0 ? Math.min(100, loaded * 100 / total) : 0) + "%";
+                bar.style.display = "block";
+            }
+
+            setInterval(function () { pump(); updateBar(); }, 150);
+
+            fetch(BASE + "bundles.json", { cache: "no-cache" }).then(function (r) {
+                if (!r.ok) throw new Error("HTTP " + r.status);
+                return r.json();
+            }).then(function (json) {
+                if (json.version !== 1) throw new Error("unknown bundles.json version " + json.version);
+                index = json;
+                json.bundles.forEach(function (b) {
+                    bundles[b.name] = { name: b.name, file: b.file, size: b.size, state: "idle", loaded: 0, data: null, tries: 0, retryAt: 0 };
+                });
+                indexState = "ready";
+                console.log("WebBundles: " + json.bundles.length + " bundle(s), " + Object.keys(json.levels).length + " level(s)");
+            }).catch(function (e) {
+                indexState = "none";     // this build has no bundles: everything is in the preloaded data
+                console.log("WebBundles: no bundles (" + e + ")");
+            });
+
+            return {
+                // --- called by the engine (EmscriptenFileSystem) ---
+
+                // True when the level's bundles are all mounted. Otherwise starts them first and shows the bar; keep asking.
+                levelReady: function (mapPath) {
+                    if (indexState === "loading") return false;
+                    var info = levelInfo(mapPath);
+                    if (!info) return true;                     // not a packaged level
+                    var allMounted = info.bundles.every(function (n) { return bundles[n].state === "mounted"; });
+                    if (allMounted) {
+                        if (want) { want = null; updateBar(); }
+                        return true;
+                    }
+                    if (!want || want.map !== info.map) want = { map: info.map, names: info.bundles.slice() };
+                    pump();
+                    updateBar();
+                    return false;
+                },
+
+                // The menu is up: download the other levels, the next one first.
+                startBackground: function (currentMapPath) {
+                    if (indexState !== "ready") {
+                        var self = this;
+                        setTimeout(function () { self.startBackground(currentMapPath); }, 200);
+                        return;
+                    }
+                    var current = levelName(currentMapPath);
+                    background = index.order.filter(function (lvl) { return lvl !== current && index.levels[lvl]; });
+                    pump();
+                },
+
+                takeDownloaded: function () {
+                    var b = downloaded.shift();
+                    if (!b) return null;
+                    var data = b.data;
+                    b.data = null;
+                    return { file: b.file, data: data };
+                },
+
+                installFailed: function (file) {
+                    Object.keys(bundles).forEach(function (n) { if (bundles[n].file === file) fail(bundles[n]); });
+                },
+
+                mounted: function (file, ok) {
+                    Object.keys(bundles).forEach(function (n) {
+                        var b = bundles[n];
+                        if (b.file !== file) return;
+                        if (ok) b.state = "mounted"; else fail(b);
+                    });
+                }
+            };
+        })();
     </script>
 
     <!-- Emscripten-generated script -->

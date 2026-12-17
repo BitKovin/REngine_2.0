@@ -48,6 +48,11 @@ public:
     bool Init() override;
     void Shutdown() override;
 
+    // Index one more archive after Init (a bundle downloaded later by a web build, Docs/PACKAGING.md). zipPath is a path the backend
+    // can open, below the root path ('GameData/x.zip'); its entries are relative to the folder the zip sits in. Safe to call while
+    // other threads read. Mounting the same archive twice is a no-op.
+    bool AddArchive(const std::string& zipPath);
+
     std::optional<std::string> ReadFile(const std::string& path) override;
     std::optional<std::vector<uint8_t>> ReadFileBinary(const std::string& path) override;
     std::vector<std::string> GetFilesInPath(const std::string& path) override;

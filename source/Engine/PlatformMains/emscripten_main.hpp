@@ -22,6 +22,7 @@
 #include <array>
 
 #include "../EngineMain.h"
+#include "../Level.hpp"
 #include "PlatformWindowData.h"
 
 #include <FileSystem/EmscriptenFileSystem.h>
@@ -32,6 +33,10 @@ using namespace PlatformWindowData;
 // Globals
 // ------------------------------------------------------------
 EngineMain* engine = nullptr;
+
+// Web bundles (Docs/PACKAGING.md): the level data downloads in the background; this file only gates level loads and starts the download.
+std::shared_ptr<EmscriptenFileSystem> webFileSystem;
+bool webBackgroundStarted = false;
 std::deque<vec2> delta_history;
 const size_t history_size = 3;
 
@@ -116,7 +121,24 @@ void emscripten_render_loop()
         Input::ReceiveSdlEvent(event);
     }
 
+    // Mount the bundles that finished downloading, and hold a level load whose bundles are not all here yet: the page shows its download
+    // bar meanwhile, input and the last frame keep going, and the load starts the frame after the last bundle is mounted.
+    webFileSystem->PumpBundles();
+
+    if (Level::HasPendingLevelLoad() && !webFileSystem->IsLevelReady(Level::pendingLoadLevelPath))
+    {
+        bgfx::frame();
+        return;
+    }
+
     engine->MainLoop();
+
+    // The first level (the menu) is up: the rest of the levels download in the background, the next level first.
+    if (!webBackgroundStarted && Level::Current != nullptr && !Level::HasPendingLevelLoad() && engine->LoadingFrames == 0)
+    {
+        webBackgroundStarted = true;
+        webFileSystem->StartBackgroundDownload(Level::Current->filePath);
+    }
 
     bgfx::frame();
 }
@@ -212,7 +234,8 @@ int main(int argc, char* args[])
 
     EngineMain::MainInstance = engine;
 
-	engine->FileSystem = std::make_shared<EmscriptenFileSystem>();
+	webFileSystem = std::make_shared<EmscriptenFileSystem>();
+	engine->FileSystem = webFileSystem;
 
     SDL_GetWindowSize(window, &w, &h);
     initial_screen_size = ivec2(w, h);
