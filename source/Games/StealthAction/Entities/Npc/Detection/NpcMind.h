@@ -109,6 +109,7 @@ struct NpcMeter
 	std::string offence;             // what the subject is judged to be doing wrong in view this update: "trespass" or "brandish" ("" for nothing, or for a hostile)
 	TargetMotion motion = TargetMotion::Walk;  // how the subject was moving when it was seen (what a shooter leads and misses by)
 	float visibility = 1.0f;         // how well it was visible (stance): the target's own scale
+	bool eyeing = false;             // eyeing a strange-looking person (the "suspicious" tag): silent, capped at eyeLevel of identify
 
 	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcMeter, subject, kind, value, lastStimulus, lastSight, searching)
 };
@@ -408,7 +409,7 @@ private:
 		const char* offence = "";
 	};
 
-	Stance Judge(const NpcMeter& meter, const NpcBase* who, const ObservationTarget& target, const class AreaZone* zone, double now) const;
+	Stance Judge(NpcMeter& meter, const NpcBase* who, const ObservationTarget& target, const class AreaZone* zone, double now) const;
 	Crime WorstCrime(const ObservationTarget& target, const class AreaZone* zone, bool admitted, double now) const;
 
 	void SenseSubject(const SightResult& result, const NpcBase* who, float dt, double now, const NpcPerceptionTuning& tuning);

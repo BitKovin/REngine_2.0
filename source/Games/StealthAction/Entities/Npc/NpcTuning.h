@@ -546,6 +546,8 @@ struct NpcFactionTraits
 struct NpcSuspicionTuning
 {
 	float hostile = 1.0f;        // a known hostile, a stranger in a hostile zone, where strangers are hostile (crimes: NpcCrimes.h)
+	float eyeRange = 10.0f;      // within this many metres a strange-looking person (the "suspicious" tag) draws the eye
+	float eyeLevel = 0.7f;       // the fraction of the identify level eyeing alone fills the meter to (silently)
 };
 
 // What a crime costs a culprit with the faction that learns of it (15.4).

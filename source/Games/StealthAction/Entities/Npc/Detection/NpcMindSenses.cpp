@@ -119,11 +119,20 @@ void NpcMind::SenseSubject(const SightResult& result, const NpcBase* who, float 
 	const AreaZone* zone = AreaZone::At(target.position, faction);
 	const Stance stance = Judge(meter, who, target, zone, now);
 
+	// A strange-looking person (the "suspicious" tag, a crouched player) within eye range draws the eye (Judge): the meter
+	// fills at the usual rate but only up to eyeLevel of the identify level, and silently (no bark, no concern, no HUD).
+	const NpcSuspicionTuning& suspicionTuning = NpcFactionTable::Get().suspicion;
+
 	// 0.48 x strength x motion x state x acuity x suspiciousness (§6.2).
 	const float fill = meterTuning.fillRate * result.strength * MotionFactor(target.motion, meterTuning)
 		* meterTuning.stateMul[static_cast<int>(alert)] * profile->acuity * stance.suspicion;
 
+	const float before = meter.value;
 	meter.value = std::min(1.0f, meter.value + fill * dt);
+
+	// Eyeing alone never carries the meter past eyeLevel of the identify level; a higher value (a crime seen before) is left to decay.
+	if (meter.eyeing)
+		meter.value = std::min(meter.value, std::max(before, suspicionTuning.eyeLevel * meterTuning.identify));
 
 	// A matter for words fills to yellow: red is for the one who does not listen (the confront skill, 15.3).
 	// Seen putting it right (or back after a moment out of sight) after a warning: coming back within the window is a fight.

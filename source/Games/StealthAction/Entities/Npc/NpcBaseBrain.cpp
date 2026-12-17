@@ -622,6 +622,9 @@ void NpcBase::LateUpdate()
 
 	for (const NpcMeter& meter : mind.Meters())
 	{
+		// A meter that is only eyeing a strange-looking person is silent: no meter, no icon (the tag is no crime).
+		if (meter.eyeing) continue;
+
 		HudMeter entry;
 		entry.subject = meter.subject;
 		entry.value = meter.value;

@@ -139,6 +139,10 @@ void NpcMind::DecayMeters(float dt, double now, const NpcPerceptionTuning& tunin
 
 	for (NpcMeter& meter : meters)
 	{
+		// Eyeing needs the sight of this update: out of sight the meter is no longer an eyeing one.
+		if (meter.sensed == false)
+			meter.eyeing = false;
+
 		if (meter.stimulated) continue;
 
 		// Lost and searched for: yellow full, not a bit less or more, until the search is over; then it decays like any other.
@@ -184,9 +188,12 @@ void NpcMind::Evaluate(NpcMeter& meter, double now, const NpcPerceptionTuning& t
 		return;
 	}
 
-	if (meter.previous < meterTuning.notice && meter.value >= meterTuning.notice)
+	// Eyeing a strange-looking person is silent: no bark, no concern, no investigation (the tag is no crime).
+	const bool silent = meter.eyeing;
+
+	if (silent == false && meter.previous < meterTuning.notice && meter.value >= meterTuning.notice)
 		Bark("notice");
-	if (meter.previous < meterTuning.suspect && meter.value >= meterTuning.suspect)
+	if (silent == false && meter.previous < meterTuning.suspect && meter.value >= meterTuning.suspect)
 		Bark("suspect");
 	if (meter.previous < meterTuning.identify && identified)
 	{
@@ -234,7 +241,10 @@ void NpcMind::Evaluate(NpcMeter& meter, double now, const NpcPerceptionTuning& t
 		if (identified)
 			AddConcern(NpcConcernType::Threat, meter.subject, now);
 		else if (offending == false)
-			AddConcern(NpcConcernType::Curious, meter.subject, now);
+		{
+			if (silent == false)
+				AddConcern(NpcConcernType::Curious, meter.subject, now);
+		}
 		else if (profile->confront.enabled)
 			AddConcern(NpcConcernType::Confront, meter.subject, now);
 	}
@@ -356,15 +366,20 @@ Crime NpcMind::WorstCrime(const ObservationTarget& target, const AreaZone* zone,
 // What the NPC makes of somebody in view (6.3, 6.6, 15.4): a hostile (of a hostile faction, a stranger to a faction hostile to
 // strangers, in a hostile zone of its own faction, one it already knows is hostile), or what the worst crime it sees him at makes
 // him: a hostile, a matter for words, or nobody (a neutral stranger who does nothing wrong does not fill the meter at all).
-NpcMind::Stance NpcMind::Judge(const NpcMeter& meter, const NpcBase* who, const ObservationTarget& target, const AreaZone* zone, double now) const
+NpcMind::Stance NpcMind::Judge(NpcMeter& meter, const NpcBase* who, const ObservationTarget& target, const AreaZone* zone, double now) const
 {
 	Stance hostile;
 	hostile.suspicion = NpcFactionTable::Get().suspicion.hostile;
 
 	const bool admitted = who != nullptr && (zone == nullptr || zone->Type() == AreaZoneType::Public || zone->Admits(*who));
 
-	// Already past yellow: it knows what this is.
-	if (meter.value > NpcPerceptionTuning::Get().meter.suspect && admitted == false) return hostile;
+	// Eyeing a strange-looking person (the "suspicious" tag): set below, and read here from the last update.
+	const bool wasEyeing = meter.eyeing;
+	meter.eyeing = false;
+
+	// Already past yellow: it knows what this is. An eyeing meter sits past yellow by design (eyeLevel is above suspect):
+	// the reading does not apply to it.
+	if (meter.value > NpcPerceptionTuning::Get().meter.suspect && admitted == false && wasEyeing == false) return hostile;
 
 	if (who != nullptr && CombatCoordinator::RelationOf(faction, who->GetFractionTag()) == NpcRelation::Hostile) return hostile;
 	if (who == nullptr && NpcFactionTable::TraitsOf(faction).strangers == "hostile") return hostile;
@@ -376,8 +391,21 @@ NpcMind::Stance NpcMind::Judge(const NpcMeter& meter, const NpcBase* who, const 
 
 	const Crime crime = WorstCrime(target, zone, admitted, now);
 
+	// A strange-looking person within eye range and no crime: the meter fills at the usual rate, but only up to eyeLevel of
+	// the identify level, and silently. With a crime the normal rules apply and continue from the current value.
+	const NpcSuspicionTuning& suspicionTuning = NpcFactionTable::Get().suspicion;
+	meter.eyeing = crime == Crime::None && target.HasTag(TagSuspicious)
+		&& Flat(target.position, position) <= suspicionTuning.eyeRange;
+
+	// The eyeing ends with no crime (the tag is gone, out of range): the meter comes back to just below yellow and
+	// decays as usual - neither the "past yellow" reading nor a concern may fire for it.
+	if (wasEyeing && meter.eyeing == false && crime == Crime::None)
+		meter.value = std::min(meter.value, NpcPerceptionTuning::Get().meter.suspect - 0.001f);
+
 	Stance stance;
 	stance.suspicion = CrimeDetectionSpeed(crime);
+	if (meter.eyeing)
+		stance.suspicion = 1.0f;
 
 	if (CrimeIsViolent(crime)) return stance;
 

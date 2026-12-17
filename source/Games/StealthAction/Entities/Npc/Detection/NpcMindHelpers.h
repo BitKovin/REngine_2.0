@@ -12,6 +12,7 @@ namespace
 	inline const hashed_string TagViolence("violentCrime");
 	inline const hashed_string TagCarrying("carrying_body");
 	inline const hashed_string TagTrespassing("trespassing");
+	inline const hashed_string TagSuspicious("suspicious");
 
 	inline float Flat(const vec3& a, const vec3& b)
 	{

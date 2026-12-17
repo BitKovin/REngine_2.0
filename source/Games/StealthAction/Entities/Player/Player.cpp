@@ -2305,6 +2305,10 @@ void Player::UpdateWeapon()
 
 	observationTarget->tags = { "player" };
 
+	// Crouching is odd for an innocent person: NPCs within eye range eye a crouched player (the "suspicious" tag).
+	if (controller.isCrouched)
+		observationTarget->tags.insert("suspicious");
+
 	if (violanceCrimeActiveDelay.Wait())
 	{
 		observationTarget->tags.insert("violentCrime");

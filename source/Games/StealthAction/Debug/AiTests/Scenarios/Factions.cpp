@@ -706,6 +706,126 @@ namespace AiTest
 				"the guard goes over to him (%.1f m away at first, %.1f m now)", before, Flat(gate.guard->Position, hurt.Position));
 		}
 
+		// ── The suspicious tag: a strange-looking person is eyed ─────────────────────────────────────────────────────
+
+		// The value of the guard's real meter for the puppet (the Mind's own; the HUD's hides a meter that is only eyeing).
+		float RealMeter(Ctx& ctx, const NpcBase& npc)
+		{
+			return npc.GetMind().MeterValue(ctx.puppet.Id());
+		}
+
+		// A crouched player is a strange-looking person: a guard within eye range eyes him (its head on him, the meter up to
+		// eyeLevel of identify, silently), and a crime seen from there identifies him faster than the same crime from a zero meter.
+		void SuspiciousIsEyeed(Ctx& ctx)
+		{
+			const NpcMeterTuning& meterTuning = NpcPerceptionTuning::Get().meter;
+			const float cap = Table().suspicion.eyeLevel * meterTuning.identify;
+
+			const Gate gate = StageGate(ctx, "");
+			const std::string routine = gate.guard->CurrentSkillId();
+
+			// Crouched and visible at 7 m: the guard's gaze is on him within 3 s.
+			ctx.puppet.TeleportTo(gate.spot);
+			ctx.puppet.Hold(Posture::CrouchStill);
+
+			ctx.Check(ctx.WaitUntil([&] { return Kit::GazeError(*gate.guard, ctx.puppet.Position() + glm::vec3(0.0f, 1.0f, 0.0f)) <= 25.0f; }, 3.0f),
+				"the guard's gaze is on the crouched stranger within 3 s");
+
+			// Over 10 s the meter rises above 0.4 of identify and never above the cap.
+			float peak = 0.0f;
+			bool abovePointFour = false;
+			const double eyeStart = Time::GameTime;
+			while (Time::GameTime - eyeStart < 10.0)
+			{
+				ctx.Step();
+				const float value = RealMeter(ctx, *gate.guard);
+				peak = std::max(peak, value);
+				abovePointFour = abovePointFour || value > 0.4f * meterTuning.identify;
+			}
+
+			ctx.Metric("eye_peak", peak);
+			ctx.Check(abovePointFour, "the meter of the crouched stranger rises above 0.4 of identify (peak %.2f)", peak);
+			ctx.Check(peak <= cap + 0.02f, "and never above the cap (%.2f, peak %.2f)", cap, peak);
+			ctx.Check(Fighting(ctx) == false, "there is no fight");
+			ctx.Check(gate.guard->GetMind().TopConcern() == nullptr, "no concern, no investigation");
+			ctx.Check(Barks("confront_warn", gate.guard->Id) == 0 && Barks("notice", gate.guard->Id) == 0 && Barks("suspect", gate.guard->Id) == 0,
+				"and no bark");
+			ctx.Check(KnowsCrime(ctx, "watch") == false, "no crime record");
+
+			bool hudClean = true;
+			for (const NpcBase::HudMeter& meter : gate.guard->GetHudMeters())
+				if (meter.subject == ctx.puppet.Id())
+					hudClean = false;
+			ctx.Check(hudClean, "the HUD shows no meter for him");
+			ctx.Check(gate.guard->CurrentSkillId() == routine, "it keeps its routine (%s)", gate.guard->CurrentSkillId());
+
+			// He stands up and goes out of sight: the tag is gone and the meter decays.
+			ctx.puppet.Hold(Posture::Still);
+			ctx.puppet.Park(gate.floor + Kit::FarAway);
+			ctx.Check(ctx.WaitUntil([&] { return RealMeter(ctx, *gate.guard) <= 0.01f; }, 20.0f),
+				"the meter decays when the tag is gone (%.2f)", RealMeter(ctx, *gate.guard));
+
+			// Crouched again, but out of eye range (14 m, in its view): no gaze, no meter.
+			glm::vec3 farSpot;
+			if (ctx.world.FindClearSpot(gate.floor, Table().suspicion.eyeRange + 4.0f, gate.yaw + 40.0f, 20.0f, farSpot, 1.0f) == false)
+				ctx.Abort("no open ground beyond the eye range");
+
+			ctx.puppet.TeleportTo(FloorOf(farSpot));
+			ctx.puppet.Hold(Posture::CrouchStill);
+			ctx.Wait(1.0f);
+
+			float nearestGaze = 180.0f;
+			const double farStart = Time::GameTime;
+			while (Time::GameTime - farStart < 3.0)
+			{
+				ctx.Step();
+				nearestGaze = std::min(nearestGaze, Kit::GazeError(*gate.guard, ctx.puppet.Position() + glm::vec3(0.0f, 1.0f, 0.0f)));
+			}
+
+			ctx.Metric("far_nearest_gaze", nearestGaze);
+			ctx.Check(nearestGaze > 25.0f, "out of range its gaze is not on him (nearest %.0f degrees)", nearestGaze);
+			ctx.Check(RealMeter(ctx, *gate.guard) <= 0.02f, "and the meter does not rise (%.2f)", RealMeter(ctx, *gate.guard));
+
+			// Crouched at 7 m again, until the meter is at its cap: a crime seen from there identifies him faster.
+			// A shot heard is the crime for this: a violent act and a carried body jump the meter to identify at once
+			// (SenseStranger), and a brandish is held at yellow by the offence rule; a heard shot fills from the
+			// current value (the crime the existing test factions_crime_near_shot uses).
+			ctx.puppet.TeleportTo(gate.spot);
+			ctx.puppet.Hold(Posture::CrouchStill);
+			ctx.Check(ctx.WaitUntil([&] { return RealMeter(ctx, *gate.guard) >= cap - 0.03f; }, 20.0f),
+				"the meter is at its cap again (%.2f)", RealMeter(ctx, *gate.guard));
+
+			const double crimeAt = Time::GameTime;
+			ctx.puppet.Emit(NpcSoundType::Gunshot);
+			const bool identifiedFromCap = ctx.WaitUntil([&] { return RealMeter(ctx, *gate.guard) >= meterTuning.identify; }, 20.0f);
+			const double fromCap = Time::GameTime - crimeAt;
+			ctx.Metric("seconds_identify_from_cap", fromCap);
+			ctx.Check(identifiedFromCap, "the crime seen from the cap identifies him");
+
+			// The same crime from a meter at zero: a second guard, fresh, watching him stand. The first guard is down by
+			// then: a guard in Combat shares its detection with friends within 7 m of it (NpcShareTuning), and the
+			// witness must start with no meter of its own.
+			ctx.puppet.Hold(Posture::Still);
+			Slay(ctx, *gate.guard);
+			ctx.Wait(1.5f);
+
+			glm::vec3 witnessSpot;
+			if (ctx.world.FindClearSpot(ctx.puppet.Position(), 7.0f, 0.0f, 360.0f, witnessSpot, 1.0f) == false)
+				ctx.Abort("no open ground for the second guard");
+
+			NpcBase& witness = Kit::SpawnGuard(ctx, "witness", FloorOf(witnessSpot), Yaw(witnessSpot, ctx.puppet.Position()));
+			ctx.Wait(2.0f);
+			ctx.Check(RealMeter(ctx, witness) <= 0.02f, "the second guard starts with no meter (%.2f)", RealMeter(ctx, witness));
+
+			const double crimeAt2 = Time::GameTime;
+			ctx.puppet.Emit(NpcSoundType::Gunshot);
+			const bool identifiedFromZero = ctx.WaitUntil([&] { return RealMeter(ctx, witness) >= meterTuning.identify; }, 20.0f);
+			const double fromZero = Time::GameTime - crimeAt2;
+			ctx.Metric("seconds_identify_from_zero", fromZero);
+			ctx.Check(identifiedFromZero, "the same crime from a zero meter identifies him too");
+			ctx.Check(fromCap < fromZero, "and faster than from the cap (%.2f s against %.2f s)", fromCap, fromZero);
+		}
+
 		void AuthorityIsTheFactions(Ctx& ctx)
 		{
 			const glm::vec3 floor = Kit::CleanRoom(ctx);
@@ -768,7 +888,8 @@ namespace AiTest
 			{ "factions_zone_owners", ZoneOwners },
 			{ "factions_crime_near_body", CrimeNearBody },
 			{ "factions_crime_near_shot", CrimeNearShot },
-			{ "factions_crime_in_trouble_draws_guard", InTroubleDrawsGuard }
+			{ "factions_crime_in_trouble_draws_guard", InTroubleDrawsGuard },
+			{ "factions_suspicious_is_eyed", SuspiciousIsEyeed }
 		};
 
 		for (const auto& item : list)

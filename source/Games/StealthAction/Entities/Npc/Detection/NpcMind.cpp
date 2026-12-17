@@ -272,7 +272,10 @@ bool NpcMind::MakingOut(vec3& point, std::string* subject) const
 	for (const NpcMeter& meter : meters)
 	{
 		if (meter.kind != NpcRecordKind::Person || meter.sensed == false || meter.source != NpcRecordSource::Saw) continue;
-		if (meter.value < tuning.notice || meter.value >= tuning.identify || meter.value <= meter.previous) continue;
+
+		// A rising meter, or one that is eyeing a strange-looking person: the head stays on it (§9.2).
+		const bool rising = meter.value >= tuning.notice && meter.value < tuning.identify && meter.value > meter.previous;
+		if (meter.eyeing == false && rising == false) continue;
 
 		point = meter.position;
 		if (subject != nullptr) *subject = meter.subject;

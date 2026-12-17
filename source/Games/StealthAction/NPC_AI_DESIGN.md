@@ -145,6 +145,16 @@ Trespassing. Violent crimes fill the meter at their speed as for a hostile. A ne
 crime fills nothing. Words (Trespassing, WeaponHolding) go to the confront skill: warn, escort, then
 fight if he stays. NearBody and WeaponFireSound are a fight, not an arrest — there is no arrest state.
 
+### The suspicious tag
+
+A visible target carrying the tag `suspicious` (the crouched player) is a strange-looking person. It is
+no crime: it triggers no crime reaction — no record, no concern, no investigation, no confront, no bark,
+no alarm. Within `eyeRange` (10 m, `NpcSuspicionTuning`) and in sight, the observer's meter for him fills
+at the usual rate but is clamped at `eyeLevel` x identify (0.7), silently: no HUD meter, no icon. The
+head stays on him while the meter eyes (the `MakingOut` look), the skill unchanged. With a crime the
+normal rules apply and continue from the current value, so a crime seen from a full eye is identified
+faster. Out of range, out of sight or with the tag gone the meter decays as usual.
+
 ### in_trouble
 
 An NPC in pain or knocked down carries the `in_trouble` tag (its observation target). A friend that
@@ -369,3 +379,5 @@ One line per change, from the plan's Update sections and the commit dates.
 - 2026-12-14 — The fight no longer gives up the last known place on the 5 s unconfirmed time while a
   checker is on its way to it: it waits for the check to end (Checked, or the place found empty) or
   for `checkMaxTime` 20 s, whichever is first.
+- 2026-12-17 — The `suspicious` tag: a crouched player is eyed (head on him, meter to `eyeLevel` x
+  identify, silently) within `eyeRange`; no crime reaction, and a crime from there identifies faster.
