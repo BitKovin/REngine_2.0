@@ -523,7 +523,9 @@ void NpcMind::Deserialize(const json& data, double now)
 	hurtFrom = data.value("hurtFrom", vec3());
 	lastConcernTime = now - data.value("lastConcernAge", 1.0e9);
 
-	for (const auto& entry : data.value("warned", json::object()).items())
+	// The copy stays alive for the loop: items() of a temporary would read freed memory.
+	const json warnedList = data.value("warned", json::object());
+	for (const auto& entry : warnedList.items())
 		warned[entry.key()] = Warning{ now - entry.value().value("age", 0.0), entry.value().value("left", false) };
 
 	if (data.contains("meters"))
