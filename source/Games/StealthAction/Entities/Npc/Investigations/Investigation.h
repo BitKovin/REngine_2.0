@@ -65,6 +65,7 @@ private:
 	};
 
 	Phase phase = Phase::Orient;
+	bool sweeping = false;   // the look round has begun (it begins only while its detection of the causer is below notice)
 	double startedAt = 0.0;
 	double phaseStartedAt = 0.0;
 	vec3 plannedPoint = vec3();     // the place the approach was planned for

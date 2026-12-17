@@ -52,7 +52,10 @@ void Investigation::EnterPhase(NpcContext& context, Phase next)
 	}
 
 	if (next == Phase::LookAround)
+	{
 		lookBase = LookDirection(context);
+		sweeping = false;
+	}
 }
 
 // Where the head sweeps round: toward the cells near the place that its eyes could not see when it set off (the way the target could
@@ -129,18 +132,27 @@ bool Investigation::Update(NpcContext& context)
 		intent.speed = tuning.speed;
 
 		if (context.body.Arrived() || FlatDistance(context.npc.Position, target) <= tuning.arriveRadius)
-		{
-			// It has the one it came for in plain view: nothing left to look round for (whatever is wrong with him is the meter's matter).
-			if (context.mind.Sees(causer))
-				return false;
-
 			EnterPhase(context, Phase::LookAround);
-		}
 		break;
 	}
 
 	case Phase::LookAround:
 	{
+		// With its detection of the one it came for at yellow or more it looks at him and does not look round; it begins to look round
+		// only while that detection is below notice, and goes on with it once begun.
+		const NpcMeterTuning& meter = NpcPerceptionTuning::Get().meter;
+		const float detection = context.mind.MeterValue(causer);
+		if (detection >= meter.suspect)
+			sweeping = false;
+		else if (sweeping == false && detection < meter.notice)
+			sweeping = true;
+
+		if (sweeping == false)
+		{
+			phaseStartedAt = context.now;
+			break;
+		}
+
 		const float progress = static_cast<float>((context.now - phaseStartedAt) / tuning.lookAroundTime);
 		intent.gazePoint = SweepGazePoint(context.body, lookBase, std::sin(progress * glm::two_pi<float>()) * tuning.lookAroundYaw);
 
