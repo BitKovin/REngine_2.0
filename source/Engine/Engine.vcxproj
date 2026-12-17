@@ -442,6 +442,7 @@
     <ClCompile Include="includedLibraries\h264bsd\h264bsd_vui.c" />
     <ClCompile Include="includedLibraries\pugixml\pugixml.cpp" />
     <ClCompile Include="includedLibraries\rscript_include_all.cpp" />
+    <ClCompile Include="includedLibraries\rscript_aotc_include_all.cpp" />
     <ClCompile Include="includedLibraries\stb_implementation.cpp" />
     <ClCompile Include="Screenshot.cpp" />
     <ClInclude Include="Ecs\EcsGuard.h" />
@@ -528,6 +529,7 @@
     <ClCompile Include="Scripting\IncludeResolver.cpp" />
     <ClCompile Include="Scripting\RsApiTest.cpp" />
     <ClCompile Include="Scripting\ScriptHost.cpp" />
+    <ClCompile Include="Scripting\ScriptBake.cpp" />
     <ClCompile Include="Shader.cpp" />
     <ClCompile Include="ShaderManager.cpp" />
     <ClCompile Include="SkeletalMesh.cpp" />
@@ -877,6 +879,7 @@
     <ClInclude Include="Scripting\RsApi.h" />
     <ClInclude Include="Scripting\RsEngineTypes.h" />
     <ClInclude Include="Scripting\ScriptHost.h" />
+    <ClInclude Include="Scripting\ScriptBake.h" />
     <ClInclude Include="Shader.hpp" />
     <ClInclude Include="ShaderManager.h" />
     <ClInclude Include="SkeletalMesh.hpp" />

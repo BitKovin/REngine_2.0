@@ -32,7 +32,24 @@ public sealed class BuildConfig
     /// own ExtraCMakeArgs — later -D wins, so a per-target override always takes precedence.</summary>
     public bool FinalizeGameDataOnce { get; set; } = true;
 
+    /// <summary>Bake pipeline (Docs/BAKE.md): rscript Native AOT scripts + per-map file manifests.
+    /// Disabled by default; a config without a "Bake" section behaves exactly as before.</summary>
+    public BakeOptions Bake { get; set; } = new();
+
     public List<BuildTarget> Targets { get; set; } = new();
+}
+
+public sealed class BakeOptions
+{
+    /// <summary>Run the bake steps (build the bake target, bake scripts, bake map manifests, rebuild when the
+    /// scripts changed, then build the other targets) and pass -DENGINE_RSCRIPT_AOT=ON to every target.</summary>
+    public bool Enabled { get; set; } = false;
+
+    /// <summary>Name of the target whose exe does the baking. Must be a Windows target.</summary>
+    public string Target { get; set; } = "windows";
+
+    /// <summary>A map bake run is killed after this many seconds and counts as failed.</summary>
+    public int MapTimeoutSeconds { get; set; } = 20;
 }
 
 public sealed class BuildTarget

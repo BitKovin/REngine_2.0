@@ -25,6 +25,9 @@ public static class ConfigureFingerprint
             string.Join(';', target.ExtraCMakeArgs),
             config.FinalizeGameDataOnce ? "1" : "0",
         };
+        // Only when enabled, so a config without bake keeps the fingerprint (and the configure skip) it had before.
+        if (config.Bake.Enabled)
+            parts = parts.Append("aot").ToArray();
 
         var bytes = Encoding.UTF8.GetBytes(string.Join('\u0001', parts));
         return Convert.ToHexString(SHA256.HashData(bytes));

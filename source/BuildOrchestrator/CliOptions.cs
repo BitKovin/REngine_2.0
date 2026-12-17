@@ -6,7 +6,7 @@ internal sealed class CliOptions
     /// "am I actually running the build I think I am" — the one question that would have made
     /// this class of bug (stale exe, old activation logic) obvious immediately instead of
     /// requiring a live debugging session.</summary>
-    public const string ToolVersion = "2026-07-25.2 (GDK vars-script activation, GameData caching, configure-skip)";
+    public const string ToolVersion = "2026-12-17.1 (GDK vars-script activation, GameData caching, configure-skip, bake pipeline)";
 
     public string ConfigPath { get; private set; } = "build-targets.json";
     public bool ShowVersion { get; private set; }

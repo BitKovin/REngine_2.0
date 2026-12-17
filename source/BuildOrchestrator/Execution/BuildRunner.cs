@@ -31,10 +31,12 @@ public sealed class BuildRunner
         _logRootFull = Path.Combine(_repoRootFull, config.LogDirectory);
     }
 
-    public async Task<TargetResult> RunAsync(BuildTarget target, CancellationToken cancellationToken)
+    /// <param name="logSuffix">Appended to the log file name (e.g. "-rebuild"), so a second run of the same
+    /// target does not overwrite the first one's log.</param>
+    public async Task<TargetResult> RunAsync(BuildTarget target, CancellationToken cancellationToken, string logSuffix = "")
     {
         var buildDirFull = Path.GetFullPath(Path.Combine(_repoRootFull, target.BuildDir));
-        var logFilePath = Path.Combine(_logRootFull, $"{target.Name}.log");
+        var logFilePath = Path.Combine(_logRootFull, $"{target.Name}{logSuffix}.log");
         var scratchDir = Path.Combine(_repoRootFull, ".build-orchestrator", target.Name);
         Directory.CreateDirectory(scratchDir);
 

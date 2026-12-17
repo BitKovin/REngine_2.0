@@ -378,12 +378,16 @@ def write_manifest(output_root):
 
 def main():
 
-    if len(sys.argv) != 3:
-        print("Usage: finalize_gamedata.py <input> <output>")
+    args = sys.argv[1:]
+    unpack_only = "--unpack-only" in args
+    args = [a for a in args if a != "--unpack-only"]
+
+    if len(args) != 2:
+        print("Usage: finalize_gamedata.py <input> <output> [--unpack-only]")
         sys.exit(1)
 
-    src = Path(sys.argv[1]).resolve()
-    dst = Path(sys.argv[2]).resolve()
+    src = Path(args[0]).resolve()
+    dst = Path(args[1]).resolve()
 
     if not src.exists():
         print(f"Input path does not exist: {src}")
@@ -398,6 +402,11 @@ def main():
     # Step 2: unpack nested zip files (so any .glb inside an archive
     # becomes a plain file we can reach)
     unpack_all_zips(dst)
+
+    if unpack_only:
+        # The bake work copy (Docs/BAKE.md): plain files only, no optimisation, no compression, no manifest.
+        print(f"Done (unpack only): {dst}")
+        return
 
     # Step 3: optimize every .glb file in place, in or out of archives
     optimize_all_glb_files(dst)

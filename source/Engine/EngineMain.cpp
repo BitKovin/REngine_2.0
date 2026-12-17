@@ -2,7 +2,11 @@
 
 #include <LevelObjectFactory.h>
 #include <fstream>
+#include <filesystem>
 #include "Scripting/RsApi.h"
+#if defined(ENGINE_RSCRIPT_AOT)
+#include "Scripting/ScriptBake.h"
+#endif
 #include "Scripting/ScriptHost.h"
 #include <Time.hpp>
 #include "Screenshot.h"
@@ -197,6 +201,86 @@ void EngineMain::InitInputs()
 
 }
 
+// ---- bake launch flags (Docs/BAKE.md) -------------------------------------------------------------------------------------------------------
+namespace
+{
+    // --bake_map_files=<dir> --map <file>: record every GameData file read from process start; after 1 s of level game time write
+    // <dir>/<map>.files.txt and quit.
+    bool g_bakeMapFiles = false;
+    std::string g_bakeMapDir;
+    std::string g_bakeMapFile;   // the --map value
+    constexpr double kBakeMapGameTimeSeconds = 1.0;
+
+    [[noreturn]] void BakeFail(const char* message)
+    {
+        std::fprintf(stderr, "%s\n", message);
+        std::fflush(stderr);
+        std::exit(2);
+    }
+
+    bool HasValue(const std::map<std::string, std::vector<std::string>>& args, const char* key)
+    {
+        auto it = args.find(key);
+        return it != args.end() && !it->second.empty() && !it->second[0].empty();
+    }
+
+    // Checks the combinations of the bake flags; the process exits with 2 on a mistake.
+    void ValidateBakeFlags(const std::map<std::string, std::vector<std::string>>& args)
+    {
+        const bool scripts = args.count("bake_scripts") != 0;
+        const bool mapFiles = args.count("bake_map_files") != 0;
+        if (scripts && mapFiles)
+            BakeFail("error: --bake_scripts and --bake_map_files cannot be used together (each bake is its own run)");
+        if (scripts && !HasValue(args, "bake_scripts"))
+            BakeFail("error: --bake_scripts needs an output folder: --bake_scripts=<dir>");
+        if (mapFiles && !HasValue(args, "bake_map_files"))
+            BakeFail("error: --bake_map_files needs an output folder: --bake_map_files=<dir>");
+        if (mapFiles && !HasValue(args, "map"))
+            BakeFail("error: --bake_map_files needs the map to open: --map <file> (for example --map aitest.bsp)");
+        if (args.count("script_aot_report") && (scripts || mapFiles))
+            BakeFail("error: --script_aot_report cannot be combined with a bake flag");
+    }
+
+    [[noreturn]] void NoAotBuild(const char* flag)
+    {
+        std::fprintf(stderr, "error: %s needs a build with rscript Native AOT (configure with -DENGINE_RSCRIPT_AOT=ON)\n", flag);
+        std::fflush(stderr);
+        std::exit(2);
+    }
+
+    // Called once per frame after the frame finished: writes the manifest and exits when the level ran for one second.
+    void TickBakeMapFiles(bool loading)
+    {
+        if (!g_bakeMapFiles || loading || Level::Current == nullptr) return;
+        std::string levelFile = Level::Current->filePath;
+        std::replace(levelFile.begin(), levelFile.end(), '\\', '/');
+        const std::string levelName = std::filesystem::path(levelFile).filename().string();
+        const std::string wanted = std::filesystem::path(g_bakeMapFile).filename().string();
+        auto lower = [](std::string s) { std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return (char)std::tolower(c); }); return s; };
+        if (levelName.empty() || lower(levelName) != lower(wanted)) return;   // the --map level is not the current one yet
+        if (Time::GameTime < kBakeMapGameTimeSeconds) return;
+
+        const std::vector<std::string> files = FileSystemEngine::ReadLogSorted();
+        std::error_code ec;
+        const std::filesystem::path dir = std::filesystem::absolute(std::filesystem::path(g_bakeMapDir), ec);
+        std::filesystem::create_directories(dir, ec);
+        const std::filesystem::path out = dir / (std::filesystem::path(g_bakeMapFile).stem().string() + ".files.txt");
+        {
+            std::ofstream f(out, std::ios::binary | std::ios::trunc);
+            if (!f)
+            {
+                std::fprintf(stderr, "error: cannot write %s\n", out.string().c_str());
+                std::fflush(stderr);
+                std::exit(1);
+            }
+            for (const std::string& p : files) f << p << '\n';
+        }
+        std::printf("bake_map_files: %zu files -> %s\n", files.size(), out.string().c_str());
+        std::fflush(stdout);
+        std::exit(0);
+    }
+}
+
 void EngineMain::Init(std::vector<std::string> args)
 {
 
@@ -210,6 +294,15 @@ void EngineMain::Init(std::vector<std::string> args)
 
     Arguments = ParseCommands(args);
 
+    ValidateBakeFlags(Arguments);
+    if (Arguments.count("bake_map_files"))
+    {
+        g_bakeMapFiles = true;
+        g_bakeMapDir = Arguments["bake_map_files"][0];
+        g_bakeMapFile = Arguments["map"][0];
+        // No file system backend exists before the lines below, so nothing can have been read yet: this records from process start.
+        FileSystemEngine::StartReadLog();
+    }
 
     // --dump-script-api[=file]: write the API the node editor loads (Load API...) and exit; no window, no level.
     if (Arguments.count("dump-script-api"))
@@ -234,6 +327,28 @@ void EngineMain::Init(std::vector<std::string> args)
         const std::string r = rs::ScriptHost::SelfTest();
         std::printf("script selftest: %s\n", r.empty() ? "ok" : r.c_str());
         std::exit(r.empty() ? 0 : 1);
+    }
+
+    // --bake_scripts=<dir>: compile every script of GameData/scripts and write the Native AOT C++ sources (target 'bake').
+    if (Arguments.count("bake_scripts"))
+    {
+#if defined(ENGINE_RSCRIPT_AOT)
+        std::fflush(stdout);
+        std::exit(ScriptBake::BakeScripts(Arguments["bake_scripts"][0]));
+#else
+        NoAotBuild("--bake_scripts");
+#endif
+    }
+
+    // --script_aot_report: how many scripts the running build serves from its Native AOT table.
+    if (Arguments.count("script_aot_report"))
+    {
+#if defined(ENGINE_RSCRIPT_AOT)
+        std::fflush(stdout);
+        std::exit(ScriptBake::Report());
+#else
+        NoAotBuild("--script_aot_report");
+#endif
     }
 
 
@@ -325,6 +440,7 @@ std::map<std::string, std::vector<std::string>> EngineMain::ParseCommands(const 
 {
     std::map<std::string, std::vector<std::string>> out;
     bool positionalOnly = false;
+    std::string pendingKey;   // the option token just parsed that can still take the next bare token as its value
 
     auto isNegativeNumber = [](const std::string& s) {
         if (s.size() < 2 || s[0] != '-') return false;
@@ -352,10 +468,12 @@ std::map<std::string, std::vector<std::string>> EngineMain::ParseCommands(const 
 
         if (!positionalOnly && tok == "--") {
             positionalOnly = true;
+            pendingKey.clear();
             continue;
         }
 
         if (!positionalOnly && isOptionToken(tok)) {
+            pendingKey.clear();
             std::string body = stripDashes(tok);
 
             // --key=value or -key=value
@@ -393,6 +511,7 @@ std::map<std::string, std::vector<std::string>> EngineMain::ParseCommands(const 
                     else {
                         // fallback: treat as long option without value
                         out[body];
+                        pendingKey = body;
                         continue;
                     }
                 }
@@ -401,23 +520,24 @@ std::map<std::string, std::vector<std::string>> EngineMain::ParseCommands(const 
             // Single-letter flag: -a
             if (body.size() == 1) {
                 out[body];
+                pendingKey = body;
                 continue;
             }
 
             // Double-dash long option without value
             out[body];
+            pendingKey = body;
         }
         else {
-            // Positional or value for previous option
-            if (!out.empty()) {
-                // find last key without value
-                auto it = std::find_if(out.rbegin(), out.rend(), [](const auto& p) { return p.second.empty(); });
-                if (it != out.rend()) {
-                    const std::string& lastKey = it->first;
-                    out[lastKey].push_back(tok);
-                    continue;
-                }
+            // The value of the option token right before it (--map x.bsp), if that option has none yet; otherwise positional.
+            // Only the immediately preceding option counts: the map is sorted by name, so "the last key without a value" would be the
+            // alphabetically last one (after -headless that is the letter 's', not 'map').
+            if (!pendingKey.empty() && out[pendingKey].empty()) {
+                out[pendingKey].push_back(tok);
+                pendingKey.clear();
+                continue;
             }
+            pendingKey.clear();
             // positional argument
             out["_"].push_back(tok);
         }
@@ -635,6 +755,8 @@ void EngineMain::MainLoop()
     {
         AssetRegistry::EndLevelLoad();
     }
+
+    TickBakeMapFiles(LoadingFrames > 0);
 
     frame++;
 

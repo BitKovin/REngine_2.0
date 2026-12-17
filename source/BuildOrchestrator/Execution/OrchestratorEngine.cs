@@ -51,6 +51,68 @@ public sealed class OrchestratorEngine
             Console.WriteLine();
         }
 
+        var earlyResults = new List<TargetResult>();   // the bake target's first build, the bake step, its rebuild
+        if (_config.Bake.Enabled)
+        {
+            var bakeTarget = targets.FirstOrDefault(t => t.Name.Equals(_config.Bake.Target, StringComparison.OrdinalIgnoreCase));
+            if (bakeTarget is null)
+            {
+                Console.Error.WriteLine($"Warning: Bake is enabled but its target '{_config.Bake.Target}' is not among the targets to build (--only / disabled): the bake steps are skipped. Every target still gets -DENGINE_RSCRIPT_AOT=ON.");
+            }
+            else
+            {
+                // build -> bake -> build: the bake target goes first, before any other target (also in parallel mode)
+                Console.WriteLine($"Bake enabled: building '{bakeTarget.Name}' first, then baking, then the other targets.");
+                Console.WriteLine();
+                var first = await _runner.RunAsync(bakeTarget, cancellationToken);
+                earlyResults.Add(first);
+                if (!first.Success)
+                {
+                    Console.WriteLine();
+                    Console.Error.WriteLine($"'{bakeTarget.Name}' failed to build — nothing can be baked, aborting before the other targets.");
+                    PrintSummary(earlyResults, DateTimeOffset.Now - start);
+                    WriteSummaryFile(earlyResults);
+                    return earlyResults;
+                }
+
+                var bake = await BakeStep.RunAsync(_config, bakeTarget, _repoRootFull, _logRootFull, _dryRun, cancellationToken);
+                earlyResults.Add(bake.Result);
+                if (bake.Abort)
+                {
+                    Console.WriteLine();
+                    Console.Error.WriteLine("Bake failed — aborting before the other targets.");
+                    PrintSummary(earlyResults, DateTimeOffset.Now - start);
+                    WriteSummaryFile(earlyResults);
+                    return earlyResults;
+                }
+
+                if (_dryRun)
+                {
+                    Console.WriteLine($"[{bakeTarget.Name}] DRY RUN — would build '{bakeTarget.Name}' again here if the scripts bake changed a file.");
+                }
+                else if (bake.ScriptsChanged)
+                {
+                    Console.WriteLine($"[{BakeStep.StepName}] Baked scripts changed: building '{bakeTarget.Name}' again so the exe contains them.");
+                    var rebuild = await _runner.RunAsync(bakeTarget, cancellationToken, "-rebuild");
+                    earlyResults.Add(new TargetResult
+                    {
+                        Name = bakeTarget.Name + "-rebuild", Success = rebuild.Success, Duration = rebuild.Duration,
+                        LogFilePath = rebuild.LogFilePath, ErrorMessage = rebuild.ErrorMessage,
+                    });
+                    if (!rebuild.Success)
+                    {
+                        Console.WriteLine();
+                        Console.Error.WriteLine($"'{bakeTarget.Name}' failed to rebuild with the baked scripts — aborting before the other targets.");
+                        PrintSummary(earlyResults, DateTimeOffset.Now - start);
+                        WriteSummaryFile(earlyResults);
+                        return earlyResults;
+                    }
+                }
+                Console.WriteLine();
+                targets = targets.Where(t => t != bakeTarget).ToList();
+            }
+        }
+
         Console.WriteLine($"Building {targets.Count} target(s): {string.Join(", ", targets.Select(t => t.Name))}");
         Console.WriteLine(_config.Parallel ? $"Mode: parallel (max {_config.MaxParallelism})" : "Mode: sequential");
         Console.WriteLine();
@@ -94,8 +156,13 @@ public sealed class OrchestratorEngine
             }
         }
 
+        results.InsertRange(0, earlyResults);
         PrintSummary(results, DateTimeOffset.Now - start);
         WriteSummaryFile(results);
+
+        var failedMaps = earlyResults.FirstOrDefault(r => r.Name == BakeStep.StepName && !r.Success);
+        if (failedMaps?.ErrorMessage is not null)
+            Console.Error.WriteLine($"Bake: {failedMaps.ErrorMessage}");
 
         return results;
     }

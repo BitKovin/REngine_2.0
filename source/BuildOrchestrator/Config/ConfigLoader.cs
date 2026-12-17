@@ -45,6 +45,18 @@ public static class ConfigLoader
         if (config.Targets.Count == 0)
             throw new InvalidOperationException($"'{path}' defines no targets.");
 
+        if (config.Bake.Enabled)
+        {
+            var bakeTarget = config.Targets.FirstOrDefault(t => t.Name.Equals(config.Bake.Target, StringComparison.OrdinalIgnoreCase));
+            if (bakeTarget is null)
+                throw new InvalidOperationException($"Bake.Target '{config.Bake.Target}' is not a target in '{path}'.");
+            if (bakeTarget.Kind != TargetKind.Windows)
+                throw new InvalidOperationException(
+                    $"Bake.Target '{bakeTarget.Name}' must be a Windows target (its exe does the baking), not {bakeTarget.Kind}.");
+            if (config.Bake.MapTimeoutSeconds <= 0)
+                throw new InvalidOperationException("Bake.MapTimeoutSeconds must be greater than 0.");
+        }
+
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var buildDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -109,6 +121,8 @@ public static class ConfigLoader
         LogDirectory = "BuildLogs",
         Parallel = false,
         MaxParallelism = 2,
+        // Bake pipeline (Docs/BAKE.md). Off by default; enable it to bake rscript Native AOT code and per-map file manifests.
+        Bake = new BakeOptions { Enabled = false, Target = "windows", MapTimeoutSeconds = 20 },
         Targets = new List<BuildTarget>
         {
             new()

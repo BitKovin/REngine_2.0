@@ -67,7 +67,9 @@ public:
 	{
 		rs::ScriptHost& host = rs::ScriptHost::Shared();
 		std::string errors;
-		const std::string inGameData = "GameData/" + scriptPath;
+		// Start() may have made scriptPath "GameData/..." already. The compile path must equal the one the Native AOT bake used
+		// ("GameData/scripts/..."): a relative #include resolves from it.
+		const std::string inGameData = scriptPath.rfind("GameData/", 0) == 0 ? scriptPath : "GameData/" + scriptPath;
 		auto module = host.Compile(source, inGameData, &errors);
 		if (!module) { std::fprintf(stderr, "logic_graph '%s': compile failed:\n%s\n", inGameData.c_str(), errors.c_str()); return false; }
 		instance = host.Instantiate(module, this, scriptPath);

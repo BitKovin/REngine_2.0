@@ -69,7 +69,8 @@ public static class ScriptBuilder
             // when the same -D flag is passed twice, CMake's command-line parsing lets the later
             // one win.
             var autoArgs = config.FinalizeGameDataOnce ? "-DSKIP_GAMEDATA_FINALIZE=1" : "";
-            var extraArgs = string.Join(' ', new[] { autoArgs }.Concat(target.ExtraCMakeArgs).Where(a => a.Length > 0));
+            var bakeArgs = config.Bake.Enabled ? "-DENGINE_RSCRIPT_AOT=ON" : "";
+            var extraArgs = string.Join(' ', new[] { autoArgs, bakeArgs }.Concat(target.ExtraCMakeArgs).Where(a => a.Length > 0));
 
             sb.AppendLine($"echo === Configuring [{target.Name}] ===");
             sb.AppendLine(
@@ -118,7 +119,8 @@ public static class ScriptBuilder
         {
             var toolchainArg = toolchainFileContainer is null ? "" : $" -DCMAKE_TOOLCHAIN_FILE=\"{toolchainFileContainer}\"";
             var autoArgs = config.FinalizeGameDataOnce ? "-DSKIP_GAMEDATA_FINALIZE=1" : "";
-            var extraArgs = string.Join(' ', new[] { autoArgs }.Concat(target.ExtraCMakeArgs).Where(a => a.Length > 0));
+            var bakeArgs = config.Bake.Enabled ? "-DENGINE_RSCRIPT_AOT=ON" : "";
+            var extraArgs = string.Join(' ', new[] { autoArgs, bakeArgs }.Concat(target.ExtraCMakeArgs).Where(a => a.Length > 0));
 
             Line($"echo '=== Configuring [{target.Name}] (docker container) ==='");
             Line(

@@ -234,16 +234,12 @@ list(FILTER ENGINE_SOURCES EXCLUDE REGEX "Scripting/RsApiTest\.cpp$")
 add_library(engine STATIC ${ENGINE_SOURCES})
 engine_enable_lto(engine)
 
-# rscript (visual scripting runtime). Found next to this repository unless RSCRIPT_DIR says otherwise; without it the engine builds with no scripting.
-set(RSCRIPT_DIR "${ENGINE_ROOT}/../rscript" CACHE PATH "rscript checkout (visual scripting)")
-if(EXISTS "${RSCRIPT_DIR}/rscript.h")
-    if(NOT TARGET rscript)
-        add_subdirectory("${RSCRIPT_DIR}" "${CMAKE_BINARY_DIR}/rscript")
-    endif()
-    target_link_libraries(engine PUBLIC rscript)
-    target_compile_definitions(engine PUBLIC ENGINE_HAS_RSCRIPT=1)
-else()
-    message(STATUS "rscript not found at ${RSCRIPT_DIR}: building without scripting")
+# rscript (visual scripting runtime) is compiled into the engine from the vendored copy (source/Engine/includedLibraries/rscript_include_all.cpp).
+# rscript Native AOT: the game bakes its scripts to C++ (--bake_scripts, target 'bake') and links the generated code (see Docs/BAKE.md).
+option(ENGINE_RSCRIPT_AOT "rscript Native AOT: the game can bake its scripts to C++ (--bake_scripts, target 'bake') and links the generated code" OFF)
+set(ENGINE_BAKE_DIR "" CACHE PATH "Bake output folder (default Build/<GAME_NAME>/Bake)")
+if(ENGINE_RSCRIPT_AOT)
+    target_compile_definitions(engine PUBLIC ENGINE_RSCRIPT_AOT=1)
 endif()
 
 # Standard C++ exception handling — applied to our targets only, not globally,
@@ -520,6 +516,50 @@ if(NOT ENGINE_AS_LIBRARY)
 
     # Windows: fmod.dll / fmodstudio.dll next to the executable (no-op on other platforms)
     fmod_stage_windows_dlls(${GAME_TARGET_NAME})
+
+    # ——————————————————————————————————————————————————————————
+    # rscript Native AOT: link the generated scripts and offer the 'bake' target (Docs/BAKE.md).
+    # Workflow:  ninja ; ninja bake ; ninja
+    # ——————————————————————————————————————————————————————————
+    if(ENGINE_RSCRIPT_AOT)
+        if(ENGINE_BAKE_DIR)
+            set(BAKE_DIR "${ENGINE_BAKE_DIR}")
+        else()
+            set(BAKE_DIR "${ENGINE_ROOT}/Build/${GAME_NAME}/Bake")
+        endif()
+
+        file(GLOB RSCRIPT_AOT_SOURCES CONFIGURE_DEPENDS "${BAKE_DIR}/scripts/rscript_aot_*.cpp")
+        if(RSCRIPT_AOT_SOURCES)
+            target_sources(${GAME_TARGET_NAME} PRIVATE ${RSCRIPT_AOT_SOURCES})
+            if(MSVC)
+                set_source_files_properties(${RSCRIPT_AOT_SOURCES} PROPERTIES COMPILE_OPTIONS "/bigobj")
+            else()
+                set_source_files_properties(${RSCRIPT_AOT_SOURCES} PROPERTIES COMPILE_OPTIONS "-ffp-contract=off;-O3")
+            endif()
+            set_source_files_properties(${RSCRIPT_AOT_SOURCES} PROPERTIES
+                SKIP_PRECOMPILE_HEADERS ON
+                SKIP_UNITY_BUILD_INCLUSION ON)
+            list(LENGTH RSCRIPT_AOT_SOURCES RSCRIPT_AOT_COUNT)
+            message(STATUS "rscript Native AOT: ${RSCRIPT_AOT_COUNT} generated source file(s) from ${BAKE_DIR}/scripts")
+        else()
+            message(STATUS "rscript Native AOT: no generated sources in ${BAKE_DIR}/scripts yet: build target 'bake', then build again")
+        endif()
+
+        if(NOT CMAKE_CROSSCOMPILING AND NOT EMSCRIPTEN AND NOT ANDROID)
+            find_package(Python3 COMPONENTS Interpreter REQUIRED)
+            file(MAKE_DIRECTORY "${BAKE_DIR}/work")   # the working directory of the bake run must exist before it starts
+            add_custom_target(bake
+                COMMAND ${CMAKE_COMMAND} -E echo "Bake: unpacking GameData into ${BAKE_DIR}/work/GameData"
+                COMMAND Python3::Interpreter "${ENGINE_ROOT}/BuildScripts/finalize_gamedata.py"
+                        "${GAMEDATA_SOURCE}" "${BAKE_DIR}/work/GameData" --unpack-only
+                COMMAND ${CMAKE_COMMAND} -E make_directory "${BAKE_DIR}/scripts"
+                COMMAND $<TARGET_FILE:${GAME_TARGET_NAME}> -headless "--bake_scripts=${BAKE_DIR}/scripts"
+                WORKING_DIRECTORY "${BAKE_DIR}/work"
+                USES_TERMINAL
+                VERBATIM)
+            add_dependencies(bake ${GAME_TARGET_NAME})
+        endif()
+    endif()
 
     # Persist last selected game for tooling convenience
     file(WRITE "${CMAKE_BINARY_DIR}/last_game.txt" "${GAME_NAME}\n")

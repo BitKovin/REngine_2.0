@@ -19,12 +19,13 @@ public static class ProcessRunner
         string workingDirectory,
         string logFilePath,
         string targetName,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool appendLog = false)
     {
         var stopwatch = Stopwatch.StartNew();
 
         Directory.CreateDirectory(Path.GetDirectoryName(logFilePath)!);
-        await using var log = new StreamWriter(logFilePath, append: false) { AutoFlush = true };
+        await using var log = new StreamWriter(logFilePath, append: appendLog) { AutoFlush = true };
 
         var psi = new ProcessStartInfo
         {

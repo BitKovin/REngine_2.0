@@ -2,6 +2,7 @@
 #include <filesystem>
 
 #include "AssetRegistry.h"
+#include "FileSystem/FileSystem.h"
 #include "Texture.hpp"
 
 #include <Profiling/ResourceStatistics.hpp>
@@ -103,7 +104,13 @@ namespace roj
 	bool ModelLoader<Mesh>::load(const std::string& path)
 	{
 		resetLoader();
-		const aiScene* scene = m_import.ReadFile(path, aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_FlipUVs | aiProcess_CalcTangentSpace);
+		const std::vector<uint8_t> fileData = FileSystemEngine::ReadFileBinary(path);
+		if (fileData.empty())
+		{
+			m_infoLog += "file empty or not found: " + path;
+			return false;
+		}
+		const aiScene* scene = m_import.ReadFileFromMemory(fileData.data(), fileData.size(), aiProcess_Triangulate | aiProcess_GenSmoothNormals | aiProcess_FlipUVs | aiProcess_CalcTangentSpace, path.c_str());   // the path is the format hint, as in skinned_model.cpp
 		m_relativeDir = "GameData/";// static_cast<std::filesystem::path>(path).parent_path().string();
 
 		if (!scene || scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE || !scene->mRootNode)

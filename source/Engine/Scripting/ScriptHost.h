@@ -1,5 +1,5 @@
 // ScriptHost - rscript inside the engine (visual scripting step 2). Binds rs::Registry (RsApi.h) to an rscript::Engine: the script handle,
-// one native per registered method, compile and instantiate. Compiled only when the engine is configured with rscript (ENGINE_HAS_RSCRIPT).
+// one native per registered method, compile and instantiate. rscript is compiled into the engine from the vendored copy (includedLibraries/rscript_include_all.cpp).
 // No rscript type appears in Entity.h; only this file and ScriptHost.cpp include rscript.h.
 #pragma once
 
@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace rscript { class Engine; class Instance; struct Module; }
+namespace rscript { class Engine; class Instance; struct Module; struct CompileOptions; }
 class Entity;
 class RIncludeResolver;
 namespace rs {
@@ -19,6 +19,8 @@ public:
     ScriptHost();
     ~ScriptHost();
 
+    // The one set of compile options every script of the game is compiled with (also by the Native AOT bake, see ScriptBake.h).
+    rscript::CompileOptions Options() const;
     // Compiles source text; on failure returns null and fills `errors`.
     std::shared_ptr<const rscript::Module> Compile(const std::string& source, const std::string& sourceFilePath, std::string* errors);
     // `owner` is what `Self()` returns inside the script (the logic_graph entity later).

@@ -267,6 +267,13 @@ Entity* ScriptHost::Resolve(unsigned long long raw) {
 
 ScriptHost::ScriptHost() : engine_(std::make_unique<rscript::Engine>()), includeResolver_(std::make_unique<RIncludeResolver>()) {
     rscript::Engine& en = *engine_;
+    en.SetLogCallback([](rscript::LogSeverity severity, const std::string& message) {   // "no precompiled module" / "stale" warnings and compiler notes
+        switch (severity) {
+            case rscript::LogSeverity::Error: Logger::Error("%s", message.c_str()); break;
+            case rscript::LogSeverity::Warning: Logger::Warning("%s", message.c_str()); break;
+            default: Logger::Info("%s", message.c_str()); break;
+        }
+    });
     rscript::HandleTypeInfo root;   // lets a handle live across an await and into a save. Placeholder id: the ECS id; stable level ids come with the logic_graph entity.
     root.toStable = [](uint64_t raw, std::string& id) { id = std::to_string(raw); return true; };
     root.fromStable = [](const std::string& id, uint64_t& raw) { raw = std::strtoull(id.c_str(), nullptr, 10); return !id.empty(); };
@@ -374,10 +381,15 @@ ScriptHost& ScriptHost::Shared() {
     return host;
 }
 
-std::shared_ptr<const rscript::Module> ScriptHost::Compile(const std::string& source, const std::string& sourceFilePath, std::string* errors) {
+rscript::CompileOptions ScriptHost::Options() const {
     rscript::CompileOptions o;
     o.moduleId = "script";
     o.resolver = includeResolver_.get();
+    return o;
+}
+
+std::shared_ptr<const rscript::Module> ScriptHost::Compile(const std::string& source, const std::string& sourceFilePath, std::string* errors) {
+    const rscript::CompileOptions o = Options();
     rscript::SourceFile f;
     f.path = sourceFilePath;
     f.text = source;

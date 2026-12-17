@@ -197,11 +197,10 @@ bool BehaviorTree::SaveStateToFile(const std::string& filename) const {
 }
 
 bool BehaviorTree::LoadStateFromFile(const std::string& filename) {
-    std::ifstream file(filename);
-    if (!file.is_open()) return false;
+    const std::string text = FileSystemEngine::ReadFile(filename);
+    if (text.empty()) return false;
 
-    json j;
-    file >> j;
+    json j = json::parse(text);
     return LoadState(j);
 }
 

@@ -466,6 +466,7 @@ public:
 
 		PreloadEntityType("info_player_start");
         PreloadEntityType("player");
+        PreloadEntityType("player");
         PreloadEntityType("npc_zombie");
         PreloadEntityType("npc_human_axe");
         PreloadEntityType("npc_human_gun");
@@ -480,7 +481,7 @@ public:
 
 			if (StringHelper::StartsWith(className, "weapon_"))
             {
-                //PreloadEntityType(className);
+                PreloadEntityType(className);
             }
 
         }

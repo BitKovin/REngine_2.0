@@ -493,22 +493,22 @@ FMOD::Studio::Bank* SoundManager::LoadBankFromPath(const std::string& bankPath,
     auto it = loadedBanks.find(bankPath);
     if (it != loadedBanks.end()) return it->second;
 
+    // The bank always goes through the file system layer (VFS, archives, read log). FMOD_STUDIO_LOAD_MEMORY makes FMOD copy the data
+    // during the (blocking) call, so the buffer below may be freed when it returns.
     FMOD::Studio::Bank* bank   = nullptr;
-    FMOD_RESULT         result = studioSystem->loadBankFile(
-        bankPath.c_str(), FMOD_STUDIO_LOAD_BANK_NORMAL, &bank);
+    FMOD_RESULT         result = FMOD_OK;
 
-    if (result == FMOD_OK && bank) {
-        Logger::Info("[FMOD] Bank loaded from disk: %s", bankPath.c_str());
-    }
-    else {
-        Logger::Warning("[FMOD] loadBankFile failed for '%s' (%d: %s) — trying memory load",
-                        bankPath.c_str(), result, FMOD_ErrorString(result));
-
+    {
         std::vector<uint8_t> bankData;
         try {
             bankData = FileSystemEngine::ReadFileBinary(bankPath);
         } catch (const std::exception& e) {
             Logger::Error("[FMOD] Failed to read '%s': %s", bankPath.c_str(), e.what());
+            return loadedBanks[bankPath] = nullptr;
+        }
+
+        if (bankData.empty()) {
+            Logger::Error("[FMOD] Bank file empty or not found: %s", bankPath.c_str());
             return loadedBanks[bankPath] = nullptr;
         }
 
@@ -525,7 +525,7 @@ FMOD::Studio::Bank* SoundManager::LoadBankFromPath(const std::string& bankPath,
             return loadedBanks[bankPath] = nullptr;
         }
 
-        Logger::Info("[FMOD] Bank loaded from memory: %s", bankPath.c_str());
+        Logger::Info("[FMOD] Bank loaded: %s", bankPath.c_str());
     }
 
     if (loadSampleData) {

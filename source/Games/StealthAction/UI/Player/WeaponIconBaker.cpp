@@ -11,6 +11,7 @@
 #include <Time.hpp>
 #include <Level.hpp>
 #include <Logger.hpp>
+#include <FileSystem/FileSystem.h>
 #include <Screenshot.h>
 #include <BgfxStateManager.h>
 #include <Renderer/Abstractions/RenderTexture.h>
@@ -148,7 +149,8 @@ namespace
 	bool FinishIcon(const std::string& rawPath, const std::string& iconPath)
 	{
 		int w = 0, h = 0, channels = 0;
-		uint8_t* raw = stbi_load(rawPath.c_str(), &w, &h, &channels, 4);
+		const std::vector<uint8_t> rawFile = FileSystemEngine::ReadFileBinary(rawPath);   // the capture lives below SaveData/
+		uint8_t* raw = rawFile.empty() ? nullptr : stbi_load_from_memory(rawFile.data(), (int)rawFile.size(), &w, &h, &channels, 4);
 		if (raw == nullptr)
 		{
 			Logger::Error("WeaponIconBaker: cannot read capture %s", rawPath.c_str());

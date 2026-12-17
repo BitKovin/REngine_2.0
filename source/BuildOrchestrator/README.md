@@ -113,6 +113,25 @@ changed since the last successful run. This applies whether it's invoked by this
 to this tool (or `--force` directly to the python script, or `-DFORCE_GAMEDATA=1` to the cmake
 script) to bypass the check and reprocess anyway.
 
+## Bake (rscript Native AOT + map file manifests)
+
+Optional, off by default (`"Bake": { "Enabled": false, "Target": "windows", "MapTimeoutSeconds": 20 }`; `--init` writes it).
+Details of the two bakes: `Docs/BAKE.md`. When `Enabled` is true:
+
+1. the GameData pre-step runs as usual and every target gets `-DENGINE_RSCRIPT_AOT=ON`;
+2. the bake target (`Bake.Target`, must be a Windows target; skipped with a warning when `--only` leaves it out) is built first, before every
+   other target (also in parallel mode);
+3. the unpacked work copy is prepared: `python BuildScripts/finalize_gamedata.py <game>/GameData Build/<Game>/Bake/work/GameData --unpack-only`;
+4. `Build/<Game>/windows/bin/<Game>.exe -headless --bake_scripts=Build/<Game>/Bake/scripts` runs in `Build/<Game>/Bake/work`; a non-zero exit fails the run;
+5. for every `*.bsp` in `Bake/work/GameData/maps` the exe runs with `-headless --map=<file> --bake_map_files=Build/<Game>/Bake/maps`
+   and is killed after `MapTimeoutSeconds`; timeouts, non-zero exits and missing manifests are recorded and the next map runs;
+6. if a file in `Bake/scripts` changed in step 4 (content hashes before/after), the bake target is built again;
+7. the remaining targets are built;
+8. at the end the run fails if a map failed, and the failed maps are listed.
+
+The step logs to `BuildLogs/bake.log` (the rebuild to `<target>-rebuild.log`) and appears as `bake` in the console summary and `summary.json`.
+`--dry-run` prints the bake steps instead of running them.
+
 ## GDK configuration
 
 Xbox GDK and Windows GDK targets don't use `vcvarsall.bat` at all. Instead they activate through
@@ -225,6 +244,7 @@ Console output is streamed live prefixed with `[target-name]`, full output goes 
 | `LogDirectory` | Where logs + `summary.json` go (relative to `RepoRoot`) |
 | `Parallel` / `MaxParallelism` | Build targets concurrently instead of one after another |
 | `FinalizeGameDataOnce` | Finalize GameData once, centrally, before any platform build (default `true`). See "GameData finalization" below |
+| `Bake.Enabled` / `Bake.Target` / `Bake.MapTimeoutSeconds` | Bake pipeline, see "Bake" above. Default disabled / `windows` / 20 |
 | `Targets[].Kind` | `Windows`, `Linux`, `Emscripten`, `XboxGdk`, or `WindowsGdk` |
 | `Targets[].BuildDir` | CMake build dir, relative to `RepoRoot`; must be unique per target |
 | `Targets[].Docker.Image` | Sniper (or other) image the Linux target builds inside |
