@@ -10,6 +10,7 @@
 #include "FrustrumCull.hpp"
 #include "BoundingBox.hpp"
 #include "Camera.h"
+#include "Renderer/RenderCamera.h"
 
 #include "MeshUtils.hpp"
 
@@ -65,6 +66,10 @@ public:
 	virtual void PreDraw(){}
 
 	virtual bool IsCameraVisible() { return IsInFrustrum(Camera::frustum); }
+	// visibility for cameras other than the main one (RENDERING_PLAN.md 5.6)
+	virtual bool IsVisibleFrom(const RenderCamera& camera) { return IsInFrustrum(camera.GetFrustum()); }
+	// true for a screen that shows this camera's picture; that camera leaves it out (RENDERING_PLAN.md 5.5)
+	virtual bool ShowsCamera(const RenderCamera* camera) const { return false; }
 	virtual bool IsShadowVisible() { return true; }
 	virtual bool IsDetailShadow() { return false; }
 

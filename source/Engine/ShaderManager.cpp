@@ -121,6 +121,20 @@ void ShaderManager::CompilePSOsFromFile(const std::string& filePath)
                 dummyFBs.push_back(bgfx::createFrameBuffer(2, atts));
             }
         }
+        // 1b. RG11B10F + Depth24 - the RG11B10F scene colour needs its own warm-up entry.
+        {
+            uint64_t flags = BGFX_TEXTURE_RT;
+            if (validTex(bgfx::TextureFormat::RG11B10F, flags) &&
+                validTex(bgfx::TextureFormat::D24, flags))
+            {
+                bgfx::TextureHandle color = bgfx::createTexture2D(dummySize, dummySize, false, 1, bgfx::TextureFormat::RG11B10F, flags);
+                bgfx::TextureHandle depth = bgfx::createTexture2D(dummySize, dummySize, false, 1, bgfx::TextureFormat::D24, flags);
+                bgfx::Attachment atts[2];
+                atts[0].init(color);
+                atts[1].init(depth);
+                dummyFBs.push_back(bgfx::createFrameBuffer(2, atts));
+            }
+        }
 
         // 2. RGBA8 + Depth24
         {
@@ -167,6 +181,21 @@ void ShaderManager::CompilePSOsFromFile(const std::string& filePath)
                 dummyFBs.push_back(bgfx::createFrameBuffer(2, atts));
             }
         }
+        // 4b. RG11B10F MSAA X2 - the RG11B10F scene colour needs its own warm-up entry.
+        {
+            uint64_t cflags = BGFX_TEXTURE_RT_MSAA_X2;
+            uint64_t dflags = BGFX_TEXTURE_RT_WRITE_ONLY | BGFX_TEXTURE_RT_MSAA_X2;
+            if (validTex(bgfx::TextureFormat::RG11B10F, cflags) &&
+                validTex(bgfx::TextureFormat::D24, dflags))
+            {
+                bgfx::TextureHandle color = bgfx::createTexture2D(dummySize, dummySize, false, 1, bgfx::TextureFormat::RG11B10F, cflags);
+                bgfx::TextureHandle depth = bgfx::createTexture2D(dummySize, dummySize, false, 1, bgfx::TextureFormat::D24, dflags);
+                bgfx::Attachment atts[2];
+                atts[0].init(color);
+                atts[1].init(depth);
+                dummyFBs.push_back(bgfx::createFrameBuffer(2, atts));
+            }
+        }
 
         // 5. MSAA X4
         {
@@ -176,6 +205,21 @@ void ShaderManager::CompilePSOsFromFile(const std::string& filePath)
                 validTex(bgfx::TextureFormat::D24, dflags))
             {
                 bgfx::TextureHandle color = bgfx::createTexture2D(dummySize, dummySize, false, 1, bgfx::TextureFormat::RGBA16F, cflags);
+                bgfx::TextureHandle depth = bgfx::createTexture2D(dummySize, dummySize, false, 1, bgfx::TextureFormat::D24, dflags);
+                bgfx::Attachment atts[2];
+                atts[0].init(color);
+                atts[1].init(depth);
+                dummyFBs.push_back(bgfx::createFrameBuffer(2, atts));
+            }
+        }
+        // 5b. RG11B10F MSAA X4 - the RG11B10F scene colour needs its own warm-up entry.
+        {
+            uint64_t cflags = BGFX_TEXTURE_RT_MSAA_X4;
+            uint64_t dflags = BGFX_TEXTURE_RT_WRITE_ONLY | BGFX_TEXTURE_RT_MSAA_X4;
+            if (validTex(bgfx::TextureFormat::RG11B10F, cflags) &&
+                validTex(bgfx::TextureFormat::D24, dflags))
+            {
+                bgfx::TextureHandle color = bgfx::createTexture2D(dummySize, dummySize, false, 1, bgfx::TextureFormat::RG11B10F, cflags);
                 bgfx::TextureHandle depth = bgfx::createTexture2D(dummySize, dummySize, false, 1, bgfx::TextureFormat::D24, dflags);
                 bgfx::Attachment atts[2];
                 atts[0].init(color);
@@ -199,6 +243,21 @@ void ShaderManager::CompilePSOsFromFile(const std::string& filePath)
                 dummyFBs.push_back(bgfx::createFrameBuffer(2, atts));
             }
         }
+        // 6b. RG11B10F MSAA X8 - the RG11B10F scene colour needs its own warm-up entry.
+        {
+            uint64_t cflags = BGFX_TEXTURE_RT_MSAA_X8;
+            uint64_t dflags = BGFX_TEXTURE_RT_WRITE_ONLY | BGFX_TEXTURE_RT_MSAA_X8;
+            if (validTex(bgfx::TextureFormat::RG11B10F, cflags) &&
+                validTex(bgfx::TextureFormat::D24, dflags))
+            {
+                bgfx::TextureHandle color = bgfx::createTexture2D(dummySize, dummySize, false, 1, bgfx::TextureFormat::RG11B10F, cflags);
+                bgfx::TextureHandle depth = bgfx::createTexture2D(dummySize, dummySize, false, 1, bgfx::TextureFormat::D24, dflags);
+                bgfx::Attachment atts[2];
+                atts[0].init(color);
+                atts[1].init(depth);
+                dummyFBs.push_back(bgfx::createFrameBuffer(2, atts));
+            }
+        }
 
         // 7. MSAA X16
         {
@@ -208,6 +267,21 @@ void ShaderManager::CompilePSOsFromFile(const std::string& filePath)
                 validTex(bgfx::TextureFormat::D24, dflags))
             {
                 bgfx::TextureHandle color = bgfx::createTexture2D(dummySize, dummySize, false, 1, bgfx::TextureFormat::RGBA16F, cflags);
+                bgfx::TextureHandle depth = bgfx::createTexture2D(dummySize, dummySize, false, 1, bgfx::TextureFormat::D24, dflags);
+                bgfx::Attachment atts[2];
+                atts[0].init(color);
+                atts[1].init(depth);
+                dummyFBs.push_back(bgfx::createFrameBuffer(2, atts));
+            }
+        }
+        // 7b. RG11B10F MSAA X16 - the RG11B10F scene colour needs its own warm-up entry.
+        {
+            uint64_t cflags = BGFX_TEXTURE_RT_MSAA_X16;
+            uint64_t dflags = BGFX_TEXTURE_RT_WRITE_ONLY | BGFX_TEXTURE_RT_MSAA_X16;
+            if (validTex(bgfx::TextureFormat::RG11B10F, cflags) &&
+                validTex(bgfx::TextureFormat::D24, dflags))
+            {
+                bgfx::TextureHandle color = bgfx::createTexture2D(dummySize, dummySize, false, 1, bgfx::TextureFormat::RG11B10F, cflags);
                 bgfx::TextureHandle depth = bgfx::createTexture2D(dummySize, dummySize, false, 1, bgfx::TextureFormat::D24, dflags);
                 bgfx::Attachment atts[2];
                 atts[0].init(color);

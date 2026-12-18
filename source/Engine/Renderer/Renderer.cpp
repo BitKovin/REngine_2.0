@@ -7,6 +7,8 @@
 #include "../FogManager.h"
 
 #include "Abstractions/ViewIdManager.h"
+#include "PostProcess/CompositeEffect.h"
+#include "RenderCameraManager.h"
 
 #include <algorithm>
 #include <numeric>
@@ -19,16 +21,6 @@
 
 // No more <StaticMesh.h> - Renderer only talks to IDrawCommand now (see DetailShadowUtils.h for where the dynamic_cast<StaticMesh*> logic moved).
 #include "../DrawCommands/DetailShadowUtils.h"
-
-#if __ANDROID__
-
-#define FRAMEBUFFER_TEXTURE_FORMAT TextureFormat::RGBA8
-
-#endif
-
-#ifndef FRAMEBUFFER_TEXTURE_FORMAT
-#define FRAMEBUFFER_TEXTURE_FORMAT TextureFormat::RGBA16F
-#endif
 
 // -----------------------------------------------------------------------
 // bgfx clear-color helper  (RGBA packed as uint32_t 0xRRGGBBAA)
@@ -44,28 +36,17 @@ Renderer::Renderer()
 
     Instance = this;
 
-    ivec2 screenResolution = GetScreenResolution();
+    // The scene colour format follows the platform preference (RENDERING_PLAN.md 5.10).
+    MainCamera.ColorFormat = PreferLowPrecision ? TextureFormat::RGB10A2 : TextureFormat::RG11B10F;
 
-    InitFrameBuffers();
-    InitResolveFrameBuffers();
-
-    fullscreenShader = ShaderManager::GetShaderProgram("vs_fullscreen", "fs_postprocessing");
-    blurShader = ShaderManager::GetShaderProgram("vs_fullscreen", "fs_motionBlur");
-    blurApplyShader = ShaderManager::GetShaderProgram("vs_fullscreen", "fs_motionBlur_apply");
+    InitFrameBuffers(MainCamera);
+    InitResolveFrameBuffers(MainCamera);
 
     copyShader = ShaderManager::GetShaderProgram("vs_fullscreen", "fs_copy");
     depthCopyShader = ShaderManager::GetShaderProgram("vs_fullscreen", "fs_copy_depth");
     depthMsaaResolveShader = ShaderManager::GetShaderProgram("vs_fullscreen", "fs_resolve_depth_msaa");
 
 
-
-    BlurResultBuffer = new RenderTexture(screenResolution.x, screenResolution.y,
-        TextureFormat::RGBA16F);
-    BlurResultBuffer->SetName("BlurResultBuffer");
-
-    BlurAccumulatedBuffer = new RenderTexture(screenResolution.x, screenResolution.y,
-        TextureFormat::RGBA16F);
-    BlurAccumulatedBuffer->SetName("BlurAccumulatedBuffer");
 
     if (LightManager::DirectionalShadowsEnabled)
     {
@@ -90,6 +71,10 @@ Renderer::Renderer()
 	Logger::Log("Max framebuffers supported by GPU: " + to_string(maxFBs));
 
     InitFullscreenBuffers();
+
+    // The engine composite is the post stack's last pass; a game that wants its own
+    // composite subclass replaces it in its startup code (RENDERING_PLAN.md, Phase C).
+    MainCamera.PostProcess.Add<CompositeEffect>();
 }
 
 vec3 snapToGrid(vec3 position, float gridSize)
@@ -99,9 +84,7 @@ vec3 snapToGrid(vec3 position, float gridSize)
 
 Renderer::~Renderer()
 {
-    delete colorBuffer;
-    delete depthBuffer;
-
+    // MainCamera's destructor deletes colorBuffer and depthBuffer now.
     if (bgfx::isValid(m_fullscreenVB))
     {
         ResourceStatistics::Instance().unregisterResource(ResourceType::VertexBuffer, m_fullscreenVB.idx);
@@ -114,6 +97,21 @@ Renderer::~Renderer()
 // -----------------------------------------------------------------------
 void Renderer::RenderLevel(Level* level, bgfx::FrameBufferHandle targetFrameBuffer)
 {
+    // The main camera copies the static Camera's finished values, so the picture stays exactly what it was.
+    MainCamera.Position = Camera::finalizedPosition;
+    MainCamera.Rotation = Camera::finalizedRotation;
+    MainCamera.FOV = Camera::FOV;
+    MainCamera.ViewmodelFOV = Camera::ViewmodelFOV;
+    MainCamera.FarPlane = Camera::FarPlane;
+    MainCamera.Resolution = GetScreenResolution();
+    MainCamera.MultiSampleCount = MultiSampleCount;
+    MainCamera.SetMatrices(Camera::finalizedView, Camera::finalizedProjection, Camera::finalizedProjectionViewmodel, Camera::frustum);
+
+    // Until visibility per camera exists (RENDERING_PLAN.md phase E), Level fills VisibleDrawCommands and the main camera
+    // borrows them for the frame.
+    std::swap(MainCamera.DrawCommands, level->VisibleDrawCommands);
+    CurrentCamera = &MainCamera;
+
     if (LightManager::DirectionalShadowsEnabled)
     {
         RenderDirectionalLightShadows(level->ShadowRenderList, *DirectionalShadowMapFBO, 4);
@@ -123,105 +121,24 @@ void Renderer::RenderLevel(Level* level, bgfx::FrameBufferHandle targetFrameBuff
     for (auto drawable : level->VissibleRenderList)
         drawable->PreDraw();
 
-    RenderCameraForward(level->VisibleDrawCommands);
+    // Virtual cameras draw here (RENDERING_PLAN.md phase F): the PreDraw loop above has set this frame's textures and
+    // MarkSeen calls, and the monitors in the main view show this frame's picture.
+    RenderCameraManager::RenderAll();
 
+    RenderView(&MainCamera);
 
-    ViewIdManager::GiveNextId();
-	bgfx::setViewMode(ViewIdManager::GetCurrentId(), bgfx::ViewMode::Sequential);
-
-    ivec2 screenResolution = GetScreenResolution();
-    BlurAccumulatedBuffer->resize(screenResolution.x, screenResolution.y);
-
-
-
-    BlurResultBuffer->resize(screenResolution.x, screenResolution.y);
-
-    auto colorTex = colorResolveBuffer->textureHandle();
-
+    // Post-processing writes the main camera's picture into the target; the composite is its last pass.
+    RenderTexture* scene = MainCamera.colorResolveBuffer;
 #if __EMSCRIPTEN__
-    colorTex = colorBuffer->textureHandle();
+    scene = MainCamera.colorBuffer;
 #endif // __EMSCRIPTEN__
+    MainCamera.PostProcess.Render(MainCamera, scene, MainCamera.depthResolveBuffer, targetFrameBuffer, GetNativeScreenResolution());
 
-    //colorTex = customIdResolveBuffer->textureHandle();
-
-    const bool blurEnabled = false;
-
-    if (blurEnabled)
-    {
-        // ---- Motion blur accumulate pass ----
-        BlurResultBuffer->setAsRenderTarget();
-
-        bgfx::setViewClear(ViewIdManager::GetCurrentId(),
-            BGFX_CLEAR_COLOR, kClearBlack, 1.0f, 0);
-
-		bgfx::setViewName(ViewIdManager::GetCurrentId(), "Motion Blur Accumulate Pass");
-
-        
-        blurShader->UseProgram();
-        blurShader->SetTexture("uAccumulated", BlurAccumulatedBuffer->textureHandle());
-        blurShader->SetTexture("uCustomIdTex", customIdResolveBuffer->textureHandle());
-        blurShader->SetUniform("uDeltaTime", EngineMain::MainInstance->Paused
-            ? 0.0f
-            : Time::DeltaTimeFNoTimeScale);
-        blurShader->SetUniform("GameTime", (float)Time::GameTime);
-        blurShader->SetUniform("uPersistence", 0.20f);
-        blurShader->SetUniform("uMotionScale", 3.0f);
-        blurShader->SetTexture("screenTexture", colorTex);
-
-        BgfxStateManager::Reset();
-        BgfxStateManager::SetDepthTest(BgfxStateManager::DepthTest::Always);
-        BgfxStateManager::Apply();
-        RenderFullscreenQuad(blurShader);
-
-        BlurAccumulatedBuffer->copyFrom(BlurResultBuffer);
-
-        // ---- Motion blur apply pass ----
-        BlurResultBuffer->setAsRenderTarget();
-
-        bgfx::setViewName(ViewIdManager::GetCurrentId(), "Motion Blur Apply Pass");
-
-        blurApplyShader->UseProgram();
-        blurApplyShader->SetTexture("screenTexture", colorTex);
-        blurApplyShader->SetTexture("blurTexture", BlurAccumulatedBuffer->textureHandle());
-
-        BgfxStateManager::Reset();
-        BgfxStateManager::SetDepthTest(BgfxStateManager::DepthTest::Always);
-        BgfxStateManager::Apply();
-        RenderFullscreenQuad(blurApplyShader);
-    }
-
-    // ---- Final blit to backbuffer ----
-    // FIX: Use m_finalBlitViewId (a high view ID, allocated after all FBO views)
-    // so bgfx executes this AFTER the scene FBO passes, not before them.
-    // View 0 executes first in bgfx's default order, so we must NOT use view 0
-    // for a pass that depends on FBO results.
-    bgfx::TextureHandle resultTex = blurEnabled
-        ? BlurResultBuffer->textureHandle()
-        : colorTex;
-
-
-    ivec2 nativeRes = GetNativeScreenResolution();
-
-    ViewIdManager::GiveNextId();
-    
-
-    bgfx::setViewRect(ViewIdManager::GetCurrentId(), 0, 0,
-        static_cast<uint16_t>(nativeRes.x),
-        static_cast<uint16_t>(nativeRes.y));
-    bgfx::setViewFrameBuffer(ViewIdManager::GetCurrentId(), targetFrameBuffer);
-
-
-    fullscreenShader->UseProgram();
-    fullscreenShader->SetTexture("screenTexture", resultTex);
-    fullscreenShader->SetTexture("depthTexture", depthResolveBuffer->textureHandle());
-    fullscreenShader->SetUniform("screenResolution", nativeRes);
-    fullscreenShader->SetUniform("fxaaEnabled", FXAAEnabled);
-
-    BgfxStateManager::Reset();
-    BgfxStateManager::SetDepthTest(BgfxStateManager::DepthTest::Always);
-    BgfxStateManager::Apply();
-    RenderFullscreenQuad(fullscreenShader);
+    TexturePool.DeleteUnused(frameNumber);
     frameNumber++;
+
+    CurrentCamera = nullptr;
+    std::swap(MainCamera.DrawCommands, level->VisibleDrawCommands);
 }
 
 // Two shadow colors count as "the same" for batching if every channel is within this distance.
@@ -365,7 +282,7 @@ void Renderer::DrawDetailShadows(const std::vector<IDrawCommand*>& allVisibleCom
         auto savedState = BgfxStateManager::GetState();
 
         for (size_t gi : group)
-            candidates[gi].command->DrawShadowVolumeStencil(Camera::finalizedView, Camera::finalizedProjection);
+            candidates[gi].command->DrawShadowVolumeStencil(CurrentCamera->GetView(), CurrentCamera->GetProjection());
 
         DetailShadowUtils::ApplyShadowDarkening(candidates[group[0]].shadowColor);
         DetailShadowUtils::ClearShadowStencil();
@@ -376,10 +293,18 @@ void Renderer::DrawDetailShadows(const std::vector<IDrawCommand*>& allVisibleCom
 }
 
 // -----------------------------------------------------------------------
-// RenderCameraForward
+// RenderView
 // -----------------------------------------------------------------------
-void Renderer::RenderCameraForward(FrameDrawCommandLists& commands)
+void Renderer::RenderView(RenderCamera* camera)
 {
+    // Virtual cameras take their own no-MSAA path (RENDERING_PLAN.md 5.7); everything below is the main camera's.
+    if (camera != &MainCamera)
+    {
+        RenderVirtualView(camera);
+        return;
+    }
+
+    FrameDrawCommandLists& commands = camera->DrawCommands;
     ivec2 res = GetScreenResolution();
 
     // ---- MSAA bookkeeping ----
@@ -389,55 +314,55 @@ void Renderer::RenderCameraForward(FrameDrawCommandLists& commands)
 
     if (MultiSampleCount)
     {
-        if (colorBuffer->type() == TextureType::Texture2D)
-            InitFrameBuffers();
+        if (camera->colorBuffer->type() == TextureType::Texture2D)
+            InitFrameBuffers(*camera);
 
-        if (colorBuffer->samples() != MultiSampleCount)
+        if (camera->colorBuffer->requestedSamples() != MultiSampleCount)
         {
-            InitFrameBuffers();
+            InitFrameBuffers(*camera);
         }
 
-        colorBuffer->setSamples(MultiSampleCount);
-        depthBuffer->setSamples(MultiSampleCount);
+        camera->colorBuffer->setSamples(MultiSampleCount);
+        camera->depthBuffer->setSamples(camera->colorBuffer->samples());
     }
     else
     {
-        if (colorBuffer->type() == TextureType::Texture2DMultisample)
-            InitFrameBuffers();
+        if (camera->colorBuffer->type() == TextureType::Texture2DMultisample)
+            InitFrameBuffers(*camera);
 
-        colorBuffer->setSamples(0);
-        depthBuffer->setSamples(0);
+        camera->colorBuffer->setSamples(0);
+        camera->depthBuffer->setSamples(camera->colorBuffer->samples());
     }
 
     // ---- Resize all buffers ----
     // If any texture is resized its handle changes, so we must rebuild the
     // FBOs that reference it immediately after resizing.
     bool resized = false;
-    resized |= colorBuffer->resize(res.x, res.y);
-    resized |= depthBuffer->resize(res.x, res.y);
+    resized |= camera->colorBuffer->resize(res.x, res.y);
+    resized |= camera->depthBuffer->resize(res.x, res.y);
     if (resized)
     {
         // Texture handles changed — rebuild both FBOs that reference them.
         //forwardDepthFBO->attachDepth(depthBuffer);
-        forwardFBO->attachColor(colorBuffer, 0u);
-        forwardFBO->attachDepth(depthBuffer);
+        camera->forwardFBO->attachColor(camera->colorBuffer, 0u);
+        camera->forwardFBO->attachDepth(camera->depthBuffer);
     }
 
     bool resolveResized = false;
-    resolveResized |= colorResolveBuffer->resize(res.x, res.y);
-    resolveResized |= customIdResolveBuffer->resize(res.x, res.y);
-    resolveResized |= depthResolveBuffer->resize(res.x, res.y);
+    resolveResized |= camera->colorResolveBuffer->resize(res.x, res.y);
+    resolveResized |= camera->customIdResolveBuffer->resize(res.x, res.y);
+    resolveResized |= camera->depthResolveBuffer->resize(res.x, res.y);
     if (resolveResized)
     {
-        forwardResolveFBO->attachColor(colorResolveBuffer, 0u);
-        forwardResolveFBO->attachDepth(depthResolveBuffer);
-        customIdFBO->attachColor(customIdResolveBuffer, 0u);
+        camera->forwardResolveFBO->attachColor(camera->colorResolveBuffer, 0u);
+        camera->forwardResolveFBO->attachDepth(camera->depthResolveBuffer);
+        camera->customIdFBO->attachColor(camera->customIdResolveBuffer, 0u);
     }
 
     //too tired of trying to resolve depth. I'll just render it twice. Not a big deal
     {
 
-        forwardResolveFBO->bind(0, 0,
+        camera->forwardResolveFBO->bind(0, 0,
             static_cast<uint16_t>(res.x),
             static_cast<uint16_t>(res.y));
 
@@ -463,9 +388,9 @@ void Renderer::RenderCameraForward(FrameDrawCommandLists& commands)
             if (cmd->OnlyShadows) continue;
 
             const mat4& P = cmd->IsViewmodel
-                ? Camera::finalizedProjectionViewmodel
-                : Camera::finalizedProjection;
-            cmd->DrawDepth(Camera::finalizedView, P);
+                ? camera->GetProjectionViewmodel()
+                : camera->GetProjection();
+            cmd->DrawDepth(camera->GetView(), P);
         }
     }
 
@@ -478,7 +403,7 @@ void Renderer::RenderCameraForward(FrameDrawCommandLists& commands)
     // ====================================================================
     {
 
-        forwardFBO->bind(0, 0,
+        camera->forwardFBO->bind(0, 0,
             static_cast<uint16_t>(res.x),
             static_cast<uint16_t>(res.y));
 
@@ -504,15 +429,15 @@ void Renderer::RenderCameraForward(FrameDrawCommandLists& commands)
             if (cmd->OnlyShadows) continue;
 
             const mat4& P = cmd->IsViewmodel
-                ? Camera::finalizedProjectionViewmodel
-                : Camera::finalizedProjection;
-            cmd->DrawDepth(Camera::finalizedView, P);
+                ? camera->GetProjectionViewmodel()
+                : camera->GetProjection();
+            cmd->DrawDepth(camera->GetView(), P);
         }
     }
 
     // Resolve depth pre-pass → single-sample. Safe here because we haven't
     // written any color yet and forwardDepthFBO has no color attachment.
-    forwardFBO->resolveDepthOnly(*forwardResolveFBO);
+    camera->forwardFBO->resolveDepthOnly(*camera->forwardResolveFBO);
 
     // ====================================================================
     // Pass B — Opaque + transparent color pass
@@ -521,7 +446,7 @@ void Renderer::RenderCameraForward(FrameDrawCommandLists& commands)
     // ====================================================================
     {
 
-        forwardFBO->bind(0, 0,
+        camera->forwardFBO->bind(0, 0,
             static_cast<uint16_t>(res.x),
             static_cast<uint16_t>(res.y));
 
@@ -549,9 +474,9 @@ void Renderer::RenderCameraForward(FrameDrawCommandLists& commands)
 
             if (cmd->ReceiveDetailShadows == false) continue;
             const mat4& P = cmd->IsViewmodel
-                ? Camera::finalizedProjectionViewmodel
-                : Camera::finalizedProjection;
-            cmd->DrawForward(Camera::finalizedView, P);
+                ? camera->GetProjectionViewmodel()
+                : camera->GetProjection();
+            cmd->DrawForward(camera->GetView(), P);
         }
 
         if (DynamicShadows)
@@ -567,12 +492,12 @@ void Renderer::RenderCameraForward(FrameDrawCommandLists& commands)
 
             if (cmd->ReceiveDetailShadows) continue;
             const mat4& P = cmd->IsViewmodel
-                ? Camera::finalizedProjectionViewmodel
-                : Camera::finalizedProjection;
-            cmd->DrawForward(Camera::finalizedView, P);
+                ? camera->GetProjectionViewmodel()
+                : camera->GetProjection();
+            cmd->DrawForward(camera->GetView(), P);
         }
 
-        forwardFBO->bind(0, 0,
+        camera->forwardFBO->bind(0, 0,
             static_cast<uint16_t>(res.x),
             static_cast<uint16_t>(res.y));
 
@@ -603,23 +528,23 @@ void Renderer::RenderCameraForward(FrameDrawCommandLists& commands)
             if (cmd->OnlyShadows) continue;
 
             const mat4& P = cmd->IsViewmodel
-                ? Camera::finalizedProjectionViewmodel
-                : Camera::finalizedProjection;
-            cmd->DrawForward(Camera::finalizedView, P);
+                ? camera->GetProjectionViewmodel()
+                : camera->GetProjection();
+            cmd->DrawForward(camera->GetView(), P);
         }
 
         DebugDraw::Draw();
     }
 
     // Resolve color + depth → single-sample resolve FBO.
-    forwardFBO->resolve(*forwardResolveFBO);
+    camera->forwardFBO->resolve(*camera->forwardResolveFBO);
     BgfxStateManager::SetMSAA(false);
     // ====================================================================
     // Pass C — Custom ID pass  (single-sample, no depth write)
     // ====================================================================
     {
 
-        customIdFBO->bind(0, 0,
+        camera->customIdFBO->bind(0, 0,
             static_cast<uint16_t>(res.x),
             static_cast<uint16_t>(res.y));
 
@@ -642,9 +567,9 @@ void Renderer::RenderCameraForward(FrameDrawCommandLists& commands)
         for (auto* cmd : commands.All)
         {
             const mat4& P = cmd->IsViewmodel
-                ? Camera::finalizedProjectionViewmodel
-                : Camera::finalizedProjection;
-            cmd->DrawCustomId(Camera::finalizedView, P);
+                ? camera->GetProjectionViewmodel()
+                : camera->GetProjection();
+            cmd->DrawCustomId(camera->GetView(), P);
         }
     }
 }
@@ -675,6 +600,11 @@ void Renderer::RenderFullscreenQuad(Shader* shader)
 void Renderer::SetSurfaceShaderUniforms(Shader* shader, float brightnessScale)
 {
     if (!shader) return;
+
+    // The camera being drawn; outside RenderLevel fall back to the main camera. Things drawn before RenderLevel (UI scene views)
+    // must not read MainCamera.Position: RenderLevel fills it later in the frame, so it still holds the previous frame's value.
+    const RenderCamera* camera = CurrentCamera ? CurrentCamera : &Instance->MainCamera;
+    const vec3 cameraPosition = CurrentCamera ? CurrentCamera->Position : Camera::finalizedPosition;
 
     shader->SetUniform("lightDirection", LightManager::LightDirection);
     shader->SetUniform("brightness", 1.0f * brightnessScale);
@@ -713,14 +643,14 @@ void Renderer::SetSurfaceShaderUniforms(Shader* shader, float brightnessScale)
     }
 
     shader->SetTexture("depthTexture",
-        EngineMain::MainInstance->MainRenderer->depthResolveBuffer->textureHandle());
+        camera->depthResolveBuffer->textureHandle());
 
     shader->SetUniform("fog_start", FogManager::StartDistance);
     shader->SetUniform("fog_end", FogManager::EndDistance);
     shader->SetUniform("fog_opacity", FogManager::Opacity);
     shader->SetUniform("fog_color", FogManager::Color);
 
-    shader->SetUniform("cameraPosition", Camera::finalizedPosition);
+    shader->SetUniform("cameraPosition", cameraPosition);
     shader->SetUniform("shadowMapSize", LightManager::ShadowMapResolution);
     shader->SetUniform("shaddowOffsetScale", LightManager::ShaddowOffsetScale);
 }
@@ -784,14 +714,14 @@ void Renderer::InitFullscreenBuffers()
 // -----------------------------------------------------------------------
 // InitFrameBuffers
 // -----------------------------------------------------------------------
-void Renderer::InitFrameBuffers()
+void Renderer::InitFrameBuffers(RenderCamera& camera)
 {
     ivec2 screenResolution = GetScreenResolution();
-    TextureFormat colorFmt = FRAMEBUFFER_TEXTURE_FORMAT;
+    TextureFormat colorFmt = camera.ColorFormat;
 
-    delete colorBuffer;      colorBuffer = nullptr;
-    delete depthBuffer;      depthBuffer = nullptr;
-    delete forwardFBO;       forwardFBO = nullptr;
+    delete camera.colorBuffer;      camera.colorBuffer = nullptr;
+    delete camera.depthBuffer;      camera.depthBuffer = nullptr;
+    delete camera.forwardFBO;       camera.forwardFBO = nullptr;
 
     TextureType texType = (MultiSampleCount > 0)
         ? TextureType::Texture2DMultisample
@@ -805,21 +735,28 @@ void Renderer::InitFrameBuffers()
         BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP
         | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT;  // NO anisotropic
 
-    colorBuffer = new RenderTexture(
+    camera.colorBuffer = new RenderTexture(
         screenResolution.x, screenResolution.y,
         colorFmt, texType,
         /*sampleDepth=*/false,
         kSamplerFlags,
         MultiSampleCount > 0 ? MultiSampleCount : 0);
-    colorBuffer->SetName("MainColorBuffer");
+    camera.colorBuffer->SetName("MainColorBuffer");
 
-    depthBuffer = new RenderTexture(
+    // Depth follows the colour buffer's actual sample count: samples() is what the device
+    // really gave us (0 when MSAA is off), so depth never claims samples the colour lacks.
+    const uint32_t colorSamples = camera.colorBuffer->samples();
+    const TextureType depthType = colorSamples > 1
+        ? TextureType::Texture2DMultisample
+        : TextureType::Texture2D;
+
+    camera.depthBuffer = new RenderTexture(
         screenResolution.x, screenResolution.y,
-        TextureFormat::Depth24Stencil8, texType,
+        TextureFormat::Depth24Stencil8, depthType,
         /*sampleDepth=*/false,
         kDepthSamplerFlags,
-        MultiSampleCount > 0 ? MultiSampleCount : 0);
-    depthBuffer->SetName("MainDepthBuffer");
+        colorSamples > 1 ? colorSamples : 0);
+    camera.depthBuffer->SetName("MainDepthBuffer");
 
     // FIX: Depth pre-pass gets its own FBO with its own view ID.
     // This is a depth-only FBO — no color attachment.
@@ -827,18 +764,18 @@ void Renderer::InitFrameBuffers()
     // ID is allocated first (lower number).
 
     // Color pass FBO — color + the same depth buffer written by the pre-pass.
-    forwardFBO = new Framebuffer();
-    forwardFBO->attachColor(colorBuffer, 0u);
-    forwardFBO->attachDepth(depthBuffer);
+    camera.forwardFBO = new Framebuffer();
+    camera.forwardFBO->attachColor(camera.colorBuffer, 0u);
+    camera.forwardFBO->attachDepth(camera.depthBuffer);
 }
 
 // -----------------------------------------------------------------------
 // InitResolveFrameBuffers
 // -----------------------------------------------------------------------
-void Renderer::InitResolveFrameBuffers()
+void Renderer::InitResolveFrameBuffers(RenderCamera& camera)
 {
     ivec2 screenResolution = GetScreenResolution();
-    TextureFormat colorFmt = FRAMEBUFFER_TEXTURE_FORMAT;
+    TextureFormat colorFmt = camera.ColorFormat;
 
     constexpr uint64_t kSamplerFlags =
         BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP
@@ -848,30 +785,333 @@ void Renderer::InitResolveFrameBuffers()
         BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP
         | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT;  // NO anisotropic
 
-    colorResolveBuffer = new RenderTexture(
+    camera.colorResolveBuffer = new RenderTexture(
         screenResolution.x, screenResolution.y,
         colorFmt, TextureType::Texture2D,
         false, kSamplerFlags);
-    colorResolveBuffer->SetName("ColorResolveBuffer");
+    camera.colorResolveBuffer->SetName("ColorResolveBuffer");
 
-    customIdResolveBuffer = new RenderTexture(
+    camera.customIdResolveBuffer = new RenderTexture(
         screenResolution.x, screenResolution.y,
         TextureFormat::RGBA8, TextureType::Texture2D,
         false, kDepthSamplerFlags);
-    customIdResolveBuffer->SetName("CustomIdResolveBuffer");
+    camera.customIdResolveBuffer->SetName("CustomIdResolveBuffer");
 
-    depthResolveBuffer = new RenderTexture(
+    camera.depthResolveBuffer = new RenderTexture(
         screenResolution.x, screenResolution.y,
         TextureFormat::Depth24Stencil8, TextureType::Texture2D,
         false, kDepthSamplerFlags);
-    depthResolveBuffer->SetName("DepthResolveBuffer");
+    camera.depthResolveBuffer->SetName("DepthResolveBuffer");
 
-    forwardResolveFBO = new Framebuffer();
-    forwardResolveFBO->attachColor(colorResolveBuffer, 0u);
-    forwardResolveFBO->attachDepth(depthResolveBuffer);
+    camera.forwardResolveFBO = new Framebuffer();
+    camera.forwardResolveFBO->attachColor(camera.colorResolveBuffer, 0u);
+    camera.forwardResolveFBO->attachDepth(camera.depthResolveBuffer);
 
-    customIdFBO = new Framebuffer();
-    customIdFBO->attachColor(customIdResolveBuffer, 0u);
-    customIdFBO->attachDepth(depthResolveBuffer);
-    bgfx::setName(customIdFBO->frameBufferHandle(), std::string("custom id").c_str());
+    camera.customIdFBO = new Framebuffer();
+    camera.customIdFBO->attachColor(camera.customIdResolveBuffer, 0u);
+    camera.customIdFBO->attachDepth(camera.depthResolveBuffer);
+    bgfx::setName(camera.customIdFBO->frameBufferHandle(), std::string("custom id").c_str());
+}
+
+// -----------------------------------------------------------------------
+// InitVirtualCameraTargets
+// -----------------------------------------------------------------------
+// The virtual camera's own render targets (RENDERING_PLAN.md phase F): no MSAA, one colour texture the monitors sample,
+// the depth the depth pass writes, and the custom-id buffer only when the camera asks for it.
+void Renderer::InitVirtualCameraTargets(RenderCamera& camera)
+{
+    const ivec2 res = camera.Resolution;
+
+    delete camera.colorBuffer;           camera.colorBuffer = nullptr;
+    delete camera.depthBuffer;           camera.depthBuffer = nullptr;
+    delete camera.depthResolveBuffer;    camera.depthResolveBuffer = nullptr;
+    delete camera.forwardFBO;            camera.forwardFBO = nullptr;
+    delete camera.forwardResolveFBO;     camera.forwardResolveFBO = nullptr;
+    delete camera.customIdResolveBuffer; camera.customIdResolveBuffer = nullptr;
+    delete camera.customIdFBO;           camera.customIdFBO = nullptr;
+
+    constexpr uint64_t kSamplerFlags =
+        BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP
+        | BGFX_SAMPLER_MIN_ANISOTROPIC | BGFX_SAMPLER_MAG_ANISOTROPIC;
+
+    constexpr uint64_t kDepthSamplerFlags =
+        BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP
+        | BGFX_SAMPLER_MIN_POINT | BGFX_SAMPLER_MAG_POINT;  // NO anisotropic
+
+    camera.colorBuffer = new RenderTexture(
+        res.x, res.y,
+        camera.ColorFormat, TextureType::Texture2D,
+        /*sampleDepth=*/false,
+        kSamplerFlags);
+    camera.colorBuffer->SetName("RenderCameraColor");
+
+    camera.depthBuffer = new RenderTexture(
+        res.x, res.y,
+        TextureFormat::Depth24Stencil8, TextureType::Texture2D,
+        /*sampleDepth=*/false,
+        kDepthSamplerFlags);
+    camera.depthBuffer->SetName("RenderCameraDepth");
+
+    // The depth pre-pass writes here; decals and the post stack read this sampled depth.
+    camera.depthResolveBuffer = new RenderTexture(
+        res.x, res.y,
+        TextureFormat::Depth24Stencil8, TextureType::Texture2D,
+        /*sampleDepth=*/false,
+        kDepthSamplerFlags);
+    camera.depthResolveBuffer->SetName("RenderCameraDepthSample");
+
+    camera.forwardFBO = new Framebuffer();
+    camera.forwardFBO->attachColor(camera.colorBuffer, 0u);
+    camera.forwardFBO->attachDepth(camera.depthBuffer);
+
+    // Depth only, like the main camera's resolve FBO: the target of the first depth pass.
+    camera.forwardResolveFBO = new Framebuffer();
+    camera.forwardResolveFBO->attachDepth(camera.depthResolveBuffer);
+
+    if (camera.CustomIdPass)
+    {
+        camera.customIdResolveBuffer = new RenderTexture(
+            res.x, res.y,
+            TextureFormat::RGBA8, TextureType::Texture2D,
+            /*sampleDepth=*/false,
+            kDepthSamplerFlags);
+        camera.customIdResolveBuffer->SetName("RenderCameraCustomId");
+
+        camera.customIdFBO = new Framebuffer();
+        camera.customIdFBO->attachColor(camera.customIdResolveBuffer, 0u);
+        camera.customIdFBO->attachDepth(camera.depthResolveBuffer);
+    }
+}
+
+// -----------------------------------------------------------------------
+// RenderVirtualView
+// -----------------------------------------------------------------------
+// A camera other than the main one (RENDERING_PLAN.md 5.7): the main RenderView's passes without MSAA, into the
+// camera's own targets, with the camera's own matrices and draw lists.
+void Renderer::RenderVirtualView(RenderCamera* camera)
+{
+    FrameDrawCommandLists& commands = camera->DrawCommands;
+    const ivec2 res = camera->Resolution;
+
+    // The camera's own targets, created when missing, when the resolution changed, or when CustomIdPass was switched.
+    if (camera->colorBuffer == nullptr ||
+        camera->colorBuffer->width() != (uint32_t)res.x || camera->colorBuffer->height() != (uint32_t)res.y ||
+        camera->CustomIdPass != (camera->customIdFBO != nullptr))
+        InitVirtualCameraTargets(*camera);
+
+    // ---- Depth pass into the resolve FBO: decals and the post stack read this depth ----
+    {
+        camera->forwardResolveFBO->bind(0, 0,
+            static_cast<uint16_t>(res.x),
+            static_cast<uint16_t>(res.y));
+
+        bgfx::ViewId vid = ViewIdManager::GetCurrentId();
+        bgfx::setViewMode(vid, bgfx::ViewMode::Default);
+
+        // Clear depth only - no color attachment on this FBO.
+        bgfx::setViewClear(vid, BGFX_CLEAR_DEPTH | BGFX_CLEAR_STENCIL, kClearBlack, 1.0f, 0);
+
+        // Depth write only, less-than test, back-face cull.
+        BgfxStateManager::Reset();
+        BgfxStateManager::SetWriteRGB(false);
+        BgfxStateManager::SetWriteAlpha(false);
+        BgfxStateManager::SetWriteDepth(true);
+        BgfxStateManager::SetDepthTest(BgfxStateManager::DepthTest::LEqual);
+        BgfxStateManager::SetCull(BgfxStateManager::Cull::CW);
+        BgfxStateManager::SetMSAA(false);
+
+        for (auto* cmd : commands.Depth)
+        {
+            if (cmd->OnlyShadows) continue;
+
+            const mat4& P = cmd->IsViewmodel
+                ? camera->GetProjectionViewmodel()
+                : camera->GetProjection();
+            cmd->DrawDepth(camera->GetView(), P);
+        }
+    }
+
+    // ---- Depth pre-pass into the forward FBO ----
+    {
+        camera->forwardFBO->bind(0, 0,
+            static_cast<uint16_t>(res.x),
+            static_cast<uint16_t>(res.y));
+
+        bgfx::ViewId vid = ViewIdManager::GetCurrentId();
+        bgfx::setViewMode(vid, bgfx::ViewMode::Sequential);
+
+        // Clear color and depth: nothing from last frame survives.
+        bgfx::setViewClear(vid, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH | BGFX_CLEAR_STENCIL, kClearBlack, 1.0f, 0);
+
+        // Depth write only, less-than test, back-face cull.
+        BgfxStateManager::Reset();
+        BgfxStateManager::SetWriteRGB(false);
+        BgfxStateManager::SetWriteAlpha(false);
+        BgfxStateManager::SetWriteDepth(true);
+        BgfxStateManager::SetDepthTest(BgfxStateManager::DepthTest::LEqual);
+        BgfxStateManager::SetCull(BgfxStateManager::Cull::CW);
+        BgfxStateManager::SetMSAA(false);
+
+        for (auto* cmd : commands.Depth)
+        {
+            if (cmd->OnlyShadows) continue;
+
+            const mat4& P = cmd->IsViewmodel
+                ? camera->GetProjectionViewmodel()
+                : camera->GetProjection();
+            cmd->DrawDepth(camera->GetView(), P);
+        }
+    }
+
+    // ---- Opaque ----
+    {
+        camera->forwardFBO->bind(0, 0,
+            static_cast<uint16_t>(res.x),
+            static_cast<uint16_t>(res.y));
+
+        bgfx::ViewId vid = ViewIdManager::GetCurrentId();
+        bgfx::setViewMode(vid, bgfx::ViewMode::Sequential);
+        bgfx::setViewClear(vid, BGFX_CLEAR_NONE);
+        bgfx::setViewName(vid, "RenderCameraOpaquePass");
+
+        // Opaque: RGB+A write, no depth write, lequal test, back-face cull.
+        BgfxStateManager::Reset();
+        BgfxStateManager::SetDepthTest(BgfxStateManager::DepthTest::LEqual);
+        BgfxStateManager::SetCull(BgfxStateManager::Cull::CW);
+        BgfxStateManager::SetMSAA(false);
+
+        if (camera->DetailShadows && DynamicShadows)
+        {
+            // The main code's split: shadow receivers first, the casters darken, then the rest.
+            for (auto* cmd : commands.Depth)
+            {
+                if (cmd->OnlyShadows) continue;
+                if (cmd->ReceiveDetailShadows == false) continue;
+
+                const mat4& P = cmd->IsViewmodel
+                    ? camera->GetProjectionViewmodel()
+                    : camera->GetProjection();
+                cmd->DrawForward(camera->GetView(), P);
+            }
+
+            DrawDetailShadows(commands.All);
+
+            for (auto* cmd : commands.Depth)
+            {
+                if (cmd->OnlyShadows) continue;
+                if (cmd->ReceiveDetailShadows) continue;
+
+                const mat4& P = cmd->IsViewmodel
+                    ? camera->GetProjectionViewmodel()
+                    : camera->GetProjection();
+                cmd->DrawForward(camera->GetView(), P);
+            }
+        }
+        else
+        {
+            for (auto* cmd : commands.Depth)
+            {
+                if (cmd->OnlyShadows) continue;
+
+                const mat4& P = cmd->IsViewmodel
+                    ? camera->GetProjectionViewmodel()
+                    : camera->GetProjection();
+                cmd->DrawForward(camera->GetView(), P);
+            }
+        }
+    }
+
+    // ---- Transparent ----
+    {
+        camera->forwardFBO->bind(0, 0,
+            static_cast<uint16_t>(res.x),
+            static_cast<uint16_t>(res.y));
+
+        bgfx::ViewId vid = ViewIdManager::GetCurrentId();
+        bgfx::setViewMode(vid, bgfx::ViewMode::Sequential);
+        bgfx::setViewClear(vid, BGFX_CLEAR_NONE);
+        bgfx::setViewName(vid, "RenderCameraTransparentPass");
+
+        // Transparent: RGB+A write, no depth write, lequal test, alpha blend.
+        BgfxStateManager::Reset();
+        BgfxStateManager::SetDepthTest(BgfxStateManager::DepthTest::LEqual);
+        BgfxStateManager::SetBlend(BgfxStateManager::Blend::Alpha);
+        BgfxStateManager::SetCull(BgfxStateManager::Cull::CW);
+        BgfxStateManager::SetMSAA(false);
+
+        BgfxStateManager::SetWriteDepth(false);
+
+        Level::Current->BspData.RenderTransparentFaces();
+
+        BgfxStateManager::SetWriteDepth(true);
+
+        for (auto* cmd : commands.Transparent)
+        {
+            if (cmd->OnlyShadows) continue;
+
+            const mat4& P = cmd->IsViewmodel
+                ? camera->GetProjectionViewmodel()
+                : camera->GetProjection();
+            cmd->DrawForward(camera->GetView(), P);
+        }
+
+        // No DebugDraw::Draw(): the debug lines belong to the main view.
+    }
+
+    // ---- Custom id pass, only when the camera asks for it ----
+    if (camera->CustomIdPass)
+    {
+        camera->customIdFBO->bind(0, 0,
+            static_cast<uint16_t>(res.x),
+            static_cast<uint16_t>(res.y));
+
+        bgfx::ViewId vid = ViewIdManager::GetCurrentId();
+        bgfx::setViewMode(vid, bgfx::ViewMode::Sequential);
+
+        bgfx::setViewClear(vid, BGFX_CLEAR_COLOR, kClearBlack, 1.0f, 0);
+
+        bgfx::touch(ViewIdManager::GetCurrentId());
+
+        // No depth test - write color IDs only.
+        BgfxStateManager::Reset();
+        BgfxStateManager::SetDepthTest(BgfxStateManager::DepthTest::Always);
+        BgfxStateManager::SetBlend(BgfxStateManager::Blend::Alpha);
+        BgfxStateManager::SetCull(BgfxStateManager::Cull::CW);
+
+        BgfxStateManager::SetWriteDepth(false);
+
+        // Unfiltered - DrawCustomId() itself early-returns when CustomId == 0.
+        for (auto* cmd : commands.All)
+        {
+            const mat4& P = cmd->IsViewmodel
+                ? camera->GetProjectionViewmodel()
+                : camera->GetProjection();
+            cmd->DrawCustomId(camera->GetView(), P);
+        }
+    }
+
+    // ---- Post ----
+    if (!camera->PostProcess.Effects.empty())
+    {
+        // The stack writes RGBA8 into the camera's own output; the monitors sample it through GetTexture().
+        if (camera->outputBuffer == nullptr ||
+            camera->outputBuffer->width() != (uint32_t)res.x || camera->outputBuffer->height() != (uint32_t)res.y)
+        {
+            delete camera->outputBuffer;
+            camera->outputBuffer = new RenderTexture(
+                res.x, res.y,
+                TextureFormat::RGBA8, TextureType::Texture2D,
+                /*sampleDepth=*/false);
+            camera->outputBuffer->SetName("RenderCameraOutput");
+        }
+
+        camera->PostProcess.Render(*camera, camera->colorBuffer, camera->depthResolveBuffer,
+            camera->outputBuffer->frameBufferHandle(), res);
+    }
+    else if (camera->outputBuffer != nullptr)
+    {
+        // The stack is empty again: the monitors sample colorBuffer, the output is not needed.
+        delete camera->outputBuffer;
+        camera->outputBuffer = nullptr;
+    }
 }

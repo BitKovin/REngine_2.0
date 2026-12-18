@@ -54,6 +54,7 @@ Entity* LevelObjectFactory::create(const std::string& technicalName) const
 #include <Entities/Brushes/FuncGroup.hpp>
 #include <Entities/Brushes/FuncDetail.hpp>
 #include <Entities/QLight.hpp>
+#include <Entities/RenderCameraTestEntity.h>
 
 void LevelObjectFactory::registerDefaults()
 {
@@ -76,4 +77,7 @@ void LevelObjectFactory::registerDefaults()
     REGISTER_ENTITY_INLINE("func_group", FuncGroup);
     REGISTER_ENTITY_INLINE("func_detail", FuncDetail);
     REGISTER_ENTITY_INLINE("light", QLight);
+    // Registered here, not with REGISTER_ENTITY in its own file: nothing else references that file, so the linker would drop it
+    // from the static engine library. Spawn it with the console: spawn render_camera_test (RENDERING_PLAN.md phase F).
+    REGISTER_ENTITY_INLINE("render_camera_test", RenderCameraTestEntity);
 }

@@ -2,6 +2,7 @@
 
 #include <SDL2/SDL.h>
 #include <EngineMain.h>
+#include <Renderer/PostProcess/CompositeEffect.h>
 #include <BgfxResetManager.h>
 
 #include <algorithm>
@@ -56,7 +57,8 @@ void VideoSettingsData::ApplyToEngine() const
     if (EngineMain::MainInstance->MainRenderer)
     {
         EngineMain::MainInstance->MainRenderer->MultiSampleCount = MSAA;
-        EngineMain::MainInstance->MainRenderer->FXAAEnabled = FXAA;
+        if (CompositeEffect* composite = EngineMain::MainInstance->MainRenderer->MainCamera.PostProcess.Get<CompositeEffect>())
+            composite->FxaaEnabled = FXAA;
     }
 
     BgfxResetManager::SetVSync(VSync);
@@ -91,7 +93,8 @@ void VideoSettingsData::FromCurrentState()
     if (EngineMain::MainInstance->MainRenderer)
     {
         MSAA = EngineMain::MainInstance->MainRenderer->MultiSampleCount;
-        FXAA = EngineMain::MainInstance->MainRenderer->FXAAEnabled;
+        if (CompositeEffect* composite = EngineMain::MainInstance->MainRenderer->MainCamera.PostProcess.Get<CompositeEffect>())
+            FXAA = composite->FxaaEnabled;
     }
 
     VSync = BgfxResetManager::GetVSync();

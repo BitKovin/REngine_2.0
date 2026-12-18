@@ -2306,6 +2306,12 @@ glm::vec3 CQuake3BSP::GetStyleColor(uint8_t style) const
 // Rendering
 // ─────────────────────────────────────────────────────────────────────────────
 
+// The camera being drawn (RENDERING_PLAN.md phase F); the static Camera when no RenderCamera is drawing (UI scene views).
+static const Frustum& DrawFrustum()       { return Renderer::CurrentCamera ? Renderer::CurrentCamera->GetFrustum() : Camera::frustum; }
+static vec3 DrawPosition()                { return Renderer::CurrentCamera ? Renderer::CurrentCamera->Position : Camera::finalizedPosition; }
+static const mat4& DrawView()             { return Renderer::CurrentCamera ? Renderer::CurrentCamera->GetView() : Camera::finalizedView; }
+static const mat4& DrawProjection()       { return Renderer::CurrentCamera ? Renderer::CurrentCamera->GetProjection() : Camera::finalizedProjection; }
+
 void CQuake3BSP::DrawForward(mat4x4 view, mat4x4 projection)
 {
     bool first = true;
@@ -2314,8 +2320,8 @@ void CQuake3BSP::DrawForward(mat4x4 view, mat4x4 projection)
         vec3 min = vec3(model.mins[0], model.mins[1], model.mins[2]) / MAP_SCALE;
         vec3 max = vec3(model.maxs[0], model.maxs[1], model.maxs[2]) / MAP_SCALE;
 
-        if (Camera::frustum.IsBoxVisible(min, max))
-            RenderBSP(Camera::finalizedPosition, model, mat4(1.0f / MAP_SCALE), first, first);
+        if (DrawFrustum().IsBoxVisible(min, max))
+            RenderBSP(DrawPosition(), model, mat4(1.0f / MAP_SCALE), first, first);
 
         first = false;
     }
@@ -2446,7 +2452,7 @@ bool CQuake3BSP::RenderMergedFace(int mergedIndex, bool lightmap,
     auto bounds = mergedFace.bounds;
     bounds = bounds.Transform(model * scale(vec3(1.0f) * MAP_SCALE));
 
-    if (!Camera::frustum.IsBoxVisible(bounds.Min, bounds.Max))
+    if (!DrawFrustum().IsBoxVisible(bounds.Min, bounds.Max))
         return false;
 
     if (!bgfx::isValid(m_worldVBO) || !bgfx::isValid(m_worldIBO))
@@ -2514,8 +2520,8 @@ bool CQuake3BSP::RenderMergedFace(int mergedIndex, bool lightmap,
         shader->SetUniform(styleUniforms[s], glm::vec4(sc, 1.0f));
     }
 
-    shader->SetUniform("view", Camera::finalizedView);
-    shader->SetUniform("projection", Camera::finalizedProjection);
+    shader->SetUniform("view", DrawView());
+    shader->SetUniform("projection", DrawProjection());
     shader->SetUniform("model", model);
 
     EngineMain::MainInstance->MainRenderer->SetSurfaceShaderUniforms(shader);

@@ -38,6 +38,7 @@
 
 #include <BgfxStateManager.h>
 #include <Renderer/Abstractions/ViewIdManager.h>
+#include <Renderer/RenderCameraManager.h>
 #include <BgfxResetManager.h>
 
 #include <FileSystem/NativeFileSystem.h>
@@ -1230,6 +1231,7 @@ void EngineMain::Render()
         UiRenderer::OnBeforeBgfxFrame();
         Screenshot::AfterPresent(bgfx::frame());
         ViewIdManager::Reset();
+        RenderCameraManager::Clear();
     }
 }
 

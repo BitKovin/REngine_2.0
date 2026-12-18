@@ -13,6 +13,8 @@
 #include "UI/UiSystem.h"
 
 #include "LightSystem/LightManager.h"
+#include "Renderer/RenderCameraManager.h"
+#include <unordered_map>
 
 #include "SaveSystem/LevelSaveSystem.h"
 
@@ -924,6 +926,10 @@ void Level::FinalizeFrame()
 		}
 	}
 
+	// Cameras other than the main one (RENDERING_PLAN.md 5.6). Nothing runs when none was submitted this frame.
+	if (!RenderCameraManager::GetSubmitted().empty())
+		CollectCameraDrawCommands();
+
 	{
 		ZoneScopedN("Sort Draw Commands");
 		// Opaque/Masked: batch by shader identity, then front-to-back within a batch.
@@ -946,4 +952,142 @@ void Level::FinalizeFrame()
 		LightManager::Update();
 	}
 
+}
+
+// Fills the draw lists of the cameras submitted this frame (RENDERING_PLAN.md 5.6). Only called when at least one camera was submitted.
+void Level::CollectCameraDrawCommands()
+{
+	ZoneScopedN("Camera Draw Commands");
+
+	std::lock_guard<std::recursive_mutex> lock(entityArrayLock);
+
+	// Commands of one mesh are pushed one after another, so each Owner has one contiguous range (start, count) in All.
+	std::unordered_map<const void*, std::pair<size_t, size_t>> mainRanges;
+	{
+		size_t index = 0;
+		while (index < VisibleDrawCommands.All.size())
+		{
+			const void* owner = VisibleDrawCommands.All[index]->Owner;
+			size_t count = 0;
+			while (index + count < VisibleDrawCommands.All.size() && VisibleDrawCommands.All[index + count]->Owner == owner)
+				count++;
+			mainRanges[owner] = std::make_pair(index, count);
+			index += count;
+		}
+	}
+
+	// Every mesh the main loop finalised, including those that collected no commands, so none is finalised twice.
+	const std::unordered_set<IDrawMesh*> mainFinalized(VissibleRenderList.begin(), VissibleRenderList.end());
+
+	const std::vector<RenderCamera*>& submitted = RenderCameraManager::GetSubmitted();
+
+	for (RenderCamera* camera : submitted)
+		camera->DrawCommands.Clear();
+
+	// Distance from each camera to each command, so the per-camera sorts never touch cmd->SortDistance (it keeps meaning the distance to the main camera).
+	std::unordered_map<const RenderCamera*, std::unordered_map<IDrawCommand*, float>> commandDistances;
+
+	for (auto var : LevelObjects)
+	{
+		if (!var->Visible) continue;
+
+		for (IDrawMesh* mesh : var->GetDrawMeshes())
+		{
+			// The submitted cameras that can see this mesh.
+			std::vector<RenderCamera*> visibleCameras;
+			for (RenderCamera* camera : submitted)
+			{
+				if (mesh->IsVisibleFrom(*camera) && !mesh->ShowsCamera(camera))
+					visibleCameras.push_back(camera);
+			}
+
+			if (visibleCameras.empty())
+				continue;
+
+			std::vector<IDrawCommand*> meshCommandsCopy;
+
+			if (mainFinalized.count(mesh))
+			{
+				// The main loop already finalised this mesh: reuse the commands it collected (a mesh may have none). Its WasRended
+				// state stays as the main loop left it.
+				auto mainRange = mainRanges.find(mesh);
+				if (mainRange != mainRanges.end())
+				{
+					const size_t start = mainRange->second.first;
+					const size_t count = mainRange->second.second;
+					for (size_t i = 0; i < count; i++)
+						meshCommandsCopy.push_back(VisibleDrawCommands.All[start + i]);
+				}
+			}
+			else
+			{
+				// Finalise the mesh exactly as the main loop does.
+				if (mesh->WasRended == false)
+				{
+					mesh->WasRended = true;
+
+					mesh->StartedRendering();
+				}
+
+				mesh->LastRenderedTime = Time::GameTime;
+				mesh->WasRended = true;
+
+				mesh->FinalizeFrameData();
+
+				meshCommands.clear();
+				mesh->CollectDrawCommands(meshCommands);
+
+				const float distance = mesh->GetDistanceToCamera();
+
+				for (IDrawCommand* cmd : meshCommands)
+				{
+					cmd->SortDistance = distance;
+					cmd->Owner = mesh;
+					cmd->SortKey = cmd->GetSortKey();
+
+					meshCommandsCopy.push_back(cmd);
+				}
+
+				// The renderer calls PreDraw() on everything in VissibleRenderList.
+				VissibleRenderList.push_back(mesh);
+			}
+
+			for (RenderCamera* camera : visibleCameras)
+			{
+				const float cameraDistance = glm::distance(camera->Position, mesh->GetBoundingBox().Center());
+
+				for (IDrawCommand* cmd : meshCommandsCopy)
+				{
+					// Viewmodel commands only go into cameras that draw the viewmodel.
+					if (cmd->IsViewmodel && !camera->DrawViewmodel)
+						continue;
+
+					commandDistances[camera][cmd] = cameraDistance;
+
+					camera->DrawCommands.All.push_back(cmd);
+
+					(cmd->GetSurfaceType() == SurfaceType::Transparent
+						? camera->DrawCommands.Transparent
+						: camera->DrawCommands.Depth).push_back(cmd);
+				}
+			}
+		}
+	}
+
+	// Sort each camera's lists with that camera's own distance.
+	for (RenderCamera* camera : submitted)
+	{
+		auto& distances = commandDistances[camera];
+
+		// Opaque/Masked: batch by shader identity, then front-to-back within a batch.
+		std::sort(camera->DrawCommands.Depth.begin(), camera->DrawCommands.Depth.end(),
+			[&](IDrawCommand* a, IDrawCommand* b) {
+				if (a->SortKey != b->SortKey) return a->SortKey < b->SortKey;
+				return distances[a] < distances[b];
+			});
+
+		// Transparent: strictly back-to-front, no batching.
+		std::sort(camera->DrawCommands.Transparent.begin(), camera->DrawCommands.Transparent.end(),
+			[&](IDrawCommand* a, IDrawCommand* b) { return distances[a] > distances[b]; });
+	}
 }

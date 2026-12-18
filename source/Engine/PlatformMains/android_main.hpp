@@ -20,6 +20,7 @@
 #include <FileSystem/AndroidFileSystem.h>
 #include <SaveSystem/GameSaveSystem.h>
 #include "../EngineMain.h"
+#include <Renderer/PostProcess/CompositeEffect.h>
 #include "PlatformWindowData.h"
 using namespace PlatformWindowData;
 
@@ -191,7 +192,8 @@ void CreateAndInitEngine() {
     engine->Init();
     engine->MainRenderer->MultiSampleCount = 0;
     engine->MainRenderer->ResolutionScale = 0.5f;
-    engine->MainRenderer->FXAAEnabled = true;
+    if (CompositeEffect* composite = engine->MainRenderer->MainCamera.PostProcess.Get<CompositeEffect>())
+        composite->FxaaEnabled = true;
     engine->pendingRestoreSaveData = unfocusSaveGame;
 }
 

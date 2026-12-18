@@ -158,53 +158,64 @@ BoundingBox StaticMesh::GetFinalizedBoundingBox()
 }
 
 
+bool StaticMesh::IsClusterVisibleFrom(vec3 position)
+{
+	if (Level::Current->BspData.m_numOfVerts == 0)
+		return true;
+
+	int cameraC = Level::Current->BspData.FindClusterAtPosition(position);
+
+	auto bounds = finalizedBoundingBox;
+
+	vec3 min = bounds.Min;
+	vec3 max = bounds.Max;
+
+
+	vec3 points[8] =
+	{
+		{min.x, min.y, min.z},
+		{max.x, min.y, min.z},
+		{min.x, max.y, min.z},
+		{max.x, max.y, min.z},
+
+		{min.x, min.y, max.z},
+		{max.x, min.y, max.z},
+		{min.x, max.y, max.z},
+		{max.x, max.y, max.z}
+	};
+
+	bool visible = false;
+
+	for (int i = 0; i < 8; i++)
+	{
+		int targetC = Level::Current->BspData.FindClusterAtPosition(points[i]);
+
+		if (Level::Current->BspData.IsClusterVisible(cameraC, targetC))
+		{
+			visible = true;
+			break;
+		}
+	}
+
+	return visible;
+}
+
 bool StaticMesh::PrecalculateCameraVisible()
 {
 	if (IsViewmodel) return isVisible();
 
 	if((IsInFrustrum(Camera::frustum) && isVisible()) == false) return false;
 
-	if (Level::Current->BspData.m_numOfVerts)
-	{
-		int cameraC = Level::Current->BspData.FindClusterAtPosition(Camera::finalizedPosition);
+	return IsClusterVisibleFrom(Camera::finalizedPosition);
+}
 
-		auto bounds = finalizedBoundingBox;
+bool StaticMesh::IsVisibleFrom(const RenderCamera& camera)
+{
+	if (IsViewmodel) return isVisible();
 
-		vec3 min = bounds.Min;
-		vec3 max = bounds.Max;
+	if ((IsInFrustrum(camera.GetFrustum()) && isVisible()) == false) return false;
 
-
-		vec3 points[8] =
-		{
-			{min.x, min.y, min.z},
-			{max.x, min.y, min.z},
-			{min.x, max.y, min.z},
-			{max.x, max.y, min.z},
-
-			{min.x, min.y, max.z},
-			{max.x, min.y, max.z},
-			{min.x, max.y, max.z},
-			{max.x, max.y, max.z}
-		};
-
-		bool visible = false;
-
-		for (int i = 0; i < 8; i++)
-		{
-			int targetC = Level::Current->BspData.FindClusterAtPosition(points[i]);
-
-			if (Level::Current->BspData.IsClusterVisible(cameraC, targetC))
-			{
-				visible = true;
-				break;
-			}
-		}
-
-		if (!visible)
-			return false;
-	}
-
-	return true;
+	return IsClusterVisibleFrom(camera.Position);
 }
 
 bool StaticMesh::IsCameraVisible()

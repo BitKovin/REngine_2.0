@@ -4,6 +4,7 @@
 #include <stdexcept>
 #include <string>
 #include <cstdint>
+#include <vector>
 
 // -----------------------------------------------------------------------
 // Enums — no longer backed by GL constants
@@ -12,6 +13,8 @@
 enum class TextureFormat {
     // 8-bit unsigned
     R8, RG8, RGB8, RGBA8,
+    RGB10A2,         // 10-bit LDR, same bandwidth as RGBA8
+    RG11B10F,        // HDR without alpha, 4 bytes per pixel
     // 16-bit float
     R16F, RG16F, RGB16F, RGBA16F,
     // 32-bit float
@@ -55,7 +58,7 @@ public:
         uint64_t      samplerFlags = BGFX_SAMPLER_U_CLAMP
         | BGFX_SAMPLER_V_CLAMP
         | BGFX_SAMPLER_MIN_ANISOTROPIC
-        | BGFX_SAMPLER_MIN_ANISOTROPIC,
+        | BGFX_SAMPLER_MAG_ANISOTROPIC,
         uint32_t      samples = 0);
 
     ~RenderTexture();
@@ -104,8 +107,27 @@ public:
     TextureType   type()    const { return m_type; }
     uint32_t      samples() const { return m_samples; }
 
+    // The format and sample count the caller asked for; format() and
+    // samples() return what the device actually gave us.
+    TextureFormat requestedFormat()  const { return m_requestedFormat; }
+    uint32_t      requestedSamples() const { return m_requestedSamples; }
+
     // Legacy numeric ID used by ResourceStatistics
     uint16_t id() const { return m_texture.idx; }
+
+    // -----------------------------------------------------------------------
+    // Format fallback support
+    //   GetSupportedFormat resolves a requested format to the first one this
+    //   device can actually render to. samples is in/out: it may come back
+    //   lower when the requested MSAA count is not supported.
+    // -----------------------------------------------------------------------
+    static TextureFormat GetSupportedFormat(TextureFormat wanted, TextureType type, uint32_t& samples, bool sampleDepth, uint64_t samplerFlags);
+
+    // The fallback chain for a format, in the order they should be tried.
+    static const std::vector<TextureFormat>& GetFallbacks(TextureFormat format);
+
+    static bool IsHdrFormat(TextureFormat format);
+    static bool HasAlpha(TextureFormat format);
 
     void setSamples(uint32_t samples);
     void setTextureType(TextureType newType);
@@ -122,6 +144,9 @@ private:
     static size_t                    bytesPerPixel(TextureFormat fmt);
     static uint64_t                  msaaFlag(uint32_t samples);
     static bool                      isDepthFormat(TextureFormat fmt);
+    static const char*               formatName(TextureFormat fmt);
+    static uint64_t                  buildFlags(TextureFormat format, TextureType type, uint32_t samples, bool sampleDepth, uint64_t samplerFlags);
+    static bool                      isSupported(TextureFormat format, TextureType type, uint32_t samples, bool sampleDepth, uint64_t samplerFlags);
 
     // -----------------------------------------------------------------------
     // State
@@ -129,8 +154,10 @@ private:
     uint32_t      m_width;
     uint32_t      m_height;
     TextureFormat m_format;
+    TextureFormat m_requestedFormat;
     TextureType   m_type;
     uint32_t      m_samples;
+    uint32_t      m_requestedSamples;
     uint64_t      m_samplerFlags;
     bool          m_sampleDepth;
     std::string   m_name;

@@ -31,6 +31,9 @@ private:
 
 	// Renderer never dynamic_cast<StaticMesh*>s anymore - "friend class Renderer;" is gone.
 
+	// BSP cluster check at a world position, shared by PrecalculateCameraVisible() and IsVisibleFrom().
+	bool IsClusterVisibleFrom(vec3 position);
+
 	// One persistent IDrawCommand per entry in model->meshes, owned here.
 	std::vector<std::shared_ptr<StaticMeshDrawCommand>> finalDrawCommands;
 
@@ -303,6 +306,8 @@ public:
 	bool PrecalculateCameraVisible();
 
 	bool IsCameraVisible();
+
+	virtual bool IsVisibleFrom(const RenderCamera& camera);
 
 	bool IsShadowVisible()
 	{

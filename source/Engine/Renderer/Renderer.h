@@ -5,6 +5,9 @@
 
 #include "Abstractions/FrameBuffer.h"
 #include "Abstractions/RenderTexture.h"
+#include "Abstractions/RenderTexturePool.h"
+
+#include "RenderCamera.h"
 
 #include "../ShaderManager.h"
 #include "../Shader.hpp"
@@ -23,13 +26,29 @@ public:
 
 	static inline Renderer* Instance = nullptr;
 
+	// Android asks for RGB10A2 scene colour instead of RG11B10F, for speed: no HDR, same bandwidth as RGBA8 (RENDERING_PLAN.md 5.10).
+#if __ANDROID__
+	static inline bool PreferLowPrecision = true;
+#else
+	static inline bool PreferLowPrecision = false;
+#endif
+
+	// Declared before MainCamera: members are destroyed in reverse order, and the camera's post
+	// effects may still hold pooled textures when the camera goes away.
+	RenderTexturePool TexturePool;
+
+	RenderCamera MainCamera;
+
+	// The camera being drawn; SetSurfaceShaderUniforms reads it. nullptr outside RenderLevel.
+	static inline RenderCamera* CurrentCamera = nullptr;
+
 	void RenderLevel(Level* level, bgfx::FrameBufferHandle targetFrameBuffer);
 
 	// Takes every camera-visible command, unfiltered - no more StaticMesh dependency (see StaticMeshDrawCommand::DrawShadowVolumeStencil/GetShadowColorMult).
 	void DrawDetailShadows(const std::vector<IDrawCommand*>& allVisibleCommands);
 
-	// Was `vector<IDrawMesh*>&` - now the full FrameDrawCommandLists built by Level::FinalizeFrame().
-	void RenderCameraForward(FrameDrawCommandLists& commands);
+	// Was `vector<IDrawMesh*>&` - now the full FrameDrawCommandLists built by Level::FinalizeFrame(), read from the camera's DrawCommands.
+	void RenderView(RenderCamera* camera);
 
 	void RenderDirectionalLightShadows(vector<IDrawMesh*>& ShadowRenderList, Framebuffer& fbo, int numCascades);
 
@@ -38,8 +57,6 @@ public:
 	static void SetSurfaceShaderUniforms(Shader* shader, float brightnessScale = 1);
 
 	int MultiSampleCount = 8;
-
-	bool FXAAEnabled = false;
 
 	bool DynamicShadows = true;
 
@@ -50,7 +67,6 @@ public:
 
 	float ResolutionScale = 1.0f;
 
-	Shader* fullscreenShader = nullptr;
 	Shader* fullscreenTextureShader = nullptr;
 
 	Shader* copyShader = nullptr;
@@ -66,8 +82,12 @@ private:
 
 	void InitFullscreenBuffers();
 
-	void InitFrameBuffers();
-	void InitResolveFrameBuffers();
+	void InitFrameBuffers(RenderCamera& camera);
+	void InitResolveFrameBuffers(RenderCamera& camera);
+
+	// The virtual camera's own render targets, created when missing or the resolution changed (RENDERING_PLAN.md phase F).
+	void InitVirtualCameraTargets(RenderCamera& camera);
+	void RenderVirtualView(RenderCamera* camera);
 
 	// Owners that cast a detail shadow last frame - they keep casting a little past the limits so one at the edge doesn't flicker.
 	std::unordered_set<const void*> detailShadowCasters;
@@ -75,31 +95,9 @@ private:
 	bgfx::VertexLayout m_fullscreenLayout;
 	bgfx::VertexBufferHandle m_fullscreenVB;
 
-	RenderTexture* colorBuffer = nullptr;
-	RenderTexture* depthBuffer = nullptr;
-
-	RenderTexture* BlurResultBuffer = nullptr;
-	RenderTexture* BlurAccumulatedBuffer = nullptr;
-
-	RenderTexture* colorResolveBuffer = nullptr;
-	RenderTexture* depthResolveBuffer = nullptr;
-
-	Framebuffer* forwardFBO = nullptr;
-	Framebuffer* forwardResolveFBO = nullptr;
-
-	RenderTexture* customIdResolveBuffer = nullptr;
-	Framebuffer* customIdFBO = nullptr;
-
 	RenderTexture* DirectionalShadowMap = nullptr;
 	Framebuffer* DirectionalShadowMapFBO = nullptr;
 
 	RenderTexture* DetailDirectionalShadowMap = nullptr;
 	Framebuffer* DetailDirectionalShadowMapFBO = nullptr;
-
-
-	Shader* blurShader = nullptr;
-	Shader* blurApplyShader = nullptr;
-
-
-
 };

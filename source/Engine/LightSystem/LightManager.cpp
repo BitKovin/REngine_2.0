@@ -1,6 +1,7 @@
 ﻿#include "LightManager.h"
 
 #include "../Camera.h"
+#include "../Renderer/RenderCameraManager.h"
 
 #include "../BoundingSphere.hpp"
 
@@ -265,6 +266,18 @@ void LightManager::FinishPointLights()
 
             m_finalLights.push_back(light);
 
+            continue;
+
+        }
+
+        // Keep the light when any submitted camera (RENDERING_PLAN.md 5.8) can see it.
+        for (RenderCamera* camera : RenderCameraManager::GetSubmitted())
+        {
+            if (camera->GetFrustum().IsSphereVisible(light.position, light.radius))
+            {
+                m_finalLights.push_back(light);
+                break;
+            }
         }
 
     }

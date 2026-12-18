@@ -62,6 +62,9 @@ private:
 	std::vector<IDrawMesh*> detailShadowCasters;
 	std::vector<IDrawCommand*> meshCommands;
 
+	// Fills the draw lists of the cameras submitted this frame; only called when at least one was submitted.
+	void CollectCameraDrawCommands();
+
 
 public:
 
