@@ -79,7 +79,7 @@ private:
     void SimulateBand(uint8_t band);
     void SimulateMidRing();   // stateless splash slots of the mid ring (RAIN_DESIGN.md 8.2 "Mid")
     float FreeRadiusOf(const RainCover& cover, int32_t ix, int32_t iz);   // FreeRadius, memoised per cell for this frame
-    void CheckFloatingEnd(const RainCoverSample& smp, const glm::vec3& end);   // look test: ground under a drop's end?
+    void CheckFloatingEnd(const RainCoverSample& smp, const glm::vec3& end, float yBot);   // look test: ground under a drop's end?
     void ProbeFloatingEnds();   // look test: trace the drop ends collected this frame back to the ground
 
     // One drop end to probe: the sample is copied, because the cover slots are reused as the camera moves.
@@ -87,6 +87,7 @@ private:
     {
         RainCoverSample sample;
         glm::vec3 end;
+        float yBot;   // slab bottom of this drop: a steep sample below it ends the drop by design, not on a wall
     };
 
     RainSystem* owner = nullptr;

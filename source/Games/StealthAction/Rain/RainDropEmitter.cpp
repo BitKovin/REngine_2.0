@@ -437,7 +437,8 @@ void RainDropEmitter::SimulateBand(uint8_t band)
                     if (band == 0 && owner->debug.floatCheck && owner->debug.floatProbe
                         && age >= 0.0f && age < kDropFloatWindow)
                         floatEnds.push_back(FloatEnd{ *endSample,
-                                                      glm::vec3(h.x - s.x * yEnd, yEnd, h.y - s.y * yEnd) });
+                                                      glm::vec3(h.x - s.x * yEnd, yEnd, h.y - s.y * yEnd),
+                                                      yBot });
 
                     // Landed this cycle: record a near splash while it is within its (longest) life.
                     if (band == 0 && p.splashes && (endSample->flags & RC_HIT) && RainCover::IsSplashCapable(*endSample))
@@ -586,12 +587,13 @@ void RainDropEmitter::SimulateMidRing()
             MidCellLandings(ring, ccx + dx, ccz + dz, landings);
 }
 
-void RainDropEmitter::CheckFloatingEnd(const RainCoverSample& smp, const glm::vec3& end)
+void RainDropEmitter::CheckFloatingEnd(const RainCoverSample& smp, const glm::vec3& end, float yBot)
 {
     // Three kinds of end are not floating drops and are never traced: the cover stopped the rain above the cell
     // (a ceiling sample), the column has no surface at all and the drop ends at the bottom of the slab, or the
     // sample is steep - a wall the probe would run parallel to and could only ever miss (RAIN_DESIGN.md 8.2
-    // "Steeper hits end the drop silently"). A steep end is measured by its distance from the wall plane.
+    // "Steeper hits end the drop silently"). A steep end is measured by its distance from the wall plane. A steep
+    // sample below the slab bottom never reaches a wall - the drop ends at the slab bottom - so it counts as a slab.
     if (!(smp.flags & RC_HIT))
     {
         ++owner->stats.dropFloatSlab;
@@ -604,6 +606,11 @@ void RainDropEmitter::CheckFloatingEnd(const RainCoverSample& smp, const glm::ve
     }
     if (smp.flags & RC_STEEP)
     {
+        if (smp.landY < yBot)
+        {
+            ++owner->stats.dropFloatSlab;
+            return;
+        }
         ++owner->stats.dropFloatSteep;
         steepGaps.push_back(std::abs(glm::dot(end - smp.point, smp.normal)));
         return;
@@ -621,7 +628,7 @@ void RainDropEmitter::CheckFloatingEnd(const RainCoverSample& smp, const glm::ve
 void RainDropEmitter::ProbeFloatingEnds()
 {
     for (const FloatEnd& f : floatEnds)
-        CheckFloatingEnd(f.sample, f.end);
+        CheckFloatingEnd(f.sample, f.end, f.yBot);
 
     // The steep ends are not traced, so their distance from the wall plane is all the report has of them.
     const size_t n = steepGaps.size();
@@ -727,7 +734,8 @@ void RainDropEmitter::PreFinalize()
             inst.model[3] = glm::vec4(centre, 1.0f);
             inst.UvPositionAndScale = glm::vec4(static_cast<float>(d.tile) / 8.0f, 0.0f, 1.0f / 8.0f, 1.0f);
         }
-        inst.Color = glm::vec4(rgb, a);
+        // Additive comparison aid (-rain_additive): premultiply so the added energy matches the alpha blend.
+        inst.Color = owner->debug.additive ? glm::vec4(rgb * a, a) : glm::vec4(rgb, a);
         instances.push_back(inst);
     }
 
@@ -751,7 +759,7 @@ void RainDropEmitter::FinalizeFrameData()
     rainCommand.ResolvedTexture = tex;
     rainCommand.IsDecal = false;
     rainCommand.PixelShader = PixelShader;
-    rainCommand.BlendMode = BlendMode;
+    rainCommand.BlendMode = owner->debug.additive ? BgfxStateManager::Blend::Additive : BlendMode;
 
     SyncCommandFlags(rainCommand);
 }

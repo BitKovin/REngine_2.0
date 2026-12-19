@@ -26,6 +26,7 @@ struct RainDebugFlags
     bool floatCheck = false;   // look test: trace every splash record and drop end back to its surface
     // The probes cost more than a frame of rain, so the look test asks for them on a single frame only.
     bool floatProbe = false;
+    bool additive = false;   // look test: drops and splashes draw additive instead of alpha (temporary comparison aid, not saved)
 };
 
 struct RainStats
@@ -52,7 +53,8 @@ struct RainStats
     std::atomic<int> dropFloatBad{ 0 };
     std::atomic<int> dropFloatChecked{ 0 };
     // Ends that are not floating by design, counted apart: stopped by the cover above, no surface in the column,
-    // or a steep sample - a wall the straight-down probe would run parallel to.
+    // or a steep sample - a wall the straight-down probe would run parallel to. A steep sample below the slab
+    // bottom never reaches a wall (the drop ends at the slab bottom), so it counts as a slab end.
     std::atomic<int> dropFloatCeiling{ 0 };
     std::atomic<int> dropFloatSlab{ 0 };
     std::atomic<int> dropFloatSteep{ 0 };

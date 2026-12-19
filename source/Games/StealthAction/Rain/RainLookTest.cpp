@@ -93,6 +93,7 @@ namespace RainLookTest
         const bool roundtrip = Has(args, "rain_roundtrip");
         const bool freeze = Has(args, "rain_freeze");
         const bool floatCheck = Has(args, "rain_floatcheck");
+        const bool additive = Has(args, "rain_additive");
         const double fixedTime = std::atof(ArgOr(args, "rain_time", "-1").c_str());
 
         // Frame 5: spawn the rain entity if the level did not.
@@ -117,6 +118,7 @@ namespace RainLookTest
         // Hold the rain time from the first frame on, so two runs draw the same rain.
         rain->debug.fixedTime = fixedTime;
         rain->debug.floatCheck = floatCheck;
+        rain->debug.additive = additive;
         // The shot line is logged before this frame's particle update, so the probes have to run on the frame
         // before it to be reported by it.
         rain->debug.floatProbe = floatCheck && frame == texReadyFrame + wait - 1;

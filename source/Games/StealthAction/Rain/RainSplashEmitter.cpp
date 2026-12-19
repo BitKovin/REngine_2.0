@@ -241,7 +241,8 @@ void RainSplashEmitter::PreFinalize()
 
         const float dist = glm::length(r.point - cam);
         const glm::vec3 rgb = RainLighting::ApplyFog(r.radiance, dist);
-        inst.Color = glm::vec4(rgb, r.alpha);
+        // Additive comparison aid (-rain_additive): premultiply so the added energy matches the alpha blend.
+        inst.Color = owner->debug.additive ? glm::vec4(rgb * r.alpha, r.alpha) : glm::vec4(rgb, r.alpha);
         inst.UvPositionAndScale = glm::vec4(static_cast<float>(r.col) / 8.0f, static_cast<float>(r.row) / 8.0f,
                                             1.0f / 8.0f, 1.0f / 8.0f);
         instances.push_back(inst);
@@ -265,7 +266,7 @@ void RainSplashEmitter::FinalizeFrameData()
     splashCommand.ResolvedTexture = tex;
     splashCommand.IsDecal = false;
     splashCommand.PixelShader = PixelShader;
-    splashCommand.BlendMode = BlendMode;
+    splashCommand.BlendMode = owner->debug.additive ? BgfxStateManager::Blend::Additive : BlendMode;
 
     SyncCommandFlags(splashCommand);
 }
