@@ -76,8 +76,8 @@ public:
     const RainEdgeSamples* EdgeSamples(int32_t ix, int32_t iz) const;   // nullptr = not an edge cell or not traced yet
     float SubFreeRadius(int32_t ix, int32_t iz, int quadrant) const;    // spread radius of one edge sub-sample (m)
     static int EdgeQuadrant(int32_t ix, int32_t iz, const glm::vec2& h);   // quadrant of a rain-space point in the cell
-    // Phase 2b B.4: an offset toward the cell's outer side survives only where the cell neighbour across that
-    // side is a known hit on the sub-sample's plane; otherwise that axis is clamped to 0.
+    // An offset toward the cell's outer side survives only where the cell neighbour across that side is a known
+    // hit on the sub-sample's plane; otherwise that axis is clamped to 0, so a splash cannot hang over the edge.
     glm::vec2 ClampEdgeOffset(int32_t ix, int32_t iz, int quadrant, const glm::vec2& o) const;
     static uint64_t CellKey(int32_t ix, int32_t iz);   // packed cell id, keys per-frame caches
     static bool IsSplashCapable(const RainCoverSample& s);   // known, hit, static, not steep/ceiling, surface != RS_NONE

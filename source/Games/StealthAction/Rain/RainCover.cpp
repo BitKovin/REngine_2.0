@@ -277,13 +277,23 @@ bool RainCover::IsEdgeCell(int32_t ix, int32_t iz) const
     if (own == nullptr || !(own->flags & RC_HIT))
         return false;
 
-    static const int32_t kNeighbour[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
-    for (const auto& d : kNeighbour)
-    {
-        const RainCoverSample* q = Find(ix + d[0], iz + d[1]);
-        if (q != nullptr && (q->flags & RC_HIT) && std::abs(q->landY - own->landY) > kEdgeStep)
-            return true;
-    }
+    // A wall the rain lands on: its sub-samples say where the face ends and what is open below it.
+    if (own->flags & RC_STEEP)
+        return true;
+
+    // The eight neighbours: one that is open, or lands somewhere else, means this cell stands over an edge - a
+    // surface narrower than a cell, a step, or the side of a wall (RAIN_DESIGN.md 8.2 "Edge refinement").
+    for (int dz = -1; dz <= 1; ++dz)
+        for (int dx = -1; dx <= 1; ++dx)
+        {
+            if (dx == 0 && dz == 0)
+                continue;
+            const RainCoverSample* q = Find(ix + dx, iz + dz);
+            if (q == nullptr)
+                continue;   // unknown: nothing to compare against yet
+            if (!(q->flags & RC_HIT) || std::abs(q->landY - own->landY) > kEdgeStep)
+                return true;
+        }
     return false;
 }
 

@@ -117,6 +117,9 @@ namespace RainLookTest
         // Hold the rain time from the first frame on, so two runs draw the same rain.
         rain->debug.fixedTime = fixedTime;
         rain->debug.floatCheck = floatCheck;
+        // The shot line is logged before this frame's particle update, so the probes have to run on the frame
+        // before it to be reported by it.
+        rain->debug.floatProbe = floatCheck && frame == texReadyFrame + wait - 1;
 
         // From frame 10: optional profile, look, intensity, position, rotation.
         if (frame >= 10)
@@ -248,7 +251,11 @@ namespace RainLookTest
                       + " drop_float " + std::to_string(rain->stats.dropFloatBad.load())
                       + "/" + std::to_string(rain->stats.dropFloatChecked.load())
                       + " ceil " + std::to_string(rain->stats.dropFloatCeiling.load())
-                      + " slab " + std::to_string(rain->stats.dropFloatSlab.load());
+                      + " slab " + std::to_string(rain->stats.dropFloatSlab.load())
+                      + " steep " + std::to_string(rain->stats.dropFloatSteep.load())
+                      + " steep_gap " + std::to_string(rain->stats.dropFloatSteepGapMean.load()) + "/"
+                      + std::to_string(rain->stats.dropFloatSteepGapP90.load()) + "/"
+                      + std::to_string(rain->stats.dropFloatSteepGapMax.load());
             Logger::Log(line);
             // Cover samples along +x from the camera, for checks.
             std::string dg = "rain_diag:";

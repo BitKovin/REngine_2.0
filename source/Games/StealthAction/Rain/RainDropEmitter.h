@@ -79,7 +79,15 @@ private:
     void SimulateBand(uint8_t band);
     void SimulateMidRing();   // stateless splash slots of the mid ring (RAIN_DESIGN.md 8.2 "Mid")
     float FreeRadiusOf(const RainCover& cover, int32_t ix, int32_t iz);   // FreeRadius, memoised per cell for this frame
-    void CheckFloatingEnd(const RainCoverSample& smp, const glm::vec3& end) const;   // look test: ground under a drop's end?
+    void CheckFloatingEnd(const RainCoverSample& smp, const glm::vec3& end);   // look test: ground under a drop's end?
+    void ProbeFloatingEnds();   // look test: trace the drop ends collected this frame back to the ground
+
+    // One drop end to probe: the sample is copied, because the cover slots are reused as the camera moves.
+    struct FloatEnd
+    {
+        RainCoverSample sample;
+        glm::vec3 end;
+    };
 
     RainSystem* owner = nullptr;
 
@@ -88,6 +96,8 @@ private:
     std::vector<RainDrop> scratch;      // PreFinalize swaps it with published, so the drops are never copied
     std::vector<RainLanding> landings;  // band-0 landings of this Update, read by RainSplashEmitter
     std::unordered_map<uint64_t, float> freeRadius;   // splash spread radius per cell, cleared each Update
+    std::vector<FloatEnd> floatEnds;   // drop ends the look test probes, cleared each Update
+    std::vector<float> steepGaps;      // distance of the steep drop ends from their wall plane (m), look test
     std::vector<InstanceData> instances;
 
     ParticleDrawCommand rainCommand;    // ParticleEmitter::drawCommand is private; we own ours

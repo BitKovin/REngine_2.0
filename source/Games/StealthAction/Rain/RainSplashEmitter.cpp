@@ -152,8 +152,9 @@ void RainSplashEmitter::Update(float dt)
     owner->stats.splashes = static_cast<int>(published.size());
     owner->stats.splashUpdateMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
 
-    // After the timing above, so the traces do not show up in splashUpdateMs.
-    if (owner->debug.floatCheck)
+    // After the timing above, so the traces do not show up in splashUpdateMs, and only on the frame the look
+    // test asks for: the probes are a test, not part of the rain's cost.
+    if (owner->debug.floatCheck && owner->debug.floatProbe)
         CheckFloating(published);
 }
 

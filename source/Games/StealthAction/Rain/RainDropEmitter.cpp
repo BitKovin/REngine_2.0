@@ -15,7 +15,7 @@ namespace
 {
     inline int32_t PosMod(int32_t a, int32_t m) { return ((a % m) + m) % m; }
 
-    // One band's settings (spec 7.2).
+    // One band's settings (RAIN_DESIGN.md 6.1).
     struct BandSettings
     {
         int nb = 8;            // wrap size, even
@@ -64,6 +64,22 @@ namespace
     constexpr float kMidLife = 0.4f;
     constexpr uint32_t kMidSalt = 0x4D4944;   // "MID": keeps the mid slots out of the drop bands' hashes
     constexpr float kMidOuterMax = 25.0f;      // m, the mid band's outer edge before the cover window limits it
+
+    // Where a drop of this column ends. One flat landY per 0.5 m cell sits up to half a cell above or below a
+    // sloped surface, so a hit that is neither steep nor a ceiling ends the drop on the sample's plane at the
+    // drop's own xz - the height the splashes are placed on (RAIN_DESIGN.md 8.2 "Exact hits only"). The xz is
+    // taken at the flat height: the column's slant over the correction is a fraction of the cell.
+    float EndHeight(const RainCoverSample& smp, const glm::vec2& slope, const glm::vec2& h, float yBot)
+    {
+        if (!(smp.flags & RC_HIT))
+            return yBot;
+        const float flat = std::max(smp.landY, yBot);
+        if (smp.flags & (RC_STEEP | RC_CEILING))
+            return flat;
+        const glm::vec3& n = smp.normal;
+        const glm::vec2 xz(h.x - slope.x * flat, h.y - slope.y * flat);
+        return std::max(smp.point.y - (n.x * (xz.x - smp.point.x) + n.z * (xz.y - smp.point.z)) / n.y, yBot);
+    }
 
     // Splash radius in m: the spread a splash of this drop diameter needs around its landing point.
     inline float SplashRadius(float diameterMM, const RainProfile& p)
@@ -268,10 +284,16 @@ void RainDropEmitter::Update(float dt)
     building.clear();
     landings.clear();
     freeRadius.clear();
+    floatEnds.clear();
+    steepGaps.clear();
     owner->stats.dropFloatChecked = 0;
     owner->stats.dropFloatBad = 0;
     owner->stats.dropFloatCeiling = 0;
     owner->stats.dropFloatSlab = 0;
+    owner->stats.dropFloatSteep = 0;
+    owner->stats.dropFloatSteepGapMean = 0.0f;
+    owner->stats.dropFloatSteepGapP90 = 0.0f;
+    owner->stats.dropFloatSteepGapMax = 0.0f;
 
     // Teleport detection: the history is only valid while the camera stays put.
     if (!hasLastCamPos || glm::length(Camera::position - lastCamPos) > 4.0f)
@@ -293,6 +315,11 @@ void RainDropEmitter::Update(float dt)
     }
 
     owner->stats.updateMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
+
+    // The floating probes are a test, not part of the rain's cost: they run after the timing above, and only on
+    // the frame the look test asks for (RainDebugFlags::floatProbe).
+    if (owner->debug.floatCheck && owner->debug.floatProbe)
+        ProbeFloatingEnds();
 }
 
 void RainDropEmitter::SimulateBand(uint8_t band)
@@ -366,7 +393,7 @@ void RainDropEmitter::SimulateBand(uint8_t band)
 
                 const float v = RainWeather::FallSpeed(D);
                 const float Hs = bs.slabAbove + bs.slabBelow;
-                const float P = Hs / v + 0.25f;   // cycle period, 0.25 s rest (splash in phase 2)
+                const float P = Hs / v + 0.25f;   // cycle period: the fall through the slab plus a 0.25 s rest
 
                 const float phi = RainHash::U01(RainHash::Hash(seed, 3));
                 const double cyc = t / P + phi;
@@ -400,15 +427,17 @@ void RainDropEmitter::SimulateBand(uint8_t band)
                 const float baseY = history.At(tStart);
                 const float y0 = baseY + bs.slabAbove;
                 const float yBot = baseY - bs.slabBelow;
-                const float yEnd = (endSample->flags & RC_HIT) ? std::max(endSample->landY, yBot) : yBot;
+                const float yEnd = EndHeight(*endSample, s, h, yBot);
                 const float y = y0 - v * tau;
                 if (y0 <= yEnd)
                     continue;   // covered above the slab
                 if (y <= yEnd)
                 {
                     const float age = tau - (y0 - yEnd) / v;
-                    if (band == 0 && owner->debug.floatCheck && age >= 0.0f && age < kDropFloatWindow)
-                        CheckFloatingEnd(*endSample, glm::vec3(h.x - s.x * yEnd, yEnd, h.y - s.y * yEnd));
+                    if (band == 0 && owner->debug.floatCheck && owner->debug.floatProbe
+                        && age >= 0.0f && age < kDropFloatWindow)
+                        floatEnds.push_back(FloatEnd{ *endSample,
+                                                      glm::vec3(h.x - s.x * yEnd, yEnd, h.y - s.y * yEnd) });
 
                     // Landed this cycle: record a near splash while it is within its (longest) life.
                     if (band == 0 && p.splashes && (endSample->flags & RC_HIT) && RainCover::IsSplashCapable(*endSample))
@@ -557,10 +586,12 @@ void RainDropEmitter::SimulateMidRing()
             MidCellLandings(ring, ccx + dx, ccz + dz, landings);
 }
 
-void RainDropEmitter::CheckFloatingEnd(const RainCoverSample& smp, const glm::vec3& end) const
+void RainDropEmitter::CheckFloatingEnd(const RainCoverSample& smp, const glm::vec3& end)
 {
-    // Two kinds of end are not floating drops and are never traced: the cover stopped the rain above the cell
-    // (a ceiling sample), or the column has no surface at all and the drop ends at the bottom of the slab.
+    // Three kinds of end are not floating drops and are never traced: the cover stopped the rain above the cell
+    // (a ceiling sample), the column has no surface at all and the drop ends at the bottom of the slab, or the
+    // sample is steep - a wall the probe would run parallel to and could only ever miss (RAIN_DESIGN.md 8.2
+    // "Steeper hits end the drop silently"). A steep end is measured by its distance from the wall plane.
     if (!(smp.flags & RC_HIT))
     {
         ++owner->stats.dropFloatSlab;
@@ -571,6 +602,12 @@ void RainDropEmitter::CheckFloatingEnd(const RainCoverSample& smp, const glm::ve
         ++owner->stats.dropFloatCeiling;
         return;
     }
+    if (smp.flags & RC_STEEP)
+    {
+        ++owner->stats.dropFloatSteep;
+        steepGaps.push_back(std::abs(glm::dot(end - smp.point, smp.normal)));
+        return;
+    }
 
     const uint32_t mask = static_cast<uint32_t>(BodyType::World) | static_cast<uint32_t>(BodyType::Liquid);
     const glm::vec3 start = end + glm::vec3(0.0f, kDropFloatBias, 0.0f);
@@ -579,6 +616,24 @@ void RainDropEmitter::CheckFloatingEnd(const RainCoverSample& smp, const glm::ve
     ++owner->stats.dropFloatChecked;
     if (!hit.hasHit || end.y - hit.position.y > kDropFloatTolerance)
         ++owner->stats.dropFloatBad;
+}
+
+void RainDropEmitter::ProbeFloatingEnds()
+{
+    for (const FloatEnd& f : floatEnds)
+        CheckFloatingEnd(f.sample, f.end);
+
+    // The steep ends are not traced, so their distance from the wall plane is all the report has of them.
+    const size_t n = steepGaps.size();
+    if (n == 0)
+        return;
+    std::sort(steepGaps.begin(), steepGaps.end());
+    float sum = 0.0f;
+    for (const float g : steepGaps)
+        sum += g;
+    owner->stats.dropFloatSteepGapMean = sum / static_cast<float>(n);
+    owner->stats.dropFloatSteepGapP90 = steepGaps[static_cast<size_t>(0.9f * static_cast<float>(n - 1))];
+    owner->stats.dropFloatSteepGapMax = steepGaps.back();
 }
 
 float RainDropEmitter::FreeRadiusOf(const RainCover& cover, int32_t ix, int32_t iz)

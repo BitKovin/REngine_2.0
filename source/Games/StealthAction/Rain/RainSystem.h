@@ -24,6 +24,8 @@ struct RainDebugFlags
     bool flipLight = false;
     double fixedTime = -1.0;   // >= 0: hold the rain time here (look-test determinism)
     bool floatCheck = false;   // look test: trace every splash record and drop end back to its surface
+    // The probes cost more than a frame of rain, so the look test asks for them on a single frame only.
+    bool floatProbe = false;
 };
 
 struct RainStats
@@ -49,9 +51,15 @@ struct RainStats
     std::atomic<int> splashMid{ 0 };
     std::atomic<int> dropFloatBad{ 0 };
     std::atomic<int> dropFloatChecked{ 0 };
-    // Ends that are not floating by design, counted apart: stopped by the cover above, or no surface in the column.
+    // Ends that are not floating by design, counted apart: stopped by the cover above, no surface in the column,
+    // or a steep sample - a wall the straight-down probe would run parallel to.
     std::atomic<int> dropFloatCeiling{ 0 };
     std::atomic<int> dropFloatSlab{ 0 };
+    std::atomic<int> dropFloatSteep{ 0 };
+    // How far the steep ends lie from the wall plane they ended on (m): mean, 90th percentile, largest.
+    std::atomic<float> dropFloatSteepGapMean{ 0.0f };
+    std::atomic<float> dropFloatSteepGapP90{ 0.0f };
+    std::atomic<float> dropFloatSteepGapMax{ 0.0f };
 };
 
 class RainDropEmitter;
@@ -70,13 +78,13 @@ public:
 
     RainProfile GetProfile() const;
     void SetProfile(const RainProfile& p);
-    const RainProfile& LoadedProfile() const;   // what the level loaded (phase 1: the default profile)
+    const RainProfile& LoadedProfile() const;   // what the level loaded; the default until a level stores one
     void Revert();
     bool ApplyProfileString(const std::string& s);   // false = not applied
 
     void Start(float seconds);
     void Stop(float seconds);
-    void SetIntensity(float value);   // sets profile intensity (ramps come in phase 6)
+    void SetIntensity(float value);   // sets profile intensity (the ramp of RAIN_DESIGN.md 15 is not implemented)
 
     float Intensity() const;
     RainDropEmitter* Drops() const { return drops; }
