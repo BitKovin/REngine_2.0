@@ -1,6 +1,7 @@
 #include <Entity.h>
 #include "Gore/GoreChunks.h"
 #include "Gore/GoreDebug.h"
+#include "Rain/RainLookTest.h"
 #include "Gore/GoreGib.h"
 #include <Input.h>
 
@@ -349,6 +350,7 @@ public:
 
         UpdatePaused();
         Gore::UpdateLookTest();
+        RainLookTest::Update();
         Gore::GibPool::Tick();   // spawns the queued gibs (outside the ECS tick groups)
         Gore::ChunkPool::Tick();   // spawns the queued meat chunks (outside the ECS tick groups)
 

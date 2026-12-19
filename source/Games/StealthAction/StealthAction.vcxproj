@@ -477,7 +477,6 @@
     <ClCompile Include="Debug\AiTests\Scenarios\Bodies.cpp" />
     <ClCompile Include="Debug\AiTests\Scenarios\Combat.cpp" />
     <ClCompile Include="Debug\AiTests\Scenarios\Civilians.cpp" />
-    <ClCompile Include="ParticleSystems\Rain.cpp" />
     <ClCompile Include="UI\Player\UiNpcAwareness.cpp" />
     <ClCompile Include="Entities\Enemy\Enemies\NpcHelper.cpp" />
     <ClCompile Include="Entities\Enemy\Enemies\NpcHumanAxe.cpp" />
@@ -580,6 +579,22 @@
     <ClCompile Include="UI\MobileControls\UiTouchMoveArea.cpp" />
     <ClCompile Include="UI\Player\Crosshair.cpp" />
     <ClCompile Include="UI\Player\PlayerHud.cpp" />
+    <ClCompile Include="Rain\RainProfile.cpp" />
+    <ClCompile Include="Rain\RainWeather.cpp" />
+    <ClCompile Include="Rain\RainCover.cpp" />
+    <ClCompile Include="Rain\RainLighting.cpp" />
+    <ClCompile Include="Rain\RainDropEmitter.cpp" />
+    <ClCompile Include="Rain\RainSystem.cpp" />
+    <ClCompile Include="Rain\RainSettingsMenu.cpp" />
+    <ClCompile Include="Rain\RainLookTest.cpp" />
+    <ClInclude Include="Rain\RainProfile.h" />
+    <ClInclude Include="Rain\RainWeather.h" />
+    <ClInclude Include="Rain\RainCover.h" />
+    <ClInclude Include="Rain\RainLighting.h" />
+    <ClInclude Include="Rain\RainDropEmitter.h" />
+    <ClInclude Include="Rain\RainSystem.h" />
+    <ClInclude Include="Rain\RainSettingsMenu.h" />
+    <ClInclude Include="Rain\RainLookTest.h" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Ai\NpcTasks\TaskState.h" />

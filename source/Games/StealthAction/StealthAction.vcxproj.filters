@@ -13,6 +13,9 @@
       <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
       <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
     </Filter>
+    <Filter Include="Rain">
+      <UniqueIdentifier>{7A1C4E52-3D9B-4A6F-8E21-5C0B9D4F6A38}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Entities\Player\Player.cpp">
@@ -633,9 +636,6 @@
     <ClCompile Include="Debug\AiTests\AiTestShots.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="ParticleSystems\Rain.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Entities\Player\Player.hpp">
@@ -1057,5 +1057,53 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="Rain\RainProfile.cpp">
+      <Filter>Rain</Filter>
+    </ClCompile>
+    <ClCompile Include="Rain\RainWeather.cpp">
+      <Filter>Rain</Filter>
+    </ClCompile>
+    <ClCompile Include="Rain\RainCover.cpp">
+      <Filter>Rain</Filter>
+    </ClCompile>
+    <ClCompile Include="Rain\RainLighting.cpp">
+      <Filter>Rain</Filter>
+    </ClCompile>
+    <ClCompile Include="Rain\RainDropEmitter.cpp">
+      <Filter>Rain</Filter>
+    </ClCompile>
+    <ClCompile Include="Rain\RainSystem.cpp">
+      <Filter>Rain</Filter>
+    </ClCompile>
+    <ClCompile Include="Rain\RainSettingsMenu.cpp">
+      <Filter>Rain</Filter>
+    </ClCompile>
+    <ClCompile Include="Rain\RainLookTest.cpp">
+      <Filter>Rain</Filter>
+    </ClCompile>
+    <ClInclude Include="Rain\RainProfile.h">
+      <Filter>Rain</Filter>
+    </ClInclude>
+    <ClInclude Include="Rain\RainWeather.h">
+      <Filter>Rain</Filter>
+    </ClInclude>
+    <ClInclude Include="Rain\RainCover.h">
+      <Filter>Rain</Filter>
+    </ClInclude>
+    <ClInclude Include="Rain\RainLighting.h">
+      <Filter>Rain</Filter>
+    </ClInclude>
+    <ClInclude Include="Rain\RainDropEmitter.h">
+      <Filter>Rain</Filter>
+    </ClInclude>
+    <ClInclude Include="Rain\RainSystem.h">
+      <Filter>Rain</Filter>
+    </ClInclude>
+    <ClInclude Include="Rain\RainSettingsMenu.h">
+      <Filter>Rain</Filter>
+    </ClInclude>
+    <ClInclude Include="Rain\RainLookTest.h">
+      <Filter>Rain</Filter>
+    </ClInclude>
   </ItemGroup>
 </Project>

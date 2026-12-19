@@ -1,0 +1,71 @@
+// RainProfile - every rain value in one class, JSON to and from the quote-free profile string (RAIN_DESIGN.md 12.1).
+// The level entity stores the string with single quotes instead of double quotes, so the BSP entity parser
+// (which reads "key" "value" pairs) can carry it.
+
+#pragma once
+
+#include <string>
+#include <json.hpp>
+
+class RainProfile
+{
+public:
+    // Format version of the stored string.
+    int version = 1;
+
+    // Texture set: heavy | fine | spray (unknown names fall back to heavy).
+    std::string look = "heavy";
+
+    // 0 = off, 1 = storm. Maps to rain rate R = 0.25 * 200^i mm/h (RAIN_DESIGN.md 5.1).
+    float intensity = 0.8f;
+
+    // Degrees, direction the wind blows TOWARD; 0 = +Z, 90 = +X.
+    float windDir = 215.0f;
+    float windSpeed = 2.0f;     // m/s
+    float gustiness = 0.35f;    // 0..1
+
+    float visibility = 1.0f;    // multiplies all rain alpha
+    float density = 1.6f;       // art scale on the visible drop count
+
+    float exposure = 0.08f;     // streak length = fall speed x exposure (s)
+    float lenMin = 0.15f;       // streak length clamp, m
+    float lenMax = 1.0f;
+
+    float dropAlpha = 0.9f;
+    float dropWidth = 3.0f;     // streak core = drop diameter x this
+
+    float nearRange = 14.0f;    // band D outer edge, m (horizontal)
+    float bokehDensity = 0.5f;
+    float bokehAlpha = 0.08f;
+
+    float slabAbove = 6.0f;     // drops start this far above the camera
+    float slabBelow = 8.0f;     // and end at most this far below it
+
+    // Cover traces start at this height and end here.
+    float traceTop = 200.0f;
+    float traceBottom = -100.0f;
+
+    // Lighting (RAIN_DESIGN.md 9).
+    float kAmbient = 1.0f;
+    float kBack = 0.5f;
+    float kForward = 0.15f;
+    float gDrop = 0.75f;        // Henyey-Greenstein g for drops
+    float glintCap = 3.0f;      // no fireflies: radiance <= glintCap * (ambient + direct)
+
+    nlohmann::json ToJson() const;
+    // Missing keys keep the current value, unknown keys ignored, wrong-typed keys ignored.
+    // Returns false only if j is not an object.
+    bool FromJson(const nlohmann::json& j);
+
+    // Compact dump with every '"' replaced by '\'' - safe for BSP entity values.
+    std::string ToProfileString() const;
+    // Accepts the quote-free form and normal JSON. false = not applied, out left alone.
+    static bool FromProfileString(const std::string& s, RainProfile& out);
+
+    static double R3(double x);
+
+    static RainProfile Preset(const std::string& name);
+    static const char* PresetNames[5];
+
+    std::string LookOrDefault() const;
+};
