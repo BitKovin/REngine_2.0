@@ -1,5 +1,6 @@
 #include "RainSystem.h"
 #include "RainDropEmitter.h"
+#include "RainSplashEmitter.h"
 #include "RainSettingsMenu.h"
 
 #include <Camera.h>
@@ -14,6 +15,9 @@ RainSystem::RainSystem()
     Instance = this;
     drops = new RainDropEmitter(this);
     emitters.push_back(drops);
+    // Right after the drop emitter: emitters update in order, so the splash emitter reads this frame's landings.
+    splashes = new RainSplashEmitter(this);
+    emitters.push_back(splashes);
 }
 
 RainSystem::~RainSystem()
@@ -31,10 +35,12 @@ void RainSystem::AsyncUpdate()
     }
 
     // Cover "now" uses rain time, so frozen time freezes retraces too.
-    weather.Update(Time::DeltaTimeF, frameProfile, debug.freeze);
+    weather.Update(Time::DeltaTimeF, frameProfile, debug.freeze, debug.fixedTime);
     cover.Update(Camera::position, MathHelper::GetForwardVector(Camera::rotation), weather.MeanSlope(),
                  frameProfile.traceTop, frameProfile.traceBottom, weather.Time());
+    lightCache.Clear();
     drops->SetLook(frameProfile.LookOrDefault());
+    splashes->SetLook(frameProfile.LookOrDefault());
 
     ParticleSystem::AsyncUpdate();
 }
@@ -109,5 +115,11 @@ float RainSystem::OutdoorFactor() const
 const RainProfile& RainSystem::FrameProfile() const { return frameProfile; }
 const RainWeather& RainSystem::Weather() const { return weather; }
 const RainCover& RainSystem::Cover() const { return cover; }
+RainLightCache& RainSystem::LightCache() { return lightCache; }
+
+bool RainSystem::TexturesReady() const
+{
+    return drops->TextureReady() && splashes->TextureReady();
+}
 
 REGISTER_ENTITY(RainSystem, "rain")

@@ -34,7 +34,19 @@ public:
     float dropAlpha = 0.9f;
     float dropWidth = 3.0f;     // streak core = drop diameter x this
 
+    // Near splashes (RAIN_DESIGN.md 8, phase 2a).
+    bool splashes = true;
+    float splashAlpha = 0.6f;
+    float splashSize = 1.25f;
+    float splashBright = 3.0f;   // multiplies the radiance of every splash record
+    float splatAlpha = 0.35f;
+    float puffAlpha = 0.3f;
+    float rippleAlpha = 0.5f;
+    float rippleSize = 0.3f;    // m, grown ripple diameter scale
+    float gSplash = 0.35f;      // Henyey-Greenstein g for splashes
+
     float nearRange = 14.0f;    // band D outer edge, m (horizontal)
+    float midSplashes = 0.5f;   // mid-ring splash rate, x the near band's landing rate per cell (RAIN_DESIGN.md 8.2)
     float bokehDensity = 0.5f;
     float bokehAlpha = 0.08f;
 

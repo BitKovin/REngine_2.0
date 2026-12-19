@@ -3,6 +3,8 @@
 
 #include <EngineMain.h>
 #include <Level.hpp>
+#include <Renderer/Renderer.h>
+#include <Renderer/PostProcess/PostProcessStack.h>
 #include <Logger.hpp>
 #include <Screenshot.h>
 #include <Camera.h>
@@ -30,13 +32,41 @@ namespace RainLookTest
         {
             return args.find(name) != args.end();
         }
+
+        // Comma-separated names of the post effects active on the main camera's post stack (RENDERING_PLAN.md 5.9).
+        std::string PostList()
+        {
+            if (Renderer::Instance == nullptr)
+                return "n/a";
+            std::string out;
+            bool any = false;
+            for (const auto& eff : Renderer::Instance->MainCamera.PostProcess.Effects)
+            {
+                if (eff == nullptr || !eff->Enabled || !eff->IsActive())
+                    continue;
+                std::string name = typeid(*eff).name();
+                const std::string cls = "class ";
+                if (name.compare(0, cls.size(), cls) == 0)
+                    name.erase(0, cls.size());
+                while (!name.empty() && (name.back() == ' ' || name.back() == '*'))
+                    name.pop_back();
+                if (any)
+                    out += ",";
+                out += name;
+                any = true;
+            }
+            return any ? out : std::string("none");
+        }
     }
 
     void Update()
     {
         static int lastLevel = -1;   // Level::CurrentLevelChangeId: a new level can be allocated where the old one was
         static int frame = 0;
+        static int texReadyFrame = -1;   // first frame all rain textures are uploaded; the wait count starts here
         static bool roundtripDone = false;
+        static double sumUpd = 0.0, sumPre = 0.0, sumSupd = 0.0, sumSpre = 0.0;   // frames [wait - 100, wait)
+        static int avgFrames = 0;
 
         auto& args = EngineMain::MainInstance->Arguments;
         if (args.find("rain_look") == args.end() || args["rain_look"].empty())
@@ -48,7 +78,10 @@ namespace RainLookTest
         {
             lastLevel = static_cast<int>(Level::CurrentLevelChangeId);
             frame = 0;
+            texReadyFrame = -1;
             roundtripDone = false;
+            sumUpd = sumPre = sumSupd = sumSpre = 0.0;
+            avgFrames = 0;
         }
         ++frame;
 
@@ -59,6 +92,8 @@ namespace RainLookTest
         const bool quitAtEnd = Has(args, "rain_quit");
         const bool roundtrip = Has(args, "rain_roundtrip");
         const bool freeze = Has(args, "rain_freeze");
+        const bool floatCheck = Has(args, "rain_floatcheck");
+        const double fixedTime = std::atof(ArgOr(args, "rain_time", "-1").c_str());
 
         // Frame 5: spawn the rain entity if the level did not.
         if (frame == 5 && RainSystem::Instance == nullptr)
@@ -74,6 +109,14 @@ namespace RainLookTest
         RainSystem* rain = RainSystem::Instance;
         if (rain == nullptr)
             return;
+
+        // The shot waits for the rain textures' async upload: before it lands the shader draws its black fallback.
+        if (texReadyFrame < 0 && rain->TexturesReady())
+            texReadyFrame = frame;
+
+        // Hold the rain time from the first frame on, so two runs draw the same rain.
+        rain->debug.fixedTime = fixedTime;
+        rain->debug.floatCheck = floatCheck;
 
         // From frame 10: optional profile, look, intensity, position, rotation.
         if (frame >= 10)
@@ -151,13 +194,25 @@ namespace RainLookTest
             Logger::Log("rain_profile: " + s1);
         }
 
-        // Frame wait: screenshot and one stats line.
-        if (frame == wait)
+        // Averages over the 100 frames before the shot; the wait counts from the frame the textures are ready.
+        if (frame >= texReadyFrame + wait - 100 && frame < texReadyFrame + wait)
+        {
+            sumUpd += rain->stats.updateMs.load();
+            sumPre += rain->stats.preFinalizeMs.load();
+            sumSupd += rain->stats.splashUpdateMs.load();
+            sumSpre += rain->stats.splashPreFinalizeMs.load();
+            ++avgFrames;
+        }
+
+        // Frame texReadyFrame + wait: screenshot and one stats line.
+        if (frame == texReadyFrame + wait)
         {
             Screenshot::Request(file);
             const glm::vec3 cam = Camera::position;
             const glm::vec3 rot = Camera::rotation;
-            Logger::Log("rain_look: shot " + file
+            const double avgN = avgFrames > 0 ? static_cast<double>(avgFrames) : 1.0;
+            std::string line = "rain_look: shot " + file
+                + " tex_ready_frame " + std::to_string(texReadyFrame)
                 + " look " + look
                 + " near " + std::to_string(rain->stats.nearDrops.load())
                 + " bokeh " + std::to_string(rain->stats.bokehDrops.load())
@@ -167,13 +222,34 @@ namespace RainLookTest
                 + " outdoor " + std::to_string(rain->OutdoorFactor())
                 + " update_ms " + std::to_string(rain->stats.updateMs.load())
                 + " prefinalize_ms " + std::to_string(rain->stats.preFinalizeMs.load())
+                + " upd_avg " + std::to_string(sumUpd / avgN)
+                + " pre_avg " + std::to_string(sumPre / avgN)
+                + " supd_avg " + std::to_string(sumSupd / avgN)
+                + " spre_avg " + std::to_string(sumSpre / avgN)
                 + " rad_mean " + std::to_string(rain->stats.radLumMean.load())
                 + " rad_max " + std::to_string(rain->stats.radLumMax.load())
                 + " alpha_mean " + std::to_string(rain->stats.alphaMean.load())
                 + " width_px " + std::to_string(rain->stats.widthPxMean.load())
                 + " length_px " + std::to_string(rain->stats.lengthPxMean.load())
+                + " splashes " + std::to_string(rain->stats.splashes.load())
+                + " splash_inst " + std::to_string(rain->stats.splashInstances.load())
+                + " post " + PostList()
+                // LightManager keeps the per-frame light list (m_finalLights) private with no public count
+                // accessor (source/Engine/LightSystem/LightManager.h:80), so the renderer's dynamic-light
+                // count is not available to the look test.
+                + " lights n/a"
                 + " cam " + std::to_string(cam.x) + "," + std::to_string(cam.y) + "," + std::to_string(cam.z)
-                + " rot " + std::to_string(rot.x) + "," + std::to_string(rot.y) + "," + std::to_string(rot.z));
+                + " rot " + std::to_string(rot.x) + "," + std::to_string(rot.y) + "," + std::to_string(rot.z);
+            // Floating checks only run when -rain_floatcheck is set, so the line stays short otherwise.
+            if (rain->debug.floatCheck)
+                line += " float_bad " + std::to_string(rain->stats.splashFloatBad.load())
+                      + "/" + std::to_string(rain->stats.splashFloatChecked.load())
+                      + " mid " + std::to_string(rain->stats.splashMid.load())
+                      + " drop_float " + std::to_string(rain->stats.dropFloatBad.load())
+                      + "/" + std::to_string(rain->stats.dropFloatChecked.load())
+                      + " ceil " + std::to_string(rain->stats.dropFloatCeiling.load())
+                      + " slab " + std::to_string(rain->stats.dropFloatSlab.load());
+            Logger::Log(line);
             // Cover samples along +x from the camera, for checks.
             std::string dg = "rain_diag:";
             for (int dx = -10; dx <= 10; dx += 2)
@@ -186,7 +262,7 @@ namespace RainLookTest
             Logger::Log(dg + " slope " + std::to_string(rain->Cover().Slope().x) + "," + std::to_string(rain->Cover().Slope().y));
         }
 
-        if (quitAtEnd && frame == wait + 20)
+        if (quitAtEnd && frame == texReadyFrame + wait + 20)
         {
             SDL_Event quit{};
             quit.type = SDL_QUIT;

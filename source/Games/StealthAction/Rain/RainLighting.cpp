@@ -13,13 +13,50 @@ float RainLighting::PhaseHG(float cosT, float g)
     return (1.0f - g * g) / (d * std::sqrt(d));
 }
 
-glm::vec3 RainLighting::Shade(const glm::vec3& pos, const glm::vec3& camPos, float g, const RainLightParams& p)
+uint64_t RainLightCache::CellKey(const glm::vec3& p)
 {
-    if (Level::Current == nullptr)
-        return glm::vec3(0.0f);
+    // 21 bits per axis: cells out to +/- 524 km, far beyond any level.
+    const int32_t cx = static_cast<int32_t>(std::floor(p.x / CELL));
+    const int32_t cy = static_cast<int32_t>(std::floor(p.y / CELL));
+    const int32_t cz = static_cast<int32_t>(std::floor(p.z / CELL));
+    return (static_cast<uint64_t>(static_cast<uint32_t>(cx) & 0x1FFFFFu) << 42)
+         | (static_cast<uint64_t>(static_cast<uint32_t>(cy) & 0x1FFFFFu) << 21)
+         | (static_cast<uint64_t>(static_cast<uint32_t>(cz) & 0x1FFFFFu));
+}
 
-    const LightVolPointData s = Level::Current->BspData.GetLightvolColorPoint(pos * MAP_SCALE);
+void RainLightCache::Clear()
+{
+    cells.clear();
+}
 
+const RainLightSample& RainLightCache::Get(const glm::vec3& pos)
+{
+    const uint64_t key = CellKey(pos);
+    auto it = cells.find(key);
+    if (it != cells.end())
+        return it->second;
+
+    RainLightSample& s = cells.emplace(key, RainLightSample()).first->second;
+    s = RainLighting::SampleDirect(pos);
+    return s;
+}
+
+RainLightSample RainLighting::SampleDirect(const glm::vec3& pos)
+{
+    RainLightSample s;
+    if (Level::Current != nullptr)
+    {
+        const LightVolPointData v = Level::Current->BspData.GetLightvolColorPoint(pos * MAP_SCALE);
+        s.ambient = v.ambientColor;
+        s.direct = v.directColor;
+        s.direction = v.direction;
+    }
+    return s;
+}
+
+glm::vec3 RainLighting::Shade(const RainLightSample& s, const glm::vec3& pos, const glm::vec3& camPos, float g,
+                              const RainLightParams& p)
+{
     glm::vec3 L = s.direction;
     if (glm::length(L) < 1e-4f)
         L = glm::vec3(0.0f, 1.0f, 0.0f);
@@ -31,9 +68,9 @@ glm::vec3 RainLighting::Shade(const glm::vec3& pos, const glm::vec3& camPos, flo
     const glm::vec3 v = glm::normalize(pos - camPos);
     const float cosT = glm::dot(v, L);   // 1 = looking through the drop toward the light
 
-    glm::vec3 rad = s.ambientColor * p.kAmbient + s.directColor * (p.kBack + p.kForward * PhaseHG(cosT, g));
+    glm::vec3 rad = s.ambient * p.kAmbient + s.direct * (p.kBack + p.kForward * PhaseHG(cosT, g));
     // No fireflies: cap per component.
-    const glm::vec3 cap = p.glintCap * (s.ambientColor + s.directColor);
+    const glm::vec3 cap = p.glintCap * (s.ambient + s.direct);
     return glm::min(rad, cap);
 }
 

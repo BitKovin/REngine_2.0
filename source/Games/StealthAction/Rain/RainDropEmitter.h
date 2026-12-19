@@ -9,10 +9,23 @@
 #include "RainCover.h"
 
 #include <glm/glm.hpp>
+#include <unordered_map>
 #include <vector>
 #include <string>
 
 class RainSystem;
+
+struct RainLanding            // one near drop that has landed and is still within its splash life
+{
+    glm::vec3 point;          // splash position on the surface (spread within the cell's free radius)
+    glm::vec3 normal;         // surface normal of the sample
+    float age;                // s since landing
+    float diameter;           // drop diameter, mm
+    uint32_t seed;            // the drop's per-cycle seed (cs), for variant / rotation picks
+    uint8_t surface;          // RainSurface of the sample
+    float fade = 1.0f;        // distance cross-fade; the mid ring fades at both ring edges, near landings do not
+    bool mid = false;         // true = a mid-ring slot (RAIN_DESIGN.md 8.2 "Mid"), not a landed drop
+};
 
 struct RainDrop
 {
@@ -57,15 +70,24 @@ public:
     void CollectDrawCommands(std::vector<IDrawCommand*>& out) override { out.push_back(&rainCommand); }
 
     void SetLook(const std::string& look);                 // sets `texture` to the look's rain_streaks.png
+    bool TextureReady() const;                             // the look's atlas texture is uploaded: safe to draw with
+
+    const std::vector<RainLanding>& Landings() const { return landings; }   // valid after Update, same thread
 
 private:
     // One band's slot loop (RAIN_DESIGN.md 6.1 / spec 7.2).
-    void SimulateBand(uint8_t band, float dt);
+    void SimulateBand(uint8_t band);
+    void SimulateMidRing();   // stateless splash slots of the mid ring (RAIN_DESIGN.md 8.2 "Mid")
+    float FreeRadiusOf(const RainCover& cover, int32_t ix, int32_t iz);   // FreeRadius, memoised per cell for this frame
+    void CheckFloatingEnd(const RainCoverSample& smp, const glm::vec3& end) const;   // look test: ground under a drop's end?
 
     RainSystem* owner = nullptr;
 
     std::vector<RainDrop> building;     // filled by Update on the game thread
     std::vector<RainDrop> published;    // read by PreFinalize under particlesMutex
+    std::vector<RainDrop> scratch;      // PreFinalize swaps it with published, so the drops are never copied
+    std::vector<RainLanding> landings;  // band-0 landings of this Update, read by RainSplashEmitter
+    std::unordered_map<uint64_t, float> freeRadius;   // splash spread radius per cell, cleared each Update
     std::vector<InstanceData> instances;
 
     ParticleDrawCommand rainCommand;    // ParticleEmitter::drawCommand is private; we own ours

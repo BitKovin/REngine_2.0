@@ -100,6 +100,20 @@ void RainSettingsMenu::Draw(RainSystem& rain)
         changed |= Slider("slab below", &e.slabBelow, 2.0f, 40.0f);
     }
 
+    if (ImGui::CollapsingHeader("Splashes", ImGuiTreeNodeFlags_DefaultOpen))
+    {
+        ImGui::Checkbox("splashes", &e.splashes);
+        changed |= Slider("splash alpha", &e.splashAlpha, 0.0f, 1.0f);
+        changed |= Slider("splash size", &e.splashSize, 0.3f, 3.0f);
+        changed |= Slider("Splash brightness", &e.splashBright, 0.0f, 8.0f);
+        changed |= Slider("splat alpha", &e.splatAlpha, 0.0f, 1.0f);
+        changed |= Slider("puff alpha", &e.puffAlpha, 0.0f, 1.0f);
+        changed |= Slider("ripple alpha", &e.rippleAlpha, 0.0f, 1.0f);
+        changed |= Slider("ripple size", &e.rippleSize, 0.05f, 1.0f);
+        changed |= Slider("g (splashes)", &e.gSplash, 0.0f, 0.95f);
+        changed |= Slider("Mid splashes", &e.midSplashes, 0.0f, 1.0f);
+    }
+
     if (ImGui::CollapsingHeader("Lighting", ImGuiTreeNodeFlags_DefaultOpen))
     {
         changed |= Slider("kAmbient", &e.kAmbient, 0.0f, 3.0f);

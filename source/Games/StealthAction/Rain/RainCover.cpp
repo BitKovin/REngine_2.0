@@ -11,13 +11,13 @@ namespace
 {
     inline int32_t PosMod(int32_t a, int32_t m) { return ((a % m) + m) % m; }
 
-    inline uint64_t PackKey(int32_t ix, int32_t iz)
-    {
-        return (static_cast<uint64_t>(static_cast<uint32_t>(ix)) << 32) | static_cast<uint32_t>(iz);
-    }
-
     // 3D direction of falling rain for a slope s (metres sideways per metre fallen): (s.x, -1, s.y).
     inline glm::vec3 FallDir(const glm::vec2& s) { return glm::normalize(glm::vec3(s.x, -1.0f, s.y)); }
+}
+
+uint64_t RainCover::CellKey(int32_t ix, int32_t iz)
+{
+    return (static_cast<uint64_t>(static_cast<uint32_t>(ix)) << 32) | static_cast<uint32_t>(iz);
 }
 
 void RainCover::Clear()
@@ -26,6 +26,7 @@ void RainCover::Clear()
         for (auto& s : row)
             s = RainCoverSample();
     staticCache.clear();
+    edgeSamples.clear();
 }
 
 void RainCover::Update(const glm::vec3& camPos, const glm::vec3& camForward, glm::vec2 desiredSlope, float traceTop, float traceBottom,
@@ -122,6 +123,9 @@ void RainCover::Update(const glm::vec3& camPos, const glm::vec3& camForward, glm
     needsAndFill(true);    // pass 1: view cone first
     needsAndFill(false);   // pass 2: everything else in the window
 
+    FillEdgePass(cx, cz, now, tracesLastFrame);
+    PruneEdgeSamples(cx, cz);
+
     // Outdoor factor: open-sky fraction over cells within 3 m of the camera cell, smoothed.
     {
         int known = 0, open = 0;
@@ -170,6 +174,181 @@ bool RainCover::IsSheltered(const glm::vec3& p) const
 
 float RainCover::OutdoorFactor() const { return outdoor; }
 
+float RainCover::FreeRadius(int32_t ix, int32_t iz) const
+{
+    const RainCoverSample* own = Find(ix, iz);
+    if (own == nullptr || !(own->flags & RC_HIT) || (own->flags & (RC_STEEP | RC_CEILING)))
+        return 0.0f;
+
+    // A neighbour is "planar" with the cell: known, hit, not steep/ceiling, same-ish normal, on the cell's plane.
+    auto planar = [&](int32_t x, int32_t z) -> bool
+    {
+        const RainCoverSample* q = Find(x, z);
+        return q != nullptr && PlanarWith(*own, *q);
+    };
+
+    bool all5 = true;
+    for (int dz = -2; dz <= 2 && all5; ++dz)
+        for (int dx = -2; dx <= 2; ++dx)
+            if ((dx != 0 || dz != 0) && !planar(ix + dx, iz + dz)) { all5 = false; break; }
+    if (all5)
+        return 0.5f;
+
+    bool all3 = true;
+    for (int dz = -1; dz <= 1 && all3; ++dz)
+        for (int dx = -1; dx <= 1; ++dx)
+            if ((dx != 0 || dz != 0) && !planar(ix + dx, iz + dz)) { all3 = false; break; }
+    if (all3)
+        return 0.25f;
+
+    if (planar(ix + 1, iz) && planar(ix - 1, iz) && planar(ix, iz + 1) && planar(ix, iz - 1))
+        return 0.1f;
+    return 0.0f;
+}
+
+const RainEdgeSamples* RainCover::EdgeSamples(int32_t ix, int32_t iz) const
+{
+    const auto it = edgeSamples.find(CellKey(ix, iz));
+    return it == edgeSamples.end() ? nullptr : &it->second;
+}
+
+int RainCover::EdgeQuadrant(int32_t ix, int32_t iz, const glm::vec2& h)
+{
+    const glm::vec2 centre((static_cast<float>(ix) + 0.5f) * RainCover::CELL,
+                           (static_cast<float>(iz) + 0.5f) * RainCover::CELL);
+    return (h.x >= centre.x ? 1 : 0) | (h.y >= centre.y ? 2 : 0);
+}
+
+float RainCover::SubFreeRadius(int32_t ix, int32_t iz, int quadrant) const
+{
+    const RainEdgeSamples* edge = EdgeSamples(ix, iz);
+    if (edge == nullptr)
+        return 0.0f;
+
+    const RainCoverSample& own = edge->sub[quadrant];
+    if (!(own.flags & RC_HIT) || (own.flags & (RC_STEEP | RC_CEILING)))
+        return 0.0f;
+
+    // The two sub-samples sharing a side with this quadrant: both planar gives the full 0.12 m, one half of it.
+    int planar = 0;
+    if (PlanarWith(own, edge->sub[quadrant ^ 1]))
+        ++planar;
+    if (PlanarWith(own, edge->sub[quadrant ^ 2]))
+        ++planar;
+    return planar == 2 ? 0.12f : (planar == 1 ? 0.06f : 0.0f);
+}
+
+glm::vec2 RainCover::ClampEdgeOffset(int32_t ix, int32_t iz, int quadrant, const glm::vec2& o) const
+{
+    const RainEdgeSamples* edge = EdgeSamples(ix, iz);
+    if (edge == nullptr)
+        return o;
+
+    // A quadrant's two outer sides face the cell boundary (bit 0 = +x half, bit 1 = +z half).
+    const float sx = (quadrant & 1) ? 1.0f : -1.0f;
+    const float sz = (quadrant & 2) ? 1.0f : -1.0f;
+    glm::vec2 r = o;
+    if (r.x * sx > 0.0f && !NeighbourPlanar(ix + static_cast<int>(sx), iz, edge->sub[quadrant]))
+        r.x = 0.0f;
+    if (r.y * sz > 0.0f && !NeighbourPlanar(ix, iz + static_cast<int>(sz), edge->sub[quadrant]))
+        r.y = 0.0f;
+    return r;
+}
+
+bool RainCover::NeighbourPlanar(int32_t ix, int32_t iz, const RainCoverSample& p) const
+{
+    const RainCoverSample* q = Find(ix, iz);
+    return q != nullptr && PlanarWith(p, *q);
+}
+
+bool RainCover::PlanarWith(const RainCoverSample& p, const RainCoverSample& q)
+{
+    if (!(q.flags & RC_HIT) || (q.flags & (RC_STEEP | RC_CEILING)))
+        return false;
+    if (glm::dot(q.normal, p.normal) <= 0.95f)
+        return false;
+    const float planeY = p.point.y - (p.normal.x * (q.point.x - p.point.x) + p.normal.z * (q.point.z - p.point.z)) / p.normal.y;
+    return std::abs(q.point.y - planeY) < 0.03f;
+}
+
+bool RainCover::IsEdgeCell(int32_t ix, int32_t iz) const
+{
+    const RainCoverSample* own = Find(ix, iz);
+    if (own == nullptr || !(own->flags & RC_HIT))
+        return false;
+
+    static const int32_t kNeighbour[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+    for (const auto& d : kNeighbour)
+    {
+        const RainCoverSample* q = Find(ix + d[0], iz + d[1]);
+        if (q != nullptr && (q->flags & RC_HIT) && std::abs(q->landY - own->landY) > kEdgeStep)
+            return true;
+    }
+    return false;
+}
+
+// Third pass, after the main samples: the sub-samples of every edge cell in the window that does not have them
+// yet. Sweeping the whole window (like pass 2) rather than only this frame's fills, because the main fills run
+// out of their trace budget first and would otherwise starve the cells they touched.
+void RainCover::FillEdgePass(int32_t cx, int32_t cz, double now, int& traces)
+{
+    for (const glm::ivec2& off : offsets)
+    {
+        const int32_t ix = cx + off.x;
+        const int32_t iz = cz + off.y;
+        if (!IsEdgeCell(ix, iz))
+            continue;
+
+        const auto have = edgeSamples.find(CellKey(ix, iz));
+        if (have != edgeSamples.end() && (have->second.isStatic || now < static_cast<double>(have->second.retraceAt)))
+            continue;
+        if (traces >= maxTracesPerFrame)
+            return;
+        FillEdgeSamples(ix, iz, curTraceTop, curTraceBottom, now, traces);
+    }
+}
+
+void RainCover::FillEdgeSamples(int32_t ix, int32_t iz, float traceTop, float traceBottom, double now, int& traces)
+{
+    RainEdgeSamples edge;
+    edge.isStatic = true;
+
+    // Quadrant centres: the cell centre +- a quarter cell in x and z.
+    const glm::vec2 centre((static_cast<float>(ix) + 0.5f) * RainCover::CELL,
+                           (static_cast<float>(iz) + 0.5f) * RainCover::CELL);
+    const float q = RainCover::CELL * 0.25f;
+    for (int k = 0; k < RainEdgeSamples::COUNT; ++k)
+    {
+        TraceSample(ix, iz, centre + glm::vec2((k & 1) ? q : -q, (k & 2) ? q : -q), traceTop, traceBottom, now,
+                    edge.sub[k], traces);
+        edge.isStatic = edge.isStatic && (edge.sub[k].flags & RC_STATIC) != 0;
+    }
+
+    edge.retraceAt = static_cast<float>(now) + 0.5f;
+    edgeSamples[CellKey(ix, iz)] = edge;
+}
+
+void RainCover::PruneEdgeSamples(int32_t cx, int32_t cz)
+{
+    const int32_t half = RainCover::N / 2;
+    for (auto it = edgeSamples.begin(); it != edgeSamples.end();)
+    {
+        // The key packs the absolute cell: high 32 bits ix, low 32 bits iz.
+        const int32_t ix = static_cast<int32_t>(it->first >> 32);
+        const int32_t iz = static_cast<int32_t>(it->first & 0xffffffffu);
+        if (std::abs(ix - cx) > half || std::abs(iz - cz) > half)
+            it = edgeSamples.erase(it);
+        else
+            ++it;
+    }
+}
+
+bool RainCover::IsSplashCapable(const RainCoverSample& s)
+{
+    return (s.flags & RC_KNOWN) && (s.flags & RC_HIT) && (s.flags & RC_STATIC)
+        && !(s.flags & RC_STEEP) && !(s.flags & RC_CEILING) && s.surface != RS_NONE;
+}
+
 int RainCover::KnownCount() const
 {
     int count = 0;
@@ -195,7 +374,7 @@ bool RainCover::NeedsTrace(const RainCoverSample& slot, int32_t ix, int32_t iz, 
 void RainCover::FillCell(int32_t ix, int32_t iz, float traceTop, float traceBottom, double now, int& traces)
 {
     RainCoverSample& slot = slots[PosMod(ix, RainCover::N)][PosMod(iz, RainCover::N)];
-    const uint64_t key = PackKey(ix, iz);
+    const uint64_t key = CellKey(ix, iz);
 
     // Static samples are cached for the level's lifetime: filling a slot looks there first.
     auto cached = staticCache.find(key);
@@ -210,11 +389,22 @@ void RainCover::FillCell(int32_t ix, int32_t iz, float traceTop, float traceBott
     const glm::vec2 j(0.1f + 0.8f * RainHash::U01(RainHash::Hash(cell, 11)),
                       0.1f + 0.8f * RainHash::U01(RainHash::Hash(cell, 12)));
     const glm::vec2 h = (glm::vec2(static_cast<float>(ix), static_cast<float>(iz)) + j) * CELL;
+
+    TraceSample(ix, iz, h, traceTop, traceBottom, now, slot, traces);
+    if (slot.flags & RC_STATIC)
+        staticCache[key] = slot;
+}
+
+// One rain-space column: the downward trace, then the upward ceiling check. Used for the main sample of a cell
+// and for the four sub-samples of an edge cell, so both see exactly the same surfaces.
+void RainCover::TraceSample(int32_t ix, int32_t iz, const glm::vec2& h, float traceTop, float traceBottom, double now,
+                            RainCoverSample& s, int& traces) const
+{
     const glm::vec3 start(h.x - slope.x * traceTop, traceTop, h.y - slope.y * traceTop);
     const glm::vec3 end(h.x - slope.x * traceBottom, traceBottom, h.y - slope.y * traceBottom);
     const glm::vec3 dir = glm::normalize(end - start);
 
-    RainCoverSample s;
+    s = RainCoverSample();
     s.ix = ix;
     s.iz = iz;
     s.flags = RC_KNOWN;
@@ -277,13 +467,15 @@ void RainCover::FillCell(int32_t ix, int32_t iz, float traceTop, float traceBott
         }
     }
 
+    // Open sky: the downward trace found nothing to land on, so there is nothing to re-trace - only hits on
+    // bodies that can move need the short timer.
+    if (!(s.flags & RC_HIT))
+        s.flags |= RC_STATIC;
+
     // Non-static samples get re-traced on a short timer.
     if (!(s.flags & RC_STATIC))
         s.retraceAt = static_cast<float>(now) + 0.5f;
 
-    slot = s;
-    if (s.flags & RC_STATIC)
-        staticCache[key] = s;
     ++traces;
 }
 

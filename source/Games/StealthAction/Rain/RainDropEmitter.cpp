@@ -26,6 +26,15 @@ namespace
         float densityScale = 1.0f;
     };
 
+    // Look-test floating check: the probe runs straight down from a drop's end point. It starts a little above
+    // the end because the level's collision is one-sided: a ray that starts exactly on a surface misses it.
+    constexpr float kDropFloatBias = 0.05f;
+    constexpr float kDropFloatProbe = 2.0f;
+    constexpr float kDropFloatTolerance = 0.15f;
+    // A drop is measured while its landing age stays inside this window of rain time, so every landing is counted
+    // once per window instead of on every frame it lies below its landing height.
+    constexpr float kDropFloatWindow = 1.0f;
+
     BandSettings BandSettingsOf(uint8_t band, const RainProfile& p)
     {
         BandSettings b;
@@ -48,6 +57,131 @@ namespace
             b.densityScale = p.bokehDensity;
         }
         return b;
+    }
+
+    // Mid ring (RAIN_DESIGN.md 8.2 "Mid"): a slot's splash is drawn for this long, so `slots` slots of this
+    // life per `period` give the ring its rate. 0.4 s is the longest hard-ground splash life (splat 0.2 + 0.2).
+    constexpr float kMidLife = 0.4f;
+    constexpr uint32_t kMidSalt = 0x4D4944;   // "MID": keeps the mid slots out of the drop bands' hashes
+    constexpr float kMidOuterMax = 25.0f;      // m, the mid band's outer edge before the cover window limits it
+
+    // Splash radius in m: the spread a splash of this drop diameter needs around its landing point.
+    inline float SplashRadius(float diameterMM, const RainProfile& p)
+    {
+        return 0.35f * p.splashSize * (0.10f + 0.04f * diameterMM);
+    }
+
+    // The near band's expected landings per second per cell: its slot count times the acceptance probability at
+    // the median diameter, over one slot cycle. The mid ring is scaled from this.
+    float NearLandingRate(const RainWeather& weather, const RainProfile& p)
+    {
+        const BandSettings bs = BandSettingsOf(0, p);
+        const float D0 = weather.MedianDiameter();
+        const float cycle = (bs.slabAbove + bs.slabBelow) / RainWeather::FallSpeed(D0) + 0.25f;   // 0.25 s rest
+        const float Ls = RainWeather::LambdaStorm();
+        const float ratio = weather.Lambda() / Ls;
+        const float accept = std::exp(-(weather.Lambda() - Ls) * (D0 - 0.5f)) * ratio * ratio * ratio;
+        const float thr = std::min(1.0f, weather.DensityFraction() * accept);
+        return static_cast<float>(bs.layers) * thr / cycle;
+    }
+
+    // The ring's parameters, resolved once per frame and read by every ring cell.
+    struct MidRing
+    {
+        // `slots` firings of kMidLife seconds per `period` give the ring its rate, and the period never drops
+        // below one splash life, so a slot's records are drawn out before its next cycle starts.
+        MidRing(const RainProfile& prof, const RainCover& cov, const glm::vec3& camPos, float outerEdge,
+                float splashRate, double time)
+            : profile(prof), cover(cov), cam(camPos), outer(outerEdge), t(time)
+        {
+            slots = std::max(1, static_cast<int>(std::ceil(splashRate * kMidLife)));
+            period = slots / splashRate;
+        }
+
+        const RainProfile& profile;
+        const RainCover& cover;
+        glm::vec3 cam = glm::vec3(0.0f);
+        float outer = 0.0f;        // m, the ring's outer edge
+        int slots = 0;             // slots per cell
+        float period = 0.0f;       // s, one slot's cycle
+        double t = 0.0;            // rain time
+    };
+
+    // One ring cell: every slot that fires this frame becomes a RainLanding, placed exactly like a near splash.
+    void MidCellLandings(const MidRing& ring, int32_t ix, int32_t iz, std::vector<RainLanding>& out)
+    {
+        const RainCover& cover = ring.cover;
+        const RainProfile& p = ring.profile;
+        const RainCoverSample* smp = cover.Find(ix, iz);
+        if (smp == nullptr || !RainCover::IsSplashCapable(*smp))
+            return;
+
+        // Ring test on the horizontal distance of the cell's landing point from the camera.
+        const float d = glm::length(glm::vec2(smp->point.x - ring.cam.x, smp->point.z - ring.cam.z));
+        if (d < p.nearRange || d > ring.outer)
+            return;
+
+        // An edge cell places its splashes on a hashed sub-sample, the one its near drops would end on.
+        const RainEdgeSamples* edge = cover.EdgeSamples(ix, iz);
+        // Salt 41 is unused by the drop bands: a stable per-cell pick of the sub-sample the splashes land on.
+        const int quadrant = edge != nullptr
+            ? static_cast<int>(RainHash::Hash(RainHash::Cell(ix, iz), 41) % RainEdgeSamples::COUNT) : -1;
+        const RainCoverSample* at = edge != nullptr ? &edge->sub[quadrant] : smp;
+        if (!RainCover::IsSplashCapable(*at))
+            return;
+
+        const float fr = quadrant >= 0 ? cover.SubFreeRadius(ix, iz, quadrant) : cover.FreeRadius(ix, iz);
+
+        for (int slot = 0; slot < ring.slots; ++slot)
+        {
+            const uint32_t cell = RainHash::Cell(ix, iz);
+            const uint32_t seed = RainHash::Hash(RainHash::Hash(cell, static_cast<uint32_t>(slot)), kMidSalt);
+            const double cyc = ring.t / ring.period + RainHash::U01(RainHash::Hash(seed, 3));
+            const double n = std::floor(cyc);
+            const float tau = static_cast<float>(cyc - n) * ring.period;
+            if (tau >= kMidLife)
+                continue;   // the slot's splash is over until its next cycle
+
+            const uint32_t cs = RainHash::Hash(seed, static_cast<uint32_t>(n));
+
+            // Drop diameter from the same gamma(3) size law the drops use.
+            const float E = -std::log(1.0f - 0.999f * RainHash::U01(RainHash::Hash(cs, 2)))
+                          - std::log(1.0f - 0.999f * RainHash::U01(RainHash::Hash(cs, 14)))
+                          - std::log(1.0f - 0.999f * RainHash::U01(RainHash::Hash(cs, 15)));
+            const float D = std::clamp(0.5f + E / RainWeather::LambdaStorm(), 0.5f, 4.5f);   // mm
+            const float rs = SplashRadius(D, p);
+            if (fr < rs)
+                continue;
+
+            const float th = static_cast<float>(glm::two_pi<double>() * RainHash::U01(RainHash::Hash(cs, 31)));
+            glm::vec2 o = glm::vec2(std::cos(th), std::sin(th)) * (RainHash::U01(RainHash::Hash(cs, 32)) * (fr - rs));
+            if (quadrant >= 0)
+                o = cover.ClampEdgeOffset(ix, iz, quadrant, o);
+
+            RainLanding land;
+            land.point.x = at->point.x + o.x;
+            land.point.z = at->point.z + o.y;
+            const glm::vec3& nrm = at->normal;
+            land.point.y = at->point.y
+                         - (nrm.x * (land.point.x - at->point.x) + nrm.z * (land.point.z - at->point.z)) / nrm.y;
+
+            // Cross-fade at both ring edges; the inner one is the complement of the near splash fade.
+            const float dH = glm::length(glm::vec2(land.point.x - ring.cam.x, land.point.z - ring.cam.z));
+            const float r1 = p.nearRange + (RainHash::U01(RainHash::Hash(cs, 8)) * 2.0f - 1.0f);
+            const float fade = glm::smoothstep(r1 - 4.0f, r1, dH)
+                             * (1.0f - glm::smoothstep(ring.outer - 3.0f, ring.outer, dH));
+            if (fade <= 0.01f)
+                continue;
+
+            land.normal = nrm;
+            land.age = tau;
+            land.diameter = D;
+            land.seed = cs;
+            land.surface = at->surface;
+            land.fade = fade;
+            land.mid = true;
+            out.push_back(land);
+        }
     }
 }
 
@@ -120,11 +254,24 @@ void RainDropEmitter::SetLook(const std::string& look)
     texture = "GameData/textures/particles/rain/" + look + "/rain_streaks.png";
 }
 
+bool RainDropEmitter::TextureReady() const
+{
+    // AssetRegistry's cross-thread readiness signal (AssetLoadState.h): Visual means the bgfx upload landed.
+    Texture* tex = AssetRegistry::GetTextureFromFile(texture);
+    return tex != nullptr && tex->loadState.currentTier.load(std::memory_order_acquire) == AssetLoadTier::Visual;
+}
+
 void RainDropEmitter::Update(float dt)
 {
     const auto t0 = std::chrono::steady_clock::now();
 
     building.clear();
+    landings.clear();
+    freeRadius.clear();
+    owner->stats.dropFloatChecked = 0;
+    owner->stats.dropFloatBad = 0;
+    owner->stats.dropFloatCeiling = 0;
+    owner->stats.dropFloatSlab = 0;
 
     // Teleport detection: the history is only valid while the camera stays put.
     if (!hasLastCamPos || glm::length(Camera::position - lastCamPos) > 4.0f)
@@ -135,9 +282,10 @@ void RainDropEmitter::Update(float dt)
         history.Push(owner->Weather().Time(), Camera::position.y);
 
     if (owner->debug.nearBand)
-        SimulateBand(0, dt);
+        SimulateBand(0);
     if (owner->debug.bokehBand)
-        SimulateBand(1, dt);
+        SimulateBand(1);
+    SimulateMidRing();
 
     {
         std::lock_guard<std::recursive_mutex> lock(particlesMutex);
@@ -147,7 +295,7 @@ void RainDropEmitter::Update(float dt)
     owner->stats.updateMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
 }
 
-void RainDropEmitter::SimulateBand(uint8_t band, float dt)
+void RainDropEmitter::SimulateBand(uint8_t band)
 {
     const RainProfile& p = owner->FrameProfile();
     const RainWeather& weather = owner->Weather();
@@ -182,6 +330,12 @@ void RainDropEmitter::SimulateBand(uint8_t band, float dt)
     lightParams.glintCap = p.glintCap;
     lightParams.flipDirection = owner->debug.flipLight;
 
+    // The accept curve is monotonic in D, so the largest accept any slot can reach is at one end of [0.5, 4.5].
+    const float ratio = L / Ls;   // storm distribution -> R's (ratio of the two gamma(3) densities)
+    const float acceptLo = ratio * ratio * ratio;                                // D = 0.5 mm
+    const float acceptHi = std::exp(-(L - Ls) * (4.5f - 0.5f)) * ratio * ratio * ratio;   // D = 4.5 mm
+    const float rankMax = std::min(1.0f, dens * std::max(acceptLo, acceptHi));
+
     const int halfNb = bs.nb / 2;
     const size_t countBefore = building.size();   // both bands share `building`
 
@@ -195,6 +349,8 @@ void RainDropEmitter::SimulateBand(uint8_t band, float dt)
 
                 const uint32_t seed = RainHash::Hash(RainHash::Hash(RainHash::Cell(ix, iz), static_cast<uint32_t>(k)), bs.salt);
                 const float rank = RainHash::U01(RainHash::Hash(seed, 1));
+                if (rank >= rankMax)
+                    continue;   // no drop size this slot could be accepted for
 
                 // Drop diameter, fixed per slot so nothing jumps when R ramps. What we see of rain is weighted by drop
                 // cross-section (D^2 x MP number density), so the sample is gamma(3) around the storm lambda.
@@ -202,8 +358,6 @@ void RainDropEmitter::SimulateBand(uint8_t band, float dt)
                               - std::log(1.0f - 0.999f * RainHash::U01(RainHash::Hash(seed, 14)))
                               - std::log(1.0f - 0.999f * RainHash::U01(RainHash::Hash(seed, 15)));
                 const float D = std::clamp(0.5f + E / Ls, 0.5f, 4.5f);   // mm
-                // Turn the storm distribution into R's (ratio of the two gamma(3) densities).
-                const float ratio = L / Ls;
                 const float accept = std::exp(-(L - Ls) * (D - 0.5f)) * ratio * ratio * ratio;
                 const float thr = std::min(1.0f, dens * accept);
                 if (rank >= thr)
@@ -230,13 +384,75 @@ void RainDropEmitter::SimulateBand(uint8_t band, float dt)
                 if (smp == nullptr)
                     continue;   // unknown cover: no rain
 
+                // An edge cell ends a near drop at the sub-sample of the drop's own quadrant: one sample per
+                // 0.5 m cell would end drops over the lower side at the upper height (RAIN_DESIGN.md 8.2).
+                const RainCoverSample* endSample = smp;
+                int quadrant = -1;
+                if (band == 0)
+                {
+                    if (const RainEdgeSamples* edge = cover.EdgeSamples(smp->ix, smp->iz))
+                    {
+                        quadrant = RainCover::EdgeQuadrant(smp->ix, smp->iz, h);
+                        endSample = &edge->sub[quadrant];
+                    }
+                }
+
                 const float baseY = history.At(tStart);
                 const float y0 = baseY + bs.slabAbove;
                 const float yBot = baseY - bs.slabBelow;
-                const float yEnd = (smp->flags & RC_HIT) ? std::max(smp->landY, yBot) : yBot;
+                const float yEnd = (endSample->flags & RC_HIT) ? std::max(endSample->landY, yBot) : yBot;
                 const float y = y0 - v * tau;
-                if (y0 <= yEnd || y <= yEnd)
-                    continue;   // covered above the slab, or already landed
+                if (y0 <= yEnd)
+                    continue;   // covered above the slab
+                if (y <= yEnd)
+                {
+                    const float age = tau - (y0 - yEnd) / v;
+                    if (band == 0 && owner->debug.floatCheck && age >= 0.0f && age < kDropFloatWindow)
+                        CheckFloatingEnd(*endSample, glm::vec3(h.x - s.x * yEnd, yEnd, h.y - s.y * yEnd));
+
+                    // Landed this cycle: record a near splash while it is within its (longest) life.
+                    if (band == 0 && p.splashes && (endSample->flags & RC_HIT) && RainCover::IsSplashCapable(*endSample))
+                    {
+                        if (age >= 0.0f && age < 1.0f)
+                        {
+                            const float fr = quadrant >= 0 ? cover.SubFreeRadius(smp->ix, smp->iz, quadrant)
+                                                           : FreeRadiusOf(cover, smp->ix, smp->iz);
+                            const float rs = SplashRadius(D, p);
+                            if (fr >= rs)
+                            {
+                                const glm::vec2 spH = cover.ToRainSpace(endSample->point);
+                                glm::vec2 o = h - spH;
+                                const float ol = glm::length(o);
+                                if (ol > fr - rs)
+                                    o *= (fr - rs) / ol;
+                                if (quadrant >= 0)
+                                    o = cover.ClampEdgeOffset(smp->ix, smp->iz, quadrant, o);
+
+                                RainLanding land;
+                                land.point.x = endSample->point.x + o.x;
+                                land.point.z = endSample->point.z + o.y;
+                                const glm::vec3& n = endSample->normal;
+                                land.point.y = endSample->point.y
+                                             - (n.x * (land.point.x - endSample->point.x) + n.z * (land.point.z - endSample->point.z)) / n.y;
+
+                                // Same distance fade as the drop's dH smoothstep.
+                                const float dH = glm::length(glm::vec2(land.point.x - cam.x, land.point.z - cam.z));
+                                const float r1 = p.nearRange + (RainHash::U01(RainHash::Hash(seed, 8)) * 2.0f - 1.0f);
+                                const float fade = 1.0f - glm::smoothstep(r1 - 4.0f, r1, dH);
+                                if (fade > 0.01f)
+                                {
+                                    land.normal = n;
+                                    land.age = age;
+                                    land.diameter = D;
+                                    land.seed = cs;
+                                    land.surface = endSample->surface;
+                                    landings.push_back(land);
+                                }
+                            }
+                        }
+                    }
+                    continue;
+                }
 
                 const glm::vec2 Wc = weather.WindAt(tStart);
                 const float th = static_cast<float>(TAU) * RainHash::U01(RainHash::Hash(seed, 7));
@@ -285,7 +501,9 @@ void RainDropEmitter::SimulateBand(uint8_t band, float dt)
                 if (drop.alpha < 0.002f)
                     continue;
 
-                drop.radiance = RainLighting::Shade(drop.head - drop.axis * (drop.length * 0.5f), cam, p.gDrop, lightParams);
+                const glm::vec3 shadePos = drop.head - drop.axis * (drop.length * 0.5f);
+                // Direct lookup: every drop sits in its own cell, so the shared cache only adds cost here.
+                drop.radiance = RainLighting::Shade(RainLighting::SampleDirect(shadePos), shadePos, cam, p.gDrop, lightParams);
                 building.push_back(drop);
             }
 
@@ -313,14 +531,72 @@ void RainDropEmitter::SimulateBand(uint8_t band, float dt)
     }
 }
 
+void RainDropEmitter::SimulateMidRing()
+{
+    const RainProfile& p = owner->FrameProfile();
+    const RainWeather& weather = owner->Weather();
+    const RainCover& cover = owner->Cover();
+    if (!p.splashes || !weather.IsOn() || p.midSplashes <= 0.0f)
+        return;
+
+    // RAIN_DESIGN.md 8.2 puts the mid band at 14-25 m; the cover torus is the hard outer limit, past it there
+    // is no sample to land a splash on.
+    const float outer = std::min(kMidOuterMax, RainCover::N * RainCover::CELL * 0.5f - 1.0f);
+    const float rate = NearLandingRate(weather, p) * p.midSplashes;
+    if (outer <= p.nearRange || rate <= 0.0f)
+        return;
+
+    const MidRing ring(p, cover, Camera::position, outer, rate, weather.Time());
+
+    const glm::vec2 camH = cover.ToRainSpace(ring.cam);
+    const int32_t ccx = static_cast<int32_t>(std::floor(camH.x / RainCover::CELL));
+    const int32_t ccz = static_cast<int32_t>(std::floor(camH.y / RainCover::CELL));
+    const int rad = static_cast<int>(std::ceil(outer / RainCover::CELL)) + 1;
+    for (int dx = -rad; dx <= rad; ++dx)
+        for (int dz = -rad; dz <= rad; ++dz)
+            MidCellLandings(ring, ccx + dx, ccz + dz, landings);
+}
+
+void RainDropEmitter::CheckFloatingEnd(const RainCoverSample& smp, const glm::vec3& end) const
+{
+    // Two kinds of end are not floating drops and are never traced: the cover stopped the rain above the cell
+    // (a ceiling sample), or the column has no surface at all and the drop ends at the bottom of the slab.
+    if (!(smp.flags & RC_HIT))
+    {
+        ++owner->stats.dropFloatSlab;
+        return;
+    }
+    if (smp.flags & RC_CEILING)
+    {
+        ++owner->stats.dropFloatCeiling;
+        return;
+    }
+
+    const uint32_t mask = static_cast<uint32_t>(BodyType::World) | static_cast<uint32_t>(BodyType::Liquid);
+    const glm::vec3 start = end + glm::vec3(0.0f, kDropFloatBias, 0.0f);
+    const Physics::HitResult hit = Physics::LineTrace(start, end - glm::vec3(0.0f, kDropFloatProbe, 0.0f),
+                                                      static_cast<BodyType>(mask));
+    ++owner->stats.dropFloatChecked;
+    if (!hit.hasHit || end.y - hit.position.y > kDropFloatTolerance)
+        ++owner->stats.dropFloatBad;
+}
+
+float RainDropEmitter::FreeRadiusOf(const RainCover& cover, int32_t ix, int32_t iz)
+{
+    const uint64_t key = RainCover::CellKey(ix, iz);
+    auto it = freeRadius.find(key);
+    if (it != freeRadius.end())
+        return it->second;
+    return freeRadius.emplace(key, cover.FreeRadius(ix, iz)).first->second;
+}
+
 void RainDropEmitter::PreFinalize()
 {
     const auto t0 = std::chrono::steady_clock::now();
 
-    std::vector<RainDrop> drops;
     {
         std::lock_guard<std::recursive_mutex> lock(particlesMutex);
-        drops = published;
+        published.swap(scratch);   // hand this frame's drops over without copying them
     }
 
     const glm::vec3 cam = Camera::finalizedPosition;
@@ -331,12 +607,12 @@ void RainDropEmitter::PreFinalize()
     const float pxK = 2.0f * std::tan(glm::radians(Camera::FOV) * 0.5f) / std::max(1, Camera::ScreenHeight);
 
     instances.clear();
-    instances.reserve(drops.size());
+    instances.reserve(scratch.size());
 
     float widthPxSum = 0.0f, lengthPxSum = 0.0f;
     int band0Visible = 0;
 
-    for (const RainDrop& d : drops)
+    for (const RainDrop& d : scratch)
     {
         const glm::vec3 centre = d.head - d.axis * (d.length * 0.5f);
         const glm::vec3 toC = centre - cam;
@@ -408,14 +684,16 @@ void RainDropEmitter::PreFinalize()
 
 void RainDropEmitter::FinalizeFrameData()
 {
-    if (savedTextureName != texture)
-    {
-        savedTexture = AssetRegistry::GetTextureFromFile(texture);
-        savedTextureName = texture;
-    }
-
+    // The registry frees textures at a level change, so a kept pointer can dangle: re-fetch by path every frame.
+    Texture* tex = AssetRegistry::GetTextureFromFile(texture);
     rainCommand.Instances = std::move(instances);
-    rainCommand.ResolvedTexture = savedTexture;
+    // Until the async upload lands the shader binds its black fallback (Shader.cpp: SetTexture): draw nothing.
+    if (tex == nullptr || tex->loadState.currentTier.load(std::memory_order_acquire) != AssetLoadTier::Visual)
+    {
+        rainCommand.Instances.clear();
+        tex = nullptr;
+    }
+    rainCommand.ResolvedTexture = tex;
     rainCommand.IsDecal = false;
     rainCommand.PixelShader = PixelShader;
     rainCommand.BlendMode = BlendMode;

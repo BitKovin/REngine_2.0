@@ -7,6 +7,7 @@
 #include "RainProfile.h"
 #include "RainWeather.h"
 #include "RainCover.h"
+#include "RainLighting.h"
 
 #include <glm/glm.hpp>
 
@@ -21,23 +22,40 @@ struct RainDebugFlags
     bool bokehBand = true;
     bool freeze = false;
     bool flipLight = false;
+    double fixedTime = -1.0;   // >= 0: hold the rain time here (look-test determinism)
+    bool floatCheck = false;   // look test: trace every splash record and drop end back to its surface
 };
 
 struct RainStats
 {
     std::atomic<int> nearDrops{ 0 };
     std::atomic<int> bokehDrops{ 0 };
+    std::atomic<int> splashes{ 0 };
+    std::atomic<int> splashInstances{ 0 };
     std::atomic<int> instances{ 0 };
     std::atomic<float> updateMs{ 0.0f };
     std::atomic<float> preFinalizeMs{ 0.0f };
+    std::atomic<float> splashUpdateMs{ 0.0f };
+    std::atomic<float> splashPreFinalizeMs{ 0.0f };
     std::atomic<float> radLumMean{ 0.0f };
     std::atomic<float> radLumMax{ 0.0f };
     std::atomic<float> alphaMean{ 0.0f };
     std::atomic<float> widthPxMean{ 0.0f };
     std::atomic<float> lengthPxMean{ 0.0f };
+
+    // Floating checks of the look test (-rain_floatcheck): bad / checked, and how many records are mid ring.
+    std::atomic<int> splashFloatBad{ 0 };
+    std::atomic<int> splashFloatChecked{ 0 };
+    std::atomic<int> splashMid{ 0 };
+    std::atomic<int> dropFloatBad{ 0 };
+    std::atomic<int> dropFloatChecked{ 0 };
+    // Ends that are not floating by design, counted apart: stopped by the cover above, or no surface in the column.
+    std::atomic<int> dropFloatCeiling{ 0 };
+    std::atomic<int> dropFloatSlab{ 0 };
 };
 
 class RainDropEmitter;
+class RainSplashEmitter;
 
 class RainSystem : public ParticleSystem
 {
@@ -61,8 +79,10 @@ public:
     void SetIntensity(float value);   // sets profile intensity (ramps come in phase 6)
 
     float Intensity() const;
+    RainDropEmitter* Drops() const { return drops; }
     bool IsSheltered(const glm::vec3& p) const;
     float OutdoorFactor() const;
+    bool TexturesReady() const;   // both emitters' atlas textures are uploaded (look test: the wait starts here)
 
     RainDebugFlags debug;
     RainStats stats;
@@ -71,6 +91,7 @@ public:
     const RainProfile& FrameProfile() const;
     const RainWeather& Weather() const;
     const RainCover& Cover() const;
+    RainLightCache& LightCache();   // cleared each AsyncUpdate, filled by the emitters' Update
 
 private:
     mutable std::mutex profileMutex;
@@ -79,7 +100,9 @@ private:
     RainProfile frameProfile;
 
     RainWeather weather;
+    RainLightCache lightCache;
     RainCover cover;
     RainDropEmitter* drops = nullptr;
+    RainSplashEmitter* splashes = nullptr;
     double lastRebaseCheck = 0;
 };

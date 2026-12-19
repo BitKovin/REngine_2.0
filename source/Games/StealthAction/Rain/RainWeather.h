@@ -18,8 +18,8 @@ namespace RainHash
 class RainWeather
 {
 public:
-    // Advances rain time unless frozen, then recomputes the derived values from p.
-    void Update(float dt, const RainProfile& p, bool frozen);
+    // Advances rain time unless frozen or held at fixedTime, then recomputes the derived values from p.
+    void Update(float dt, const RainProfile& p, bool frozen, double fixedTime);
 
     double Time() const;               // rain time, s (double: long sessions)
     float  Intensity() const;          // profile intensity x start/stop fade

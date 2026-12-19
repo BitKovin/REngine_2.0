@@ -4,9 +4,11 @@
 #include <cmath>
 #include <algorithm>
 
-void RainWeather::Update(float dt, const RainProfile& p, bool frozen)
+void RainWeather::Update(float dt, const RainProfile& p, bool frozen, double fixedTime)
 {
-    if (!frozen)
+    if (fixedTime >= 0.0)
+        time = fixedTime;   // look-test determinism: the rain time never advances
+    else if (!frozen)
         time += dt;
 
     // Fade toward the goal; fadeRate 0 means at once.

@@ -45,11 +45,24 @@ struct RainCoverSample
     float retraceAt = 0.0f;
 };
 
+// The four sub-samples of one edge cell, at its quadrant centres (RAIN_DESIGN.md 8.2 "Edge refinement").
+struct RainEdgeSamples
+{
+    static constexpr int COUNT = 4;
+
+    RainCoverSample sub[COUNT];
+    float retraceAt = 0.0f;   // non-static sub-samples are re-traced on the short timer
+    bool isStatic = false;    // every sub-sample static: cached for the level's lifetime
+};
+
 class RainCover
 {
 public:
     static constexpr float CELL = 0.5f;
     static constexpr int   N = 96;
+
+    // Two neighbouring cells whose landing heights differ by more than this are two levels in one cell.
+    static constexpr float kEdgeStep = 0.1f;
 
     // Rebase check, then fill cells within the budget. now = rain time (s).
     void Update(const glm::vec3& camPos, const glm::vec3& camForward, glm::vec2 desiredSlope, float traceTop, float traceBottom,
@@ -59,6 +72,15 @@ public:
     glm::vec2 ToRainSpace(const glm::vec3& p) const;   // h(p) = p.xz + s * p.y
     const RainCoverSample* Find(int32_t ix, int32_t iz) const;   // nullptr = unknown
     bool  IsSheltered(const glm::vec3& p) const;   // unknown -> true; else Hit && landY > p.y + 0.05
+    float FreeRadius(int32_t ix, int32_t iz) const;   // splash spread radius (m), computed on demand (RAIN_DESIGN.md 8)
+    const RainEdgeSamples* EdgeSamples(int32_t ix, int32_t iz) const;   // nullptr = not an edge cell or not traced yet
+    float SubFreeRadius(int32_t ix, int32_t iz, int quadrant) const;    // spread radius of one edge sub-sample (m)
+    static int EdgeQuadrant(int32_t ix, int32_t iz, const glm::vec2& h);   // quadrant of a rain-space point in the cell
+    // Phase 2b B.4: an offset toward the cell's outer side survives only where the cell neighbour across that
+    // side is a known hit on the sub-sample's plane; otherwise that axis is clamped to 0.
+    glm::vec2 ClampEdgeOffset(int32_t ix, int32_t iz, int quadrant, const glm::vec2& o) const;
+    static uint64_t CellKey(int32_t ix, int32_t iz);   // packed cell id, keys per-frame caches
+    static bool IsSplashCapable(const RainCoverSample& s);   // known, hit, static, not steep/ceiling, surface != RS_NONE
     float OutdoorFactor() const;                   // smoothed open-sky fraction around the camera
 
     // stats for the menu
@@ -77,6 +99,14 @@ private:
     void Clear();
     void FillCell(int32_t ix, int32_t iz, float traceTop, float traceBottom, double now, int& traces);
     bool NeedsTrace(const RainCoverSample& slot, int32_t ix, int32_t iz, double now) const;   // also when the slot holds another cell
+    void TraceSample(int32_t ix, int32_t iz, const glm::vec2& h, float traceTop, float traceBottom, double now,
+                     RainCoverSample& out, int& traces) const;   // one column: the down trace and the ceiling check
+    void FillEdgePass(int32_t cx, int32_t cz, double now, int& traces);   // sub-samples of the cells touched this frame
+    void FillEdgeSamples(int32_t ix, int32_t iz, float traceTop, float traceBottom, double now, int& traces);
+    void PruneEdgeSamples(int32_t cx, int32_t cz);   // drop the edge samples of cells that left the torus window
+    bool IsEdgeCell(int32_t ix, int32_t iz) const;
+    bool NeighbourPlanar(int32_t ix, int32_t iz, const RainCoverSample& p) const;   // known hit on p's plane
+    static bool PlanarWith(const RainCoverSample& p, const RainCoverSample& q);   // q lies on p's plane
 
     glm::vec2 slope = glm::vec2(0.0f);
     float curTraceTop = 0.0f, curTraceBottom = 0.0f;
@@ -87,6 +117,9 @@ private:
 
     // Static samples are cached for the level's lifetime, so returning to a place costs no traces.
     std::unordered_map<uint64_t, RainCoverSample> staticCache;
+
+    // Edge sub-samples per absolute cell; entries of cells that left the torus window are erased.
+    std::unordered_map<uint64_t, RainEdgeSamples> edgeSamples;
 
     // Fill order: every (dx, dz) inside the torus radius, sorted by distance.
     std::vector<glm::ivec2> offsets;
