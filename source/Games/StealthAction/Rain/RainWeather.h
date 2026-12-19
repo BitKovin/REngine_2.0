@@ -34,6 +34,13 @@ public:
     glm::vec2 MeanSlope() const;       // BaseWind() / FallSpeed(MedianDiameter())
     static float FallSpeed(float dMm); // 9.65 - 10.3 * exp(-0.6 * d)   (m/s)
 
+    // Density sheet (RAIN_DESIGN.md 5.3): S = 1 + gustiness * (fbm((h - wind * t) / 60 m) - 0.5), h in rain
+    // space, clamped to [kSheetMin, kSheetMax]. Multiplies drop rank thresholds, card alpha and splash rates.
+    float Sheet(const glm::vec2& h) const;
+
+    static constexpr float kSheetMin = 0.3f;
+    static constexpr float kSheetMax = 1.7f;
+
     void Start(float seconds);         // fade 0 -> 1 over seconds (0 = at once)
     void Stop(float seconds);          // fade -> 0
 

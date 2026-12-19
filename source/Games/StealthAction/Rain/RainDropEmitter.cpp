@@ -106,9 +106,9 @@ namespace
     {
         // `slots` firings of kMidLife seconds per `period` give the ring its rate, and the period never drops
         // below one splash life, so a slot's records are drawn out before its next cycle starts.
-        MidRing(const RainProfile& prof, const RainCover& cov, const glm::vec3& camPos, float outerEdge,
-                float splashRate, double time)
-            : profile(prof), cover(cov), cam(camPos), outer(outerEdge), t(time)
+        MidRing(const RainProfile& prof, const RainCover& cov, const RainWeather& wea, const glm::vec3& camPos,
+                float outerEdge, float splashRate, double time)
+            : profile(prof), cover(cov), weather(wea), cam(camPos), outer(outerEdge), t(time)
         {
             slots = std::max(1, static_cast<int>(std::ceil(splashRate * kMidLife)));
             period = slots / splashRate;
@@ -116,6 +116,7 @@ namespace
 
         const RainProfile& profile;
         const RainCover& cover;
+        const RainWeather& weather;
         glm::vec3 cam = glm::vec3(0.0f);
         float outer = 0.0f;        // m, the ring's outer edge
         int slots = 0;             // slots per cell
@@ -159,6 +160,13 @@ namespace
                 continue;   // the slot's splash is over until its next cycle
 
             const uint32_t cs = RainHash::Hash(seed, static_cast<uint32_t>(n));
+
+            // The density sheet modulates the ring's splash rate (RAIN_DESIGN.md 5.3): each firing slot is
+            // accepted with probability S at the cell. Salt 33 is unused by the drop bands.
+            const float sheet = ring.weather.Sheet(glm::vec2((static_cast<float>(ix) + 0.5f) * RainCover::CELL,
+                                                             (static_cast<float>(iz) + 0.5f) * RainCover::CELL));
+            if (RainHash::U01(RainHash::Hash(cs, 33)) >= sheet)
+                continue;
 
             // Drop diameter from the same gamma(3) size law the drops use.
             const float E = -std::log(1.0f - 0.999f * RainHash::U01(RainHash::Hash(cs, 2)))
@@ -361,7 +369,9 @@ void RainDropEmitter::SimulateBand(uint8_t band)
     const float ratio = L / Ls;   // storm distribution -> R's (ratio of the two gamma(3) densities)
     const float acceptLo = ratio * ratio * ratio;                                // D = 0.5 mm
     const float acceptHi = std::exp(-(L - Ls) * (4.5f - 0.5f)) * ratio * ratio * ratio;   // D = 4.5 mm
-    const float rankMax = std::min(1.0f, dens * std::max(acceptLo, acceptHi));
+    // The density sheet multiplies the threshold per cell (RAIN_DESIGN.md 5.3); rankMax stays the early-out
+    // bound over the sheet's whole range.
+    const float rankMax = std::min(1.0f, dens * RainWeather::kSheetMax * std::max(acceptLo, acceptHi));
 
     const int halfNb = bs.nb / 2;
     const size_t countBefore = building.size();   // both bands share `building`
@@ -379,6 +389,10 @@ void RainDropEmitter::SimulateBand(uint8_t band)
                 if (rank >= rankMax)
                     continue;   // no drop size this slot could be accepted for
 
+                const float sheet = weather.Sheet(glm::vec2((static_cast<float>(ix) + 0.5f) * RainCover::CELL,
+                                                            (static_cast<float>(iz) + 0.5f) * RainCover::CELL));
+                const float densCell = dens * sheet;
+
                 // Drop diameter, fixed per slot so nothing jumps when R ramps. What we see of rain is weighted by drop
                 // cross-section (D^2 x MP number density), so the sample is gamma(3) around the storm lambda.
                 const float E = -std::log(1.0f - 0.999f * RainHash::U01(RainHash::Hash(seed, 2)))
@@ -386,7 +400,7 @@ void RainDropEmitter::SimulateBand(uint8_t band)
                               - std::log(1.0f - 0.999f * RainHash::U01(RainHash::Hash(seed, 15)));
                 const float D = std::clamp(0.5f + E / Ls, 0.5f, 4.5f);   // mm
                 const float accept = std::exp(-(L - Ls) * (D - 0.5f)) * ratio * ratio * ratio;
-                const float thr = std::min(1.0f, dens * accept);
+                const float thr = std::min(1.0f, densCell * accept);
                 if (rank >= thr)
                     continue;
                 const float slotFade = std::clamp((thr - rank) / 0.03f, 0.0f, 1.0f);
@@ -576,7 +590,7 @@ void RainDropEmitter::SimulateMidRing()
     if (outer <= p.nearRange || rate <= 0.0f)
         return;
 
-    const MidRing ring(p, cover, Camera::position, outer, rate, weather.Time());
+    const MidRing ring(p, cover, weather, Camera::position, outer, rate, weather.Time());
 
     const glm::vec2 camH = cover.ToRainSpace(ring.cam);
     const int32_t ccx = static_cast<int32_t>(std::floor(camH.x / RainCover::CELL));

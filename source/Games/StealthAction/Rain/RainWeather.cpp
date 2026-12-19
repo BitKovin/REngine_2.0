@@ -4,6 +4,36 @@
 #include <cmath>
 #include <algorithm>
 
+namespace
+{
+    // 2D value noise on the integer lattice: hashed corner values, smoothstep interpolation. The engine has no
+    // general 2D noise helper (Camera's Perlin shake is 1D and belongs to CameraShake), so the sheet gets its own.
+    float ValueNoise(const glm::vec2& p)
+    {
+        const float ix = std::floor(p.x);
+        const float iz = std::floor(p.y);
+        const float fx = p.x - ix;
+        const float fz = p.y - iz;
+        const float ux = fx * fx * (3.0f - 2.0f * fx);
+        const float uz = fz * fz * (3.0f - 2.0f * fz);
+        auto corner = [](float x, float z)
+        {
+            return RainHash::U01(RainHash::Cell(static_cast<int32_t>(x), static_cast<int32_t>(z)));
+        };
+        const float a = corner(ix, iz);
+        const float b = corner(ix + 1.0f, iz);
+        const float c = corner(ix, iz + 1.0f);
+        const float d = corner(ix + 1.0f, iz + 1.0f);
+        return glm::mix(glm::mix(a, b, ux), glm::mix(c, d, ux), uz);
+    }
+
+    // 3 octaves of value noise (lacunarity 2, gain 0.5), normalised back to about [0, 1].
+    float Fbm3(const glm::vec2& p)
+    {
+        return (0.5f * ValueNoise(p) + 0.25f * ValueNoise(p * 2.0f) + 0.125f * ValueNoise(p * 4.0f)) / 0.875f;
+    }
+}
+
 void RainWeather::Update(float dt, const RainProfile& p, bool frozen, double fixedTime)
 {
     if (fixedTime >= 0.0)
@@ -81,6 +111,13 @@ float RainWeather::FallSpeed(float dMm)
 {
     // Gunn-Kinzer fit (m/s).
     return 9.65f - 10.3f * std::exp(-0.6f * dMm);
+}
+
+float RainWeather::Sheet(const glm::vec2& h) const
+{
+    // The sheet scrolls with the base wind; 60 m is the wavelength the design fixes (RAIN_DESIGN.md 5.3).
+    const glm::vec2 q = (h - BaseWind() * static_cast<float>(time)) / 60.0f;
+    return std::clamp(1.0f + gustiness * (Fbm3(q) - 0.5f), kSheetMin, kSheetMax);
 }
 
 void RainWeather::Start(float seconds)

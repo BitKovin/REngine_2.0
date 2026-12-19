@@ -27,6 +27,10 @@ void RainCover::Clear()
             s = RainCoverSample();
     staticCache.clear();
     edgeSamples.clear();
+    for (auto& row : midSlots)
+        for (auto& s : row)
+            s = RainCoverSample();
+    midStaticCache.clear();
 }
 
 void RainCover::Update(const glm::vec3& camPos, const glm::vec3& camForward, glm::vec2 desiredSlope, float traceTop, float traceBottom,
@@ -126,6 +130,17 @@ void RainCover::Update(const glm::vec3& camPos, const glm::vec3& camForward, glm
     FillEdgePass(cx, cz, now, tracesLastFrame);
     PruneEdgeSamples(cx, cz);
 
+    // The mid cascade fills after the fine one, nearest first, with its own small budget; its LineTraces count
+    // in tracesLastFrame like every other trace.
+    {
+        const int32_t cmx = static_cast<int32_t>(std::floor(camH.x / MID_CELL));
+        const int32_t cmz = static_cast<int32_t>(std::floor(camH.y / MID_CELL));
+        midTracesLastFrame = 0;
+        const int before = tracesLastFrame;
+        FillMidPass(cmx, cmz, now, tracesLastFrame);
+        midTracesLastFrame = tracesLastFrame - before;
+    }
+
     // Outdoor factor: open-sky fraction over cells within 3 m of the camera cell, smoothed.
     {
         int known = 0, open = 0;
@@ -161,6 +176,45 @@ const RainCoverSample* RainCover::Find(int32_t ix, int32_t iz) const
     if (!(s.flags & RC_KNOWN) || s.ix != ix || s.iz != iz)
         return nullptr;   // slot holds another cell: unknown
     return &s;
+}
+
+const RainCoverSample* RainCover::FindMid(int32_t ix, int32_t iz) const
+{
+    const RainCoverSample& s = midSlots[PosMod(ix, RainCover::MID_N)][PosMod(iz, RainCover::MID_N)];
+    if (!(s.flags & RC_KNOWN) || s.ix != ix || s.iz != iz)
+        return nullptr;   // slot holds another cell: unknown
+    return &s;
+}
+
+bool RainCover::MidCardOpen(int32_t ix, int32_t iz) const
+{
+    const RainCoverSample* own = FindMid(ix, iz);
+    if (own == nullptr || !(own->flags & RC_HIT) || (own->flags & (RC_STEEP | RC_CEILING)))
+        return false;
+
+    // The cell and its 4 neighbours are all known hits whose landing heights form one patch (RAIN_DESIGN.md 6.2:
+    // a card width never straddles a roof edge).
+    static constexpr int32_t kNeighbours[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+    float lo = own->landY, hi = own->landY;
+    for (const auto& n : kNeighbours)
+    {
+        const RainCoverSample* q = FindMid(ix + n[0], iz + n[1]);
+        if (q == nullptr || !(q->flags & RC_HIT))
+            return false;
+        lo = std::min(lo, q->landY);
+        hi = std::max(hi, q->landY);
+    }
+    return hi - lo < kMidCardStep;
+}
+
+int RainCover::MidKnownCount() const
+{
+    int count = 0;
+    for (const auto& row : midSlots)
+        for (const auto& s : row)
+            if (s.flags & RC_KNOWN)
+                ++count;
+    return count;
 }
 
 bool RainCover::IsSheltered(const glm::vec3& p) const
@@ -371,6 +425,8 @@ int RainCover::KnownCount() const
 
 int RainCover::TracesLastFrame() const { return tracesLastFrame; }
 
+int RainCover::MidTracesLastFrame() const { return midTracesLastFrame; }
+
 int RainCover::Rebases() const { return rebaseCount; }
 
 bool RainCover::NeedsTrace(const RainCoverSample& slot, int32_t ix, int32_t iz, double now) const
@@ -403,6 +459,65 @@ void RainCover::FillCell(int32_t ix, int32_t iz, float traceTop, float traceBott
     TraceSample(ix, iz, h, traceTop, traceBottom, now, slot, traces);
     if (slot.flags & RC_STATIC)
         staticCache[key] = slot;
+}
+
+// The mid cascade: nearest first within the 64 x 64 torus, at most kMidTracesPerFrame cells per frame.
+void RainCover::FillMidPass(int32_t cx, int32_t cz, double now, int& traces)
+{
+    if (midOffsets.empty())
+    {
+        // Built once like the fine offsets: every (dx, dz) inside the torus radius, sorted by distance.
+        const float r = RainCover::MID_N * 0.5f - 1.0f;
+        std::vector<std::pair<float, glm::ivec2>> dist;
+        for (int dx = -RainCover::MID_N / 2 + 1; dx < RainCover::MID_N / 2; ++dx)
+            for (int dz = -RainCover::MID_N / 2 + 1; dz < RainCover::MID_N / 2; ++dz)
+            {
+                const float d = static_cast<float>(dx * dx + dz * dz);
+                if (d <= r * r)
+                    dist.push_back({ d, glm::ivec2(dx, dz) });
+            }
+        std::sort(dist.begin(), dist.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        for (const auto& e : dist)
+            midOffsets.push_back(e.second);
+    }
+
+    int fills = 0;
+    for (const glm::ivec2& off : midOffsets)
+    {
+        if (fills >= kMidTracesPerFrame)
+            return;
+        const int32_t ix = cx + off.x;
+        const int32_t iz = cz + off.y;
+        RainCoverSample& slot = midSlots[PosMod(ix, RainCover::MID_N)][PosMod(iz, RainCover::MID_N)];
+        if (!NeedsTrace(slot, ix, iz, now))
+            continue;
+        FillMidCell(ix, iz, curTraceTop, curTraceBottom, now, traces);
+        ++fills;
+    }
+}
+
+void RainCover::FillMidCell(int32_t ix, int32_t iz, float traceTop, float traceBottom, double now, int& traces)
+{
+    RainCoverSample& slot = midSlots[PosMod(ix, RainCover::MID_N)][PosMod(iz, RainCover::MID_N)];
+    const uint64_t key = CellKey(ix, iz);
+
+    // Static samples are cached for the level's lifetime, like the fine cascade.
+    auto cached = midStaticCache.find(key);
+    if (cached != midStaticCache.end())
+    {
+        slot = cached->second;
+        return;
+    }
+
+    // One jittered sample per cell, stable across frames; salts 21/22 keep it apart from the fine cascade's.
+    const uint32_t cell = RainHash::Cell(ix, iz);
+    const glm::vec2 j(0.1f + 0.8f * RainHash::U01(RainHash::Hash(cell, 21)),
+                      0.1f + 0.8f * RainHash::U01(RainHash::Hash(cell, 22)));
+    const glm::vec2 h = (glm::vec2(static_cast<float>(ix), static_cast<float>(iz)) + j) * MID_CELL;
+
+    TraceSample(ix, iz, h, traceTop, traceBottom, now, slot, traces);
+    if (slot.flags & RC_STATIC)
+        midStaticCache[key] = slot;
 }
 
 // One rain-space column: the downward trace, then the upward ceiling check. Used for the main sample of a cell

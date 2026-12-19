@@ -31,8 +31,8 @@ public:
     float lenMin = 0.15f;       // streak length clamp, m
     float lenMax = 1.0f;
 
-    float dropAlpha = 0.9f;
-    float dropWidth = 3.0f;     // streak core = drop diameter x this
+    float dropAlpha = 0.25f;
+    float dropWidth = 2.0f;     // streak core = drop diameter x this
 
     // Near splashes (RAIN_DESIGN.md 8, phase 2a).
     bool splashes = true;
@@ -47,6 +47,7 @@ public:
 
     float nearRange = 14.0f;    // band D outer edge, m (horizontal)
     float midSplashes = 0.5f;   // mid-ring splash rate, x the near band's landing rate per cell (RAIN_DESIGN.md 8.2)
+    float cardAlpha = 0.35f;    // mid cards (band M), RAIN_DESIGN.md 6.2
     float bokehDensity = 0.5f;
     float bokehAlpha = 0.08f;
 

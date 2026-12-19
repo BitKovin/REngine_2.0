@@ -1,5 +1,5 @@
 // RainCover - camera-following trace grid in rain space (wind-sheared), landing samples, shelter queries.
-// Phase 1: the fine 0.5 m cascade only (RAIN_DESIGN.md 11).
+// Phase 1: the fine 0.5 m cascade; phase 3a adds the mid 2 m cascade the mid cards are placed on (RAIN_DESIGN.md 11).
 
 #pragma once
 
@@ -61,8 +61,15 @@ public:
     static constexpr float CELL = 0.5f;
     static constexpr int   N = 96;
 
+    // The mid cascade: 2 m cells on a 64 x 64 torus (128 m window), same rain space and slot-ownership rules.
+    static constexpr float MID_CELL = 2.0f;
+    static constexpr int   MID_N = 64;
+
     // Two neighbouring cells whose landing heights differ by more than this are two levels in one cell.
     static constexpr float kEdgeStep = 0.1f;
+
+    // A card-open mid cell and its 4 neighbours must all land within this spread (m) of each other.
+    static constexpr float kMidCardStep = 1.5f;
 
     // Rebase check, then fill cells within the budget. now = rain time (s).
     void Update(const glm::vec3& camPos, const glm::vec3& camForward, glm::vec2 desiredSlope, float traceTop, float traceBottom,
@@ -71,6 +78,8 @@ public:
     glm::vec2 Slope() const;                       // the slope the grid was traced with
     glm::vec2 ToRainSpace(const glm::vec3& p) const;   // h(p) = p.xz + s * p.y
     const RainCoverSample* Find(int32_t ix, int32_t iz) const;   // nullptr = unknown
+    const RainCoverSample* FindMid(int32_t ix, int32_t iz) const;   // mid cascade, nullptr = unknown
+    bool MidCardOpen(int32_t ix, int32_t iz) const;   // known hit, not steep/ceiling, and the 4 neighbours land within kMidCardStep
     bool  IsSheltered(const glm::vec3& p) const;   // unknown -> true; else Hit && landY > p.y + 0.05
     float FreeRadius(int32_t ix, int32_t iz) const;   // splash spread radius (m), computed on demand (RAIN_DESIGN.md 8)
     const RainEdgeSamples* EdgeSamples(int32_t ix, int32_t iz) const;   // nullptr = not an edge cell or not traced yet
@@ -85,7 +94,9 @@ public:
 
     // stats for the menu
     int KnownCount() const;
+    int MidKnownCount() const;
     int TracesLastFrame() const;
+    int MidTracesLastFrame() const;   // mid cell traces run this frame
     int Rebases() const;
 
     int maxTracesPerFrame = 1500;
@@ -96,8 +107,13 @@ public:
     static uint8_t SurfaceOf(const Physics::HitResult& hit);
 
 private:
+    // Mid cascade fill budget: at most this many mid cell traces per frame (RAIN_DESIGN.md 11, phase 3a).
+    static constexpr int kMidTracesPerFrame = 48;
+
     void Clear();
     void FillCell(int32_t ix, int32_t iz, float traceTop, float traceBottom, double now, int& traces);
+    void FillMidPass(int32_t cx, int32_t cz, double now, int& traces);   // nearest first, kMidTracesPerFrame budget
+    void FillMidCell(int32_t ix, int32_t iz, float traceTop, float traceBottom, double now, int& traces);
     bool NeedsTrace(const RainCoverSample& slot, int32_t ix, int32_t iz, double now) const;   // also when the slot holds another cell
     void TraceSample(int32_t ix, int32_t iz, const glm::vec2& h, float traceTop, float traceBottom, double now,
                      RainCoverSample& out, int& traces) const;   // one column: the down trace and the ceiling check
@@ -117,6 +133,12 @@ private:
 
     // Static samples are cached for the level's lifetime, so returning to a place costs no traces.
     std::unordered_map<uint64_t, RainCoverSample> staticCache;
+
+    // The mid cascade: its own torus, static cache and distance-sorted fill order.
+    RainCoverSample midSlots[MID_N][MID_N];
+    std::unordered_map<uint64_t, RainCoverSample> midStaticCache;
+    std::vector<glm::ivec2> midOffsets;
+    int midTracesLastFrame = 0;
 
     // Edge sub-samples per absolute cell; entries of cells that left the torus window are erased.
     std::unordered_map<uint64_t, RainEdgeSamples> edgeSamples;

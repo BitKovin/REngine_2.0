@@ -1,6 +1,7 @@
 #include "RainSystem.h"
 #include "RainDropEmitter.h"
 #include "RainSplashEmitter.h"
+#include "RainCardEmitter.h"
 #include "RainSettingsMenu.h"
 
 #include <Camera.h>
@@ -18,6 +19,8 @@ RainSystem::RainSystem()
     // Right after the drop emitter: emitters update in order, so the splash emitter reads this frame's landings.
     splashes = new RainSplashEmitter(this);
     emitters.push_back(splashes);
+    cards = new RainCardEmitter(this);
+    emitters.push_back(cards);
 }
 
 RainSystem::~RainSystem()
@@ -41,6 +44,7 @@ void RainSystem::AsyncUpdate()
     lightCache.Clear();
     drops->SetLook(frameProfile.LookOrDefault());
     splashes->SetLook(frameProfile.LookOrDefault());
+    cards->SetLook(frameProfile.LookOrDefault());
 
     ParticleSystem::AsyncUpdate();
 }
@@ -119,7 +123,7 @@ RainLightCache& RainSystem::LightCache() { return lightCache; }
 
 bool RainSystem::TexturesReady() const
 {
-    return drops->TextureReady() && splashes->TextureReady();
+    return drops->TextureReady() && splashes->TextureReady() && cards->TextureReady();
 }
 
 REGISTER_ENTITY(RainSystem, "rain")

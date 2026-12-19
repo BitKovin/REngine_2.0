@@ -39,6 +39,7 @@ nlohmann::json RainProfile::ToJson() const
     j["gs"] = R3(gSplash);
     j["nr"] = R3(nearRange);
     j["msp"] = R3(midSplashes);
+    j["ca"] = R3(cardAlpha);
     j["bd"] = R3(bokehDensity);
     j["ba"] = R3(bokehAlpha);
     j["su"] = R3(slabAbove);
@@ -83,6 +84,7 @@ bool RainProfile::FromJson(const nlohmann::json& j)
     if (j.contains("gs") && j["gs"].is_number()) gSplash = j["gs"].get<float>();
     if (j.contains("nr") && j["nr"].is_number()) nearRange = j["nr"].get<float>();
     if (j.contains("msp") && j["msp"].is_number()) midSplashes = j["msp"].get<float>();
+    if (j.contains("ca") && j["ca"].is_number()) cardAlpha = j["ca"].get<float>();
     if (j.contains("bd") && j["bd"].is_number()) bokehDensity = j["bd"].get<float>();
     if (j.contains("ba") && j["ba"].is_number()) bokehAlpha = j["ba"].get<float>();
     if (j.contains("su") && j["su"].is_number()) slabAbove = j["su"].get<float>();
