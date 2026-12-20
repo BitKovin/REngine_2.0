@@ -35,6 +35,8 @@ struct RainStats
     std::atomic<int> bokehDrops{ 0 };
     std::atomic<int> cards{ 0 };
     std::atomic<int> cardBad{ 0 };
+    std::atomic<int> far{ 0 };        // drawn far curtains (band F)
+    std::atomic<int> farBad{ 0 };
     std::atomic<int> splashes{ 0 };
     std::atomic<int> splashInstances{ 0 };
     std::atomic<int> instances{ 0 };
@@ -43,6 +45,7 @@ struct RainStats
     std::atomic<float> splashUpdateMs{ 0.0f };
     std::atomic<float> splashPreFinalizeMs{ 0.0f };
     std::atomic<float> cardUpdateMs{ 0.0f };
+    std::atomic<float> farUpdateMs{ 0.0f };
     std::atomic<float> radLumMean{ 0.0f };
     std::atomic<float> radLumMax{ 0.0f };
     std::atomic<float> alphaMean{ 0.0f };
@@ -95,6 +98,7 @@ public:
     float Intensity() const;
     RainDropEmitter* Drops() const { return drops; }
     RainCardEmitter* Cards() const { return cards; }
+    RainCardEmitter* FarCards() const { return farCards; }
     bool IsSheltered(const glm::vec3& p) const;
     float OutdoorFactor() const;
     bool TexturesReady() const;   // both emitters' atlas textures are uploaded (look test: the wait starts here)
@@ -120,5 +124,6 @@ private:
     RainDropEmitter* drops = nullptr;
     RainSplashEmitter* splashes = nullptr;
     RainCardEmitter* cards = nullptr;
+    RainCardEmitter* farCards = nullptr;
     double lastRebaseCheck = 0;
 };

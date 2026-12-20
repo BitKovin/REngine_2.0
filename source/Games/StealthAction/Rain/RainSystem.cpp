@@ -19,8 +19,10 @@ RainSystem::RainSystem()
     // Right after the drop emitter: emitters update in order, so the splash emitter reads this frame's landings.
     splashes = new RainSplashEmitter(this);
     emitters.push_back(splashes);
-    cards = new RainCardEmitter(this);
+    cards = new RainCardEmitter(this, RainCardBand::Mid());
     emitters.push_back(cards);
+    farCards = new RainCardEmitter(this, RainCardBand::Far());
+    emitters.push_back(farCards);
 }
 
 RainSystem::~RainSystem()
@@ -45,6 +47,7 @@ void RainSystem::AsyncUpdate()
     drops->SetLook(frameProfile.LookOrDefault());
     splashes->SetLook(frameProfile.LookOrDefault());
     cards->SetLook(frameProfile.LookOrDefault());
+    farCards->SetLook(frameProfile.LookOrDefault());
 
     ParticleSystem::AsyncUpdate();
 }
@@ -123,7 +126,7 @@ RainLightCache& RainSystem::LightCache() { return lightCache; }
 
 bool RainSystem::TexturesReady() const
 {
-    return drops->TextureReady() && splashes->TextureReady() && cards->TextureReady();
+    return drops->TextureReady() && splashes->TextureReady() && cards->TextureReady() && farCards->TextureReady();
 }
 
 REGISTER_ENTITY(RainSystem, "rain")

@@ -48,6 +48,7 @@ public:
     float nearRange = 14.0f;    // band D outer edge, m (horizontal)
     float midSplashes = 0.5f;   // mid-ring splash rate, x the near band's landing rate per cell (RAIN_DESIGN.md 8.2)
     float cardAlpha = 0.35f;    // mid cards (band M), RAIN_DESIGN.md 6.2
+    float farAlpha = 0.3f;      // far curtains (band F), RAIN_DESIGN.md 6.2
     float bokehDensity = 0.5f;
     float bokehAlpha = 0.08f;
 

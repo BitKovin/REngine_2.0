@@ -65,11 +65,18 @@ public:
     static constexpr float MID_CELL = 2.0f;
     static constexpr int   MID_N = 64;
 
+    // The coarse cascade: 8 m cells on a 64 x 64 torus (512 m window), the far curtains' cover (RAIN_DESIGN.md 11).
+    static constexpr float COARSE_CELL = 8.0f;
+    static constexpr int   COARSE_N = 64;
+
     // Two neighbouring cells whose landing heights differ by more than this are two levels in one cell.
     static constexpr float kEdgeStep = 0.1f;
 
     // A card-open mid cell and its 4 neighbours must all land within this spread (m) of each other.
     static constexpr float kMidCardStep = 1.5f;
+
+    // A curtain-open coarse cell and its 4 neighbours must all land within this spread (m) of each other.
+    static constexpr float kCoarseCurtainStep = 4.0f;
 
     // Rebase check, then fill cells within the budget. now = rain time (s).
     void Update(const glm::vec3& camPos, const glm::vec3& camForward, glm::vec2 desiredSlope, float traceTop, float traceBottom,
@@ -80,6 +87,8 @@ public:
     const RainCoverSample* Find(int32_t ix, int32_t iz) const;   // nullptr = unknown
     const RainCoverSample* FindMid(int32_t ix, int32_t iz) const;   // mid cascade, nullptr = unknown
     bool MidCardOpen(int32_t ix, int32_t iz) const;   // known hit, not steep/ceiling, and the 4 neighbours land within kMidCardStep
+    const RainCoverSample* FindCoarse(int32_t ix, int32_t iz) const;   // coarse cascade, nullptr = unknown
+    bool CoarseCurtainOpen(int32_t ix, int32_t iz) const;   // known hit, not steep/ceiling, and the 4 neighbours land within kCoarseCurtainStep
     bool  IsSheltered(const glm::vec3& p) const;   // unknown -> true; else Hit && landY > p.y + 0.05
     float FreeRadius(int32_t ix, int32_t iz) const;   // splash spread radius (m), computed on demand (RAIN_DESIGN.md 8)
     const RainEdgeSamples* EdgeSamples(int32_t ix, int32_t iz) const;   // nullptr = not an edge cell or not traced yet
@@ -95,8 +104,10 @@ public:
     // stats for the menu
     int KnownCount() const;
     int MidKnownCount() const;
+    int CoarseKnownCount() const;
     int TracesLastFrame() const;
     int MidTracesLastFrame() const;   // mid cell traces run this frame
+    int CoarseTracesLastFrame() const;   // coarse cell traces run this frame
     int Rebases() const;
 
     int maxTracesPerFrame = 1500;
@@ -110,10 +121,18 @@ private:
     // Mid cascade fill budget: at most this many mid cell traces per frame (RAIN_DESIGN.md 11, phase 3a).
     static constexpr int kMidTracesPerFrame = 48;
 
+    // Coarse cascade fill budget and the conservative sample radius: one sphere sweep per 8 m cell (phase 3b).
+    static constexpr int   kCoarseTracesPerFrame = 16;
+    static constexpr float kCoarseRadius = 3.5f;
+
     void Clear();
     void FillCell(int32_t ix, int32_t iz, float traceTop, float traceBottom, double now, int& traces);
     void FillMidPass(int32_t cx, int32_t cz, double now, int& traces);   // nearest first, kMidTracesPerFrame budget
     void FillMidCell(int32_t ix, int32_t iz, float traceTop, float traceBottom, double now, int& traces);
+    void FillCoarsePass(int32_t cx, int32_t cz, double now, int& traces);   // nearest first, kCoarseTracesPerFrame budget
+    void FillCoarseCell(int32_t ix, int32_t iz, float traceTop, float traceBottom, double now, int& traces);
+    void TraceCoarseSample(int32_t ix, int32_t iz, float traceTop, float traceBottom, double now,
+                           RainCoverSample& out, int& traces) const;   // conservative sphere sweep + ceiling check
     bool NeedsTrace(const RainCoverSample& slot, int32_t ix, int32_t iz, double now) const;   // also when the slot holds another cell
     void TraceSample(int32_t ix, int32_t iz, const glm::vec2& h, float traceTop, float traceBottom, double now,
                      RainCoverSample& out, int& traces) const;   // one column: the down trace and the ceiling check
@@ -139,6 +158,12 @@ private:
     std::unordered_map<uint64_t, RainCoverSample> midStaticCache;
     std::vector<glm::ivec2> midOffsets;
     int midTracesLastFrame = 0;
+
+    // The coarse cascade: same layout as the mid one.
+    RainCoverSample coarseSlots[COARSE_N][COARSE_N];
+    std::unordered_map<uint64_t, RainCoverSample> coarseStaticCache;
+    std::vector<glm::ivec2> coarseOffsets;
+    int coarseTracesLastFrame = 0;
 
     // Edge sub-samples per absolute cell; entries of cells that left the torus window are erased.
     std::unordered_map<uint64_t, RainEdgeSamples> edgeSamples;

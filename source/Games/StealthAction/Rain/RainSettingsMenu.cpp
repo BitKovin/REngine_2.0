@@ -113,6 +113,7 @@ void RainSettingsMenu::Draw(RainSystem& rain)
         changed |= Slider("g (splashes)", &e.gSplash, 0.0f, 0.95f);
         changed |= Slider("Mid splashes", &e.midSplashes, 0.0f, 1.0f);
         changed |= Slider("Mid cards", &e.cardAlpha, 0.0f, 1.0f);
+        changed |= Slider("Far curtains", &e.farAlpha, 0.0f, 1.0f);
     }
 
     if (ImGui::CollapsingHeader("Lighting", ImGuiTreeNodeFlags_DefaultOpen))

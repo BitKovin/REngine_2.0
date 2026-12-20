@@ -13,6 +13,43 @@ namespace
 
     // 3D direction of falling rain for a slope s (metres sideways per metre fallen): (s.x, -1, s.y).
     inline glm::vec3 FallDir(const glm::vec2& s) { return glm::normalize(glm::vec3(s.x, -1.0f, s.y)); }
+
+    // Every (dx, dz) inside the torus radius, sorted by distance: the fill order of one cascade.
+    std::vector<glm::ivec2> BuildOffsets(int n)
+    {
+        const float r = n * 0.5f - 1.0f;
+        std::vector<std::pair<float, glm::ivec2>> dist;
+        for (int dx = -n / 2 + 1; dx < n / 2; ++dx)
+            for (int dz = -n / 2 + 1; dz < n / 2; ++dz)
+            {
+                const float d = static_cast<float>(dx * dx + dz * dz);
+                if (d <= r * r)
+                    dist.push_back({ d, glm::ivec2(dx, dz) });
+            }
+        std::sort(dist.begin(), dist.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        std::vector<glm::ivec2> out;
+        for (const auto& e : dist)
+            out.push_back(e.second);
+        return out;
+    }
+
+    // True when the cell and its 4 neighbours are all known hits whose landing heights span less than step (m):
+    // one card fits without straddling a roof edge (RAIN_DESIGN.md 6.2). find looks one cascade up.
+    template <typename Find>
+    bool PatchOpen(const RainCoverSample* own, float step, Find find)
+    {
+        static constexpr int32_t kNeighbours[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+        float lo = own->landY, hi = own->landY;
+        for (const auto& n : kNeighbours)
+        {
+            const RainCoverSample* q = find(own->ix + n[0], own->iz + n[1]);
+            if (q == nullptr || !(q->flags & RC_HIT))
+                return false;
+            lo = std::min(lo, q->landY);
+            hi = std::max(hi, q->landY);
+        }
+        return hi - lo < step;
+    }
 }
 
 uint64_t RainCover::CellKey(int32_t ix, int32_t iz)
@@ -31,27 +68,17 @@ void RainCover::Clear()
         for (auto& s : row)
             s = RainCoverSample();
     midStaticCache.clear();
+    for (auto& row : coarseSlots)
+        for (auto& s : row)
+            s = RainCoverSample();
+    coarseStaticCache.clear();
 }
 
 void RainCover::Update(const glm::vec3& camPos, const glm::vec3& camForward, glm::vec2 desiredSlope, float traceTop, float traceBottom,
                        double now)
 {
     if (offsets.empty())
-    {
-        // Built once: every (dx, dz) with dx*dx + dz*dz <= (N/2 - 1)^2, sorted by distance.
-        const float r = RainCover::N * 0.5f - 1.0f;
-        std::vector<std::pair<float, glm::ivec2>> dist;
-        for (int dx = -RainCover::N / 2 + 1; dx < RainCover::N / 2; ++dx)
-            for (int dz = -RainCover::N / 2 + 1; dz < RainCover::N / 2; ++dz)
-            {
-                const float d = static_cast<float>(dx * dx + dz * dz);
-                if (d <= r * r)
-                    dist.push_back({ d, glm::ivec2(dx, dz) });
-            }
-        std::sort(dist.begin(), dist.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-        for (const auto& e : dist)
-            offsets.push_back(e.second);
-    }
+        offsets = BuildOffsets(RainCover::N);
 
     // Rebase: trace range changed, or the rain direction drifted more than 4 degrees.
     if (!hasTraceRange)
@@ -141,6 +168,17 @@ void RainCover::Update(const glm::vec3& camPos, const glm::vec3& camForward, glm
         midTracesLastFrame = tracesLastFrame - before;
     }
 
+    // The coarse cascade fills last, nearest first, with the smallest budget; its traces count in
+    // tracesLastFrame like every other trace.
+    {
+        const int32_t cgx = static_cast<int32_t>(std::floor(camH.x / COARSE_CELL));
+        const int32_t cgz = static_cast<int32_t>(std::floor(camH.y / COARSE_CELL));
+        coarseTracesLastFrame = 0;
+        const int before = tracesLastFrame;
+        FillCoarsePass(cgx, cgz, now, tracesLastFrame);
+        coarseTracesLastFrame = tracesLastFrame - before;
+    }
+
     // Outdoor factor: open-sky fraction over cells within 3 m of the camera cell, smoothed.
     {
         int known = 0, open = 0;
@@ -191,26 +229,39 @@ bool RainCover::MidCardOpen(int32_t ix, int32_t iz) const
     const RainCoverSample* own = FindMid(ix, iz);
     if (own == nullptr || !(own->flags & RC_HIT) || (own->flags & (RC_STEEP | RC_CEILING)))
         return false;
+    return PatchOpen(own, kMidCardStep, [this](int32_t x, int32_t z) { return FindMid(x, z); });
+}
 
-    // The cell and its 4 neighbours are all known hits whose landing heights form one patch (RAIN_DESIGN.md 6.2:
-    // a card width never straddles a roof edge).
-    static constexpr int32_t kNeighbours[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
-    float lo = own->landY, hi = own->landY;
-    for (const auto& n : kNeighbours)
-    {
-        const RainCoverSample* q = FindMid(ix + n[0], iz + n[1]);
-        if (q == nullptr || !(q->flags & RC_HIT))
-            return false;
-        lo = std::min(lo, q->landY);
-        hi = std::max(hi, q->landY);
-    }
-    return hi - lo < kMidCardStep;
+const RainCoverSample* RainCover::FindCoarse(int32_t ix, int32_t iz) const
+{
+    const RainCoverSample& s = coarseSlots[PosMod(ix, RainCover::COARSE_N)][PosMod(iz, RainCover::COARSE_N)];
+    if (!(s.flags & RC_KNOWN) || s.ix != ix || s.iz != iz)
+        return nullptr;   // slot holds another cell: unknown
+    return &s;
+}
+
+bool RainCover::CoarseCurtainOpen(int32_t ix, int32_t iz) const
+{
+    const RainCoverSample* own = FindCoarse(ix, iz);
+    if (own == nullptr || !(own->flags & RC_HIT) || (own->flags & (RC_STEEP | RC_CEILING)))
+        return false;
+    return PatchOpen(own, kCoarseCurtainStep, [this](int32_t x, int32_t z) { return FindCoarse(x, z); });
 }
 
 int RainCover::MidKnownCount() const
 {
     int count = 0;
     for (const auto& row : midSlots)
+        for (const auto& s : row)
+            if (s.flags & RC_KNOWN)
+                ++count;
+    return count;
+}
+
+int RainCover::CoarseKnownCount() const
+{
+    int count = 0;
+    for (const auto& row : coarseSlots)
         for (const auto& s : row)
             if (s.flags & RC_KNOWN)
                 ++count;
@@ -427,6 +478,8 @@ int RainCover::TracesLastFrame() const { return tracesLastFrame; }
 
 int RainCover::MidTracesLastFrame() const { return midTracesLastFrame; }
 
+int RainCover::CoarseTracesLastFrame() const { return coarseTracesLastFrame; }
+
 int RainCover::Rebases() const { return rebaseCount; }
 
 bool RainCover::NeedsTrace(const RainCoverSample& slot, int32_t ix, int32_t iz, double now) const
@@ -465,21 +518,7 @@ void RainCover::FillCell(int32_t ix, int32_t iz, float traceTop, float traceBott
 void RainCover::FillMidPass(int32_t cx, int32_t cz, double now, int& traces)
 {
     if (midOffsets.empty())
-    {
-        // Built once like the fine offsets: every (dx, dz) inside the torus radius, sorted by distance.
-        const float r = RainCover::MID_N * 0.5f - 1.0f;
-        std::vector<std::pair<float, glm::ivec2>> dist;
-        for (int dx = -RainCover::MID_N / 2 + 1; dx < RainCover::MID_N / 2; ++dx)
-            for (int dz = -RainCover::MID_N / 2 + 1; dz < RainCover::MID_N / 2; ++dz)
-            {
-                const float d = static_cast<float>(dx * dx + dz * dz);
-                if (d <= r * r)
-                    dist.push_back({ d, glm::ivec2(dx, dz) });
-            }
-        std::sort(dist.begin(), dist.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-        for (const auto& e : dist)
-            midOffsets.push_back(e.second);
-    }
+        midOffsets = BuildOffsets(RainCover::MID_N);
 
     int fills = 0;
     for (const glm::ivec2& off : midOffsets)
@@ -518,6 +557,127 @@ void RainCover::FillMidCell(int32_t ix, int32_t iz, float traceTop, float traceB
     TraceSample(ix, iz, h, traceTop, traceBottom, now, slot, traces);
     if (slot.flags & RC_STATIC)
         midStaticCache[key] = slot;
+}
+
+// The coarse cascade: nearest first within the 64 x 64 torus, at most kCoarseTracesPerFrame cells per frame.
+void RainCover::FillCoarsePass(int32_t cx, int32_t cz, double now, int& traces)
+{
+    if (coarseOffsets.empty())
+        coarseOffsets = BuildOffsets(RainCover::COARSE_N);
+
+    int fills = 0;
+    for (const glm::ivec2& off : coarseOffsets)
+    {
+        if (fills >= kCoarseTracesPerFrame)
+            return;
+        const int32_t ix = cx + off.x;
+        const int32_t iz = cz + off.y;
+        RainCoverSample& slot = coarseSlots[PosMod(ix, RainCover::COARSE_N)][PosMod(iz, RainCover::COARSE_N)];
+        if (!NeedsTrace(slot, ix, iz, now))
+            continue;
+        FillCoarseCell(ix, iz, curTraceTop, curTraceBottom, now, traces);
+        ++fills;
+    }
+}
+
+void RainCover::FillCoarseCell(int32_t ix, int32_t iz, float traceTop, float traceBottom, double now, int& traces)
+{
+    RainCoverSample& slot = coarseSlots[PosMod(ix, RainCover::COARSE_N)][PosMod(iz, RainCover::COARSE_N)];
+    const uint64_t key = CellKey(ix, iz);
+
+    // Static samples are cached for the level's lifetime, like the other cascades.
+    auto cached = coarseStaticCache.find(key);
+    if (cached != coarseStaticCache.end())
+    {
+        slot = cached->second;
+        return;
+    }
+
+    TraceCoarseSample(ix, iz, traceTop, traceBottom, now, slot, traces);
+    if (slot.flags & RC_STATIC)
+        coarseStaticCache[key] = slot;
+}
+
+// One coarse cell, sampled conservatively: a sphere sweep along the rain direction through the cell centre, so
+// the highest obstacle inside the cell stops it, then the same upward ceiling check TraceSample runs for the
+// fine cells (the level collision is one-sided, a ray going up sees the ceiling's downward-facing side).
+void RainCover::TraceCoarseSample(int32_t ix, int32_t iz, float traceTop, float traceBottom, double now,
+                                  RainCoverSample& s, int& traces) const
+{
+    const glm::vec2 h((static_cast<float>(ix) + 0.5f) * COARSE_CELL, (static_cast<float>(iz) + 0.5f) * COARSE_CELL);
+    const glm::vec3 start(h.x - slope.x * traceTop, traceTop, h.y - slope.y * traceTop);
+    const glm::vec3 end(h.x - slope.x * traceBottom, traceBottom, h.y - slope.y * traceBottom);
+    const glm::vec3 dir = glm::normalize(end - start);
+
+    s = RainCoverSample();
+    s.ix = ix;
+    s.iz = iz;
+    s.flags = RC_KNOWN;
+    s.landY = traceBottom;
+
+    const uint32_t mask = static_cast<uint32_t>(BodyType::World) | static_cast<uint32_t>(BodyType::Liquid);
+    glm::vec3 traceStart = start;
+    for (int attempt = 0; attempt < 4; ++attempt)
+    {
+        const Physics::HitResult hit = Physics::SphereTrace(traceStart, end, kCoarseRadius, static_cast<BodyType>(mask));
+        ++traces;
+        if (!hit.hasHit)
+            break;
+        if (IsSkipSurface(hit))
+        {
+            // Step the sweep start past the sphere, so the skipped surface cannot be re-hit.
+            traceStart = hit.position + dir * (2.0f * kCoarseRadius + 0.1f);
+            if (glm::dot(traceStart - end, dir) > 0.0f)
+                break;   // the sweep start passed the end: nothing left to trace
+            continue;
+        }
+        s.flags |= RC_HIT;
+        s.landY = hit.position.y;
+        s.point = hit.position;
+        s.normal = hit.normal;
+        s.surface = SurfaceOf(hit);
+        if (hit.hitbody && hit.hitbody->IsStatic())
+            s.flags |= RC_STATIC;
+        if (s.surface == RS_WATER)
+            s.flags |= RC_WATER;
+        if (hit.normal.y < 0.7f)
+            s.flags |= RC_STEEP;
+        break;
+    }
+
+    // Upward ceiling check, exactly the one TraceSample runs.
+    if (s.flags & RC_HIT)
+    {
+        glm::vec3 upStart = s.point - dir * 0.05f;   // 5 cm back up the rain path
+        for (int attempt = 0; attempt < 4; ++attempt)
+        {
+            const Physics::HitResult hit = Physics::LineTrace(upStart, start, static_cast<BodyType>(mask));
+            ++traces;
+            if (!hit.hasHit)
+                break;
+            if (IsSkipSurface(hit))
+            {
+                upStart = hit.position - dir * 0.05f;
+                continue;
+            }
+            // Cover hit from below: a ceiling. No curtain here.
+            const bool downStatic = (s.flags & RC_STATIC) != 0;
+            s.landY = hit.position.y;
+            s.point = hit.position;
+            s.normal = hit.normal;
+            s.surface = SurfaceOf(hit);
+            s.flags = RC_KNOWN | RC_HIT | RC_CEILING;
+            if (downStatic && hit.hitbody && hit.hitbody->IsStatic())
+                s.flags |= RC_STATIC;
+            break;
+        }
+    }
+
+    // Open sky: nothing to re-trace - only hits on bodies that can move need the short timer.
+    if (!(s.flags & RC_HIT))
+        s.flags |= RC_STATIC;
+    if (!(s.flags & RC_STATIC))
+        s.retraceAt = static_cast<float>(now) + 0.5f;
 }
 
 // One rain-space column: the downward trace, then the upward ceiling check. Used for the main sample of a cell

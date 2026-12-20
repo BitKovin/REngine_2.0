@@ -9,6 +9,8 @@ SAMPLER2D(depthTexture, 1);
 uniform mat4 view;
 uniform mat4 projection;
 uniform mat4 viewProjectionInv;
+// The camera position, set by Renderer::SetSurfaceShaderUniforms like in fs_default_env.sc.
+uniform vec4 cameraPosition;
 
 // ---------------------------------------------------------------------------
 // Tunables
@@ -61,6 +63,10 @@ void main()
     vec4 texColor = texture2D(u_texture, v_texcoord0) * v_color0;
 
     float alpha = texColor.a * side * depthFade;
+
+    // --- 4. Top fade: card tops melt out above camera y + 25..40 m (RAIN_DESIGN.md 6.2 "top fades by world height"). ---
+    alpha *= 1.0 - smoothstep(cameraPosition.y + 25.0, cameraPosition.y + 40.0, v_world.y);
+
     if (alpha < 0.01)
         discard;
 

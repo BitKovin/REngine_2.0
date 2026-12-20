@@ -65,7 +65,7 @@ namespace RainLookTest
         static int frame = 0;
         static int texReadyFrame = -1;   // first frame all rain textures are uploaded; the wait count starts here
         static bool roundtripDone = false;
-        static double sumUpd = 0.0, sumPre = 0.0, sumSupd = 0.0, sumSpre = 0.0, sumCupd = 0.0;   // frames [wait - 100, wait)
+        static double sumUpd = 0.0, sumPre = 0.0, sumSupd = 0.0, sumSpre = 0.0, sumCupd = 0.0, sumFupd = 0.0;   // frames [wait - 100, wait)
         static int avgFrames = 0;
 
         auto& args = EngineMain::MainInstance->Arguments;
@@ -80,7 +80,7 @@ namespace RainLookTest
             frame = 0;
             texReadyFrame = -1;
             roundtripDone = false;
-            sumUpd = sumPre = sumSupd = sumSpre = sumCupd = 0.0;
+            sumUpd = sumPre = sumSupd = sumSpre = sumCupd = sumFupd = 0.0;
             avgFrames = 0;
         }
         ++frame;
@@ -207,6 +207,7 @@ namespace RainLookTest
             sumSupd += rain->stats.splashUpdateMs.load();
             sumSpre += rain->stats.splashPreFinalizeMs.load();
             sumCupd += rain->stats.cardUpdateMs.load();
+            sumFupd += rain->stats.farUpdateMs.load();
             ++avgFrames;
         }
 
@@ -233,6 +234,7 @@ namespace RainLookTest
                 + " supd_avg " + std::to_string(sumSupd / avgN)
                 + " spre_avg " + std::to_string(sumSpre / avgN)
                 + " cupd_avg " + std::to_string(sumCupd / avgN)
+                + " fupd_avg " + std::to_string(sumFupd / avgN)
                 + " rad_mean " + std::to_string(rain->stats.radLumMean.load())
                 + " rad_max " + std::to_string(rain->stats.radLumMax.load())
                 + " alpha_mean " + std::to_string(rain->stats.alphaMean.load())
@@ -243,6 +245,9 @@ namespace RainLookTest
                 + " cards " + std::to_string(rain->stats.cards.load())
                 + " mid_known " + std::to_string(rain->Cover().MidKnownCount()) + "/" + std::to_string(RainCover::MID_N * RainCover::MID_N)
                 + " mid_traces " + std::to_string(rain->Cover().MidTracesLastFrame())
+                + " far " + std::to_string(rain->stats.far.load())
+                + " coarse_known " + std::to_string(rain->Cover().CoarseKnownCount()) + "/" + std::to_string(RainCover::COARSE_N * RainCover::COARSE_N)
+                + " coarse_traces " + std::to_string(rain->Cover().CoarseTracesLastFrame())
                 + " post " + PostList()
                 // LightManager keeps the per-frame light list (m_finalLights) private with no public count
                 // accessor (source/Engine/LightSystem/LightManager.h:80), so the renderer's dynamic-light
@@ -253,6 +258,7 @@ namespace RainLookTest
             // Floating checks only run when -rain_floatcheck is set, so the line stays short otherwise.
             if (rain->debug.floatCheck)
                 line += " card_bad " + std::to_string(rain->stats.cardBad.load())
+                      + " far_bad " + std::to_string(rain->stats.farBad.load())
                       + " float_bad " + std::to_string(rain->stats.splashFloatBad.load())
                       + "/" + std::to_string(rain->stats.splashFloatChecked.load())
                       + " mid " + std::to_string(rain->stats.splashMid.load())
