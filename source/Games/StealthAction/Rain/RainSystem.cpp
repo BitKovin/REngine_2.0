@@ -1,6 +1,8 @@
 #include "RainSystem.h"
 #include "RainDropEmitter.h"
 #include "RainSplashEmitter.h"
+#include "RainSprayEmitter.h"
+#include "RainPatchEmitter.h"
 #include "RainCardEmitter.h"
 #include "RainLayerEmitter.h"
 #include "RainSettingsMenu.h"
@@ -20,6 +22,10 @@ RainSystem::RainSystem()
     // Right after the drop emitter: emitters update in order, so the splash emitter reads this frame's landings.
     splashes = new RainSplashEmitter(this);
     emitters.push_back(splashes);
+    spray = new RainSprayEmitter(this);   // reads the drop emitter's landings too
+    emitters.push_back(spray);
+    patches = new RainPatchEmitter(this);
+    emitters.push_back(patches);
     cards = new RainCardEmitter(this, RainCardBand::Mid());
     emitters.push_back(cards);
     farCards = new RainCardEmitter(this, RainCardBand::Far());
@@ -49,6 +55,8 @@ void RainSystem::AsyncUpdate()
     lightCache.Clear();
     drops->SetLook(frameProfile.LookOrDefault());
     splashes->SetLook(frameProfile.LookOrDefault());
+    spray->SetLook(frameProfile.LookOrDefault());
+    patches->SetLook(frameProfile.LookOrDefault());
     cards->SetLook(frameProfile.LookOrDefault());
     farCards->SetLook(frameProfile.LookOrDefault());
     layers->SetLook(frameProfile.LookOrDefault());
@@ -130,7 +138,8 @@ RainLightCache& RainSystem::LightCache() { return lightCache; }
 
 bool RainSystem::TexturesReady() const
 {
-    return drops->TextureReady() && splashes->TextureReady() && cards->TextureReady() && farCards->TextureReady();
+    return drops->TextureReady() && splashes->TextureReady() && spray->TextureReady() && patches->TextureReady()
+           && cards->TextureReady() && farCards->TextureReady();
 }
 
 REGISTER_ENTITY(RainSystem, "rain")

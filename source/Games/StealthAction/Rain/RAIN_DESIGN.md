@@ -81,11 +81,11 @@ matching density, so no ring is visible.
 | F  far curtains (distant method 0) | nr + 31 – 220 m | tall axial sheets 12–20 m wide, to 25 m above the camera | `rain_dist_d1/e2/e3` | `fs_rain_soft` |
 | L  layers (distant method 1) | nr – 200 m | rings around the camera, cut to open air in the shader; replaces M and F | `rain_dist_d1/e2/e3` | `fs_rain_layer` |
 
-Splash bands (section 8): single splashes 0–25 m, splash patches 20–60 m, glitter patches 50–120 m.
-Fog clouds (section 7): mist banks 20–160 m, ground spray 2–40 m.
+Ground bands (section 8): single splashes 0 – `nr`, thinning from 12 m with the drops; far splash patches 12 – ~60 m,
+taking over as the singles thin; ground spray 2 – 30 m.
 
-Draw order, back to front: far curtains (or layers), mist banks, mid sheets, patches, splashes/splats/ripples, ground spray, near
-drops, bokeh drops (verify how transparent commands are ordered; force it with each emitter's sort distance).
+Draw order, back to front: far curtains (or layers), mid sheets, patches, then splashes/splats/ripples, ground spray and near
+drops at one sort distance, bokeh drops (verify how transparent commands are ordered; force it with each emitter's sort distance).
 
 ## 5. Weather model
 
@@ -186,15 +186,8 @@ for the rain between its radius and the next.
 
 ## 7. Fog clouds
 
-Not built. The owner's "no fog" (section 1) may cover these: ask before building them.
-
-* **Mist banks** (20–160 m): large soft sprites 6–20 m, in open areas, 0–15 m above the ground, drifting with the wind,
-  slow fades. Very low alpha (0.02–0.08). Lit like the drops (section 9) with a softer forward lobe, so mist glows when
-  you look toward a lamp or the sun. Density: drizzle bump + growth with R + density sheets.
-* **Ground spray** (2–40 m, moderate rain and up): small soft puffs 0.6–2 m hugging hard ground (0–0.6 m), spawned on
-  splash-capable landing samples, drifting with the wind. This is the fine spray a downpour kicks up; strongly sells
-  heavy rain.
-* Both use `fs_rain_soft`, so they fade into geometry instead of cutting it.
+There are none: the owner rejected fog and haze (section 1). Ground spray is water thrown off the ground, not mist, and
+is described with the splashes (8.3).
 
 ## 7A. Post effects (volumetric light, grade)
 
@@ -233,8 +226,8 @@ Heavy rain softens far geometry. Needs a half-res blur pass (~20–40 µs). Off 
 | splat | hard static ground, under each crown | flat sprite on the surface: small bright impact ring + radial specks | 0.2–0.4 s |
 | soft puff | dirt, grass, sand, foliage | tiny low spray, faint | 0.15 s |
 | ripple | water / liquid | flat expanding rings + a tiny central splash | 0.6–1.0 s |
-| splash patch | 20–60 m | one sprite holding 5–12 splashes at staggered stages (per kind: hard, water, soft) | 0.5–1 s loop |
-| glitter patch | 50–120 m | larger sprite of tiny bright specks: the shimmer of far splashes | slow loop |
+| ground spray | hard static ground, 2–30 m, from moderate rain | small groups of flying drops over a very faint wisp (8.3) | 0.3–0.4 s |
+| splash patch | open hard ground, 12 – ~60 m | upright strip of many tiny impacts at staggered stages (8.4) | 1.6 s, 0.32 s loop |
 
 Surface kind comes from the hit's physics material (hard: stone, concrete, metal, glass, wood, tile; water: liquid
 bodies and water materials; soft: dirt, grass, sand, foliage; none: cloth, flesh and similar). Metal/glass get a
@@ -243,7 +236,8 @@ slightly brighter crown.
 ### 8.2 Placement, spread, no floating
 * **Near (0–14 m):** every near drop that lands on a splash-capable sample splashes there; the splash is the drop's
   own continuation, so timing and position always match.
-* **Mid (14–25 m):** stateless splash slots (not tied to drops), stratified in rain space, rate ∝ R × density sheet.
+* **Mid (`nr` – 25 m, only when `nr` is under 25 m):** stateless splash slots (not tied to drops), stratified in rain
+  space, rate ∝ R × density sheet.
 * **Exact hits only.** Splashes sit on **traced landing samples**, never on interpolated heights. Each fine cover cell
   stores one jittered sample (exact hit point, normal, static flag, surface kind).
 * **Free radius.** When a cell's neighbours are known, the sample gets a free radius: how far the surface around it is
@@ -255,7 +249,32 @@ slightly brighter crown.
 * **Static only.** A sample whose hit body is not static (doors, lifts) ends drops but never splashes, and is re-traced
   on a short timer. Characters are not traced: drops pass behind or in front of them.
 * **Only upward surfaces:** normal.y ≥ 0.7. Steeper hits end the drop silently.
-* **Patches** need a 3×3 block of planar coarse cells (their footprint is ~1 m).
+
+### 8.3 Ground spray
+* A puff is a near-drop landing (not a mid slot) younger than its life, picked by a hash, so it follows the drops'
+  positions, density sheets and gusts and is a pure function of rain time. The pick's chance is divided by the share of
+  single splashes left at that distance, which keeps about 1.8 puffs per m² and second out to 22 m; it fades out to 30 m.
+* Strength: none below intensity 0.45, full from 0.85. `sy` scales the count; 0 by
+  default, because the borrowed splash frames read as rows of dots until the spray has a texture of its own.
+* Only on hard ground with a free radius of 0.25 m or more; the width (0.35–1 m, spreading) is limited by that radius,
+  the wind drift to 0.1 m. Edge cells have no such radius, so no puff hangs over an edge.
+* Look: three groups of flying drops (frames 5 and 6 of the hard splashes, taller than wide, no crown wall) that lift up
+  to 0.2 m, over one very faint torn tile of `rain_mist.png` (0.55 as high as wide). Lit like the drops, times the splash
+  brightness. Fades between 2 and 1.2 m from the camera.
+
+### 8.4 Far splash patches
+* Spots on a 2 m rain-space grid. A spot is open when the 5 × 5 fine cells around its centre are known, static, hard,
+  level (normal.y ≥ 0.97), on one plane and none is an edge cell. Static ground keeps the answer.
+* Each open spot holds two quads (1.6 × 0.6 m, `rain_patches.png` row 0, upright, turned to the camera) half a life
+  apart, faded with sin² so their strengths add to one. Each life takes a new jitter, mirroring and start frame.
+  Upright because the atlas is drawn that way and a flat quad at 2–10° would be a few pixels high.
+* **Strength without a fitted constant:** the coverage one crown shows over its life × impacts per m² and second (the
+  near band's landing rate with the density sheet) is what a square metre of single splashes shows; the patches take
+  the share the singles no longer do, `1 − SingleSplashShare(distance)`. Measured on night.bsp, patches and singles per
+  missing and remaining share agree within about 45 % from 12 to 35 m, and the total rises without a step (upright
+  sprites cover more of the ground the flatter it is seen, for singles and patches alike).
+* The outer edge is the fine cover's known radius less 2 m (about 60 m), at most 90 m, with a 12 m fade. Reaching 90 m
+  needs a larger cover cascade or traces of its own.
 
 ## 9. Lighting (shared by all layers)
 
@@ -281,17 +300,19 @@ exceed 1.0 and the LUT/grade handles it.
 
 ## 10. Shaders
 
-* **`fs_unlit` (existing)** for drops, dots, bokeh drops, splashes, splats, ripples and patches: texture × instance
+* **`fs_unlit` (existing)** for drops, dots, bokeh drops, splashes, splats and ripples: texture × instance
   colour is all they need, because all lighting is computed per particle on the CPU (section 9). No new shader.
-* **`fs_rain_soft` (new)** for mid sheets and far curtains (and the planned mist banks and ground spray). Needed because:
+* **`fs_rain_soft` (new)** for mid sheets and far curtains. Needed because:
   1. Big quads cut through the ground and walls. Without a soft depth fade every card shows a hard line where it meets
      geometry, the classic billboard giveaway. The shader reads `depthTexture`, which the particle draw already binds
      (same method as `fs_decal`).
   2. The card textures scroll in V, so the card's side fade can't be baked into them. The shader rebuilds the local
      U from the 4-wide atlas (`fract(uv.x * 4)`) and fades the sides; the top fades by world height relative to
      `cameraPosition` (already bound).
-  3. Near-camera fade for mist so a puff never fills the screen.
   It changes nothing in the vertex path or the renderer.
+* **`fs_rain_spray` (new)** for ground spray and splash patches: texture × instance colour with a soft depth fade. Its
+  alpha cut is 0.002 (far, mipped patches are below `fs_unlit`'s 0.01), and an instance alpha above 1 lifts the faint
+  drops of the splash atlas.
 * **`fs_rain_layer` (new)** for the distant layers: the per-pixel cover lookup, the cross-fade between segments, three
   texture levels in one draw, and the soft depth fade. Same vertex path.
 * **`fs_rain_volumetric` (new, post)** for 7A.2: the ray march needs its own quarter-res pass; it can't live in the
@@ -326,7 +347,7 @@ level. The level stores it and the rain loads it.
   | rain | `look` (texture set: `heavy`, `fine` or `spray`, section 13; unknown names fall back to `heavy`), `i` intensity, `vis` visibility, `den` density |
   | wind | `wd` direction, `ws` speed, `gu` gustiness |
   | drops | `exp` exposure, `lmin`, `lmax` length limits, `da` alpha, `dw` width, `bd` bokeh density, `ba` bokeh alpha |
-  | splashes | `spl` on, `spa`, `spz`, `spb`, `sla`, `puf`, `rip`, `rps`, `gs`, `msp` |
+  | splashes | `spl` on, `spa`, `spz`, `spb`, `sla`, `puf`, `rip`, `rps`, `gs`, `msp`, `sy` ground spray, `fp` far splash patches |
   | range and distant rain | `nr` near range, `dg` distance gain, `dm` distant method (0 sheets, 1 layers), `ca` mid sheets, `fa` far curtains, `la` layers |
   | drop window, cover | `su`, `sd` height above and below the camera; `tt`, `tb` trace top and bottom |
   | lighting | `ka`, `kb`, `kf`, `g`, `gc` |
@@ -410,8 +431,8 @@ New folder `source/Games/StealthAction/Rain/`. OOP, engine framework directly:
 * `RainDensity` — the optical depth model and the distance strength every band uses (6.2).
 * `RainLighting` — lightvol sample, phase function, fog helper.
 * Emitters: `RainDropEmitter` (bands B, D), `RainSplashEmitter`, `RainCardEmitter` (two instances: M, F),
-  `RainLayerEmitter` (L, with its own draw command and the cover textures); `RainPatchEmitter` and `RainMistEmitter`
-  are not built. They build instance data directly and hand it to their own `ParticleDrawCommand` (as
+  `RainLayerEmitter` (L, with its own draw command and the cover textures), `RainSprayEmitter`, `RainPatchEmitter`
+  (both with `RainSprite.h` for the upright billboard and the draw command). They build instance data directly and hand it to their own `ParticleDrawCommand` (as
   `RibbonEmitter` does), so the generic per-particle path (forced lighting / BSP cull) doesn't run for rain. No
   renderer changes.
 * `RainProfile` — every rain value, JSON to and from the quote-free profile string, presets (section 12.1).
@@ -432,7 +453,7 @@ New folder `source/Games/StealthAction/Rain/`. OOP, engine framework directly:
    stairs, roof edges, water.
 3. **Distant rain (both methods), density sheets** (6.2). Check: range, no visible hand-over, sheets sweeping by,
    indoors looking out; pick the distant method.
-4. **Fog clouds and far splash patches** (mist banks, ground spray, patches, glitter).
+4. **Ground spray and far splash patches** (built; owner look check open). The spray is off by default (`sy` 0).
 5. **Post effects** (needs the renderer plan's phase C): volumetric, rain grade. Check: night with lamps, looking
    toward the sun, indoors, each effect on/off in the menu with its GPU time shown.
 6. **Level and code control:** the `profile` key loaded on spawn (quote-free string, length check), the `rain` entity in

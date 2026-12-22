@@ -190,20 +190,6 @@ namespace
         return 0.35f * p.splashSize * (0.10f + 0.04f * diameterMM);
     }
 
-    // The near band's expected landings per second per cell: its slot count times the acceptance probability at
-    // the median diameter, over the time between two drops of a train. The mid ring is scaled from this.
-    float NearLandingRate(const RainWeather& weather, const RainProfile& p)
-    {
-        const BandSettings bs = BandSettingsOf(0, p);
-        const float D0 = weather.MedianDiameter();
-        const float cycle = (bs.slabAbove + bs.slabBelow) / RainWeather::FallSpeed(D0) + kSlotRest;
-        const float Ls = RainWeather::LambdaStorm();
-        const float ratio = weather.Lambda() / Ls;
-        const float accept = std::exp(-(weather.Lambda() - Ls) * (D0 - 0.5f)) * ratio * ratio * ratio;
-        const float thr = std::min(1.0f, weather.DensityFraction() * accept);
-        return static_cast<float>(bs.layers) * thr / cycle;
-    }
-
     // The ring's parameters, resolved once per frame and read by every ring cell.
     struct MidRing
     {
@@ -317,6 +303,33 @@ namespace
 // ---------------------------------------------------------------------------------------------------------------
 // RainDropEmitter
 // ---------------------------------------------------------------------------------------------------------------
+
+// The band's slot count times the acceptance probability at the median diameter, over the time between two drops
+// of a train. The mid ring and the far splash patches are scaled from this.
+float RainDropEmitter::NearLandingRate(const RainWeather& weather, const RainProfile& p, float sheet)
+{
+    const BandSettings bs = BandSettingsOf(0, p);
+    const float D0 = weather.MedianDiameter();
+    const float cycle = (bs.slabAbove + bs.slabBelow) / RainWeather::FallSpeed(D0) + kSlotRest;
+    const float Ls = RainWeather::LambdaStorm();
+    const float ratio = weather.Lambda() / Ls;
+    const float accept = std::exp(-(weather.Lambda() - Ls) * (D0 - 0.5f)) * ratio * ratio * ratio;
+    const float thr = std::min(1.0f, weather.DensityFraction() * sheet * accept);
+    return static_cast<float>(bs.layers) * thr / cycle;
+}
+
+float RainDropEmitter::SingleSplashShare(const RainProfile& p, float distance)
+{
+    // The far thinning keeps (start / d)^2 of the columns' slots, and a slot splashes while any of its fade is left.
+    const float nearness = std::min(1.0f, kThinStart / std::max(distance, 1e-3f));
+    const float thinned = std::min(1.0f, nearness * nearness / (1.0f - kThinSoft));
+    float share = thinned * (1.0f - glm::smoothstep(p.nearRange, p.nearRange + RainDensity::kHandoverWidth, distance));
+    // The mid ring only exists when the near range ends inside it.
+    if (p.nearRange < kMidOuterMax)
+        share += p.midSplashes * glm::smoothstep(p.nearRange - 4.0f, p.nearRange, distance)
+                 * (1.0f - glm::smoothstep(kMidOuterMax - 3.0f, kMidOuterMax, distance));
+    return std::min(share, 1.0f);
+}
 
 // What every column and slot of one band reads this frame, and the sums its drawn drops add to.
 struct RainDropEmitter::BandFrame
@@ -718,6 +731,7 @@ void RainDropEmitter::LandSplashes(const BandFrame& frame, const Column& column,
         land.seed = m.seed;
         land.surface = end.sample->surface;
         land.cellFade = column.cellFade;
+        land.freeRadius = fr;
         landings.push_back(land);
     }
 }
@@ -949,7 +963,7 @@ void RainDropEmitter::SimulateMidRing()
     // RAIN_DESIGN.md 8.2 puts the mid band at 14-25 m; the cover torus is the hard outer limit, past it there
     // is no sample to land a splash on.
     const float outer = std::min(kMidOuterMax, RainCover::N * RainCover::CELL * 0.5f - 1.0f);
-    const float rate = NearLandingRate(weather, p) * p.midSplashes;
+    const float rate = NearLandingRate(weather, p, 1.0f) * p.midSplashes;
     if (outer <= p.nearRange || rate <= 0.0f)
         return;
 

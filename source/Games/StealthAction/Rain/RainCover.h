@@ -92,6 +92,9 @@ public:
     bool CoarseCurtainOpen(int32_t ix, int32_t iz) const;   // known hit, not steep/ceiling, and the 4 neighbours land within kCoarseCurtainStep
     bool  IsSheltered(const glm::vec3& p) const;   // unknown -> true; else Hit && landY > p.y + 0.05
     float FreeRadius(int32_t ix, int32_t iz) const;   // splash spread radius (m), computed on demand (RAIN_DESIGN.md 8)
+    // True when all cells within `radius` cells of (ix, iz) are known, static, hard, level ground on the centre
+    // sample's plane with no edge among them: a far splash patch may stand there. newestKnown = the latest knownAt.
+    bool OpenGround(int32_t ix, int32_t iz, int radius, const RainCoverSample*& centre, float& newestKnown) const;
     const RainEdgeSamples* EdgeSamples(int32_t ix, int32_t iz) const;   // nullptr = not an edge cell or not traced yet
     float SubFreeRadius(int32_t ix, int32_t iz, int quadrant) const;    // spread radius of one edge sub-sample (m)
     static int EdgeQuadrant(int32_t ix, int32_t iz, const glm::vec2& h);   // quadrant of a rain-space point in the cell
@@ -100,6 +103,7 @@ public:
     glm::vec2 ClampEdgeOffset(int32_t ix, int32_t iz, int quadrant, const glm::vec2& o) const;
     static uint64_t CellKey(int32_t ix, int32_t iz);   // packed cell id, keys per-frame caches
     static bool IsSplashCapable(const RainCoverSample& s);   // known, hit, static, not steep/ceiling, surface != RS_NONE
+    static bool IsHard(uint8_t surface) { return surface == RS_DRY || surface == RS_PING || surface == RS_GRATE; }
     float OutdoorFactor() const;                   // smoothed open-sky fraction around the camera
 
     // stats for the menu

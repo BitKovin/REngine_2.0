@@ -27,6 +27,7 @@ struct RainLanding            // one near drop that has landed and is still with
     float fade = 1.0f;        // distance cross-fade; the mid ring fades at both ring edges, near landings do not
     float cellFade = 1.0f;    // Part D: fade in over 0.6 s from the cell's knownAt, so a late cell never pops
     bool mid = false;         // true = a mid-ring slot (RAIN_DESIGN.md 8.2 "Mid"), not a landed drop
+    float freeRadius = 0.0f;  // m, how far the surface around the sample is verified flat (near landings only)
 };
 
 struct RainDrop            // one drop in view, shaped for this frame's camera
@@ -58,6 +59,12 @@ public:
     bool TextureReady() const;                             // the look's atlas texture is uploaded: safe to draw with
 
     const std::vector<RainLanding>& Landings() const { return landings; }   // valid after Update, same thread
+
+    // The near band's expected landings per second per cover cell at density sheet `sheet`.
+    static float NearLandingRate(const RainWeather& weather, const RainProfile& p, float sheet);
+    // Share of the near band's landing rate that single splashes (near drops and mid ring) still show at this
+    // horizontal distance. The far splash patches make up the rest (RAIN_DESIGN.md 8).
+    static float SingleSplashShare(const RainProfile& p, float distance);
 
 private:
     struct BandFrame;   // defined in the .cpp: per-band values of one frame

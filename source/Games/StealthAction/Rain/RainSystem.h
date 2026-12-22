@@ -46,6 +46,17 @@ struct RainStats
     std::atomic<float> splashPreFinalizeMs{ 0.0f };
     std::atomic<float> cardUpdateMs{ 0.0f };
     std::atomic<float> farUpdateMs{ 0.0f };
+    std::atomic<int> spray{ 0 };              // ground spray puffs drawn
+    std::atomic<int> patches{ 0 };            // far splash patch quads drawn
+    std::atomic<float> sprayUpdateMs{ 0.0f };     // Update + PreFinalize
+    std::atomic<float> patchUpdateMs{ 0.0f };     // Update + PreFinalize
+    std::atomic<float> sprayAlphaSum{ 0.0f };
+    std::atomic<float> patchAlphaSum{ 0.0f };
+    // Floating checks: bad / checked points under the puffs and patches.
+    std::atomic<int> sprayFloatBad{ 0 };
+    std::atomic<int> sprayFloatChecked{ 0 };
+    std::atomic<int> patchFloatBad{ 0 };
+    std::atomic<int> patchFloatChecked{ 0 };
     std::atomic<int> layers{ 0 };          // drawn ring segments (distantMode 1)
     std::atomic<float> layerUpdateMs{ 0.0f };
     std::atomic<float> layerAlphaSum{ 0.0f };
@@ -83,6 +94,8 @@ struct RainStats
 
 class RainDropEmitter;
 class RainSplashEmitter;
+class RainSprayEmitter;
+class RainPatchEmitter;
 class RainCardEmitter;
 class RainLayerEmitter;
 
@@ -135,6 +148,8 @@ private:
     RainCover cover;
     RainDropEmitter* drops = nullptr;
     RainSplashEmitter* splashes = nullptr;
+    RainSprayEmitter* spray = nullptr;
+    RainPatchEmitter* patches = nullptr;
     RainCardEmitter* cards = nullptr;
     RainCardEmitter* farCards = nullptr;
     RainLayerEmitter* layers = nullptr;

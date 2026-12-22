@@ -120,6 +120,8 @@ void RainSettingsMenu::Draw(RainSystem& rain)
         changed |= Slider("ripple size", &e.rippleSize, 0.05f, 1.0f);
         changed |= Slider("g (splashes)", &e.gSplash, 0.0f, 0.95f);
         changed |= Slider("Mid splashes", &e.midSplashes, 0.0f, 1.0f);
+        changed |= Slider("Ground spray", &e.groundSpray, 0.0f, 2.0f);
+        changed |= Slider("Far splashes", &e.farSplashes, 0.0f, 2.0f);
         changed |= Slider("Mid cards", &e.cardAlpha, 0.0f, 1.0f);
         changed |= Slider("Far curtains", &e.farAlpha, 0.0f, 1.0f);
         changed |= Slider("Rain layers", &e.layerAlpha, 0.0f, 1.0f);

@@ -45,6 +45,11 @@ public:
     float rippleSize = 0.3f;    // m, grown ripple diameter scale
     float gSplash = 0.35f;      // Henyey-Greenstein g for splashes
 
+    // Ground spray jumping off hard surfaces and the far splash patches (RAIN_DESIGN.md 8), 0 = off. The spray is
+    // off by default: without a texture of its own it reads as rows of dots.
+    float groundSpray = 0.0f;
+    float farSplashes = 1.0f;
+
     float nearRange = 30.0f;    // band D outer edge, m (horizontal); the distant bands start beyond it (Part H)
     float midSplashes = 0.5f;   // mid-ring splash rate, x the near band's landing rate per cell (RAIN_DESIGN.md 8.2)
     float cardAlpha = 1.0f;     // mid cards (band M) multiplier around the density-matched alpha (Part F)

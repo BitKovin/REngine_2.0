@@ -37,6 +37,8 @@ nlohmann::json RainProfile::ToJson() const
     j["rip"] = R3(rippleAlpha);
     j["rps"] = R3(rippleSize);
     j["gs"] = R3(gSplash);
+    j["sy"] = R3(groundSpray);
+    j["fp"] = R3(farSplashes);
     j["nr"] = R3(nearRange);
     j["msp"] = R3(midSplashes);
     j["ca"] = R3(cardAlpha);
@@ -86,6 +88,8 @@ bool RainProfile::FromJson(const nlohmann::json& j)
     if (j.contains("rip") && j["rip"].is_number()) rippleAlpha = j["rip"].get<float>();
     if (j.contains("rps") && j["rps"].is_number()) rippleSize = j["rps"].get<float>();
     if (j.contains("gs") && j["gs"].is_number()) gSplash = j["gs"].get<float>();
+    if (j.contains("sy") && j["sy"].is_number()) groundSpray = j["sy"].get<float>();
+    if (j.contains("fp") && j["fp"].is_number()) farSplashes = j["fp"].get<float>();
     if (j.contains("nr") && j["nr"].is_number()) nearRange = j["nr"].get<float>();
     if (j.contains("msp") && j["msp"].is_number()) midSplashes = j["msp"].get<float>();
     if (j.contains("ca") && j["ca"].is_number()) cardAlpha = j["ca"].get<float>();

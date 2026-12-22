@@ -101,7 +101,7 @@ namespace RainLookTest
         static int texReadyFrame = -1;   // first frame all rain textures are uploaded; the wait count starts here
         static bool roundtripDone = false;
         static double sumUpd = 0.0, sumPre = 0.0, sumSupd = 0.0, sumSpre = 0.0, sumCupd = 0.0, sumFupd = 0.0;   // frames [wait - 100, wait)
-        static double sumLupd = 0.0, sumUpload = 0.0;
+        static double sumLupd = 0.0, sumUpload = 0.0, sumSpray = 0.0, sumPatch = 0.0;
         static int avgFrames = 0;
 
         auto& args = EngineMain::MainInstance->Arguments;
@@ -129,6 +129,7 @@ namespace RainLookTest
             texReadyFrame = -1;
             roundtripDone = false;
             sumUpd = sumPre = sumSupd = sumSpre = sumCupd = sumFupd = sumLupd = sumUpload = 0.0;
+            sumSpray = sumPatch = 0.0;
             avgFrames = 0;
             turnYaw = turnYawLast = 0.0;
         }
@@ -259,6 +260,8 @@ namespace RainLookTest
                << " far " << rain->stats.farAlphaSum.load()
                << " layers " << rain->stats.layerAlphaSum.load()
                << " upload " << rain->stats.layerUploadBytes.load()
+               << " spray " << rain->stats.sprayAlphaSum.load()
+               << " patches " << rain->stats.patchAlphaSum.load()
                << " unk_draw " << rain->stats.unkDraw.load() << "\n";
         }
 
@@ -288,6 +291,8 @@ namespace RainLookTest
             sumFupd += rain->stats.farUpdateMs.load();
             sumLupd += rain->stats.layerUpdateMs.load();
             sumUpload += rain->stats.layerUploadBytes.load();
+            sumSpray += rain->stats.sprayUpdateMs.load();
+            sumPatch += rain->stats.patchUpdateMs.load();
             ++avgFrames;
         }
 
@@ -321,6 +326,10 @@ namespace RainLookTest
                 + " lupd_avg " + std::to_string(sumLupd / avgN)
                 + " upload_avg " + std::to_string(sumUpload / avgN)
                 + " layers " + std::to_string(rain->stats.layers.load())
+                + " spray " + std::to_string(rain->stats.spray.load())
+                + " spray_avg " + std::to_string(sumSpray / avgN)
+                + " patches " + std::to_string(rain->stats.patches.load())
+                + " patch_avg " + std::to_string(sumPatch / avgN)
                 + " rad_mean " + std::to_string(rain->stats.radLumMean.load())
                 + " rad_max " + std::to_string(rain->stats.radLumMax.load())
                 + " alpha_mean " + std::to_string(rain->stats.alphaMean.load())
@@ -348,6 +357,10 @@ namespace RainLookTest
                       + " float_bad " + std::to_string(rain->stats.splashFloatBad.load())
                       + "/" + std::to_string(rain->stats.splashFloatChecked.load())
                       + " mid " + std::to_string(rain->stats.splashMid.load())
+                      + " spray_bad " + std::to_string(rain->stats.sprayFloatBad.load())
+                      + "/" + std::to_string(rain->stats.sprayFloatChecked.load())
+                      + " patch_bad " + std::to_string(rain->stats.patchFloatBad.load())
+                      + "/" + std::to_string(rain->stats.patchFloatChecked.load())
                       + " drop_float " + std::to_string(rain->stats.dropFloatBad.load())
                       + "/" + std::to_string(rain->stats.dropFloatChecked.load())
                       + " ceil " + std::to_string(rain->stats.dropFloatCeiling.load())
@@ -364,7 +377,8 @@ namespace RainLookTest
                 const glm::vec2 hh = rain->Cover().ToRainSpace(cam + glm::vec3(static_cast<float>(dx), 0.0f, 0.0f));
                 const RainCoverSample* sm = rain->Cover().Find(static_cast<int32_t>(std::floor(hh.x / RainCover::CELL)),
                                                                static_cast<int32_t>(std::floor(hh.y / RainCover::CELL)));
-                dg += " [" + std::to_string(dx) + ": " + (sm ? std::to_string(sm->flags) + " y" + std::to_string(sm->landY) : std::string("unknown")) + "]";
+                dg += " [" + std::to_string(dx) + ": " + (sm ? std::to_string(sm->flags) + " y" + std::to_string(sm->landY) + " s" + std::to_string(sm->surface)
+                                                   : std::string("unknown")) + "]";
             }
             Logger::Log(dg + " slope " + std::to_string(rain->Cover().Slope().x) + "," + std::to_string(rain->Cover().Slope().y));
         }

@@ -342,6 +342,24 @@ float RainCover::FreeRadius(int32_t ix, int32_t iz) const
     return 0.0f;
 }
 
+bool RainCover::OpenGround(int32_t ix, int32_t iz, int radius, const RainCoverSample*& centre, float& newestKnown) const
+{
+    centre = Find(ix, iz);
+    if (centre == nullptr || !IsSplashCapable(*centre) || !IsHard(centre->surface) || centre->normal.y < 0.97f)
+        return false;
+    newestKnown = centre->knownAt;
+    for (int dx = -radius; dx <= radius; ++dx)
+        for (int dz = -radius; dz <= radius; ++dz)
+        {
+            const RainCoverSample* q = Find(ix + dx, iz + dz);
+            if (q == nullptr || !IsSplashCapable(*q) || !IsHard(q->surface) || !PlanarWith(*centre, *q)
+                || EdgeSamples(ix + dx, iz + dz) != nullptr)
+                return false;
+            newestKnown = std::max(newestKnown, q->knownAt);
+        }
+    return true;
+}
+
 const RainEdgeSamples* RainCover::EdgeSamples(int32_t ix, int32_t iz) const
 {
     const auto it = edgeSamples.find(CellKey(ix, iz));
