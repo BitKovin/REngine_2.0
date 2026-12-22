@@ -434,6 +434,8 @@
     <ClCompile Include="Entities\Pickup\PickupAmmoShotgun.cpp" />
     <ClCompile Include="Entities\Pickup\PickupBase.cpp" />
     <ClCompile Include="Entities\Pickup\Weapons\WeaponPickupCane.cpp" />
+    <ClCompile Include="Entities\Pickup\Weapons\WeaponPickupSawedOffhand.cpp" />
+    <ClCompile Include="Entities\Pickup\Weapons\WeaponPickupGrenadeLauncher.cpp" />
     <ClCompile Include="Entities\Pickup\Weapons\WeaponPickupCannon.cpp" />
     <ClCompile Include="Entities\Pickup\Weapons\WeaponPickupPistol.cpp" />
     <ClCompile Include="Entities\Pickup\Weapons\WeaponPickupShotgun.cpp" />
@@ -443,6 +445,10 @@
     <ClCompile Include="Entities\Player\InventoryMenu.cpp" />
     <ClCompile Include="Entities\Player\LevelEndLogic.cpp" />
     <ClCompile Include="Entities\Player\Player.cpp" />
+    <ClCompile Include="Entities\Player\Combat\LaunchState.cpp" />
+    <ClCompile Include="Entities\Player\Combat\PlayerKick.cpp" />
+    <ClCompile Include="Entities\Player\Combat\PlayerSlam.cpp" />
+    <ClCompile Include="Entities\Player\Combat\LaunchBlast.cpp" />
     <ClCompile Include="Entities\Player\PlayerCloneArea\PlayerCloneAreaBase.cpp" />
     <ClCompile Include="Entities\Player\PlayerCloneArea\PlayerMirrorCloneArea.cpp" />
     <ClCompile Include="Entities\Player\PlayerRepresentation.cpp" />
@@ -538,10 +544,13 @@
     <ClCompile Include="Entities\Player\Weapons\WeaponThrowableBase.cpp" />
     <ClCompile Include="Entities\Player\Weapons\Projectiles\ThrownProjectileBase.cpp" />
     <ClCompile Include="Entities\Player\Weapons\Projectiles\DynamiteProjectile.cpp" />
+    <ClCompile Include="Entities\Player\Weapons\Projectiles\ConcussionGrenade.cpp" />
     <ClCompile Include="Entities\Player\Weapons\Projectiles\MolotovProjectile.cpp" />
     <ClCompile Include="Entities\Player\Weapons\Projectiles\MolotovFire.cpp" />
     <ClCompile Include="Entities\Player\Weapons\weapon_crucifix.cpp" />
     <ClCompile Include="Entities\Player\Weapons\weapon_sawed.cpp" />
+    <ClCompile Include="Entities\Player\Weapons\weapon_sawed_offhand.cpp" />
+    <ClCompile Include="Entities\Player\Weapons\weapon_grenade_launcher.cpp" />
     <ClCompile Include="PlayerCharacters.cpp" />
     <ClCompile Include="WeaponDefs.cpp" />
     <ClCompile Include="UI\Player\PlayerHudView.cpp" />
@@ -591,6 +600,11 @@
     <ClInclude Include="Entities\Player\InventoryMenu.h" />
     <ClInclude Include="Entities\Player\Player.hpp" />
     <ClInclude Include="Entities\Player\PlayerBodyAnimator.h" />
+    <ClInclude Include="Entities\Player\Combat\LaunchState.h" />
+    <ClInclude Include="Entities\Player\Combat\LaunchTuning.h" />
+    <ClInclude Include="Entities\Player\Combat\PlayerKick.h" />
+    <ClInclude Include="Entities\Player\Combat\PlayerSlam.h" />
+    <ClInclude Include="Entities\Player\Combat\LaunchBlast.h" />
     <ClInclude Include="Entities\Player\PlayerCloneArea\PlayerCloneAreaBase.h" />
     <ClInclude Include="Entities\Player\PlayerRepresentation.h" />
     <ClInclude Include="Entities\Player\PlayerState.h" />

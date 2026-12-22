@@ -9,7 +9,9 @@
 
 #include "../../Player.hpp"
 
+#include "../WeaponFirearm.h"
 #include "../../../Enemy/IEnemy.h"
+#include "../../../Enemy/Enemies/NpcHumanBase.h"
 #include "../../../Npc/NpcBase.h"
 #include "../../../Npc/Combat/CombatBehaviorBase.h"
 #include "../../../Npc/Combat/CombatTuning.h"
@@ -189,12 +191,36 @@ void Bullet::LateUpdate()
 
 }
 
+float Bullet::LaunchedDamage(Entity* target)
+{
+	if (Player::Instance == nullptr || damageCauser != Player::Instance)
+		return Damage;
+
+	// Only a living enemy counts, not a wall or a corpse. The guards (NpcBase) cannot be launched, but the player can.
+	NpcHumanBase* npc = dynamic_cast<NpcHumanBase*>(target);
+	const bool alive = npc != nullptr ? npc->CanBeKicked() : dynamic_cast<NpcBase*>(target) != nullptr && !target->HasTag("dead");
+	if (!alive)
+		return Damage;
+
+	const bool enemyLaunched = npc != nullptr && npc->IsLaunched();
+	const bool playerLaunched = Player::Instance->launch.IsLaunched();
+	if (!enemyLaunched && !playerLaunched)
+		return Damage;
+
+	WeaponFirearm* weapon = dynamic_cast<WeaponFirearm*>(sourceWeapon.Resolve());
+	if (weapon == nullptr)
+		return Damage;
+
+	weapon->OnLaunchedHit(enemyLaunched, playerLaunched);
+	return Damage * weapon->params.launchedDamageMultiplier;
+}
+
 void Bullet::TargetHit(Physics::HitResult hit)
 {
 
 	if (isOwned == false) return;
 
-	hit.entity->OnPointDamage(Damage, hit.position, MathHelper::FastNormalize(Position - oldPos), hit.hitboxName, damageCauser, this);
+	hit.entity->OnPointDamage(LaunchedDamage(hit.entity), hit.position, MathHelper::FastNormalize(Position - oldPos), hit.hitboxName, damageCauser, this);
 
 	Logger::Log("Hit surface: " + to_string(hit.surfaceMaterialType) + "   on entity: " + hit.entity->ClassName);
 

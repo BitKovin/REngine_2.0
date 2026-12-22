@@ -16,6 +16,7 @@
         { "key": "INPUT_ACTION_ATTACK",  "value": "攻撃","description": "Input action to perform an main attack (to shoot right handed weapon)" },
         { "key": "INPUT_ACTION_ATTACK2", "value": "サブ攻撃", "description": "Input action to perform attach from offhand weapon. Like doing a parry using cane that is helt in the left hand" },
         { "key": "INPUT_ACTION_ATTACK3", "value": "サブ特殊攻撃", "description": "Input action to perform a secondary attack from the offhand weapon" },
+        { "key": "INPUT_ACTION_KICK",    "value": "キック", "description": "" },
 
         { "key": "INPUT_ACTION_INTERACT",   "value": "調べる", "description": "Input action to interact with objects or characters" },
         { "key": "INPUT_ACTION_QUICK_SAVE", "value": "クイックセーブ", "description": "Input action to quickly save the game" },

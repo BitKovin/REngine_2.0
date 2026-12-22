@@ -140,7 +140,11 @@ public:
 
 		healthBar->size.x = 600.0f * (Owner->Health / Owner->MaxHealth);
 
-		text->text = to_string(Owner->Health);
+		// Placeholder prompt of the finisher kick.
+		const bool finishable = Target->IsFinishable();
+		text->text = finishable ? "KICK" : to_string(Owner->Health);
+		text->fontSize = finishable ? 120 : 48;
+		text->color = finishable ? glm::vec4(1.0f, 0.5f, 0.0f, 1.0f) : glm::vec4(1.0f);
 
 	}
 

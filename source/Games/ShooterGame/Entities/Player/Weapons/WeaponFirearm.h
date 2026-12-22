@@ -80,6 +80,12 @@ struct FirearmParams
 	std::string debuffOnHit = "";
 	float debuffStacksOnHit = 0.0f;
 
+	// A hit on an enemy while the player or that enemy is launched (COMBAT_DESIGN.md, section 6): the damage is multiplied,
+	// and the weapon may give rounds back (OnLaunchedHit).
+	float launchedDamageMultiplier = 1.0f;
+	int launchedRefundMin = 0;
+	int launchedRefundMax = 0;
+
 	// ── Reloading ────────────────────────────────────────────────────────────
 	// How many rounds this weapon's magazine holds. Reloading tops
 	// Data.magazineAmmo up to this value, clamped to however much ammo the
@@ -175,6 +181,9 @@ public:
 	virtual void PerformAttack();
 	virtual void FireSingleBullet(const vec3& startLoc, const vec4& gridOffset = vec4(0));
 	void NotifyNpcs();
+	// A bullet of this weapon hit an enemy while it or the player was launched. Gives back launchedRefundMin..Max rounds, one
+	// more when both were.
+	virtual void OnLaunchedHit(bool enemyLaunched, bool playerLaunched);
 	void AsyncUpdate() override;
 	void LateUpdate() override;
 	WeaponSlotData GetDefaultData() override;

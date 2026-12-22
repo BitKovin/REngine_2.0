@@ -14,6 +14,9 @@
         {"key": "WEAPON_REVOLVER", "value": "回転式拳銃", "description": "Weapon grid / HUD"},
         {"key": "WEAPON_SHOTGUN", "value": "ポンプ式散弾銃", "description": "Weapon grid / HUD"},
         {"key": "WEAPON_SAWED", "value": "ソードオフ", "description": "Weapon grid / HUD"},
+
+        {"key": "WEAPON_SAWED_OFFHAND", "value": "ソードオフ (off-hand)", "description": "Weapon grid / HUD"},
+        {"key": "WEAPON_GRENADE_LAUNCHER", "value": "グレネードランチャー (off-hand)", "description": "Weapon grid / HUD"},
         {"key": "WEAPON_TOMMY", "value": "ドラム銃", "description": "Weapon grid / HUD"},
         {"key": "WEAPON_MPSD", "value": "消音カービン", "description": "Weapon grid / HUD"},
         {"key": "WEAPON_SNIPER", "value": "小銃", "description": "Weapon grid / HUD"},

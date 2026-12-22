@@ -190,7 +190,7 @@ public:
         Input::AddAction("left")->AddKeyboardKey(SDL_KeyCode::SDLK_a);
         Input::AddAction("right")->AddKeyboardKey(SDL_KeyCode::SDLK_d);
 
-        Input::AddAction("crouch")->AddKeyboardKey(SDL_KeyCode::SDLK_c);
+        Input::AddAction("crouch")->AddKeyboardKey(SDL_KeyCode::SDLK_c)->AddKeyboardKey(SDL_KeyCode::SDLK_LCTRL);
 
         Input::AddAction("jump")->AddKeyboardKey(SDL_KeyCode::SDLK_SPACE)->AddButton(GamepadButton::A);
 
@@ -200,6 +200,8 @@ public:
 
         Input::AddAction("attack")->AddButton(GamepadButton::RightTrigger)->AddMouseButton(0);
         Input::AddAction("attack2")->AddButton(GamepadButton::LeftTrigger)->AddMouseButton(1);
+        // Kick (COMBAT_REDESIGN_PLAN.md, D5). Right shoulder is only used by menu tabs (ui_tab_next), never in play.
+        Input::AddAction("kick")->AddKeyboardKey(SDL_KeyCode::SDLK_f)->AddButton(GamepadButton::RightShoulder);
 
         Input::AddAction("reload")->AddButton(GamepadButton::Y)->AddKeyboardKey(SDL_KeyCode::SDLK_r);
 
@@ -229,7 +231,7 @@ public:
         Input::AddAction("slot4")->AddKeyboardKey(SDL_KeyCode::SDLK_4);
         Input::AddAction("slot5")->AddKeyboardKey(SDL_KeyCode::SDLK_5);
         Input::AddAction("slot6")->AddKeyboardKey(SDL_KeyCode::SDLK_6);
-        Input::AddAction("lastSlot")->AddKeyboardKey(SDL_KeyCode::SDLK_q);
+        Input::AddAction("lastSlot")->AddKeyboardKey(SDL_KeyCode::SDLK_x);
 
         Input::AddAction("inventory")->AddKeyboardKey(SDL_KeyCode::SDLK_TAB)->AddButton(GamepadButton::DPadUp);
 
@@ -237,9 +239,9 @@ public:
 
         Input::AddAction("reload_shaders")->AddKeyboardKey(SDL_KeyCode::SDLK_F3);
 
-        Input::AddAction("block")->AddKeyboardKey(SDL_KeyCode::SDLK_LCTRL);
+        Input::AddAction("block")->AddKeyboardKey(SDL_KeyCode::SDLK_LALT);
 
-        Input::AddAction("slotMelee")->AddKeyboardKey(SDL_KeyCode::SDLK_f);
+        Input::AddAction("slotMelee")->AddKeyboardKey(SDL_KeyCode::SDLK_q);
         // Weapon grid on a gamepad (Max Payne 2 console style): the D-pad moves over the grid.
         // D-pad up is also "inventory", which is only read in inventory mode.
         Input::AddAction("gridLeft")->AddButton(GamepadButton::DPadLeft);
@@ -268,6 +270,7 @@ public:
 
         InputActionRegistry::Register("attack", "${INPUT_ACTION_ATTACK}", "${INPUT_CATEGORY_COMBAT}");
         InputActionRegistry::Register("attack2", "${INPUT_ACTION_ATTACK2}", "${INPUT_CATEGORY_COMBAT}");
+        InputActionRegistry::Register("kick", "${INPUT_ACTION_KICK}", "${INPUT_CATEGORY_COMBAT}");
         InputActionRegistry::Register("reload", "${INPUT_ACTION_RELOAD}", "${INPUT_CATEGORY_COMBAT}");
 
         InputActionRegistry::Register("interact", "${INPUT_ACTION_INTERACT}", "${INPUT_CATEGORY_GENERAL}");

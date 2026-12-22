@@ -15,9 +15,13 @@ private:
 protected:
 	void Attack()     override;
 	void LoadAssets() override;
+	void OnLaunched() override { attackDamageDealt = false; }
 
 public:
 	NpcNight();
+
+	// Heavy: it stays where it is and the player is pushed off it, unless its poise is broken (the stagger).
+	float GetLaunchResistance() const override { return 1.0f; }
 
 	void Stun() override;
 	void OnDamage(float Damage, Entity* DamageCauser = nullptr,
@@ -101,7 +105,7 @@ void NpcNight::UpdateAttackDamage()
 	}
 	else
 	{
-		hit.entity->OnPointDamage(20, hit.shapePosition,
+		hit.entity->OnPointDamage(27, hit.shapePosition,
 			MathHelper::FastNormalize(hit.shapePosition - Position),
 			"", this, this);
 	}
@@ -128,6 +132,7 @@ void NpcNight::AsyncUpdate()
 	}
 
 	controller.Update(Time::DeltaTimeF);
+	launch.Update(controller);
 	Position = controller.GetPosition();
 	speed = glm::length(MathHelper::XZ(controller.GetVelocity()));
 
@@ -141,7 +146,7 @@ void NpcNight::AsyncUpdate()
 
 	if (IsDead()) return;
 
-	mesh->Update(ModifyAnimationSpeed(1.0f));
+	mesh->Update(ModifyAnimationSpeed(1.0f) * GetStaggerClipSpeed());
 
 	mesh->Position = Position - vec3(0, 1, 0) + controller.GetSmoothOffset();
 
@@ -182,7 +187,8 @@ void NpcNight::AsyncUpdate()
 		soundPlayer->Velocity = controller.GetVelocity();
 	}
 
-	if (IsDead() || IsStunned() || stunnedRagdoll || returningFromRagdoll) return;
+	// A launched enemy only flies: no AI, no movement, nothing that would overwrite the launch velocity.
+	if (IsDead() || IsStunned() || stunnedRagdoll || returningFromRagdoll || launch.IsLaunched()) return;
 
 
 	if (IsAttacking())

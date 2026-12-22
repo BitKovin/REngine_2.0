@@ -179,9 +179,12 @@ public:
 		Data = data;
 	}
 
+	// The player is launched (COMBAT_DESIGN.md: weapon swaps are fast then).
+	bool IsOwnerLaunched() const;
+
 	virtual bool CanChangeSlot()
 	{
-		return SwitchDelay.Wait() == false;
+		return SwitchDelay.Wait() == false || IsOwnerLaunched();
 	}
 
 	virtual WeaponSlotData GetDefaultData()
@@ -219,6 +222,9 @@ public:
 	// this. Safe to call when the player has no main weapon equipped at all
 	// (offhand-only loadout) — that case is never suppressed.
 	bool IsSuppressedByMainWeapon() const;
+
+	// The noise of a shot: every NPC within the radius hears it and looks for the player.
+	void NotifyNpcs(float radius) const;
 
 };
 

@@ -1,6 +1,7 @@
 #include "WeaponFirearm.h"
 #include "Animators/Animator_Akimbo.h"
 #include "Animators/Animator_OneHand.h"
+#include "../Combat/LaunchTuning.h"
 
 class weapon_revolver : public WeaponFirearm {
 public:
@@ -31,6 +32,9 @@ public:
         //params.bulletDamage = 19.0f;
         params.bulletDamage = 70.0f;
         params.range = 80.0f;
+        params.launchedDamageMultiplier = LaunchTuning::EnemyDamageBonus;
+        params.launchedRefundMin = 1;
+        params.launchedRefundMax = 2;
         params.fireAnimation = "fire_heavy";
         params.fireAnimInterpInTime = 0.08f;
         params.activateViolenceCrime = false;

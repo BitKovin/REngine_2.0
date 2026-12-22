@@ -14,6 +14,9 @@
         {"key": "WEAPON_REVOLVER", "value": "Револьвер", "description": "Weapon grid / HUD"},
         {"key": "WEAPON_SHOTGUN", "value": "Помповий дробовик", "description": "Weapon grid / HUD"},
         {"key": "WEAPON_SAWED", "value": "Обріз", "description": "Weapon grid / HUD"},
+
+        {"key": "WEAPON_SAWED_OFFHAND", "value": "Обріз (off-hand)", "description": "Weapon grid / HUD"},
+        {"key": "WEAPON_GRENADE_LAUNCHER", "value": "Гранатомет (off-hand)", "description": "Weapon grid / HUD"},
         {"key": "WEAPON_TOMMY", "value": "Барабанний автомат", "description": "Weapon grid / HUD"},
         {"key": "WEAPON_MPSD", "value": "Карабін з глушником", "description": "Weapon grid / HUD"},
         {"key": "WEAPON_SNIPER", "value": "Гвинтівка", "description": "Weapon grid / HUD"},

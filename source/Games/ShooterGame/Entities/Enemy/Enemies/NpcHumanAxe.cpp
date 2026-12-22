@@ -130,7 +130,7 @@ void NpcHumanAxe::UpdateAttackDamage()
 		}
 		else
 		{
-			hit.entity->OnPointDamage(15, hit.shapePosition,
+			hit.entity->OnPointDamage(20, hit.shapePosition,
 				MathHelper::FastNormalize(hit.shapePosition - Position),
 				"", this, this);
 			attackingDamage = false;
@@ -152,6 +152,7 @@ void NpcHumanAxe::AsyncUpdate()
 	}
 
 	controller.Update(Time::DeltaTimeF);
+	launch.Update(controller);
 	Position = controller.GetPosition();
 	speed = glm::length(MathHelper::XZ(controller.GetVelocity()));
 
@@ -164,7 +165,7 @@ void NpcHumanAxe::AsyncUpdate()
 
 	if (IsDead()) return;
 
-	mesh->Update(ModifyAnimationSpeed(1.0f));
+	mesh->Update(ModifyAnimationSpeed(1.0f) * GetStaggerClipSpeed());
 
 	auto animEvents = mesh->PullAnimationEvents();
 	for (auto& ev : animEvents)
@@ -201,7 +202,8 @@ void NpcHumanAxe::AsyncUpdate()
 		soundPlayer->Velocity = controller.GetVelocity();
 	}
 
-	if (IsDead() || IsStunned() || stunnedRagdoll || returningFromRagdoll) return;
+	// A launched enemy only flies: no AI, no movement, nothing that would overwrite the launch velocity.
+	if (IsDead() || IsStunned() || stunnedRagdoll || returningFromRagdoll || launch.IsLaunched()) return;
 
 
 	// Hit detection is authoritative; only the owner runs it.

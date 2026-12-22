@@ -17,6 +17,8 @@ protected:
 
     void Attack() override;
 
+    void OnLaunched() override { attackingDamage = false; }
+
     void LoadAssets() override;
 
 public:

@@ -33,6 +33,8 @@ public:
 
 	virtual float GetPoise() const { return Poise; }
     virtual void Stun() {};
+    // Nearly dead and staggering: the player's kick can finish it (NpcHumanBase).
+    virtual bool IsFinishable() const { return false; }
 
     float Poise = 20;
 

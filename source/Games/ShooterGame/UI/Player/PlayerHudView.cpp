@@ -28,7 +28,6 @@ namespace
 	constexpr float kBodyHeight = 212.0f;   // .body-layer height in player_hud.css
 	constexpr float kBarHeight = 168.0f;    // .stamina height
 	constexpr float kLowStamina = 0.25f;
-	constexpr float kMaxStamina = 3.0f;
 
 	// Icons present in the running GameData, re-read whenever the grid is rebuilt
 	// (the development icon baker bumps the grid revision after writing one).
@@ -403,7 +402,7 @@ void PlayerHudView::RefreshVitals(Player* player)
 	SetHeight(bodyBlood, kBodyHeight * (1.0f - health), lastBlood);
 
 	// Stamina: the bar beside the figure.
-	const float staminaPart = std::clamp(player->stamina / kMaxStamina, 0.0f, 1.0f);
+	const float staminaPart = std::clamp(player->stamina / Player::MaxStamina, 0.0f, 1.0f);
 	SetHeight(staminaBar, kBarHeight * staminaPart, lastStamina);
 
 	const int staminaLow = staminaPart < kLowStamina ? 1 : 0;

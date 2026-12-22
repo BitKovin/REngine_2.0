@@ -76,8 +76,47 @@ void CharacterController::Init(Entity* owner, vec3 position, float radius, float
 		s_allControllers.push_back(this);
 }
 
+void CharacterController::SetIgnoreCharacters(bool ignore)
+{
+	if (ignore == ignoringCharacters) return;
+	if (!body) { ignoringCharacters = false; return; }
+
+	if (ignore)
+	{
+		maskBeforeIgnoringCharacters = GetCollisionMask();
+		SetCollisionMask(static_cast<BodyType>(maskBeforeIgnoringCharacters & ~BodyType::CharacterCapsule));
+
+		for (CharacterController* other : s_allControllers)
+		{
+			if (other == this || other->body == nullptr) continue;
+
+			Physics::AddIgnorePair(body->GetID(), other->body->GetID());
+			ignoredCharacterPairs.push_back({ body->GetID(), other->body->GetID() });
+
+			if (sensorBody)
+			{
+				Physics::AddIgnorePair(sensorBody->GetID(), other->body->GetID());
+				ignoredCharacterPairs.push_back({ sensorBody->GetID(), other->body->GetID() });
+			}
+		}
+	}
+	else
+	{
+		for (const auto& pair : ignoredCharacterPairs)
+			Physics::RemoveIgnorePair(pair.first, pair.second);
+		ignoredCharacterPairs.clear();
+
+		SetCollisionMask(maskBeforeIgnoringCharacters);
+	}
+
+	ignoringCharacters = ignore;
+}
+
 void CharacterController::Destroy()
 {
+	if (ignoringCharacters)
+		SetIgnoreCharacters(false);
+
 	// Clean up ignore pairs before the bodies are destroyed — BodyIDs become
 	// invalid after DestroyBody so this must happen first.
 	if (body)
@@ -280,7 +319,7 @@ void CharacterController::Update(float deltaTime)
 		const bool supportToOneSide = glm::length(groundSupportOffset) > radius * 0.25f;
 		bool heldAboveGround = false;
 
-		if (onGround && velocity.y <= 0)
+		if (onGround && velocity.y <= 0 && !disableGroundSnap)
 		{
 			vec3 currentPosition = FromPhysics(body->GetPosition());
 			float newVerticalPosition = verticalPosition + stepHeight / 2.0f + height / 2.0f;
@@ -441,7 +480,8 @@ void CharacterController::Update(float deltaTime)
 	// -------------------------------
 	// 7) Character-on-character stacking: ignore pairs + horizontal push
 	// -------------------------------
-	UpdateCharacterStacking(deltaTime);
+	if (!ignoringCharacters)
+		UpdateCharacterStacking(deltaTime);
 
 	if (sensorBody && body)
 	{

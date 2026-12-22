@@ -101,7 +101,7 @@ void NpcHumanGun::Attack()
 
         predictedTargetPosition +=
             RandomHelper::RandomPosition(
-                glm::distance(resolvedTarget->Position, Position) / 20.0f)
+                glm::distance(resolvedTarget->Position, Position) / 30.0f)
             * (accuracyModifier + 1.0f);
 
         vec3 bulletRotation = MathHelper::FindLookAtRotation(bonePos, predictedTargetPosition);
@@ -112,7 +112,7 @@ void NpcHumanGun::Attack()
         bullet->Rotation = bulletRotation;
         bullet->Speed = bulletSpeed;
         bullet->OwnerTag = "enemy";
-        bullet->Damage = 5;
+        bullet->Damage = 15;
         bullet->owner = this;
         bullet->Start();
         bullet->trail->Scale = vec3(1.5f);
@@ -218,6 +218,7 @@ void NpcHumanGun::AsyncUpdate()
     }
 
     controller.Update(Time::DeltaTimeF);
+    launch.Update(controller);
     Position = controller.GetPosition();
     //speed = glm::length(MathHelper::XZ(controller.GetVelocity()));
 
@@ -234,7 +235,7 @@ void NpcHumanGun::AsyncUpdate()
 
     if (IsDead()) return;
 
-    mesh->Update(ModifyAnimationSpeed(1.0f));
+    mesh->Update(ModifyAnimationSpeed(1.0f) * GetStaggerClipSpeed());
 
     auto animEvents = mesh->PullAnimationEvents();
     for (auto& event : animEvents)
@@ -267,7 +268,8 @@ void NpcHumanGun::AsyncUpdate()
         soundPlayer->Velocity = controller.GetVelocity();
     }
 
-    if (IsDead() || IsStunned() || stunnedRagdoll || returningFromRagdoll) return;
+    // A launched enemy only flies: no AI, no movement, nothing that would overwrite the launch velocity.
+    if (IsDead() || IsStunned() || stunnedRagdoll || returningFromRagdoll || launch.IsLaunched()) return;
 
     // ── Owner AI ──────────────────────────────────────────────────────────
     if (isOwned)

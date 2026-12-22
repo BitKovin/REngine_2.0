@@ -127,6 +127,9 @@ protected:
     void Attack()     override;
     void LoadAssets() override;
 
+    // A running burst ends here; the AI starts a new one after the landing.
+    void OnLaunched() override { shotsFired = 0; shotsPerBurst = 0; }
+
 public:
     NpcHumanGun();
 

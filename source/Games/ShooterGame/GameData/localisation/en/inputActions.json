@@ -16,6 +16,7 @@
         { "key": "INPUT_ACTION_ATTACK",  "value": "Attack","description": "Input action to perform an main attack (to shoot right handed weapon)" },
         { "key": "INPUT_ACTION_ATTACK2", "value": "Offhand Attack", "description": "Input action to perform attach from offhand weapon. Like doing a parry using cane that is helt in the left hand" },
         { "key": "INPUT_ACTION_ATTACK3", "value": "Secondary Offhand Attack", "description": "Input action to perform a secondary attack from the offhand weapon" },
+        { "key": "INPUT_ACTION_KICK",    "value": "Kick", "description": "Lunge kick: launches the enemy under the crosshair and pops the player back into a short air float" },
 
         { "key": "INPUT_ACTION_INTERACT",   "value": "Interact", "description": "Input action to interact with objects or characters" },
         { "key": "INPUT_ACTION_QUICK_SAVE", "value": "Quick Save", "description": "Input action to quickly save the game" },

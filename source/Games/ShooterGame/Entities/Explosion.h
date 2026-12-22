@@ -38,6 +38,8 @@ public:
 
 	Entity* damageCauser = nullptr; // for damage attribution (e.g. player grenades)
 
+	bool visualOnly = false; // only the effect, the sound and the light: hurts, burns and pushes nothing
+
 private:
     std::vector<ExplosionParticle> particles;
 

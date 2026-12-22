@@ -18,6 +18,18 @@
     <ClCompile Include="Entities\Player\Player.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="Entities\Player\Combat\LaunchState.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Entities\Player\Combat\PlayerKick.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Entities\Player\Combat\PlayerSlam.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Entities\Player\Combat\LaunchBlast.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="Entities\Enemy\Enemies\TestNpc.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -360,6 +372,12 @@
     <ClCompile Include="Entities\Pickup\Weapons\WeaponPickupCane.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="Entities\Pickup\Weapons\WeaponPickupSawedOffhand.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Entities\Pickup\Weapons\WeaponPickupGrenadeLauncher.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="Entities\Pickup\Weapons\WeaponPickupCannon.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -432,6 +450,9 @@
     <ClCompile Include="Entities\Player\Weapons\Projectiles\DynamiteProjectile.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="Entities\Player\Weapons\Projectiles\ConcussionGrenade.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="Entities\Player\Weapons\Projectiles\MolotovProjectile.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -475,6 +496,12 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Entities\Player\Weapons\weapon_sawed.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Entities\Player\Weapons\weapon_sawed_offhand.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Entities\Player\Weapons\weapon_grenade_launcher.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Gore\GoreCutSolver.cpp">
@@ -567,6 +594,21 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Entities\Player\PlayerBodyAnimator.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Entities\Player\Combat\LaunchState.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Entities\Player\Combat\LaunchTuning.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Entities\Player\Combat\PlayerKick.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Entities\Player\Combat\PlayerSlam.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Entities\Player\Combat\LaunchBlast.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="UI\LoadingScreen\UiDefaultLoadingScreen.h">

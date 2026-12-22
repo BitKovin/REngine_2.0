@@ -17,7 +17,9 @@ protected:
 
     void Attack() override;
 
-    void LoadAssets() override; 
+    void OnLaunched() override { attackingDamage = false; }
+
+    void LoadAssets() override;
 
 public:
     TestNpc();

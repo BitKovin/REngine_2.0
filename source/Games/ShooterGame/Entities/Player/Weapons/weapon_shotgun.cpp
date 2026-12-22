@@ -20,7 +20,7 @@ public:
         params.bulletSpeed = 200.0f; // Assumed same
         params.bulletDamage = 65.0f / 21.0f;
         params.range = 70.0f;
-        params.fireAnimation = "attack";
+        params.fireAnimation = "attack_alt";
         params.fireAnimInterpInTime = 0.15f; // No speed specified, assume default
         params.notifyNpcs = true;
         params.activateViolenceCrime = false;
@@ -44,11 +44,6 @@ public:
         params.debuffOnHit = "PoiseBreakDebuff";
 		params.debuffStacksOnHit = 100 / 21.0f;
 
-    }
-
-    void Update() override {
-        WeaponFirearm::Update();
-        HideWeapon = true;
     }
 
     void PerformAttack() override {

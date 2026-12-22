@@ -73,6 +73,8 @@ public:
 	CharacterControllerMovementQuality movementQuality = CharacterControllerMovementQuality::Player;
 
 	float GetCameraHeight();
+	// Puts the eased camera height (above the feet) here; Update() eases it on from there to the standing or crouching one.
+	void SetCameraHeight(float cameraHeight) { currentCameraHeight = cameraHeight; }
 
 	void Crouch();
 	void UnCrouch();
@@ -84,10 +86,22 @@ public:
 
 	float heightSmoothOffset = 0;
 
+	BodyType GetCollisionMask()
+	{
+		return Physics::GetCollisionMask(body);
+	}
+
 	void SetCollisionMask(BodyType mask)
 	{
 		Physics::SetCollisionMask(body, mask);
 	}
+
+	// Pass through every other character (and not push them): the mask loses CharacterCapsule, the stacking push is off,
+	// and an ignore pair is added with each character that exists now (the mask alone is not enough: two bodies collide
+	// when EITHER side's mask accepts the other's group, and the other characters still accept this one). Turn it off to
+	// get the old mask and the pairs back. Characters that spawn while it is on are not covered.
+	void SetIgnoreCharacters(bool ignore);
+	bool IsIgnoringCharacters() const { return ignoringCharacters; }
 
 	void SetBodyType(BodyType type)
 	{
@@ -95,6 +109,11 @@ public:
 	}
 
 	bool isCrouched = false;
+
+	// When true the ground snap is skipped: the body stays where it is put (SetPosition), however far above the ground
+	// that is, instead of being swept back down to the standing height every update (and the visual smoothing that adds).
+	// For code that places the character itself every frame (the kick's orbit).
+	bool disableGroundSnap = false;
 
 	// ── Ladder mode ───────────────────────────────────────────────────────────
 	// When true, CharacterController::Update() skips manual gravity integration
@@ -143,6 +162,11 @@ protected:
 
 	// Saved before SetLadderMode(true) zeroes stepHeight; restored on exit.
 	float savedStepHeight = 0.4f;
+
+	// SetIgnoreCharacters: the mask to give back and the ignore pairs to remove (this body and its sensor with the others').
+	bool ignoringCharacters = false;
+	BodyType maskBeforeIgnoringCharacters = BodyType::GroupCharacter;
+	std::vector<std::pair<BodyID, BodyID>> ignoredCharacterPairs;
 
 	BodyID lastStandingOnBody = BodyID();
 	glm::vec3 baseLocalAttachPoint = glm::vec3(0.0f);

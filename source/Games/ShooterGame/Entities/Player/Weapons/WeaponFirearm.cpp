@@ -24,8 +24,10 @@ void WeaponFirearm::Start() {
 	fireSoundPlayer->Volume = params.fireVolume;
 	fireSoundPlayer->Is2D = params.fireSoundIs2D;
 
-	attackDelay.AddDelay(params.switchDelayTime - 0.1f);
-	SwitchDelay.AddDelay(params.switchDelayTime);
+	// Drawn faster in the air of a launch.
+	const float drawTime = params.switchDelayTime * (IsOwnerLaunched() ? LaunchTuning::LaunchedDrawTimeScale : 1.0f);
+	attackDelay.AddDelay(drawTime - 0.1f);
+	SwitchDelay.AddDelay(drawTime);
 
 	Update();
 	AsyncUpdate();
@@ -560,6 +562,7 @@ void WeaponFirearm::FireSingleBullet(const vec3& startLoc, const vec4& gridOffse
 	}
 
 	bullet->damageCauser = owner;
+	bullet->sourceWeapon = EntityHandle::FromEntity(this);
 	bullet->Speed = params.bulletSpeed;
 	bullet->Position = startLoc + offset * 0.002f;
 	bullet->Rotation = MathHelper::FindLookAtRotation(startLoc, endLoc);
@@ -574,6 +577,19 @@ void WeaponFirearm::FireSingleBullet(const vec3& startLoc, const vec4& gridOffse
 		bullet->Damage *= 3;
 	}
 
+}
+
+void WeaponFirearm::OnLaunchedHit(bool enemyLaunched, bool playerLaunched)
+{
+	if (owner == nullptr || params.launchedRefundMax <= 0)
+		return;
+
+	int rounds = params.launchedRefundMin
+		+ RandomHelper::RandomInt() % (params.launchedRefundMax - params.launchedRefundMin + 1);
+	if (enemyLaunched && playerLaunched)
+		rounds++;
+
+	owner->AddAmmo(GetAmmoType(), rounds);
 }
 
 void WeaponFirearm::NotifyNpcs()

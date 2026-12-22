@@ -6,6 +6,8 @@
 
 #include <Physics.h>
 
+#include <EntityHandle.h>
+
 class Bullet : public NetworkedEntity
 {
 
@@ -25,6 +27,9 @@ protected:
 public:
 
 	Entity* damageCauser = nullptr;
+
+	// The firearm that fired it (it may be put away before the bullet lands).
+	EntityHandle sourceWeapon;
 
 	std::string trailTypeName = "bullet_trail";
 
@@ -57,6 +62,9 @@ public:
 	void LateUpdate();
 
 	virtual void TargetHit(Physics::HitResult hit);
+
+	// The damage against this target, with the weapon's bonus when the target or the player is launched.
+	float LaunchedDamage(Entity* target);
 
 	void NetSerialize(NetPacket& packet);
 	void NetDeserialize(NetPacket& packet);

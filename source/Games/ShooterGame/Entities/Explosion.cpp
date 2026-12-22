@@ -147,6 +147,7 @@ void Explosion::NetSerialize(NetPacket& packet)
     packet.WriteFloat(MaxDamage);
     packet.WriteFloat(minPlayerDamage);
     packet.WriteFloat(MaxPlayerDamage);
+    packet.WriteBool(visualOnly);
 }
 
 void Explosion::NetDeserialize(NetPacket& packet)
@@ -158,6 +159,7 @@ void Explosion::NetDeserialize(NetPacket& packet)
     MaxDamage = packet.ReadFloat();
     minPlayerDamage = packet.ReadFloat();
     MaxPlayerDamage = packet.ReadFloat();
+    visualOnly = packet.ReadBool();
 }
 
 // ---------------------------------------------------------------------------
@@ -257,6 +259,9 @@ void Explosion::Start()
     SoundManager::LoadBankFromPath("GameData/sounds/banks/Desktop/Weapons.bank");
     SoundPlayer::PlayOneshot("event:/Weapons/Explosion", Lifetime + 2.0f, 1.0f, false, Position);
 	WeaponFireFlash::CreateAt(Position, Lifetime, Radius * 10, 2.5f);
+
+	if (visualOnly)
+		return;
 
 
     bool hasHit = true;

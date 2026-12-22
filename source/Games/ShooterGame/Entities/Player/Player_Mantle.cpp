@@ -160,6 +160,8 @@ void Player::StartMantle()
 {
 	// Set state before anything else so IsMantling() reads true immediately.
 	moveState = MoveState::Mantling;
+	kick.Cancel();
+	launch.Clear(controller);
 	mantleProgress = 0.0f;
 	mantleStartPosition = mantleSnapPosition;
 
@@ -242,4 +244,5 @@ void Player::FinishMantle(bool isNaturalFinish)
 	mantleDelay.AddDelay(MantleCooldown);
 
 	freeWalljumps = 1;
+	airJumps = 1;
 }

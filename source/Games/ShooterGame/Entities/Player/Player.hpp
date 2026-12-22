@@ -37,6 +37,11 @@
 
 #include "Weapons/WeaponBase.h"
 
+#include "Combat/LaunchState.h"
+#include "Combat/LaunchTuning.h"
+#include "Combat/PlayerKick.h"
+#include "Combat/PlayerSlam.h"
+
 #include "PlayerBodyAnimator.h"
 
 #include <ItemsDataBase.h>
@@ -186,6 +191,18 @@ private:
 	Delay dashProgress;
 	vec3 dashVector = vec3(0);
 	bool wasDashing = false;
+	Delay dashExit;   // the speed left from a dash is still fading
+
+	static constexpr float DashSpeed = 17.0f;
+	static constexpr float DashTime = 0.25f;
+	static constexpr float DashExitSpeed = 11.0f;          // left when the dash ends; kept in the air
+	static constexpr float DashExitTime = 0.4f;            // on the ground it fades for this long...
+	static constexpr float DashExitFrictionScale = 0.3f;   // ...at this part of the walking friction
+
+	// The double jump: once per airtime, straight up (the horizontal speed stays as it is).
+	static constexpr float DoubleJumpSpeed = 7.0f;         // a jump from the ground has 8
+	int airJumps = 1;
+	void DoubleJump();
 
 	std::shared_ptr<ObservationTarget> observationTarget;
 
@@ -273,7 +290,12 @@ private:
 
 	glm::vec3 UpdateGroundVelocity(glm::vec3 withDir, glm::vec3 vel) {
 		vel = MathHelper::XZ(vel);
-		vel = Friction(vel, 40);
+		float friction = 40;
+		if (launch.IsSkidding())
+			friction *= LaunchTuning::PlayerSkidFrictionScale;   // a launch skids out on the ground
+		else if (dashExit.Wait() && glm::length(withDir) > 0.1f)
+			friction *= DashExitFrictionScale;   // the speed left from a dash fades while the player keeps running
+		vel = Friction(vel, friction);
 
 		// Project current velocity onto the direction
 		float currentSpeed = glm::dot(vel, withDir);
@@ -376,7 +398,7 @@ private:
 	void PressSlotKey(int column);
 	void StepWeapon(int direction);
 
-	// Left-hand column (before column 1, key slotMelee / F): steps through
+	// Left-hand column (before column 1, key slotMelee / Q): steps through
 	// offhandWeapons (index 0 is the empty hand); the main weapon stays.
 	void CycleOffhand(int direction);
 	// Gamepad D-pad over the grid, as in Max Payne 2 on consoles: left/right
@@ -402,6 +424,8 @@ private:
 
 	friend class PlayerHudView;
 	friend class PlayerHud;
+	friend class PlayerKick;   // the kick takes over the movement: dash, slide, velocity
+	friend class PlayerSlam;   // so does the slam
 
 	// ── Movement state machine ────────────────────────────────────────────────
 	MoveState moveState = MoveState::Default;
@@ -474,8 +498,10 @@ public:
 	Delay jumpDelay;
 
 	int freeWalljumps = 1;
-	float stamina = 3;
-	bool disableStaminaRegenUntilGrounded = false;
+	// One dash costs 1.
+	static constexpr float MaxStamina = 2.0f;
+	static constexpr float StaminaRegen = 0.5f;   // per second, in the air too
+	float stamina = MaxStamina;
 
 	std::string desiredInventoryUUID = "";   // Item player wants to switch to UUID (for lazy switching)
 	std::string currentInventoryUUID = "";   // Currently equipped item UUID from inventory
@@ -556,6 +582,24 @@ public:
 
 	bool disableOffhandWeapon = false;
 
+	// ── Launched (COMBAT_REDESIGN_PLAN.md) ────────────────────────────────────
+	// The one state shared with enemies. Never saved.
+	LaunchState launch;
+
+	// Throws the player: sets the full velocity (y included) and starts the Launched state, which lowers gravity.
+	// postKickFloat: the player hangs in the post-kick float at the top of the arc (the kick recoil).
+	// Ignored while dead or mantling; a ladder is let go of.
+	void Launch(const vec3& launchVelocity, bool postKickFloat = false);
+
+	// ── Kick (COMBAT_REDESIGN_PLAN.md, sections 4 and 11) ─────────────────────
+	PlayerKick kick = PlayerKick(this);
+
+	// ── Slam: crouch twice in the air ─────────────────────────────────────────
+	PlayerSlam slam = PlayerSlam(this);
+
+	// A finisher kick threw an enemy: one dash, the double jump and some health come back.
+	void OnFinisherThrow();
+
 	Player()
 	{
 
@@ -569,6 +613,8 @@ public:
 		bodyMesh->TwoSided = true;
 		//bodyMesh->CastDetailShadows = false;
 		Drawables.push_back(bodyMesh);
+
+		kick.CreateMesh();   // the kick viewmodel, hidden until a kick
 
 		ClassName = "info_player_start";
 

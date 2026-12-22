@@ -19,6 +19,7 @@
         { "key": "INPUT_ACTION_ATTACK",  "value": "Атака", "description": "" },
         { "key": "INPUT_ACTION_ATTACK2", "value": "Атака іншою рукою", "description": "" },
         { "key": "INPUT_ACTION_ATTACK3", "value": "Друга атака іншою рукою", "description": "" },
+        { "key": "INPUT_ACTION_KICK",    "value": "Удар ногою", "description": "" },
 
         { "key": "INPUT_ACTION_INTERACT",   "value": "Взаємодія", "description": "" },
         { "key": "INPUT_ACTION_QUICK_SAVE", "value": "Швидке збереження", "description": "" },

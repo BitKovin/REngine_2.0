@@ -34,6 +34,7 @@
 #include <WeaponDefs.h>
 #include <set>
 #include <PlayerCharacters.h>
+#include "../Enemy/Enemies/NpcHumanBase.h"
 #include "../../UI/Player/WeaponIconBaker.h"
 
 REGISTER_ENTITY(Player, "player")
@@ -395,11 +396,11 @@ void Player::UpdateStateGroundAir(vec2 input)
 	// ─────────────────────────────────────────────────────────────────────
 	if (Input::GetAction("jump")->PressedBuffered())
 	{
-		if (dashProgress.Wait() && HasStamina() && onGround)
+		if (dashProgress.Wait() && onGround)
 		{
+			// Out of a dash: free, and it keeps the full speed of the dash.
 			wasDashing = false;
 			dashProgress.AddDelay(-1);
-			ConsumeStamina();
 			StopSlide();
 			controller.SetVelocity(dashVector);
 			Jump();
@@ -414,7 +415,11 @@ void Player::UpdateStateGroundAir(vec2 input)
 			TryMantle();
 			if (!IsMantling())
 			{
+				// The wall comes first, the double jump is for open air.
+				const bool canJump = !jumpDelay.Wait();
 				TryWallJump();
+				if (canJump && !jumpDelay.Wait())
+					DoubleJump();
 				velocity = controller.GetVelocity();
 				dashVector = glm::normalize(dashVector) * 15.0f;
 				controller.SetVelocity(velocity);
@@ -576,10 +581,60 @@ void Player::UpdateSlide(vec2 input, const vec3& downhillDir, float netSlopeAcce
 		StopSlide();
 }
 
+void Player::Launch(const vec3& launchVelocity, bool postKickFloat)
+{
+	if (dead || IsMantling())
+		return;
+
+	if (IsOnLadder())
+		ExitLadder();
+
+	StopSlide();
+	slam.Cancel();
+
+	launch.ApplyBallistic(controller, launchVelocity, LaunchTuning::PlayerGravityScale, postKickFloat);
+	velocity = launchVelocity;
+
+	// Same as Jump(): keeps the ground check from holding the player down right after leaving the floor.
+	jumpDelay.AddDelay(0.3);
+}
+
+void Player::OnFinisherThrow()
+{
+	stamina = std::min(stamina + 1.0f, MaxStamina);
+	airJumps = 1;
+	Heal(LaunchTuning::FinishPlayerHealth);
+}
+
+void Player::DoubleJump()
+{
+	if (dead || freeFly || airJumps <= 0) return;
+	airJumps--;
+
+	controller.UnCrouch();
+
+	// Out of a dash in the air: the dash ends here and its speed stays.
+	vec3 velocity = controller.GetVelocity();
+	if (dashProgress.Wait())
+	{
+		wasDashing = false;
+		dashProgress.AddDelay(-1);
+		velocity = dashVector;
+	}
+
+	// Always the same lift, however fast the player falls. A faster rise (a launch) is not cut short.
+	velocity.y = std::max(velocity.y, DoubleJumpSpeed);
+	controller.SetVelocity(velocity);
+
+	jumpDelay.AddDelay(0.3);
+}
+
 void Player::Death()
 {
 
 	dead = true;
+	kick.Cancel();
+	launch.Clear(controller);
 	deathAnimDelay.AddDelay(0.35f);
 
 	ANALYTICS_SEND_EVENT("player_death", std::unordered_map<std::string, std::string>{
@@ -2288,7 +2343,6 @@ void Player::ConsumeStamina(float amount)
 {
 
 	stamina = std::max(stamina - amount, 0.0f);
-	disableStaminaRegenUntilGrounded = true;
 }
 
 void Player::UpdateStamina()
@@ -2298,14 +2352,12 @@ void Player::UpdateStamina()
 
 	if (OnGround())
 	{
-		disableStaminaRegenUntilGrounded = false;
 		freeWalljumps = 1;
+		airJumps = 1;
 		lastWallNormal = vec3(0);
 	}
 
-	if (disableStaminaRegenUntilGrounded) return;
-
-	stamina = std::min(stamina + Time::DeltaTimeF * 0.5f, 3.0f);
+	stamina = std::min(stamina + Time::DeltaTimeF * StaminaRegen, MaxStamina);
 
 }
 
@@ -2365,14 +2417,14 @@ void Player::UpdateWeapon()
 
 	vec3 scaledBob = bob * mix(vec3(bobBlendIn), vec3(2.5, 2.2f, 2.2f), RunProgress);
 
+	const float kickLower = kick.WeaponLower();   // 0..1, see PlayerKick::WeaponLower
+
 	// ── Left-hand ownership between the main weapon and an offhand weapon ──────
-	// See Weapon::UsesLeftHand() for the full explanation. Short version: a
-	// one-handed main weapon (or no main weapon at all) still means the offhand
-	// weapon is always shown (nothing to fight over), and a two-handed one
-	// only gives up its left hand while the offhand weapon is itself mid-action
-	// (its own UsesLeftHand() == true) - but either way, the offhand weapon's
-	// own draw/hide is always smoothed (see the UpdateLeftHandBlend call below),
-	// so switching to a one-handed weapon doesn't snap it in instantly.
+	// See Weapon::UsesLeftHand() for the full explanation. Short version: an
+	// offhand weapon is drawn only while it is itself mid-action (its own
+	// UsesLeftHand() == true), whatever the main weapon is, and the main weapon
+	// gives up its left hand for exactly that time. The offhand weapon's own
+	// draw/hide is always smoothed (see the UpdateLeftHandBlend call below).
 	// SupressOffhandWeapon() is also folded in here: a weapon that's currently
 	// reloading needs both hands for that regardless of how many it normally
 	// uses, so a one-handed weapon reloading should hide the offhand weapon
@@ -2392,14 +2444,11 @@ void Player::UpdateWeapon()
 		}
 		else if (currentOffhandWeapon != nullptr)
 		{
-			// One-handed weapon (or not currently needing both hands) with an
-			// offhand item equipped: the hand is always free for it, but still
-			// routed through the same smoothing as the branch above. A weapon
-			// that dynamically starts needing both hands sometimes - e.g.
-			// SupressOffhandWeapon() going true mid-reload for an otherwise
-			// one-handed weapon - needs both directions of that transition
-			// smoothed, not just the one into mainNeedsLeftHand.
-			currentWeapon->UpdateLeftHandBlend(true, Time::DeltaTimeF);
+			// An offhand item is equipped but the main weapon does not need the
+			// left hand: the hand is handed over only while the offhand weapon is
+			// in use (it is drawn on use, not held out), through the same smoothing
+			// as the branch above.
+			currentWeapon->UpdateLeftHandBlend(offhandInUse, Time::DeltaTimeF);
 			currentWeapon->HideWeapon = currentWeapon->LeftHandBlend;
 		}
 		else
@@ -2420,6 +2469,11 @@ void Player::UpdateWeapon()
 		if (dead)
 			currentWeapon->Rotation.x += std::min(deathAnimDelay.GetProgress(), 1.0f) * 50.0f;
 
+		// The kick: hidden while its viewmodel is up, then rises back from below like a draw.
+		currentWeapon->Visible = !kick.HidesWeapons();
+		currentWeapon->Position -= Camera::Up() * (LaunchTuning::KickWeaponLowerDrop * kickLower);
+		currentWeapon->Rotation.x += LaunchTuning::KickWeaponLowerPitch * kickLower;
+
 		if (currentWeapon->Illegal)
 		{
 			observationTarget->tags.insert("illegal_weapon");
@@ -2430,12 +2484,10 @@ void Player::UpdateWeapon()
 	if (currentOffhandWeapon != nullptr)
 	{
 
-		// Always smooth (never snap the offhand weapon's blend directly) so both
-		// directions - equipping alongside a one-handed weapon, and handing off
-		// to/from a two-handed one - use the same draw/hide timing. Target is
-		// simply "always shown" when the main weapon doesn't need the left hand,
-		// otherwise the same handoff condition used for the main weapon above.
-		currentOffhandWeapon->UpdateLeftHandBlend(mainNeedsLeftHand ? handoffToOffhand : true, Time::DeltaTimeF);
+		// The offhand weapon is drawn only while it is in use, whatever the main
+		// weapon is. Always smoothed (never snapped) so drawing and holstering use
+		// the same timing.
+		currentOffhandWeapon->UpdateLeftHandBlend(offhandInUse, Time::DeltaTimeF);
 
 		if (currentOffhandWeapon->AltBob)
 		{
@@ -2451,6 +2503,10 @@ void Player::UpdateWeapon()
 		currentOffhandWeapon->Rotation = lerp(cameraRotation, Camera::rotation, 0.3f) + runHideRotation;
 		if (dead)
 			currentOffhandWeapon->Rotation.x += std::min(deathAnimDelay.GetProgress(), 1.0f) * 30.0f;
+
+		currentOffhandWeapon->Visible = !kick.HidesWeapons();
+		currentOffhandWeapon->Position -= Camera::Up() * (LaunchTuning::KickWeaponLowerDrop * kickLower);
+		currentOffhandWeapon->Rotation.x += LaunchTuning::KickWeaponLowerPitch * kickLower;
 
 	}
 
@@ -2846,6 +2902,10 @@ void Player::Update()
 	if (dead)
 		maxSpeed = 0;
 
+	kick.UpdateBeforeMovement();
+	launch.Update(controller);
+	launch.DrawDebug(Position);
+
 	if (on_bike == false)
 	{
 		UpdateWalkMovement(input);
@@ -2935,7 +2995,8 @@ void Player::Update()
 
 		if (dashEnded)
 		{
-			controller.SetVelocity(normalize(dashVector) * WalkSpeed);
+			controller.SetVelocity(normalize(dashVector) * DashExitSpeed);
+			dashExit.AddDelay(DashExitTime);
 		}
 
 		if (Input::GetAction("dash")->Pressed() && canDash && HasStamina())
@@ -2948,14 +3009,18 @@ void Player::Update()
 				dashDir = playerForward;
 			}
 
-			dashVector = dashDir * 17.0f;
+			dashVector = dashDir * DashSpeed;
 
-			dashProgress.AddDelay(0.25f);
+			dashProgress.AddDelay(DashTime);
 
 			ConsumeStamina();
 
 		}
 	}
+
+	// After the dash: the kick lunge sets the velocity the physics uses next.
+	kick.Update();
+	slam.Update();
 
 
 	if (dead == false)
@@ -3038,7 +3103,7 @@ void Player::Update()
 		// Adaptive input handling - works with both Slots and Inventory modes
 		if (weaponSystemMode == WeaponSystemMode::Slots)
 		{
-			// Left-hand column: F steps through the offhand items.
+			// Left-hand column: Q steps through the offhand items.
 			if (Input::GetAction("slotMelee")->Pressed())
 				CycleOffhand(1);
 
@@ -3165,7 +3230,7 @@ void Player::AsyncUpdate()
 
 		if (InThirdPerson())
 		{
-			if (currentWeapon)
+			if (currentWeapon && !kick.HidesWeapons())
 			{
 
 				pose = currentWeapon->ApplyWeaponAnimation(pose);
@@ -3273,6 +3338,9 @@ void Player::LateUpdate()
 		);
 	}
 
+	// The kick: the orbit's mouse speed and pitch limits in its pause, and the kick viewmodel on the final camera.
+	kick.UpdateCamera();
+
 	if (playerLight)
 	{
 		playerLight->Position = Camera::position;
@@ -3282,6 +3350,8 @@ void Player::LateUpdate()
 
 	armsMesh->Rotation = Camera::rotation;
 	armsMesh->Position = Camera::position;
+	armsMesh->Visible = !kick.HidesWeapons();   // the kick viewmodel is a whole body with its own arms; the bare arms would clip into it
+	bodyMesh->Visible = !(kick.IsKicking() && !InThirdPerson());   // and so is a second body: hidden while the kick viewmodel shows
 
 	
 
@@ -3569,6 +3639,11 @@ void Player::Deserialize(json& source)
 
 	Entity::Deserialize(source);
 
+	// Never saved: a loaded player is not launched or kicking (and the controller gets its gravity back).
+	kick.Cancel();
+	slam.Cancel();
+	launch.Clear(controller);
+
 	DESERIALIZE_FIELD(source, cameraRotation);
 	DESERIALIZE_FIELD(source, velocity);
 	DESERIALIZE_FIELD(source, currentSlot);
@@ -3778,6 +3853,8 @@ void Player::LoadAssets()
 	bodyMesh->CastDetailShadows = false;
 	bodyMesh->Scale = vec3(0.94f);
 
+	kick.LoadAssets();   // the kick viewmodel (kick.glb)
+
 	bodyAnimator.LoadAssetsIfNeeded();
 
 }
@@ -3785,6 +3862,8 @@ void Player::LoadAssets()
 void Player::OnLevelEnd()
 {
 	Hud.SetVisible(false);
+
+	kick.Cancel();
 
 	if (currentWeapon)
 	{
@@ -3850,6 +3929,11 @@ void Player::EnterLadder(float inputY)
 
 	StopSlide();
 	controller.UnCrouch();
+
+	// Only here, once the ladder is really grabbed: this function also runs every frame the player hangs in a
+	// ladder trigger without grabbing, and that must not end a launch or a kick.
+	kick.Cancel();
+	launch.Clear(controller);
 
 	controller.SetVelocity(vec3(0));
 	velocity = vec3(0);
@@ -4094,4 +4178,41 @@ CONSOLE_FUNC("player.health", "player.health <percent> sets the player's health 
 	const float percent = std::clamp(Console::ArgFloat(args, 0, 100.0f), 1.0f, 100.0f);
 	Player::Instance->Health = Player::Instance->MaxHealth * percent / 100.0f;
 	Console::Get().AddLog("Health: %.0f%%", percent);
+}
+
+// ── Launched testing (COMBAT_REDESIGN_PLAN.md) ──────────────────────────────
+
+CONSOLE_FUNC("combat.debug", "combat.debug <0|1> draws a red ring over everyone who is launched")
+{
+	LaunchState::debugEnabled = Console::ArgFloat(args, 0, 1.0f) > 0.5f;
+	Console::Get().AddLog("Launch debug: %s", LaunchState::debugEnabled ? "on" : "off");
+}
+
+CONSOLE_FUNC("combat.launch_self", "combat.launch_self throws the player along the look direction (10% up)")
+{
+	if (Player::Instance == nullptr)
+		return;
+
+	// Mostly along the flat look direction, a little up (LaunchTuning::UpShare).
+	Player::Instance->Launch(LaunchState::MakeVelocity(Camera::Forward(), LaunchTuning::TestLaunchSpeed));
+}
+
+CONSOLE_FUNC("combat.launch_target", "combat.launch_target launches the enemy under the crosshair along the look direction (10% up)")
+{
+	if (Player::Instance == nullptr)
+		return;
+
+	const vec3 end = Camera::position + Camera::Forward() * 60.0f;
+	auto hit = Physics::LineTrace(Camera::position, end, BodyType::GroupHitTest, {}, { Player::Instance });
+
+	NpcHumanBase* npc = hit.hasHit ? dynamic_cast<NpcHumanBase*>(hit.entity) : nullptr;
+	if (npc == nullptr)
+	{
+		Console::Get().AddLog("No enemy under the crosshair");
+		return;
+	}
+
+	// Mostly along the flat look direction (away from the player), a little up (LaunchTuning::UpShare).
+	npc->Launch(LaunchState::MakeVelocity(Camera::Forward(), LaunchTuning::TestLaunchSpeed));
+	Console::Get().AddLog("Launched: %s", npc->IsLaunched() ? "yes" : "no (dead, in a ragdoll, or a heavy without poise break)");
 }
