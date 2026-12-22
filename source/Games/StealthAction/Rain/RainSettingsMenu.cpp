@@ -77,6 +77,7 @@ void RainSettingsMenu::Draw(RainSystem& rain)
         changed |= Slider("intensity", &e.intensity, 0.0f, 1.0f);
         changed |= Slider("density", &e.density, 0.0f, 2.0f);
         changed |= Slider("visibility", &e.visibility, 0.0f, 3.0f);
+        changed |= Slider("Distant rain strength", &e.distGain, 1.0f, 8.0f);
     }
 
     if (ImGui::CollapsingHeader("Wind", ImGuiTreeNodeFlags_DefaultOpen))
@@ -93,7 +94,7 @@ void RainSettingsMenu::Draw(RainSystem& rain)
         changed |= Slider("length max", &e.lenMax, 0.1f, 2.0f);
         changed |= Slider("drop alpha", &e.dropAlpha, 0.0f, 1.0f);
         changed |= Slider("drop width", &e.dropWidth, 0.2f, 5.0f);
-        changed |= Slider("near range", &e.nearRange, 6.0f, 20.0f);
+        changed |= Slider("near range", &e.nearRange, 10.0f, 50.0f);
         changed |= Slider("bokeh density", &e.bokehDensity, 0.0f, 2.0f);
         changed |= Slider("bokeh alpha", &e.bokehAlpha, 0.0f, 0.3f);
         changed |= Slider("slab above", &e.slabAbove, 2.0f, 30.0f);

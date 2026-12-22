@@ -1,6 +1,7 @@
 #include "RainCover.h"
 
 #include <Level.hpp>
+#include <Time.hpp>
 
 #include <glm/gtc/constants.hpp>
 #include <cmath>
@@ -13,6 +14,20 @@ namespace
 
     // 3D direction of falling rain for a slope s (metres sideways per metre fallen): (s.x, -1, s.y).
     inline glm::vec3 FallDir(const glm::vec2& s) { return glm::normalize(glm::vec3(s.x, -1.0f, s.y)); }
+
+    // True when the slot already held this cell and its landing data did not change, so the cell keeps its
+    // knownAt and the rain on it does not fade again (Part D cell fade).
+    bool CellSettled(const RainCoverSample& prev, const RainCoverSample& cur, int32_t ix, int32_t iz)
+    {
+        return (prev.flags & RC_KNOWN) && prev.ix == ix && prev.iz == iz
+            && prev.landY == cur.landY && prev.flags == cur.flags && prev.surface == cur.surface;
+    }
+
+    // True when the slot does not hold a known cell of this cascade: the cell is unknown to it.
+    bool SlotUnknown(const RainCoverSample& s, int32_t ix, int32_t iz)
+    {
+        return !(s.flags & RC_KNOWN) || s.ix != ix || s.iz != iz;
+    }
 
     // Every (dx, dz) inside the torus radius, sorted by distance: the fill order of one cascade.
     std::vector<glm::ivec2> BuildOffsets(int n)
@@ -72,6 +87,7 @@ void RainCover::Clear()
         for (auto& s : row)
             s = RainCoverSample();
     coarseStaticCache.clear();
+    fineKnownR = midKnownR = coarseKnownR = 0.0f;
 }
 
 void RainCover::Update(const glm::vec3& camPos, const glm::vec3& camForward, glm::vec2 desiredSlope, float traceTop, float traceBottom,
@@ -101,6 +117,7 @@ void RainCover::Update(const glm::vec3& camPos, const glm::vec3& camForward, glm
     }
 
     tracesLastFrame = 0;
+    coverTime += static_cast<double>(Time::DeltaTimeF);
 
     const glm::vec2 camH = ToRainSpace(camPos);
     const int32_t cx = static_cast<int32_t>(std::floor(camH.x / CELL));
@@ -116,11 +133,20 @@ void RainCover::Update(const glm::vec3& camPos, const glm::vec3& camForward, glm
             return;
         const auto start = std::chrono::steady_clock::now();
         int sinceCheck = 0;
+        bool unkSeen = false;
+        float unkDist = 0.0f;
         for (const glm::ivec2& off : offsets)
         {
             const int32_t ix = cx + off.x;
             const int32_t iz = cz + off.y;
             RainCoverSample& slot = slots[PosMod(ix, RainCover::N)][PosMod(iz, RainCover::N)];
+
+            // The nearest unknown cell bounds the known region (Part D cover margins).
+            if (!unkSeen && SlotUnknown(slot, ix, iz))
+            {
+                unkSeen = true;
+                unkDist = std::sqrt(static_cast<float>(off.x * off.x + off.y * off.y)) * RainCover::CELL;
+            }
 
             if (!NeedsTrace(slot, ix, iz, now))
                 continue;
@@ -149,6 +175,11 @@ void RainCover::Update(const glm::vec3& camPos, const glm::vec3& camForward, glm
                     break;
             }
         }
+        // The nearest unknown cell bounds the known region. A budget-cut pass keeps the first unknown it saw
+        // before filling (conservative), so the radius grows gradually while the cascade fills instead of
+        // jumping when the pass first completes (Part D: no pop-in of the drawn bands).
+        if (!inConeOnly)
+            fineKnownR = unkSeen ? unkDist : (RainCover::N * 0.5f - 1.0f) * RainCover::CELL;
     };
 
     needsAndFill(true);    // pass 1: view cone first
@@ -500,6 +531,7 @@ void RainCover::FillCell(int32_t ix, int32_t iz, float traceTop, float traceBott
     if (cached != staticCache.end())
     {
         slot = cached->second;
+        slot.knownAt = static_cast<float>(coverTime);   // known in this slot now: the emitters fade it in
         return;
     }
 
@@ -509,7 +541,9 @@ void RainCover::FillCell(int32_t ix, int32_t iz, float traceTop, float traceBott
                       0.1f + 0.8f * RainHash::U01(RainHash::Hash(cell, 12)));
     const glm::vec2 h = (glm::vec2(static_cast<float>(ix), static_cast<float>(iz)) + j) * CELL;
 
+    const RainCoverSample prev = slot;
     TraceSample(ix, iz, h, traceTop, traceBottom, now, slot, traces);
+    slot.knownAt = CellSettled(prev, slot, ix, iz) ? prev.knownAt : static_cast<float>(coverTime);
     if (slot.flags & RC_STATIC)
         staticCache[key] = slot;
 }
@@ -521,18 +555,26 @@ void RainCover::FillMidPass(int32_t cx, int32_t cz, double now, int& traces)
         midOffsets = BuildOffsets(RainCover::MID_N);
 
     int fills = 0;
+    bool unkSeen = false;
+    float unkDist = 0.0f;
     for (const glm::ivec2& off : midOffsets)
     {
         if (fills >= kMidTracesPerFrame)
-            return;
+            break;   // budget ran out: the first unknown seen before filling bounds the region (conservative)
         const int32_t ix = cx + off.x;
         const int32_t iz = cz + off.y;
         RainCoverSample& slot = midSlots[PosMod(ix, RainCover::MID_N)][PosMod(iz, RainCover::MID_N)];
+        if (!unkSeen && SlotUnknown(slot, ix, iz))
+        {
+            unkSeen = true;
+            unkDist = std::sqrt(static_cast<float>(off.x * off.x + off.y * off.y)) * RainCover::MID_CELL;
+        }
         if (!NeedsTrace(slot, ix, iz, now))
             continue;
         FillMidCell(ix, iz, curTraceTop, curTraceBottom, now, traces);
         ++fills;
     }
+    midKnownR = unkSeen ? unkDist : (RainCover::MID_N * 0.5f - 1.0f) * RainCover::MID_CELL;
 }
 
 void RainCover::FillMidCell(int32_t ix, int32_t iz, float traceTop, float traceBottom, double now, int& traces)
@@ -545,6 +587,7 @@ void RainCover::FillMidCell(int32_t ix, int32_t iz, float traceTop, float traceB
     if (cached != midStaticCache.end())
     {
         slot = cached->second;
+        slot.knownAt = static_cast<float>(coverTime);
         return;
     }
 
@@ -554,7 +597,9 @@ void RainCover::FillMidCell(int32_t ix, int32_t iz, float traceTop, float traceB
                       0.1f + 0.8f * RainHash::U01(RainHash::Hash(cell, 22)));
     const glm::vec2 h = (glm::vec2(static_cast<float>(ix), static_cast<float>(iz)) + j) * MID_CELL;
 
+    const RainCoverSample prev = slot;
     TraceSample(ix, iz, h, traceTop, traceBottom, now, slot, traces);
+    slot.knownAt = CellSettled(prev, slot, ix, iz) ? prev.knownAt : static_cast<float>(coverTime);
     if (slot.flags & RC_STATIC)
         midStaticCache[key] = slot;
 }
@@ -566,18 +611,26 @@ void RainCover::FillCoarsePass(int32_t cx, int32_t cz, double now, int& traces)
         coarseOffsets = BuildOffsets(RainCover::COARSE_N);
 
     int fills = 0;
+    bool unkSeen = false;
+    float unkDist = 0.0f;
     for (const glm::ivec2& off : coarseOffsets)
     {
         if (fills >= kCoarseTracesPerFrame)
-            return;
+            break;   // budget ran out: the first unknown seen before filling bounds the region (conservative)
         const int32_t ix = cx + off.x;
         const int32_t iz = cz + off.y;
         RainCoverSample& slot = coarseSlots[PosMod(ix, RainCover::COARSE_N)][PosMod(iz, RainCover::COARSE_N)];
+        if (!unkSeen && SlotUnknown(slot, ix, iz))
+        {
+            unkSeen = true;
+            unkDist = std::sqrt(static_cast<float>(off.x * off.x + off.y * off.y)) * RainCover::COARSE_CELL;
+        }
         if (!NeedsTrace(slot, ix, iz, now))
             continue;
         FillCoarseCell(ix, iz, curTraceTop, curTraceBottom, now, traces);
         ++fills;
     }
+    coarseKnownR = unkSeen ? unkDist : (RainCover::COARSE_N * 0.5f - 1.0f) * RainCover::COARSE_CELL;
 }
 
 void RainCover::FillCoarseCell(int32_t ix, int32_t iz, float traceTop, float traceBottom, double now, int& traces)
@@ -590,10 +643,13 @@ void RainCover::FillCoarseCell(int32_t ix, int32_t iz, float traceTop, float tra
     if (cached != coarseStaticCache.end())
     {
         slot = cached->second;
+        slot.knownAt = static_cast<float>(coverTime);
         return;
     }
 
+    const RainCoverSample prev = slot;
     TraceCoarseSample(ix, iz, traceTop, traceBottom, now, slot, traces);
+    slot.knownAt = CellSettled(prev, slot, ix, iz) ? prev.knownAt : static_cast<float>(coverTime);
     if (slot.flags & RC_STATIC)
         coarseStaticCache[key] = slot;
 }

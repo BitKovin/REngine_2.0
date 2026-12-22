@@ -43,6 +43,7 @@ struct RainCoverSample
     uint8_t surface = RS_DRY;
     uint8_t flags = 0;
     float retraceAt = 0.0f;
+    float knownAt = 0.0f;      // cover time (s) when the cell became known or last changed (Part D cell fade)
 };
 
 // The four sub-samples of one edge cell, at its quadrant centres (RAIN_DESIGN.md 8.2 "Edge refinement").
@@ -59,7 +60,7 @@ class RainCover
 {
 public:
     static constexpr float CELL = 0.5f;
-    static constexpr int   N = 96;
+    static constexpr int   N = 256;   // 128 m window: the fine cascade's known radius covers nearRange + 6 m (Part H)
 
     // The mid cascade: 2 m cells on a 64 x 64 torus (128 m window), same rain space and slot-ownership rules.
     static constexpr float MID_CELL = 2.0f;
@@ -105,6 +106,16 @@ public:
     int KnownCount() const;
     int MidKnownCount() const;
     int CoarseKnownCount() const;
+    // Cover time (s): advances with real frames even while the rain time is frozen, so the cell fades never
+    // stall. The emitters fade a cell's rain in over kCellFade s from its knownAt (Part D).
+    float CoverTime() const { return coverTime; }
+    static constexpr float kCellFade = 0.6f;
+    // Radius (m) of the region each cascade already knows: the distance to the nearest slot that is not a
+    // known cell of this cascade, over the distance-sorted fill order. Bands draw only inside it minus a
+    // margin, so new cells become known beyond the drawn range (Part D cover margins).
+    float FineKnownRadius() const { return fineKnownR; }
+    float MidKnownRadius() const { return midKnownR; }
+    float CoarseKnownRadius() const { return coarseKnownR; }
     int TracesLastFrame() const;
     int MidTracesLastFrame() const;   // mid cell traces run this frame
     int CoarseTracesLastFrame() const;   // coarse cell traces run this frame
@@ -173,6 +184,8 @@ private:
 
     int rebaseCount = 0;
     int tracesLastFrame = 0;
+    double coverTime = 0.0;
+    float fineKnownR = 0.0f, midKnownR = 0.0f, coarseKnownR = 0.0f;
     float outdoor = 1.0f;
     double lastNow = 0.0;
     bool hasLastNow = false;

@@ -5,6 +5,7 @@
 #include <Level.hpp>
 #include <Renderer/Renderer.h>
 #include <Renderer/PostProcess/PostProcessStack.h>
+#include <Renderer/PostProcess/CompositeEffect.h>
 #include <Logger.hpp>
 #include <Screenshot.h>
 #include <Camera.h>
@@ -12,7 +13,12 @@
 #include "Entities/Player/Player.hpp"
 
 #include <SDL2/SDL.h>
+#include <Time.hpp>
 
+#include <fstream>
+#include <sstream>
+
+#include <algorithm>
 #include <cstdlib>
 #include <string>
 
@@ -31,6 +37,32 @@ namespace RainLookTest
         bool Has(const std::map<std::string, std::vector<std::string>>& args, const char* name)
         {
             return args.find(name) != args.end();
+        }
+
+        // Reads "a<sep>b<sep>c" into the given numbers; false when one is missing. Portable, unlike sscanf_s.
+        template <typename... T>
+        bool ParseNumbers(const std::string& text, char separator, T&... out)
+        {
+            std::string spaced = text;
+            std::replace(spaced.begin(), spaced.end(), separator, ' ');
+            std::istringstream in(spaced);
+            return static_cast<bool>((in >> ... >> out));
+        }
+
+        // SDL window calls from the game update thread deadlock, so the resize runs once from the engine's
+        // main-thread frame hook (which returns false: the frame is stepped as usual).
+        void ResizeWindowOnMainThread(const glm::ivec2& size)
+        {
+            EngineMain::MainInstance->FrameHook = [size, done = false]() mutable
+            {
+                if (!done)
+                {
+                    SDL_SetWindowFullscreen(EngineMain::MainInstance->Window, 0);
+                    SDL_SetWindowSize(EngineMain::MainInstance->Window, size.x, size.y);
+                    done = true;
+                }
+                return false;
+            };
         }
 
         // Comma-separated names of the post effects active on the main camera's post stack (RENDERING_PLAN.md 5.9).
@@ -63,6 +95,8 @@ namespace RainLookTest
     {
         static int lastLevel = -1;   // Level::CurrentLevelChangeId: a new level can be allocated where the old one was
         static int frame = 0;
+        static double turnYaw = 0.0;     // accumulated -rain_turn offset, reset on a level change
+        static double turnYawLast = 0.0;
         static int texReadyFrame = -1;   // first frame all rain textures are uploaded; the wait count starts here
         static bool roundtripDone = false;
         static double sumUpd = 0.0, sumPre = 0.0, sumSupd = 0.0, sumSpre = 0.0, sumCupd = 0.0, sumFupd = 0.0;   // frames [wait - 100, wait)
@@ -71,6 +105,18 @@ namespace RainLookTest
         auto& args = EngineMain::MainInstance->Arguments;
         if (args.find("rain_look") == args.end() || args["rain_look"].empty())
             return;
+
+        // AA smears thin streaks and hides noise, so every rain look test runs with FXAA and MSAA off. Runtime
+        // only, the same path VideoSettingsData::ApplyToEngine uses; GameSettings.cfg is never written.
+        static bool aaOffDone = false;
+        if (!aaOffDone && EngineMain::MainInstance->MainRenderer != nullptr)
+        {
+            EngineMain::MainInstance->MainRenderer->MultiSampleCount = 0;
+            if (CompositeEffect* composite = EngineMain::MainInstance->MainRenderer->MainCamera.PostProcess.Get<CompositeEffect>())
+                composite->FxaaEnabled = false;
+            aaOffDone = true;
+            Logger::Log("rain_look: aa off");
+        }
         if (Player::Instance == nullptr || Level::Current == nullptr)
             return;
 
@@ -82,6 +128,7 @@ namespace RainLookTest
             roundtripDone = false;
             sumUpd = sumPre = sumSupd = sumSpre = sumCupd = sumFupd = 0.0;
             avgFrames = 0;
+            turnYaw = turnYawLast = 0.0;
         }
         ++frame;
 
@@ -95,6 +142,12 @@ namespace RainLookTest
         const bool floatCheck = Has(args, "rain_floatcheck");
         const bool additive = Has(args, "rain_additive");
         const double fixedTime = std::atof(ArgOr(args, "rain_time", "-1").c_str());
+        const std::string poplogFile = ArgOr(args, "rain_poplog", "");
+
+        // Frame 5, after the saved video settings are applied: -rain_res WxH asks for another window size.
+        glm::ivec2 res(0);
+        if (frame == 5 && ParseNumbers(ArgOr(args, "rain_res", ""), 'x', res.x, res.y))
+            ResizeWindowOnMainThread(res);
 
         // Frame 5: spawn the rain entity if the level did not.
         if (frame == 5 && RainSystem::Instance == nullptr)
@@ -119,6 +172,8 @@ namespace RainLookTest
         rain->debug.fixedTime = fixedTime;
         rain->debug.floatCheck = floatCheck;
         rain->debug.additive = additive;
+        rain->debug.nearBand = !Has(args, "rain_nodrops");   // shows the distant sheets alone
+        rain->debug.farDropMode = std::atoi(ArgOr(args, "rain_fardrop", "2").c_str());
         // The shot line is logged before this frame's particle update, so the probes have to run on the frame
         // before it to be reported by it.
         rain->debug.floatProbe = floatCheck && frame == texReadyFrame + wait - 1;
@@ -143,7 +198,7 @@ namespace RainLookTest
             if (Has(args, "rain_pos"))
             {
                 glm::vec3 pos(0.0f);
-                if (sscanf_s(args["rain_pos"][0].c_str(), "%f,%f,%f", &pos.x, &pos.y, &pos.z) == 3)
+                if (ParseNumbers(args["rain_pos"][0], ',', pos.x, pos.y, pos.z))
                 {
                     if (Has(args, "rain_move") && frame >= 60)
                     {
@@ -179,9 +234,33 @@ namespace RainLookTest
             if (Has(args, "rain_rot"))
             {
                 glm::vec3 rot(0.0f);
-                if (sscanf_s(args["rain_rot"][0].c_str(), "%f,%f", &rot.x, &rot.y) == 2)
+                if (ParseNumbers(args["rain_rot"][0], ',', rot.x, rot.y))
                     Player::Instance->cameraRotation = rot;
             }
+            // -rain_turn <deg/s>: turn in place (Part H shimmer measurement). The rot argument re-seeds the
+            // yaw every frame, so the turn accumulates as an offset on top of it.
+            if (Has(args, "rain_turn") && texReadyFrame >= 0 && frame >= texReadyFrame + 50)
+            {
+                // By frames since the textures arrived, where the shot's wait also starts: two runs look the same way
+                // on the shot frame.
+                turnYaw = std::atof(args["rain_turn"][0].c_str()) * (frame - texReadyFrame - 50) / 60.0;
+                // -rain_rot re-seeds the yaw every frame and needs the whole turn on top; without it only the step.
+                Player::Instance->cameraRotation.y += static_cast<float>(Has(args, "rain_rot") ? turnYaw : turnYaw - turnYawLast);
+                turnYawLast = turnYaw;
+            }
+        }
+
+        // -rain_poplog <file>: per frame after warm-up, each emitter's drawn instance alpha sum and the draws
+        // on unknown cover cells (Part D). unk_draw is 0 by construction: no emitter draws on an unknown cell.
+        if (!poplogFile.empty() && texReadyFrame >= 0 && frame > texReadyFrame + 60)
+        {
+            std::ofstream pl(poplogFile, std::ios::app);
+            pl << "poplog " << frame
+               << " drops " << rain->stats.dropAlphaSum.load()
+               << " splashes " << rain->stats.splashAlphaSum.load()
+               << " cards " << rain->stats.cardAlphaSum.load()
+               << " far " << rain->stats.farAlphaSum.load()
+               << " unk_draw " << rain->stats.unkDraw.load() << "\n";
         }
 
         // Frame 20: profile string roundtrip.
@@ -221,10 +300,13 @@ namespace RainLookTest
             std::string line = "rain_look: shot " + file
                 + " tex_ready_frame " + std::to_string(texReadyFrame)
                 + " look " + look
+                + " res " + std::to_string(EngineMain::MainInstance->ScreenSize.x) + "x"
+                + std::to_string(EngineMain::MainInstance->ScreenSize.y)
                 + " near " + std::to_string(rain->stats.nearDrops.load())
                 + " bokeh " + std::to_string(rain->stats.bokehDrops.load())
                 + " instances " + std::to_string(rain->stats.instances.load())
                 + " known " + std::to_string(rain->Cover().KnownCount()) + "/" + std::to_string(RainCover::N * RainCover::N)
+                + " fine_known_r " + std::to_string(rain->Cover().FineKnownRadius())
                 + " traces " + std::to_string(rain->Cover().TracesLastFrame())
                 + " outdoor " + std::to_string(rain->OutdoorFactor())
                 + " update_ms " + std::to_string(rain->stats.updateMs.load())

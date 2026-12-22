@@ -82,7 +82,7 @@ void RainSplashEmitter::Update(float dt)
                 r.radiance = RainLighting::Shade(owner->LightCache().Get(shadePos), shadePos, cam, p.gSplash, lightParams)
                              * radMul * p.splashBright;
                 r.side = side;
-                r.alpha = alpha * p.visibility * l.fade;
+                r.alpha = alpha * p.visibility * l.fade * l.cellFade;
                 r.angle = angle;
                 r.flat = flat;
                 r.mid = l.mid;
@@ -195,6 +195,7 @@ void RainSplashEmitter::PreFinalize()
 
     instances.clear();
     instances.reserve(scratch.size());
+    float splashAlphaSum = 0.0f;
 
     for (const SplashRecord& r : scratch)
     {
@@ -246,8 +247,10 @@ void RainSplashEmitter::PreFinalize()
         inst.UvPositionAndScale = glm::vec4(static_cast<float>(r.col) / 8.0f, static_cast<float>(r.row) / 8.0f,
                                             1.0f / 8.0f, 1.0f / 8.0f);
         instances.push_back(inst);
+        splashAlphaSum += r.alpha;
     }
 
+    owner->stats.splashAlphaSum = splashAlphaSum;
     owner->stats.splashInstances = static_cast<int>(instances.size());
     owner->stats.splashPreFinalizeMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
 }

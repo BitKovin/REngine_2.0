@@ -45,10 +45,11 @@ public:
     float rippleSize = 0.3f;    // m, grown ripple diameter scale
     float gSplash = 0.35f;      // Henyey-Greenstein g for splashes
 
-    float nearRange = 14.0f;    // band D outer edge, m (horizontal)
+    float nearRange = 30.0f;    // band D outer edge, m (horizontal); the distant bands start beyond it (Part H)
     float midSplashes = 0.5f;   // mid-ring splash rate, x the near band's landing rate per cell (RAIN_DESIGN.md 8.2)
-    float cardAlpha = 0.35f;    // mid cards (band M), RAIN_DESIGN.md 6.2
-    float farAlpha = 0.3f;      // far curtains (band F), RAIN_DESIGN.md 6.2
+    float cardAlpha = 1.0f;     // mid cards (band M) multiplier around the density-matched alpha (Part F)
+    float farAlpha = 1.0f;      // far curtains (band F) multiplier around the density-matched alpha (Part F)
+    float distGain = 2.0f;      // strength of the distant rain, drops and sheets alike (RainDensity::DistanceGain)
     float bokehDensity = 0.5f;
     float bokehAlpha = 0.08f;
 

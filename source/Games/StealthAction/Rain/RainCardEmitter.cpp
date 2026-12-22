@@ -1,6 +1,7 @@
 #include "RainCardEmitter.h"
 #include "RainSystem.h"
 #include "RainLighting.h"
+#include "RainDensity.h"
 
 #include <Camera.h>
 #include <MathHelper.hpp>
@@ -11,6 +12,7 @@
 #include <cmath>
 #include <chrono>
 #include <algorithm>
+#include <limits>
 
 namespace
 {
@@ -28,6 +30,27 @@ namespace
     // Far curtains: the centre column is traced from this far above the bottom; any hit is a curtain under a roof.
     constexpr float kFarBadAbove = 2.0f;
 
+    // Band ranges anchor on the profile's near range: the distant bands start beyond it and the near drops hand
+    // over to them over the hand-over zone (Part F). The mid band spans [nearRange, nearRange + kMidBandWidth].
+    constexpr float kMidBandWidth = 31.0f;
+    constexpr float kMidOuterFade = 5.0f;     // mid sheets fade out over the last 5 m of the band
+    constexpr float kFarInnerFade = 7.0f;     // far curtains fade in over 7 m at the mid band's outer edge
+    constexpr float kFarOuter = 220.0f;       // the far band's outer edge (m)
+    constexpr float kFarOuterFade = 40.0f;    // far curtains fade out over the last 40 m
+    constexpr float kHandoverWidth = 4.0f;    // the near-drop / distant hand-over zone (m)
+    constexpr float kHandoverJitter = 1.0f;   // the hashed edge of the hand-over zone (m, both sides)
+    constexpr float kFarGlide = 40.0f;        // over this far distance the far band's g glides down from gDrop
+    constexpr float kSheetGlideStart = 20.0f; // the far band's sheet exponent glides 1 -> 2 over 20..80 m
+    constexpr float kSheetGlideEnd = 80.0f;
+    // Cover margins (Part D): a band draws only this far inside its cascade's known radius, so new cells become
+    // known beyond the drawn range.
+    constexpr float kMarginMid = 4.0f;        // two mid cells
+    constexpr float kMarginCoarse = 16.0f;    // two coarse cells
+    // Part D: the drawn edge rises instantly but falls no faster than this per frame. The nearest-unknown radius
+    // drops by up to a cell when the camera crosses a cell boundary (the known disk goes off-centre); without this
+    // a whole ring of still-known distant sheets would be culled for a frame or two (a pop in the alpha sum).
+    constexpr float kDrawEdgeFall = 0.25f;     // m per frame
+
     // 3D direction of falling rain for a slope s (metres sideways per metre fallen): (s.x, -1, s.y).
     inline glm::vec3 FallDir(const glm::vec2& s) { return glm::normalize(glm::vec3(s.x, -1.0f, s.y)); }
 }
@@ -35,21 +58,19 @@ namespace
 RainCardBand RainCardBand::Mid()
 {
     RainCardBand b;
-    b.bandInner = 10.0f;
-    b.bandOuter = 45.0f;
-    b.innerFadeStart = 0.0f;      // anchored on the profile's nearRange
-    b.innerFadeWidth = 4.0f;
-    b.outerFadeStart = 40.0f;
-    b.outerFadeEnd = 45.0f;
-    b.slotCell = 4.0f;
+    b.innerFadeWidth = kHandoverWidth;
+    b.outerFadeStart = 0.0f;      // set per frame from the band's outer edge
+    b.outerFadeEnd = 0.0f;
+    b.slotCell = 2.5f;
     b.slotOccupancy = 1.0f;
-    b.widthMin = 1.5f;            // never more than the 2 m mid cover cell, so a card cannot straddle a roof edge
-    b.widthMax = 2.0f;
+    b.widthMin = 3.0f;            // wider than one mid cover cell: the whole base line must be open (Part A)
+    b.widthMax = 4.0f;
     b.heightMin = 3.0f;
     b.heightMax = 5.0f;
     b.bottomSink = 0.2f;
-    b.sheetPower = 1.0f;
-    b.textureName = "rain_cards_mid.png";
+    b.texWorldHeight = 5.0f;      // streaks as long as the drops' at the hand-over (1080p, about 16 px at 32-40 m)
+    b.uRepeat = 0.6f;             // and as wide (about 2 px); fs_rain_soft.sc holds the same value
+    b.coverStep = RainCover::kMidCardStep;
     b.sortDistance = 1.5f;
     b.g = 0.75f;
     b.alphaSource = &RainProfile::cardAlpha;
@@ -59,22 +80,20 @@ RainCardBand RainCardBand::Mid()
 RainCardBand RainCardBand::Far()
 {
     RainCardBand b;
-    b.bandInner = 35.0f;
-    b.bandOuter = 220.0f;
-    b.innerFadeStart = 45.0f;     // the mid cards fade out at 40-45 m, the far ones fade in at 38-45 m
-    b.innerFadeWidth = 7.0f;
-    b.outerFadeStart = 180.0f;
-    b.outerFadeEnd = 220.0f;
-    b.slotCell = 16.0f;
-    b.slotOccupancy = 0.5f;
-    b.widthMin = 6.0f;            // never wider than the 8 m coarse cover cell
-    b.widthMax = 8.0f;
+    b.innerFadeWidth = kFarInnerFade;
+    b.outerFadeStart = kFarOuter - kFarOuterFade;
+    b.outerFadeEnd = kFarOuter;
+    b.slotCell = 10.0f;
+    b.slotOccupancy = 1.0f;
+    b.widthMin = 12.0f;           // wider than one coarse cover cell: the whole base line must be open (Part A)
+    b.widthMax = 20.0f;
     b.heightMin = 12.0f;          // the floor when the top reaches above the camera
     b.heightMax = 12.0f;          // unused: topAboveCamera decides the height
-    b.topAboveCamera = 40.0f;
+    b.topAboveCamera = 25.0f;
     b.bottomSink = 0.5f;
-    b.sheetPower = 2.0f;          // gusts show strongly far away
-    b.textureName = "rain_curtains_far.png";
+    b.texWorldHeight = 6.3f;      // at 60 m no longer than the mid sheets' streaks, finer from there on
+    b.uRepeat = 1.9f;             // fs_rain_soft.sc holds the same value
+    b.coverStep = RainCover::kCoarseCurtainStep;
     b.useCoarse = true;
     b.isFar = true;
     b.sortDistance = 2.0f;
@@ -95,14 +114,23 @@ RainCardEmitter::RainCardEmitter(RainSystem* owner, RainCardBand band)
 
 void RainCardEmitter::SetLook(const std::string& look)
 {
-    texture = "GameData/textures/particles/rain/" + look + "/" + band.textureName;
+    // The nested density family (Part G): d1 the sparse base, e2/e3 the extra streaks that take the density to
+    // x2 / x4. Same 4-variant atlas layout, so the shader's side fade and the UV mapping are unchanged.
+    const std::string dir = "GameData/textures/particles/rain/" + look + "/";
+    textureD1 = dir + "rain_dist_d1.png";
+    textureE2 = dir + "rain_dist_e2.png";
+    textureE3 = dir + "rain_dist_e3.png";
 }
 
 bool RainCardEmitter::TextureReady() const
 {
     // AssetRegistry's cross-thread readiness signal (AssetLoadState.h): Visual means the bgfx upload landed.
-    Texture* tex = AssetRegistry::GetTextureFromFile(texture);
-    return tex != nullptr && tex->loadState.currentTier.load(std::memory_order_acquire) == AssetLoadTier::Visual;
+    auto ready = [](const std::string& path)
+    {
+        Texture* tex = AssetRegistry::GetTextureFromFile(path);
+        return tex != nullptr && tex->loadState.currentTier.load(std::memory_order_acquire) == AssetLoadTier::Visual;
+    };
+    return ready(textureD1) && ready(textureE2) && ready(textureE3);
 }
 
 void RainCardEmitter::Update(float dt)
@@ -153,6 +181,28 @@ void RainCardEmitter::Simulate()
     const glm::vec2 camH = cover.ToRainSpace(cam);
     const double t = weather.Time();
     const float v = RainWeather::FallSpeed(weather.MedianDiameter());
+    const float coverTime = cover.CoverTime();
+
+    // The band's range anchors on the near range: the distant bands start beyond it (Part F hand-over).
+    const float nr = p.nearRange;
+    const float inner = band.isFar ? nr + kMidBandWidth - kFarInnerFade : nr;
+    const float outer = band.isFar ? kFarOuter : nr + kMidBandWidth;
+    // Cover margin (Part D): draw only inside the region the band's cascade already knows.
+    const float knownR = band.useCoarse ? cover.CoarseKnownRadius() : cover.MidKnownRadius();
+    const float targetOuter = std::min(outer, knownR - (band.useCoarse ? kMarginCoarse : kMarginMid));
+    if (knownR <= 0.0f)
+        drawRSmooth = 0.0f;   // the cascade was just reset (level load): no hysteresis
+    else
+        drawRSmooth = targetOuter > drawRSmooth
+            ? targetOuter
+            : std::max(targetOuter, drawRSmooth - kDrawEdgeFall);
+    const float drawOuter = drawRSmooth;
+    if (drawOuter <= inner)
+        return;
+
+    // One density model for every band (Part F): the optical depth per metre at density sheet S = 1.
+    const float tauBase = RainDensity::TauPerMetre(weather, p, 1.0f);
+    const float aD1 = RainDensity::TexAlpha(p.LookOrDefault(), 0);
 
     RainLightParams lightParams;
     lightParams.kAmbient = p.kAmbient;
@@ -161,10 +211,12 @@ void RainCardEmitter::Simulate()
     lightParams.glintCap = p.glintCap;
     lightParams.flipDirection = owner->debug.flipLight;
 
-    // Cells to sweep around the camera cell: the band outer edge rounded up to cells, plus one cell of margin.
-    const int slotRadius = static_cast<int>(band.bandOuter / band.slotCell) + 2;
+    // Cells to sweep around the camera cell: the drawn outer edge rounded up to cells, plus one cell of margin.
+    const int slotRadius = static_cast<int>(drawOuter / band.slotCell) + 2;
     const int32_t cgx = static_cast<int32_t>(std::floor(camH.x / band.slotCell));
     const int32_t cgz = static_cast<int32_t>(std::floor(camH.y / band.slotCell));
+
+    const float cellSize = band.useCoarse ? RainCover::COARSE_CELL : RainCover::MID_CELL;
 
     for (int dx = -slotRadius; dx <= slotRadius; ++dx)
         for (int dz = -slotRadius; dz <= slotRadius; ++dz)
@@ -180,7 +232,7 @@ void RainCardEmitter::Simulate()
             const float tau = static_cast<float>(cyc - n) * kCycle;
             const uint32_t cs = RainHash::Hash(RainHash::Hash(cellSeed, kCardSalt), static_cast<uint32_t>(n));
 
-            // Only a fraction of the slots is occupied in a cycle (band M occupies all of them).
+            // Only a fraction of the slots is occupied in a cycle (both sheet bands occupy all of them).
             if (RainHash::U01(RainHash::Hash(cs, 59)) >= band.slotOccupancy)
                 continue;
 
@@ -189,32 +241,59 @@ void RainCardEmitter::Simulate()
             if (age < 0.0f || age >= hold)
                 continue;   // the slot is between its cycles
 
-            // Hashed jitter inside the cell; the slot is visited only within the band's horizontal range.
-            const glm::vec2 h((static_cast<float>(gx) + 0.1f + 0.8f * RainHash::U01(RainHash::Hash(cs, 53))) * band.slotCell,
-                              (static_cast<float>(gz) + 0.1f + 0.8f * RainHash::U01(RainHash::Hash(cs, 54))) * band.slotCell);
+            // Hashed offset of up to half the grid in both axes, so no rows of slots are visible (Part A).
+            const glm::vec2 h((static_cast<float>(gx) + 0.5f + (RainHash::U01(RainHash::Hash(cs, 53)) - 0.5f)) * band.slotCell,
+                              (static_cast<float>(gz) + 0.5f + (RainHash::U01(RainHash::Hash(cs, 54)) - 0.5f)) * band.slotCell);
             const float dHs = glm::length(h - camH);
-            if (dHs < band.bandInner || dHs > band.bandOuter)
-                continue;
-
-            // The slot's centre maps to a cover cell; the card is drawn only where that cell is card-open.
-            const float cellSize = band.useCoarse ? RainCover::COARSE_CELL : RainCover::MID_CELL;
-            const int32_t cix = static_cast<int32_t>(std::floor(h.x / cellSize));
-            const int32_t ciz = static_cast<int32_t>(std::floor(h.y / cellSize));
-            const bool open = band.useCoarse ? cover.CoarseCurtainOpen(cix, ciz) : cover.MidCardOpen(cix, ciz);
-            if (!open)
-                continue;
-            const RainCoverSample* smp = band.useCoarse ? cover.FindCoarse(cix, ciz) : cover.FindMid(cix, ciz);
-            if (smp == nullptr)
+            if (dHs < inner || dHs > drawOuter)
                 continue;
 
             const float width = band.widthMin + (band.widthMax - band.widthMin) * RainHash::U01(RainHash::Hash(cs, 55));
-            // Far curtains run from the bottom up past the camera; mid cards keep their hashed height range.
+
+            // The sheet may stand only where EVERY cover cell under its width passes the band's open test and
+            // their landY span stays below the band's step; the bottom sits at the lowest of those landY (Part A).
+            // The base line runs across the view direction, sampled at cover-cell spacing.
+            glm::vec2 toCam = camH - h;
+            const float toCamLen = glm::length(toCam);
+            if (toCamLen < 1e-4f)
+                continue;
+            toCam /= toCamLen;
+            const glm::vec2 sideDir(-toCam.y, toCam.x);
+            const int nSamples = std::max(2, static_cast<int>(std::ceil(width / cellSize)) + 1);
+
+            float landMin = std::numeric_limits<float>::max();
+            float landMax = -std::numeric_limits<float>::max();
+            float newestKnown = 0.0f;
+            bool allOpen = true;
+            for (int i = 0; i < nSamples; ++i)
+            {
+                const float f = static_cast<float>(i) / static_cast<float>(nSamples - 1) - 0.5f;
+                const glm::vec2 q = h + sideDir * (f * width);
+                const int32_t cix = static_cast<int32_t>(std::floor(q.x / cellSize));
+                const int32_t ciz = static_cast<int32_t>(std::floor(q.y / cellSize));
+                const bool open = band.useCoarse ? cover.CoarseCurtainOpen(cix, ciz) : cover.MidCardOpen(cix, ciz);
+                const RainCoverSample* smp = band.useCoarse ? cover.FindCoarse(cix, ciz) : cover.FindMid(cix, ciz);
+                if (!open || smp == nullptr)
+                {
+                    allOpen = false;
+                    break;
+                }
+                landMin = std::min(landMin, smp->landY);
+                landMax = std::max(landMax, smp->landY);
+                newestKnown = std::max(newestKnown, smp->knownAt);
+            }
+            if (!allOpen || landMax - landMin >= band.coverStep)
+                continue;
+
+            const float bottomY = landMin - band.bottomSink;
+            // Far curtains run from the bottom up past the camera; mid sheets keep their hashed height range.
             const float height = band.topAboveCamera > 0.0f
-                ? std::max(band.heightMin, cam.y + band.topAboveCamera - (smp->landY - band.bottomSink))
+                ? std::max(band.heightMin, cam.y + band.topAboveCamera - bottomY)
                 : band.heightMin + (band.heightMax - band.heightMin) * RainHash::U01(RainHash::Hash(cs, 56));
 
-            // The bottom sits on the cell's landing surface, slightly below it; the card runs up along -axis.
-            const glm::vec3 bottom(smp->point.x, smp->landY - band.bottomSink, smp->point.z);
+            // The bottom sits on the lowest landing surface under the sheet, slightly below it; the card runs up
+            // along -axis. The base is centred on the slot's rain-space position.
+            const glm::vec3 bottom(h.x - s.x * bottomY, bottomY, h.y - s.y * bottomY);
 
             CardRecord card;
             card.centre = bottom - axis * (height * 0.5f);
@@ -223,26 +302,56 @@ void RainCardEmitter::Simulate()
             card.height = height;
             card.variant = static_cast<uint8_t>(RainHash::Hash(cs, 57) % 4);
 
-            // V scroll at the fall speed; the texture's V runs from the card top (0) to its bottom (1), so a
-            // negative offset scrolls the streaks down along the fall direction. Wrapped to keep precision.
-            float vScroll = RainHash::U01(RainHash::Hash(cs, 58)) - static_cast<float>(t) * v / height;
-            vScroll -= std::floor(vScroll);
-            card.vScroll = vScroll;
+            // World-anchored V (Part D): V comes from the world height, never from the quad's own height, so a
+            // world point keeps its V when the quad grows, shrinks or moves vertically. V = 0 at the top and
+            // grows downward; the fall scroll moves the streaks down at the fall speed.
+            const float topY = bottomY - axis.y * height;
+            card.vScale = height / band.texWorldHeight;
+            card.vOffset = phase - static_cast<float>(t) * v / band.texWorldHeight - topY / band.texWorldHeight;
+            card.vOffset -= std::floor(card.vOffset);
 
-            // Alpha: profile x visibility x density sheet x life fade x band fades.
-            const float dH = glm::length(glm::vec2(smp->point.x - cam.x, smp->point.z - cam.z));
-            const float fadeCentre = band.innerFadeStart > 0.0f ? band.innerFadeStart : p.nearRange;
-            const float r1 = fadeCentre + (RainHash::U01(RainHash::Hash(cs, 8)) * 2.0f - 1.0f);
-            const float innerFade = glm::smoothstep(r1 - band.innerFadeWidth, r1, dH);
-            const float outerFade = 1.0f - glm::smoothstep(band.outerFadeStart, band.outerFadeEnd, dH);
+            // Alpha (Part F): the sheet stands for rain in a slab of slot area / sheet width; its target
+            // coverage is 1 - exp(-tau x depth), divided by the d1 texture's mean alpha, then x the user's
+            // cardAlpha / farAlpha. The hand-over weight (1 - w) scales the optical depth, so the drops thin by
+            // rank while the sheets thicken and the total rain density stays the same through the zone.
+            const float depth = band.slotCell * band.slotCell / width;
+            const float r1 = (band.isFar ? nr + kMidBandWidth : nr)
+                             + (RainHash::U01(RainHash::Hash(cs, 8)) * 2.0f - 1.0f) * kHandoverJitter;
+            const float innerFade = glm::smoothstep(r1, r1 + band.innerFadeWidth, dHs);
+            const float outerFade = band.isFar
+                ? 1.0f - glm::smoothstep(band.outerFadeStart, band.outerFadeEnd, dHs)
+                : 1.0f - glm::smoothstep(outer - kMidOuterFade, outer, dHs);
             const float lifeFade = std::clamp(std::min(age, hold - age) / kCardFade, 0.0f, 1.0f);
-            const float sheet = std::pow(weather.Sheet(h), band.sheetPower);
-            card.alpha = bandAlpha * p.visibility * sheet * lifeFade * innerFade * outerFade;
-            if (card.alpha < 0.002f)
+            // Cell fade (Part D): a cell traced late or re-traced never switches its rain on in one frame.
+            const float cellFade = std::clamp((coverTime - newestKnown) / RainCover::kCellFade, 0.0f, 1.0f);
+            // The density sheet uses the same S as the drops; the far band's exponent glides 1 -> 2 with
+            // distance, and its g glides down from the drops' g over the first kFarGlide metres of the band.
+            const float sheetExp = band.isFar ? 1.0f + glm::smoothstep(kSheetGlideStart, kSheetGlideEnd, dHs) : 1.0f;
+            const float sheet = std::pow(weather.Sheet(h), sheetExp);
+            // The distance strength raises the optical depth, so coverage saturates and streaks come before opacity.
+            const float tauEff = tauBase * sheet * innerFade * RainDensity::DistanceGain(p, dHs);
+            const float cov = RainDensity::Coverage(tauEff, depth);
+            // Density levels (Part G): rho is the coverage relative to d1 alone at alpha 1; e2/e3 hold only the
+            // extra streaks, so fading them in adds streaks and never dims the ones already shown. Above rho 4
+            // the alpha itself grows.
+            const float rho = cov / aD1;
+            const float w2 = std::clamp(rho - 1.0f, 0.0f, 1.0f);
+            const float w3 = std::clamp((rho - 2.0f) * 0.5f, 0.0f, 1.0f);
+            float a1 = std::min(1.0f, rho);
+            if (rho > 4.0f)
+                a1 *= rho * 0.25f;
+            const float fade = lifeFade * outerFade * cellFade;
+            card.alpha[0] = std::clamp(a1 * bandAlpha * fade, 0.0f, 1.0f);
+            card.alpha[1] = std::clamp(w2 * bandAlpha * fade, 0.0f, 1.0f);
+            card.alpha[2] = std::clamp(w3 * bandAlpha * fade, 0.0f, 1.0f);
+            if (card.alpha[0] < 0.002f && card.alpha[1] < 0.002f && card.alpha[2] < 0.002f)
                 continue;
 
             // One lightvol sample per card at its centre, fog applied on the CPU like the drops (RAIN_DESIGN.md 9).
-            card.radiance = RainLighting::Shade(owner->LightCache().Get(card.centre), card.centre, cam, band.g, lightParams);
+            const float g = band.isFar
+                ? glm::mix(p.gDrop, band.g, glm::smoothstep(inner, inner + kFarGlide, dHs))
+                : p.gDrop;
+            card.radiance = RainLighting::Shade(owner->LightCache().Get(card.centre), card.centre, cam, g, lightParams);
 
             building.push_back(card);
         }
@@ -298,6 +407,9 @@ void RainCardEmitter::PreFinalize()
     const glm::vec3 cam = Camera::finalizedPosition;
 
     instances.clear();
+    instancesE2.clear();
+    instancesE3.clear();
+    alphaSum = 0.0f;
     instances.reserve(scratch.size());
 
     for (const CardRecord& c : scratch)
@@ -316,33 +428,86 @@ void RainCardEmitter::PreFinalize()
         const glm::vec3 side = glm::normalize(glm::cross(c.axis, vdir));
         const glm::vec3 nrm = glm::cross(side, c.axis);
 
-        InstanceData inst;
-        inst.model[0] = glm::vec4(side * c.width, 0.0f);
-        inst.model[1] = glm::vec4(-c.axis * c.height, 0.0f);
-        inst.model[2] = glm::vec4(nrm, 0.0f);
-        inst.model[3] = glm::vec4(c.centre, 1.0f);
-        // The atlas has 4 variants side by side: U = variant/4 .. +1/4, V scrolls (the sampler wraps in V).
-        inst.UvPositionAndScale = glm::vec4(static_cast<float>(c.variant) * 0.25f, c.vScroll, 0.25f, 1.0f);
-        inst.Color = glm::vec4(rgb, c.alpha);
-        instances.push_back(inst);
+        // U is not a texture coordinate here: fs_rain_soft reads the band and the atlas variant (4 side by side)
+        // from U / 2 and the position across the sheet, times the band's repeat (under 2), from the rest. V is
+        // world-anchored and wrapped (Part D).
+        const float code = static_cast<float>((band.isFar ? 4 : 0) + c.variant) * 2.0f;
+        const glm::vec4 uv(code, c.vOffset, band.uRepeat, c.vScale);
+        const glm::vec4 model0(side * c.width, 0.0f);
+        const glm::vec4 model1(-c.axis * c.height, 0.0f);
+        const glm::vec4 model2(nrm, 0.0f);
+        const glm::vec4 model3(c.centre, 1.0f);
+
+        // One instance per density level on the same quad; the e2/e3 levels only where their weight is non-zero.
+        auto push = [&](std::vector<InstanceData>& out, float alpha)
+        {
+            InstanceData inst;
+            inst.model[0] = model0;
+            inst.model[1] = model1;
+            inst.model[2] = model2;
+            inst.model[3] = model3;
+            inst.UvPositionAndScale = uv;
+            inst.Color = glm::vec4(rgb, alpha);
+            out.push_back(inst);
+            alphaSum += alpha;
+        };
+        push(instances, c.alpha[0]);
+        if (c.alpha[1] >= 0.002f)
+            push(instancesE2, c.alpha[1]);
+        if (c.alpha[2] >= 0.002f)
+            push(instancesE3, c.alpha[2]);
     }
+
+    if (band.isFar)
+        owner->stats.farAlphaSum = alphaSum;
+    else
+        owner->stats.cardAlphaSum = alphaSum;
+
 }
 
 void RainCardEmitter::FinalizeFrameData()
 {
     // The registry frees textures at a level change, so a kept pointer can dangle: re-fetch by path every frame.
-    Texture* tex = AssetRegistry::GetTextureFromFile(texture);
+    Texture* texD1 = AssetRegistry::GetTextureFromFile(textureD1);
+    Texture* texE2 = AssetRegistry::GetTextureFromFile(textureE2);
+    Texture* texE3 = AssetRegistry::GetTextureFromFile(textureE3);
     cardCommand.Instances = std::move(instances);
+    cardCommandE2.Instances = std::move(instancesE2);
+    cardCommandE3.Instances = std::move(instancesE3);
     // Until the async upload lands the shader binds its black fallback (Shader.cpp: SetTexture): draw nothing.
-    if (tex == nullptr || tex->loadState.currentTier.load(std::memory_order_acquire) != AssetLoadTier::Visual)
+    auto ready = [](Texture* tex)
+    {
+        return tex != nullptr && tex->loadState.currentTier.load(std::memory_order_acquire) == AssetLoadTier::Visual;
+    };
+    if (!ready(texD1))
     {
         cardCommand.Instances.clear();
-        tex = nullptr;
+        texD1 = nullptr;
     }
-    cardCommand.ResolvedTexture = tex;
+    if (!ready(texE2))
+    {
+        cardCommandE2.Instances.clear();
+        texE2 = nullptr;
+    }
+    if (!ready(texE3))
+    {
+        cardCommandE3.Instances.clear();
+        texE3 = nullptr;
+    }
+    cardCommand.ResolvedTexture = texD1;
+    cardCommandE2.ResolvedTexture = texE2;
+    cardCommandE3.ResolvedTexture = texE3;
     cardCommand.IsDecal = false;
+    cardCommandE2.IsDecal = false;
+    cardCommandE3.IsDecal = false;
     cardCommand.PixelShader = PixelShader;
+    cardCommandE2.PixelShader = PixelShader;
+    cardCommandE3.PixelShader = PixelShader;
     cardCommand.BlendMode = BlendMode;
+    cardCommandE2.BlendMode = BlendMode;
+    cardCommandE3.BlendMode = BlendMode;
 
     SyncCommandFlags(cardCommand);
+    SyncCommandFlags(cardCommandE2);
+    SyncCommandFlags(cardCommandE3);
 }

@@ -516,6 +516,48 @@ def curtain_tile(cs, seed, count):
     return np.dstack([lum, lum, lum, a])
 
 
+def dist_level_tiles(cs, seed, counts, faints):
+    """Nested density for distant rain: level 0 is the sparse base, every later level holds only the EXTRA streaks
+    that take the density to the next step (x1, x2, x4). Drawn over each other the levels add streaks, so fading a
+    level in never dims the streaks already there. Tiles wrap in U and V: rings repeat them side by side."""
+    w, h = 256, 1024
+    rng = np.random.default_rng(seed)
+    lo, hi = cs['alpha']
+    out = []
+    for count, faint in zip(counts, faints):
+        L = Layer(w, h)
+        def wrapped(x, *a, **k):
+            s = int(rng.integers(1 << 31))
+            reach = 4.0 * a[2] + 2.0
+            for dx in (0.0, -w, w):
+                if 0.0 <= x + dx + reach and x + dx - reach <= w:
+                    k2 = dict(k)
+                    if 'rng' in k2:
+                        k2['rng'] = np.random.default_rng(s)        # identical wobble on the wrapped copy
+                    streak_column(L, x + dx, *a, **k2)
+        for _ in range(faint):                                      # faint thin streaks: depth inside the sheet
+            wrapped(rng.uniform(0, w), rng.uniform(0, h), rng.uniform(0.5, 0.9) * cs['length'][0] * 1.2,
+                    cs['sigma'][0] * rng.uniform(0.7, 0.95), rng.uniform(0.25, 0.45) * cs['alpha'][0], top=0.4, bot=0.08)
+        xs = (np.arange(count) + rng.uniform(0.15, 0.85, count)) / count   # stratified per level: even spread
+        xs = (xs + rng.uniform()) % 1.0      # random phase: the levels' cell borders never line up at the tile edge
+        rng.shuffle(xs)
+        for i in range(count):
+            wrapped(xs[i] * w, rng.uniform(0, h), rng.uniform(*cs['length']), rng.uniform(*cs['sigma']),
+                    lo + (hi - lo) * rng.random() ** 0.7, top=rng.uniform(0.25, 0.45), bot=rng.uniform(0.05, 0.08),
+                    wobble=cs['wobble'], rng=rng)
+        out.append(L.rgba())
+    return out
+
+
+def build_dist_levels(style):
+    """rain_dist_d1 (base), rain_dist_e2, rain_dist_e3 (extras): 4 variants of 256 x 1024 side by side each."""
+    cs = STYLES[style]['cards']
+    base = sum(map(ord, style)) * 17
+    per_variant = [dist_level_tiles(cs, base + 501 + i, (c, c, 2 * c), (f, f, 2 * f))
+                   for i, (c, f) in enumerate(zip(cs['counts'], cs['faint']))]
+    return [np.concatenate([v[lvl] for v in per_variant], axis=1) for lvl in range(3)]
+
+
 def build_cards(style):
     cs = STYLES[style]['cards']
     base = sum(map(ord, style)) * 11
@@ -1322,10 +1364,20 @@ def contact_sheet(images):
 
 def main():
     args = [a for a in sys.argv[1:] if a != '--']
+    dist_only = '--dist' in args                     # only the nested distant-rain levels, nothing else rewritten
+    args = [a for a in args if a != '--dist']
     styles = [a for a in args if a in STYLES] or list(STYLES)
     rest = [a for a in args if a not in STYLES]
     out = os.path.abspath(rest[0]) if rest else DEFAULT_OUT
     os.makedirs(out, exist_ok=True)
+    if dist_only:
+        for style in styles:
+            d = os.path.join(out, style)
+            os.makedirs(d, exist_ok=True)
+            for name, img in zip(('rain_dist_d1', 'rain_dist_e2', 'rain_dist_e3'), build_dist_levels(style)):
+                write_png(os.path.join(d, name + '.png'), img)
+                print('wrote', style + '/' + name, img.shape[1], 'x', img.shape[0], flush=True)
+        return
     mist = build_mist()
     write_png(os.path.join(out, 'rain_mist.png'), mist)
     print('wrote rain_mist')

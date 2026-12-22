@@ -1066,6 +1066,9 @@
     <ClCompile Include="Rain\RainCover.cpp">
       <Filter>Rain</Filter>
     </ClCompile>
+    <ClCompile Include="Rain\RainDensity.cpp">
+      <Filter>Rain</Filter>
+    </ClCompile>
     <ClCompile Include="Rain\RainLighting.cpp">
       <Filter>Rain</Filter>
     </ClCompile>
@@ -1094,6 +1097,9 @@
       <Filter>Rain</Filter>
     </ClInclude>
     <ClInclude Include="Rain\RainCover.h">
+      <Filter>Rain</Filter>
+    </ClInclude>
+    <ClInclude Include="Rain\RainDensity.h">
       <Filter>Rain</Filter>
     </ClInclude>
     <ClInclude Include="Rain\RainLighting.h">

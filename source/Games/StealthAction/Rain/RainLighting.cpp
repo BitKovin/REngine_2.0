@@ -7,6 +7,34 @@
 #include <cmath>
 #include <algorithm>
 
+namespace
+{
+    // 21 bits per axis: indices out to +/- one million, far beyond any level.
+    uint64_t PackKey(const glm::ivec3& c)
+    {
+        return (static_cast<uint64_t>(static_cast<uint32_t>(c.x) & 0x1FFFFFu) << 42)
+             | (static_cast<uint64_t>(static_cast<uint32_t>(c.y) & 0x1FFFFFu) << 21)
+             | (static_cast<uint64_t>(static_cast<uint32_t>(c.z) & 0x1FFFFFu));
+    }
+
+    // A node with any other light style than the constant one changes with the level clock.
+    bool IsAnimated(const CQuake3BSP& bsp, int node)
+    {
+        const tBSPLightvolRBSP vol = bsp.GetLightVolRBSP(node);
+        for (int s = 0; s < BSP_MAX_LIGHTMAP_STYLES; ++s)
+            if (vol.styles[s] != LS_NORMAL && vol.styles[s] != LS_NONE)
+                return true;
+        return false;
+    }
+
+    // Engine space (Y up, world units) to BSP grid space (Z up, BSP units).
+    glm::vec3 ToGridSpace(const glm::vec3& pos)
+    {
+        const glm::vec3 p = pos * MAP_SCALE;
+        return glm::vec3(p.x, -p.z, p.y);
+    }
+}
+
 float RainLighting::PhaseHG(float cosT, float g)
 {
     const float d = 1.0f + g * g - 2.0f * g * cosT;
@@ -15,18 +43,105 @@ float RainLighting::PhaseHG(float cosT, float g)
 
 uint64_t RainLightCache::CellKey(const glm::vec3& p)
 {
-    // 21 bits per axis: cells out to +/- 524 km, far beyond any level.
-    const int32_t cx = static_cast<int32_t>(std::floor(p.x / CELL));
-    const int32_t cy = static_cast<int32_t>(std::floor(p.y / CELL));
-    const int32_t cz = static_cast<int32_t>(std::floor(p.z / CELL));
-    return (static_cast<uint64_t>(static_cast<uint32_t>(cx) & 0x1FFFFFu) << 42)
-         | (static_cast<uint64_t>(static_cast<uint32_t>(cy) & 0x1FFFFFu) << 21)
-         | (static_cast<uint64_t>(static_cast<uint32_t>(cz) & 0x1FFFFFu));
+    return PackKey(glm::ivec3(glm::floor(p / CELL)));
 }
 
 void RainLightCache::Clear()
 {
     cells.clear();
+    animatedNodes.clear();
+    ++frame;
+    gridRead = false;
+    const uint32_t level = static_cast<uint32_t>(Level::CurrentLevelChangeId);
+    if (level != gridLevel || constantNodes.size() > kMaxConstantNodes)
+    {
+        constantNodes.clear();
+        table.assign(table.size(), GridCell());
+        gridLevel = level;
+    }
+}
+
+void RainLightCache::FillCell(GridCell& cell, const glm::ivec3& n)
+{
+    CQuake3BSP& bsp = Level::Current->BspData;
+    cell.frame = frame;
+    cell.animated = false;
+    for (int i = 0; i < 8; ++i)
+    {
+        const glm::ivec3 at = glm::clamp(n + glm::ivec3(i & 1, (i >> 1) & 1, i >> 2), glm::ivec3(0), grid.dims - 1);
+        const uint64_t key = PackKey(at);
+        if (auto kept = constantNodes.find(key); kept != constantNodes.end())
+        {
+            cell.corner[i] = kept->second;
+            continue;
+        }
+        const bool animated = IsAnimated(bsp, (at.z * grid.dims.y + at.y) * grid.dims.x + at.x);
+        cell.animated |= animated;
+        if (auto live = animatedNodes.find(key); live != animatedNodes.end())
+        {
+            cell.corner[i] = live->second;
+            continue;
+        }
+        // The engine's answer at a node is that node's own value (the blend is continuous there).
+        const glm::vec3 q = grid.mins + glm::vec3(at) * grid.size;
+        const LightVolPointData v = bsp.GetLightvolColorPoint(glm::vec3(q.x, q.z, -q.y));
+        cell.corner[i] = RainLightSample{ v.ambientColor, v.directColor, v.direction };
+        (animated ? animatedNodes : constantNodes).emplace(key, cell.corner[i]);
+    }
+}
+
+RainLightSample RainLightCache::Interpolated(const glm::vec3& pos)
+{
+    // A level without a light volume is lit from its lightmaps: there is no grid to blend.
+    if (Level::Current == nullptr || Level::Current->BspData.lightVolIndices.empty())
+        return RainLighting::SampleDirect(pos);
+
+    if (!gridRead)
+    {
+        // As CQuake3BSP::GetLightvolColorPoint lays the grid out.
+        const CQuake3BSP& bsp = Level::Current->BspData;
+        grid.size = CQuake3BSP::lightVolGridSize;
+        grid.mins = bsp.originalMins;
+        grid.dims = glm::ivec3(glm::floor(bsp.originalMaxs / grid.size) - glm::ceil(bsp.originalMins / grid.size)) + 1;
+        if (bsp.m_isRBSP2)
+        {
+            grid.mins = bsp.m_gridOrigin;
+            grid.dims = bsp.m_gridDims;
+        }
+        gridRead = true;
+    }
+
+    glm::vec3 f = (ToGridSpace(pos) - grid.mins) / grid.size;
+    // floor() without the library calls: this runs for every drop in view.
+    glm::ivec3 n = glm::ivec3(f);
+    n -= glm::ivec3(glm::lessThan(f, glm::vec3(n)));
+    f -= glm::vec3(n);
+
+    const uint64_t key = PackKey(n);
+    GridCell& cell = table[(key * 0x9E3779B97F4A7C15ull) >> (64 - kTableBits)];   // Fibonacci hashing
+    if (cell.frame == 0 || cell.key != key || (cell.animated && cell.frame != frame))
+    {
+        cell.key = key;
+        FillCell(cell, n);
+    }
+
+    const glm::vec3 g = 1.0f - f;
+    const float yz[4] = { g.y * g.z, f.y * g.z, g.y * f.z, f.y * f.z };
+    const float w[8] = { g.x * yz[0], f.x * yz[0], g.x * yz[1], f.x * yz[1],
+                         g.x * yz[2], f.x * yz[2], g.x * yz[3], f.x * yz[3] };
+    RainLightSample s;
+    float total = 0.0f;
+    for (int i = 0; i < 8; ++i)
+    {
+        s.ambient += cell.corner[i].ambient * w[i];
+        s.direct += cell.corner[i].direct * w[i];
+        s.direction += cell.corner[i].direction * w[i];
+        total += w[i];
+    }
+    s.ambient /= total;
+    s.direct /= total;
+    s.direction = glm::normalize(s.direction / total);
+    return s;
 }
 
 const RainLightSample& RainLightCache::Get(const glm::vec3& pos)

@@ -27,6 +27,9 @@ struct RainDebugFlags
     // The probes cost more than a frame of rain, so the look test asks for them on a single frame only.
     bool floatProbe = false;
     bool additive = false;   // look test: drops and splashes draw additive instead of alpha (temporary comparison aid, not saved)
+    // Part H far-drop shaping: 0 = widen to the min on-screen width (as before), 1 = thin by rank with
+    // distance, 2 = grow the world width past the start distance, 3 = thinning combined with growth.
+    int farDropMode = 2;
 };
 
 struct RainStats
@@ -46,6 +49,13 @@ struct RainStats
     std::atomic<float> splashPreFinalizeMs{ 0.0f };
     std::atomic<float> cardUpdateMs{ 0.0f };
     std::atomic<float> farUpdateMs{ 0.0f };
+    // Part D poplog: sum of the drawn instance alphas per emitter, and draws that landed on unknown cover
+    // cells (sheets and drops never draw on unknown cells, so unkDraw stays 0 after warm-up).
+    std::atomic<float> cardAlphaSum{ 0.0f };
+    std::atomic<float> farAlphaSum{ 0.0f };
+    std::atomic<float> dropAlphaSum{ 0.0f };
+    std::atomic<float> splashAlphaSum{ 0.0f };
+    std::atomic<int> unkDraw{ 0 };
     std::atomic<float> radLumMean{ 0.0f };
     std::atomic<float> radLumMax{ 0.0f };
     std::atomic<float> alphaMean{ 0.0f };

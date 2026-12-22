@@ -9,6 +9,7 @@
 #include "RainCover.h"
 
 #include <glm/glm.hpp>
+#include <array>
 #include <unordered_map>
 #include <vector>
 #include <string>
@@ -24,38 +25,22 @@ struct RainLanding            // one near drop that has landed and is still with
     uint32_t seed;            // the drop's per-cycle seed (cs), for variant / rotation picks
     uint8_t surface;          // RainSurface of the sample
     float fade = 1.0f;        // distance cross-fade; the mid ring fades at both ring edges, near landings do not
+    float cellFade = 1.0f;    // Part D: fade in over 0.6 s from the cell's knownAt, so a late cell never pops
     bool mid = false;         // true = a mid-ring slot (RAIN_DESIGN.md 8.2 "Mid"), not a landed drop
 };
 
-struct RainDrop
+struct RainDrop            // one drop in view, shaped for this frame's camera
 {
     glm::vec3 head;        // leading end (the drop), world
+    glm::vec3 centre;      // middle of the streak
     glm::vec3 axis;        // unit motion direction
     float length = 0.0f;   // m
-    float coreWidth = 0.0f;    // m, physical x art (band D) or the bokeh width (band B)
+    float coreWidth = 0.0f;    // m, never under the minimum on-screen width
+    float quadWidth = 0.0f;    // m, the tile's full width around the core
     float alpha = 0.0f;
     glm::vec3 radiance;    // lit, before fog
     uint8_t tile = 0;      // 0..6
     uint8_t band = 0;      // 0 = near (D), 1 = bokeh (B)
-};
-
-// Camera height over rain time: the drop slab is tied to the camera height at the cycle's start,
-// so moving the camera does not drag the rain with it.
-class CameraHeightHistory
-{
-public:
-    void Reset(double t, float y);
-    void Push(double t, float y);
-    float At(double t) const;    // linear between samples; older -> oldest, newer -> newest
-
-private:
-    static constexpr int CAP = 256;   // 12 s at one sample per 0.05 s, plus slack
-    double times[CAP] = {};
-    float ys[CAP] = {};
-    int head = 0;
-    int count = 0;
-    double lastPush = -1e18;
-    int idx(int i) const { return (head + i) % CAP; }
 };
 
 class RainDropEmitter : public ParticleEmitter
@@ -87,11 +72,72 @@ private:
     {
         RainCoverSample sample;
         glm::vec3 end;
-        float yBot;   // slab bottom of this drop: a steep sample below it ends the drop by design, not on a wall
+        float yBot;   // window bottom of this drop: a steep sample below it ends the drop by design, not on a wall
     };
 
     RainSystem* owner = nullptr;
 
+    // A slot is an endless train of drops, `spacing` apart, falling through world height: member n is at
+    // y = offset + n * spacing - fallSpeed * t. A slot keeps what all its members share; position depends on the
+    // rain time and the world only, never on the camera.
+    struct DropSlot
+    {
+        uint32_t seed = 0;
+        float rank = 0.0f;
+        float handOver = 0.0f;     // m, where past the near range this slot hands over to the distant sheets
+        float handPick = 0.0f;     // its rank in the hand-over zone
+        float thinPick = 0.0f;     // its rank in the far thinning
+        float diameter = 0.0f;     // mm
+        float fallSpeed = 0.0f;    // m/s
+        float accept = 0.0f;       // share of this drop size the current rain rate keeps
+        double offset = 0.0;       // m, where the train's members stand at t = 0
+        double spacing = 0.0;      // m between two members
+        double perMetre = 0.0;     // 1 / spacing
+        glm::vec2 turbulence;      // this slot's own lean, sideways metres per metre fallen
+        float lean = 0.0f;         // the most a member's slant can differ from the cover's slant, gusts included
+    };
+    struct SlotColumn
+    {
+        int32_t ix = 0, iz = 0;
+        uint32_t generation = 0;   // 0 = never filled
+        float lambda = -1.0f;      // the rain rate the slots' accept values were computed for
+        float lean = 0.0f;         // the largest slot lean of the column
+        float thinPick = 0.0f;     // the lowest thinPick of its slots: the last one the thinning removes
+    };
+    struct BandSlots
+    {
+        std::vector<SlotColumn> columns;   // wrap size x wrap size
+        std::vector<DropSlot> slots;       // layers per column
+        std::array<float, 7> inputs{};     // wind, slab and cover slant values the slots were computed with
+        uint32_t generation = 0;           // bumped when `inputs` changes
+    };
+    // One drop of a train this frame.
+    struct TrainMember
+    {
+        uint32_t seed;     // for variant picks, its own per member
+        float y;           // world height of the drop
+        glm::vec2 h;       // rain-space position of its path
+        glm::vec2 slant;   // sideways metres per metre fallen (wind + turbulence)
+    };
+
+    // Starts over a column's slots: the cell's hashes when the wrap slot holds a new cell, the train values always.
+    void FillColumn(SlotColumn& column, DropSlot* slots, uint8_t band, bool newCell) const;
+    TrainMember MemberOf(const DropSlot& slot, const SlotColumn& column, int64_t n, double t);
+    // The lowest and highest height a column's drops can end at (all four sub-samples of an edge cell).
+    static void LandingRange(const RainCoverSample& smp, const RainEdgeSamples* edge, float& low, float& high);
+    // Gusty wind near rain time t, from a table of fixed times: the same answer whoever asks and whenever.
+    glm::vec2 GustWind(double t);
+
+    struct WindSample
+    {
+        int64_t step = 0;
+        uint32_t generation = 0;   // 0 = empty
+        glm::vec2 wind;
+    };
+    std::array<WindSample, 1024> windTable{};
+    uint32_t windGeneration = 1;
+    BandSlots bandSlots[2];
+    std::vector<float> sheetBlocks;     // the density sheet per block of columns, filled during a band's loop
     std::vector<RainDrop> building;     // filled by Update on the game thread
     std::vector<RainDrop> published;    // read by PreFinalize under particlesMutex
     std::vector<RainDrop> scratch;      // PreFinalize swaps it with published, so the drops are never copied
@@ -103,7 +149,4 @@ private:
 
     ParticleDrawCommand rainCommand;    // ParticleEmitter::drawCommand is private; we own ours
 
-    CameraHeightHistory history;
-    glm::vec3 lastCamPos = glm::vec3(0.0f);
-    bool hasLastCamPos = false;
 };
