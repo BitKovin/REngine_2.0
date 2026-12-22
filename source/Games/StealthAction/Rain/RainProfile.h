@@ -50,6 +50,8 @@ public:
     float cardAlpha = 1.0f;     // mid cards (band M) multiplier around the density-matched alpha (Part F)
     float farAlpha = 1.0f;      // far curtains (band F) multiplier around the density-matched alpha (Part F)
     float distGain = 2.0f;      // strength of the distant rain, drops and sheets alike (RainDensity::DistanceGain)
+    int distantMode = 0;        // the distant rain method: 0 = sheets (RainCardEmitter), 1 = layers (RainLayerEmitter)
+    float layerAlpha = 1.0f;    // layers multiplier around the density-matched alpha, like cardAlpha
     float bokehDensity = 0.5f;
     float bokehAlpha = 0.08f;
 

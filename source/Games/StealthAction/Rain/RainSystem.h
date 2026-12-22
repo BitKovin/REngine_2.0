@@ -27,9 +27,6 @@ struct RainDebugFlags
     // The probes cost more than a frame of rain, so the look test asks for them on a single frame only.
     bool floatProbe = false;
     bool additive = false;   // look test: drops and splashes draw additive instead of alpha (temporary comparison aid, not saved)
-    // Part H far-drop shaping: 0 = widen to the min on-screen width (as before), 1 = thin by rank with
-    // distance, 2 = grow the world width past the start distance, 3 = thinning combined with growth.
-    int farDropMode = 2;
 };
 
 struct RainStats
@@ -49,6 +46,10 @@ struct RainStats
     std::atomic<float> splashPreFinalizeMs{ 0.0f };
     std::atomic<float> cardUpdateMs{ 0.0f };
     std::atomic<float> farUpdateMs{ 0.0f };
+    std::atomic<int> layers{ 0 };          // drawn ring segments (distantMode 1)
+    std::atomic<float> layerUpdateMs{ 0.0f };
+    std::atomic<float> layerAlphaSum{ 0.0f };
+    std::atomic<int> layerUploadBytes{ 0 };   // cover texels uploaded this frame
     // Part D poplog: sum of the drawn instance alphas per emitter, and draws that landed on unknown cover
     // cells (sheets and drops never draw on unknown cells, so unkDraw stays 0 after warm-up).
     std::atomic<float> cardAlphaSum{ 0.0f };
@@ -83,6 +84,7 @@ struct RainStats
 class RainDropEmitter;
 class RainSplashEmitter;
 class RainCardEmitter;
+class RainLayerEmitter;
 
 class RainSystem : public ParticleSystem
 {
@@ -135,5 +137,6 @@ private:
     RainSplashEmitter* splashes = nullptr;
     RainCardEmitter* cards = nullptr;
     RainCardEmitter* farCards = nullptr;
+    RainLayerEmitter* layers = nullptr;
     double lastRebaseCheck = 0;
 };

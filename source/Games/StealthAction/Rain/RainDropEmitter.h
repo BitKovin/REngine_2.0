@@ -60,7 +60,11 @@ public:
     const std::vector<RainLanding>& Landings() const { return landings; }   // valid after Update, same thread
 
 private:
-    // One band's slot loop (RAIN_DESIGN.md 6.1 / spec 7.2).
+    struct BandFrame;   // defined in the .cpp: per-band values of one frame
+    struct Column;      // one wrap column of the window this frame
+    struct DropEnd;     // where one drop of a column ends
+
+    // One band's columns (RAIN_DESIGN.md 6.1 / spec 7.2), in steps:
     void SimulateBand(uint8_t band);
     void SimulateMidRing();   // stateless splash slots of the mid ring (RAIN_DESIGN.md 8.2 "Mid")
     float FreeRadiusOf(const RainCover& cover, int32_t ix, int32_t iz);   // FreeRadius, memoised per cell for this frame
@@ -119,6 +123,19 @@ private:
         glm::vec2 h;       // rain-space position of its path
         glm::vec2 slant;   // sideways metres per metre fallen (wind + turbulence)
     };
+
+    BandSlots& PrepareSlots(const BandFrame& frame);   // the band's slot table, invalidated when its inputs change
+    bool CullColumn(const BandFrame& frame, Column& column) const;   // window, thinning, view, cover: any work here?
+    void RefreshAccept(const BandFrame& frame, Column& column) const;   // the slots' accept after a rain rate change
+    void ResolveColumn(const BandFrame& frame, Column& column);    // density sheet, edge samples, cell fade, landing range
+    void SimulateSlot(BandFrame& frame, Column& column, const DropSlot& slot);
+    static DropEnd EndOf(const BandFrame& frame, const Column& column, const glm::vec2& h);
+    void LandSplashes(const BandFrame& frame, const Column& column, const DropSlot& slot);
+    void DrawTrain(BandFrame& frame, const Column& column, const DropSlot& slot, float slotFade, float thinShare);
+    static float ShapeNearDrop(const BandFrame& frame, const Column& column, const DropSlot& slot, float slotFade,
+                               RainDrop& drop);
+    static void ShapeBokehDrop(const BandFrame& frame, const DropSlot& slot, float slotFade, RainDrop& drop);
+    void FinishDrop(BandFrame& frame, const Column& column, uint32_t seed, float thinShare, float gain, RainDrop& drop);
 
     // Starts over a column's slots: the cell's hashes when the wrap slot holds a new cell, the train values always.
     void FillColumn(SlotColumn& column, DropSlot* slots, uint8_t band, bool newCell) const;

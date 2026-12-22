@@ -587,6 +587,7 @@
     <ClCompile Include="Rain\RainDropEmitter.cpp" />
     <ClCompile Include="Rain\RainSplashEmitter.cpp" />
     <ClCompile Include="Rain\RainCardEmitter.cpp" />
+    <ClCompile Include="Rain\RainLayerEmitter.cpp" />
     <ClCompile Include="Rain\RainSystem.cpp" />
     <ClCompile Include="Rain\RainSettingsMenu.cpp" />
     <ClCompile Include="Rain\RainLookTest.cpp" />
@@ -598,6 +599,7 @@
     <ClInclude Include="Rain\RainDropEmitter.h" />
     <ClInclude Include="Rain\RainSplashEmitter.h" />
     <ClInclude Include="Rain\RainCardEmitter.h" />
+    <ClInclude Include="Rain\RainLayerEmitter.h" />
     <ClInclude Include="Rain\RainSystem.h" />
     <ClInclude Include="Rain\RainSettingsMenu.h" />
     <ClInclude Include="Rain\RainLookTest.h" />

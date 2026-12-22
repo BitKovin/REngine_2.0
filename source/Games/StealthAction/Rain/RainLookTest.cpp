@@ -19,6 +19,7 @@
 #include <sstream>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <string>
 
@@ -100,6 +101,7 @@ namespace RainLookTest
         static int texReadyFrame = -1;   // first frame all rain textures are uploaded; the wait count starts here
         static bool roundtripDone = false;
         static double sumUpd = 0.0, sumPre = 0.0, sumSupd = 0.0, sumSpre = 0.0, sumCupd = 0.0, sumFupd = 0.0;   // frames [wait - 100, wait)
+        static double sumLupd = 0.0, sumUpload = 0.0;
         static int avgFrames = 0;
 
         auto& args = EngineMain::MainInstance->Arguments;
@@ -126,7 +128,7 @@ namespace RainLookTest
             frame = 0;
             texReadyFrame = -1;
             roundtripDone = false;
-            sumUpd = sumPre = sumSupd = sumSpre = sumCupd = sumFupd = 0.0;
+            sumUpd = sumPre = sumSupd = sumSpre = sumCupd = sumFupd = sumLupd = sumUpload = 0.0;
             avgFrames = 0;
             turnYaw = turnYawLast = 0.0;
         }
@@ -173,7 +175,6 @@ namespace RainLookTest
         rain->debug.floatCheck = floatCheck;
         rain->debug.additive = additive;
         rain->debug.nearBand = !Has(args, "rain_nodrops");   // shows the distant sheets alone
-        rain->debug.farDropMode = std::atoi(ArgOr(args, "rain_fardrop", "2").c_str());
         // The shot line is logged before this frame's particle update, so the probes have to run on the frame
         // before it to be reported by it.
         rain->debug.floatProbe = floatCheck && frame == texReadyFrame + wait - 1;
@@ -195,41 +196,37 @@ namespace RainLookTest
             }
             rain->debug.freeze = freeze && frame >= 150;
 
+            // -rain_move <m/s> walks from frame 60 on along the horizontal camera forward, turned by
+            // -rain_movedir <deg> (90 or -90 walks sideways). Starts at -rain_pos, else where the player stands.
+            const auto walked = [&args]()
+            {
+                const float speed = static_cast<float>(std::atof(ArgOr(args, "rain_move", "0").c_str()));
+                const float dir = static_cast<float>(std::atof(ArgOr(args, "rain_movedir", "0").c_str()));
+                glm::vec3 fwd = MathHelper::GetForwardVector(Camera::rotation);
+                fwd.y = 0.0f;
+                if (glm::length(fwd) <= 1e-4f)
+                    return glm::vec3(0.0f);
+                const float a = glm::radians(dir);
+                fwd = glm::normalize(fwd);
+                const glm::vec3 turned(fwd.x * std::cos(a) + fwd.z * std::sin(a), 0.0f, fwd.z * std::cos(a) - fwd.x * std::sin(a));
+                return turned * speed * static_cast<float>((frame - 60) / 60.0);
+            };
             if (Has(args, "rain_pos"))
             {
                 glm::vec3 pos(0.0f);
                 if (ParseNumbers(args["rain_pos"][0], ',', pos.x, pos.y, pos.z))
                 {
                     if (Has(args, "rain_move") && frame >= 60)
-                    {
-                        // Move along the horizontal camera forward from frame 60 on.
-                        const float speed = static_cast<float>(std::atof(args["rain_move"][0].c_str()));
-                        const double secs = (frame - 60) / 60.0;
-                        const glm::vec3 f = Camera::rotation;
-                        glm::vec3 fwd = MathHelper::GetForwardVector(f);
-                        fwd.y = 0.0f;
-                        if (glm::length(fwd) > 1e-4f)
-                            fwd = glm::normalize(fwd);
-                        pos += fwd * speed * static_cast<float>(secs);
-                    }
+                        pos += walked();
                     Player::Instance->Teleport(pos);
                 }
             }
             else if (Has(args, "rain_move") && frame >= 60)
             {
-                // Without rain_pos: start from the player's position at frame 60,
-                // then move along the horizontal camera forward.
                 static glm::vec3 moveStart(0.0f);
                 if (frame == 60)
                     moveStart = Player::Instance->Position;
-                const float speed = static_cast<float>(std::atof(args["rain_move"][0].c_str()));
-                const double secs = (frame - 60) / 60.0;
-                const glm::vec3 f = Camera::rotation;
-                glm::vec3 fwd = MathHelper::GetForwardVector(f);
-                fwd.y = 0.0f;
-                if (glm::length(fwd) > 1e-4f)
-                    fwd = glm::normalize(fwd);
-                Player::Instance->Teleport(moveStart + fwd * speed * static_cast<float>(secs));
+                Player::Instance->Teleport(moveStart + walked());
             }
             if (Has(args, "rain_rot"))
             {
@@ -260,6 +257,8 @@ namespace RainLookTest
                << " splashes " << rain->stats.splashAlphaSum.load()
                << " cards " << rain->stats.cardAlphaSum.load()
                << " far " << rain->stats.farAlphaSum.load()
+               << " layers " << rain->stats.layerAlphaSum.load()
+               << " upload " << rain->stats.layerUploadBytes.load()
                << " unk_draw " << rain->stats.unkDraw.load() << "\n";
         }
 
@@ -287,6 +286,8 @@ namespace RainLookTest
             sumSpre += rain->stats.splashPreFinalizeMs.load();
             sumCupd += rain->stats.cardUpdateMs.load();
             sumFupd += rain->stats.farUpdateMs.load();
+            sumLupd += rain->stats.layerUpdateMs.load();
+            sumUpload += rain->stats.layerUploadBytes.load();
             ++avgFrames;
         }
 
@@ -317,6 +318,9 @@ namespace RainLookTest
                 + " spre_avg " + std::to_string(sumSpre / avgN)
                 + " cupd_avg " + std::to_string(sumCupd / avgN)
                 + " fupd_avg " + std::to_string(sumFupd / avgN)
+                + " lupd_avg " + std::to_string(sumLupd / avgN)
+                + " upload_avg " + std::to_string(sumUpload / avgN)
+                + " layers " + std::to_string(rain->stats.layers.load())
                 + " rad_mean " + std::to_string(rain->stats.radLumMean.load())
                 + " rad_max " + std::to_string(rain->stats.radLumMax.load())
                 + " alpha_mean " + std::to_string(rain->stats.alphaMean.load())

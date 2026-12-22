@@ -39,6 +39,14 @@ struct RainCardBand
 
     static RainCardBand Mid();
     static RainCardBand Far();
+
+    // Distance rules the rain layers share with the sheets, so both methods look alike at each distance.
+    static float MidOuter(const RainProfile& p);                  // the mid sheets' outer edge (m)
+    static float SheetExponent(float distance);                   // the far band's density sheet exponent
+    static float FarG(const RainProfile& p, float distance);      // the far band's Henyey-Greenstein g
+    // The share of its density-matched alpha a sheet shows on average over its width and its life cycle. The layers
+    // cover their whole ring all the time, so they scale by it to be as strong as the sheets.
+    static float MeanFill();
 };
 
 class RainCardEmitter : public ParticleEmitter

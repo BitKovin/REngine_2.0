@@ -78,6 +78,13 @@ void RainSettingsMenu::Draw(RainSystem& rain)
         changed |= Slider("density", &e.density, 0.0f, 2.0f);
         changed |= Slider("visibility", &e.visibility, 0.0f, 3.0f);
         changed |= Slider("Distant rain strength", &e.distGain, 1.0f, 8.0f);
+        const char* methods[2] = { "sheets", "layers" };
+        int method = e.distantMode == 1 ? 1 : 0;
+        if (ImGui::Combo("Distant rain method", &method, methods, 2))
+        {
+            e.distantMode = method;
+            changed = true;
+        }
     }
 
     if (ImGui::CollapsingHeader("Wind", ImGuiTreeNodeFlags_DefaultOpen))
@@ -115,6 +122,7 @@ void RainSettingsMenu::Draw(RainSystem& rain)
         changed |= Slider("Mid splashes", &e.midSplashes, 0.0f, 1.0f);
         changed |= Slider("Mid cards", &e.cardAlpha, 0.0f, 1.0f);
         changed |= Slider("Far curtains", &e.farAlpha, 0.0f, 1.0f);
+        changed |= Slider("Rain layers", &e.layerAlpha, 0.0f, 1.0f);
     }
 
     if (ImGui::CollapsingHeader("Lighting", ImGuiTreeNodeFlags_DefaultOpen))

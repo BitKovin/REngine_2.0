@@ -113,6 +113,9 @@ public:
     // Radius (m) of the region each cascade already knows: the distance to the nearest slot that is not a
     // known cell of this cascade, over the distance-sorted fill order. Bands draw only inside it minus a
     // margin, so new cells become known beyond the drawn range (Part D cover margins).
+    // The torus slots of the mid and coarse cascades as they are, for the layer shader's cover textures.
+    const RainCoverSample& MidSlot(int x, int z) const { return midSlots[x][z]; }
+    const RainCoverSample& CoarseSlot(int x, int z) const { return coarseSlots[x][z]; }
     float FineKnownRadius() const { return fineKnownR; }
     float MidKnownRadius() const { return midKnownR; }
     float CoarseKnownRadius() const { return coarseKnownR; }

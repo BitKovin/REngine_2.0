@@ -2,6 +2,7 @@
 #include "RainDropEmitter.h"
 #include "RainSplashEmitter.h"
 #include "RainCardEmitter.h"
+#include "RainLayerEmitter.h"
 #include "RainSettingsMenu.h"
 
 #include <Camera.h>
@@ -23,6 +24,8 @@ RainSystem::RainSystem()
     emitters.push_back(cards);
     farCards = new RainCardEmitter(this, RainCardBand::Far());
     emitters.push_back(farCards);
+    layers = new RainLayerEmitter(this);
+    emitters.push_back(layers);
 }
 
 RainSystem::~RainSystem()
@@ -48,6 +51,7 @@ void RainSystem::AsyncUpdate()
     splashes->SetLook(frameProfile.LookOrDefault());
     cards->SetLook(frameProfile.LookOrDefault());
     farCards->SetLook(frameProfile.LookOrDefault());
+    layers->SetLook(frameProfile.LookOrDefault());
 
     ParticleSystem::AsyncUpdate();
 }

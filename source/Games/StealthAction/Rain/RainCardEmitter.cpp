@@ -23,6 +23,7 @@ namespace
     constexpr float kHoldMax = 10.0f;
     constexpr float kCycle = kCardFade + kHoldMax + kCardFade;
     constexpr uint32_t kCardSalt = 0x4D435244;   // "MCRD": keeps the card hashes out of the other bands'
+    constexpr float kSideFade = 0.40f;           // fs_rain_soft.sc SIDE_FADE
 
     // Look test: a card whose column trace hits a surface more than this above its bottom stands under a roof.
     constexpr float kCardBadAbove = 1.0f;
@@ -102,6 +103,28 @@ RainCardBand RainCardBand::Far()
     return b;
 }
 
+float RainCardBand::MeanFill()
+{
+    // Each smoothstep side fade removes half its width; of a cycle, a sheet shows its hold less one fade (two half
+    // ramps).
+    const float width = 1.0f - kSideFade;
+    const float life = (0.5f * (kHoldMin + kHoldMax) - kCardFade) / kCycle;
+    return width * life;
+}
+
+float RainCardBand::MidOuter(const RainProfile& p) { return p.nearRange + kMidBandWidth; }
+
+float RainCardBand::SheetExponent(float distance)
+{
+    return 1.0f + glm::smoothstep(kSheetGlideStart, kSheetGlideEnd, distance);
+}
+
+float RainCardBand::FarG(const RainProfile& p, float distance)
+{
+    const float inner = MidOuter(p) - kFarInnerFade;
+    return glm::mix(p.gDrop, Far().g, glm::smoothstep(inner, inner + kFarGlide, distance));
+}
+
 RainCardEmitter::RainCardEmitter(RainSystem* owner, RainCardBand band)
     : owner(owner), band(band)
 {
@@ -172,7 +195,7 @@ void RainCardEmitter::Simulate()
     const RainWeather& weather = owner->Weather();
     const RainCover& cover = owner->Cover();
     const float bandAlpha = p.*(band.alphaSource);
-    if (!weather.IsOn() || bandAlpha <= 0.0f)
+    if (p.distantMode != 0 || !weather.IsOn() || bandAlpha <= 0.0f)
         return;
 
     const glm::vec2 s = cover.Slope();
@@ -326,7 +349,7 @@ void RainCardEmitter::Simulate()
             const float cellFade = std::clamp((coverTime - newestKnown) / RainCover::kCellFade, 0.0f, 1.0f);
             // The density sheet uses the same S as the drops; the far band's exponent glides 1 -> 2 with
             // distance, and its g glides down from the drops' g over the first kFarGlide metres of the band.
-            const float sheetExp = band.isFar ? 1.0f + glm::smoothstep(kSheetGlideStart, kSheetGlideEnd, dHs) : 1.0f;
+            const float sheetExp = band.isFar ? RainCardBand::SheetExponent(dHs) : 1.0f;
             const float sheet = std::pow(weather.Sheet(h), sheetExp);
             // The distance strength raises the optical depth, so coverage saturates and streaks come before opacity.
             const float tauEff = tauBase * sheet * innerFade * RainDensity::DistanceGain(p, dHs);
@@ -348,9 +371,7 @@ void RainCardEmitter::Simulate()
                 continue;
 
             // One lightvol sample per card at its centre, fog applied on the CPU like the drops (RAIN_DESIGN.md 9).
-            const float g = band.isFar
-                ? glm::mix(p.gDrop, band.g, glm::smoothstep(inner, inner + kFarGlide, dHs))
-                : p.gDrop;
+            const float g = band.isFar ? RainCardBand::FarG(p, dHs) : p.gDrop;
             card.radiance = RainLighting::Shade(owner->LightCache().Get(card.centre), card.centre, cam, g, lightParams);
 
             building.push_back(card);

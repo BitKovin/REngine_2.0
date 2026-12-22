@@ -71,7 +71,6 @@ namespace
     // sqrt(distance / start), and the minimum on-screen width rises above the old 1.2 px.
     constexpr float kFarStartDist = 20.0f;
     constexpr float kFarMinPx = 1.5f;
-    constexpr float kNearMinPx = 1.2f;     // minimum on-screen core width without the far-drop growth
     constexpr float kCoreFraction = 0.22f;       // the streak core's share of its tile's width
     constexpr float kBokehCoreFraction = 0.6f;
     constexpr float kBokehLenMax = 1.2f;         // m
@@ -103,23 +102,18 @@ namespace
     }
 
     // Turns a simulated drop into the quad drawn this frame. drop holds head, axis, length, core width and alpha.
-    // Far-drop shaping (Part H, owner's options, -rain_fardrop): (a) widen to the minimum on-screen width and
-    // divide the alpha (constant energy); (c)/(d) past the start distance the world width grows with
-    // sqrt(distance / start) and the minimum on-screen width rises, the alpha reduced in proportion to the added
-    // area (same energy), the length a little too, so far streaks stay streaks.
-    void ShapeQuad(RainDrop& drop, float dist, float pxK, int farDropMode)
+    // Far-drop shaping (Part H): past the start distance the world width grows with sqrt(distance / start) and the
+    // length a little too, so far streaks stay streaks; widening to the minimum on-screen width divides the alpha
+    // by the same factor (constant energy).
+    void ShapeQuad(RainDrop& drop, float dist, float pxK)
     {
         if (drop.band == 0)
         {
-            const float px = dist * pxK;
-            const bool growMode = farDropMode >= 2;
-            float grow = 1.0f;
-            if (growMode && dist > kFarStartDist)
-                grow = std::sqrt(dist / kFarStartDist);
+            const float grow = dist > kFarStartDist ? std::sqrt(dist / kFarStartDist) : 1.0f;
             drop.alpha /= grow;
             drop.coreWidth *= grow;
             drop.length *= std::sqrt(grow);
-            const float core = std::max(drop.coreWidth, (growMode ? kFarMinPx : kNearMinPx) * px);
+            const float core = std::max(drop.coreWidth, kFarMinPx * (dist * pxK));
             drop.alpha *= drop.coreWidth / core;
             drop.coreWidth = core;
         }
@@ -324,6 +318,97 @@ namespace
 // RainDropEmitter
 // ---------------------------------------------------------------------------------------------------------------
 
+// What every column and slot of one band reads this frame, and the sums its drawn drops add to.
+struct RainDropEmitter::BandFrame
+{
+    BandFrame(const RainProfile& profile, const RainWeather& weather, const RainCover& cover, const BandSettings& settings,
+              uint8_t band, bool flipLight, bool floatProbe)
+        : p(profile), weather(weather), cover(cover), bs(settings), band(band),
+          dens(weather.DensityFraction() * settings.densityScale),
+          s(cover.Slope()), cam(Camera::position), camH(cover.ToRainSpace(cam)), coverTime(cover.CoverTime()),
+          // The view the drops are drawn with: the frustum and the finalized camera only change after the game update.
+          viewCam(Camera::finalizedPosition),
+          pxK(2.0f * std::tan(glm::radians(Camera::FOV) * 0.5f) / std::max(1, Camera::ScreenHeight)),
+          t(weather.Time()), L(weather.Lambda()), Ls(RainWeather::LambdaStorm()),
+          // storm distribution -> R's (ratio of the two gamma(3) densities)
+          ratio(L / Ls),
+          // The column cull needs the view planes; the floating check counts every drop, so it runs without the cull.
+          probing(band == 0 && floatProbe), cull(!floatProbe),
+          view(Camera::finalizedProjection * Camera::finalizedView),
+          splashes(band == 0 && profile.splashes),
+          quadPerMetre(kFarMinPx * pxK / kCoreFraction),   // the minimum on-screen width grows with distance
+          // Head to the far side of the quad's bounding sphere, lengthened far streaks and wide tiles included.
+          longestStreak(1.5f * std::max(profile.lenMax, kBokehLenMax) + 0.5f)
+    {
+        // The accept curve is monotonic in D, so the largest accept any slot can reach is at one end of [0.5, 4.5].
+        const float acceptLo = ratio * ratio * ratio;                                // D = 0.5 mm
+        const float acceptHi = std::exp(-(L - Ls) * (4.5f - 0.5f)) * ratio * ratio * ratio;   // D = 4.5 mm
+        // The density sheet multiplies the threshold per cell (RAIN_DESIGN.md 5.3); rankMax stays the early-out
+        // bound over the sheet's whole range.
+        rankMax = std::min(1.0f, dens * RainWeather::kSheetMax * std::max(acceptLo, acceptHi));
+
+        lightParams.kAmbient = profile.kAmbient;
+        lightParams.kBack = profile.kBack;
+        lightParams.kForward = profile.kForward;
+        lightParams.glintCap = profile.glintCap;
+        lightParams.flipDirection = flipLight;
+    }
+
+    const RainProfile& p;
+    const RainWeather& weather;
+    const RainCover& cover;
+    const BandSettings bs;
+    const uint8_t band;
+    const float dens;
+    const glm::vec2 s;
+    const glm::vec3 cam;
+    const glm::vec2 camH;
+    const float coverTime;
+    const glm::vec3 viewCam;
+    const float pxK;
+    const double t;
+    const float L, Ls, ratio;
+    const bool probing, cull;
+    const ViewPlanes view;
+    const bool splashes;
+    const float quadPerMetre;
+    const float longestStreak;
+    float rankMax = 0.0f;
+    RainLightParams lightParams;
+    int sheetX = 0, sheetZ = 0;   // the sheet block of the window's first column
+
+    float lumSum = 0.0f, lumMax = 0.0f, alphaSum = 0.0f;
+};
+
+// One wrap column of the window this frame.
+struct RainDropEmitter::Column
+{
+    int32_t ix = 0, iz = 0;
+    SlotColumn* state = nullptr;
+    DropSlot* slots = nullptr;
+
+    float yTop = 0.0f, yLo = 0.0f;   // the drawn height window
+    float keep = 0.0f;               // share of the slots the far thinning keeps at this distance
+    float thinGain = 0.0f;           // undoes the thinning on average
+    float minLean = 0.0f;            // a slot can be in view only with at least this lean
+    bool drawable = true;
+    bool splashColumn = false;
+    const RainCoverSample* smp = nullptr;
+
+    // The column's cover values, looked up once and only when a slot needs them (densCell < 0: not yet).
+    float densCell = -1.0f, cellFade = 0.0f;
+    const RainEdgeSamples* edge = nullptr;
+    float endLow = 0.0f, endHigh = 0.0f, life = 0.0f;   // where its drops can end, how long they splash
+};
+
+// Where one drop of a column ends.
+struct RainDropEmitter::DropEnd
+{
+    int quadrant;                    // edge cells: the sub-sample of the drop's own quadrant, else -1
+    const RainCoverSample* sample;
+    float y;
+};
+
 RainDropEmitter::RainDropEmitter(RainSystem* owner)
     : owner(owner)
 {
@@ -387,50 +472,74 @@ void RainDropEmitter::SimulateBand(uint8_t band)
 {
     const RainProfile& p = owner->FrameProfile();
     const RainWeather& weather = owner->Weather();
-    const RainCover& cover = owner->Cover();
 
     const BandSettings bs = BandSettingsOf(band, p);
-    const float dens = weather.DensityFraction() * bs.densityScale;
-    if (!weather.IsOn() || dens <= 0.0f)
+    std::atomic<int>& drawn = band == 0 ? owner->stats.nearDrops : owner->stats.bokehDrops;
+    if (!weather.IsOn() || weather.DensityFraction() * bs.densityScale <= 0.0f)
     {
-        if (band == 0)
-            owner->stats.nearDrops = 0;
-        else
-            owner->stats.bokehDrops = 0;
+        drawn = 0;
         return;   // publish nothing for this band
     }
 
-    const glm::vec2 s = cover.Slope();
-    const glm::vec3 cam = Camera::position;
-    const glm::vec2 camH = cover.ToRainSpace(cam);
-    const float coverTime = cover.CoverTime();
-    const int32_t ccx = static_cast<int32_t>(std::floor(camH.x / RainCover::CELL));
-    const int32_t ccz = static_cast<int32_t>(std::floor(camH.y / RainCover::CELL));
-    // The view the drops are drawn with: the frustum and the finalized camera only change after the game update.
-    const glm::vec3 viewCam = Camera::finalizedPosition;
-    const float pxK = 2.0f * std::tan(glm::radians(Camera::FOV) * 0.5f) / std::max(1, Camera::ScreenHeight);
+    BandFrame frame(p, weather, owner->Cover(), bs, band, owner->debug.flipLight,
+                    owner->debug.floatCheck && owner->debug.floatProbe);
+    BandSlots& table = PrepareSlots(frame);
 
-    const double t = weather.Time();
-    const float Ls = RainWeather::LambdaStorm();
-    const float L = weather.Lambda();
+    const int halfNb = bs.nb / 2;
+    const int32_t ccx = static_cast<int32_t>(std::floor(frame.camH.x / RainCover::CELL));
+    const int32_t ccz = static_cast<int32_t>(std::floor(frame.camH.y / RainCover::CELL));
+    const size_t countBefore = building.size();   // both bands share `building`
 
-    RainLightParams lightParams;
-    lightParams.kAmbient = p.kAmbient;
-    lightParams.kBack = p.kBack;
-    lightParams.kForward = p.kForward;
-    lightParams.glintCap = p.glintCap;
-    lightParams.flipDirection = owner->debug.flipLight;
+    // The density sheet's features are tens of metres wide: one value per 2 m block of columns, looked up once.
+    sheetBlocks.assign(static_cast<size_t>(bs.nb / kSheetBlock + 2) * (bs.nb / kSheetBlock + 2), -1.0f);
+    frame.sheetX = (ccx - halfNb) >> kSheetShift;
+    frame.sheetZ = (ccz - halfNb) >> kSheetShift;
 
-    // The accept curve is monotonic in D, so the largest accept any slot can reach is at one end of [0.5, 4.5].
-    const float ratio = L / Ls;   // storm distribution -> R's (ratio of the two gamma(3) densities)
-    const float acceptLo = ratio * ratio * ratio;                                // D = 0.5 mm
-    const float acceptHi = std::exp(-(L - Ls) * (4.5f - 0.5f)) * ratio * ratio * ratio;   // D = 4.5 mm
-    // The density sheet multiplies the threshold per cell (RAIN_DESIGN.md 5.3); rankMax stays the early-out
-    // bound over the sheet's whole range.
-    const float rankMax = std::min(1.0f, dens * RainWeather::kSheetMax * std::max(acceptLo, acceptHi));
+    for (int a = 0; a < bs.nb; ++a)
+        for (int b = 0; b < bs.nb; ++b)
+        {
+            Column column;
+            // Absolute cell this wrap column holds; stable while the camera stays in the window.
+            column.ix = ccx - halfNb + PosMod(a - (ccx - halfNb), bs.nb);
+            column.iz = ccz - halfNb + PosMod(b - (ccz - halfNb), bs.nb);
 
-    BandSlots& table = bandSlots[band];
-    const std::array<float, 7> inputs = { bs.slabAbove, bs.slabBelow, p.windDir, p.windSpeed, p.gustiness, s.x, s.y };
+            const size_t c = static_cast<size_t>(a) * bs.nb + b;
+            column.state = &table.columns[c];
+            column.slots = &table.slots[c * bs.layers];
+            const bool newCell = column.state->generation == 0 || column.state->ix != column.ix
+                                 || column.state->iz != column.iz;
+            if (newCell || column.state->generation != table.generation)
+            {
+                *column.state = SlotColumn{ column.ix, column.iz, table.generation };
+                FillColumn(*column.state, column.slots, band, newCell);
+            }
+
+            if (!CullColumn(frame, column))
+                continue;
+            RefreshAccept(frame, column);
+
+            for (int k = 0; k < bs.layers; ++k)
+                SimulateSlot(frame, column, column.slots[k]);
+        }
+
+    const int added = static_cast<int>(building.size() - countBefore);
+    drawn = added;
+
+    if (band == 0)
+    {
+        owner->stats.radLumMean = added > 0 ? frame.lumSum / static_cast<float>(added) : 0.0f;
+        owner->stats.radLumMax = frame.lumMax;
+        owner->stats.alphaMean = added > 0 ? frame.alphaSum / static_cast<float>(added) : 0.0f;
+    }
+}
+
+RainDropEmitter::BandSlots& RainDropEmitter::PrepareSlots(const BandFrame& frame)
+{
+    const BandSettings& bs = frame.bs;
+    const RainProfile& p = frame.p;
+    BandSlots& table = bandSlots[frame.band];
+    const std::array<float, 7> inputs = { bs.slabAbove, bs.slabBelow, p.windDir, p.windSpeed, p.gustiness,
+                                          frame.s.x, frame.s.y };
     const size_t columnCount = static_cast<size_t>(bs.nb) * bs.nb;
     if (table.columns.size() != columnCount)
     {
@@ -443,322 +552,296 @@ void RainDropEmitter::SimulateBand(uint8_t band)
         ++table.generation;
         ++windGeneration;
     }
+    return table;
+}
 
-    // The column cull needs the view planes; the floating check counts every drop, so it runs without the cull.
-    const bool probing = band == 0 && owner->debug.floatCheck && owner->debug.floatProbe;
-    const bool cull = !(owner->debug.floatCheck && owner->debug.floatProbe);
-    const ViewPlanes view(Camera::finalizedProjection * Camera::finalizedView);
-    const bool splashes = band == 0 && p.splashes;
+bool RainDropEmitter::CullColumn(const BandFrame& frame, Column& column) const
+{
+    // The column's drawn height window.
+    const glm::vec2 mid((static_cast<float>(column.ix) + 0.5f) * RainCover::CELL,
+                        (static_cast<float>(column.iz) + 0.5f) * RainCover::CELL);
+    const float distH = glm::length(mid - frame.camH);
+    const float slope = frame.band == 0 ? kWindowSlope * distH : 0.0f;
+    column.yTop = frame.cam.y + std::max(frame.bs.slabAbove, slope);
+    column.yLo = frame.cam.y - std::max(frame.bs.slabBelow, slope);
+    const float nearness = std::min(1.0f, kThinStart / std::max(distH, 1e-3f));
+    column.keep = nearness * nearness;
+    if (column.state->thinPick * (1.0f - kThinSoft) >= column.keep)
+        return false;   // every slot is thinned out
+    // Undoes the thinning on average: the mean share of the slots' fades at this distance.
+    column.thinGain = 1.0f / std::min(1.0f, (column.keep - 0.5f * kThinSoft) / (1.0f - kThinSoft));
 
-    const float quadPerMetre = kFarMinPx * pxK / kCoreFraction;   // the minimum on-screen width grows with distance
-    // Head to the far side of the quad's bounding sphere, lengthened far streaks and wide tiles included.
-    const float longestStreak = 1.5f * std::max(p.lenMax, kBokehLenMax) + 0.5f;
-
-    const int halfNb = bs.nb / 2;
-    const size_t countBefore = building.size();   // both bands share `building`
-    float lumSum = 0.0f, lumMax = 0.0f, alphaSum = 0.0f;
-
-    // The density sheet's features are tens of metres wide: one value per 2 m block of columns, looked up once.
-    sheetBlocks.assign(static_cast<size_t>(bs.nb / kSheetBlock + 2) * (bs.nb / kSheetBlock + 2), -1.0f);
-    const int32_t sheetX = (ccx - halfNb) >> kSheetShift, sheetZ = (ccz - halfNb) >> kSheetShift;
-
-    for (int a = 0; a < bs.nb; ++a)
-        for (int b = 0; b < bs.nb; ++b)
+    // A drop stays within lean x kLeanHeight of its column's line, so a slot can be in view only when
+    // its lean covers the distance by which that line misses it.
+    if (frame.cull)
+    {
+        const glm::vec2& s = frame.s;
+        const float miss = frame.view.Outside(
+                               glm::vec3(mid.x - s.x * column.yLo, column.yLo, mid.y - s.y * column.yLo),
+                               glm::vec3(mid.x - s.x * column.yTop, column.yTop, mid.y - s.y * column.yTop))
+                           - (kColumnMargin + frame.longestStreak
+                              + frame.quadPerMetre * (distH + column.yTop - column.yLo));
+        if (miss > 0.0f)
         {
-            // Absolute cell this wrap column holds; stable while the camera stays in the window.
-            const int32_t ix = ccx - halfNb + PosMod(a - (ccx - halfNb), bs.nb);
-            const int32_t iz = ccz - halfNb + PosMod(b - (ccz - halfNb), bs.nb);
+            column.minLean = miss / kLeanHeight;
+            column.drawable = column.state->lean >= column.minLean;
+        }
+        if (!column.drawable && !frame.splashes)
+            return false;
+    }
 
-            const size_t c = static_cast<size_t>(a) * bs.nb + b;
-            SlotColumn& column = table.columns[c];
-            DropSlot* slots = &table.slots[c * bs.layers];
-            const bool newCell = column.generation == 0 || column.ix != ix || column.iz != iz;
-            if (newCell || column.generation != table.generation)
-            {
-                column = SlotColumn{ ix, iz, table.generation };
-                FillColumn(column, slots, band, newCell);
-            }
+    column.smp = frame.cover.Find(column.ix, column.iz);
+    if (column.smp == nullptr)
+        return false;   // unknown cover: no rain
 
-            // The column's drawn height window.
-            const glm::vec2 mid((static_cast<float>(ix) + 0.5f) * RainCover::CELL,
-                                (static_cast<float>(iz) + 0.5f) * RainCover::CELL);
-            const float distH = glm::length(mid - camH);
-            const float slope = band == 0 ? kWindowSlope * distH : 0.0f;
-            const float yTop = cam.y + std::max(bs.slabAbove, slope);
-            const float yLo = cam.y - std::max(bs.slabBelow, slope);
-            const float nearness = std::min(1.0f, kThinStart / std::max(distH, 1e-3f));
-            const float keep = nearness * nearness;
-            if (column.thinPick * (1.0f - kThinSoft) >= keep)
-                continue;   // every slot is thinned out
-            // Undoes the thinning on average: the mean share of the slots' fades at this distance.
-            const float thinGain = 1.0f / std::min(1.0f, (keep - 0.5f * kThinSoft) / (1.0f - kThinSoft));
+    // Splashes are timed by the real landing, also below the drawn window (seen from a roof).
+    const bool hit = (column.smp->flags & RC_HIT) != 0;
+    column.splashColumn = hit && (frame.probing
+                                  || (frame.splashes && (!frame.cull || frame.view.Sees(column.smp->point, kLandingReach))));
+    return column.drawable || column.splashColumn;
+}
 
-            // A drop stays within lean x kLeanHeight of its column's line, so a slot can be in view only when
-            // its lean covers the distance by which that line misses it.
-            float minLean = 0.0f;
-            bool drawable = true;
-            if (cull)
-            {
-                const float miss = view.Outside(glm::vec3(mid.x - s.x * yLo, yLo, mid.y - s.y * yLo),
-                                                glm::vec3(mid.x - s.x * yTop, yTop, mid.y - s.y * yTop))
-                                   - (kColumnMargin + longestStreak + quadPerMetre * (distH + yTop - yLo));
-                if (miss > 0.0f)
-                {
-                    minLean = miss / kLeanHeight;
-                    drawable = column.lean >= minLean;
-                }
-                if (!drawable && !splashes)
-                    continue;
-            }
+void RainDropEmitter::RefreshAccept(const BandFrame& frame, Column& column) const
+{
+    if (column.state->lambda == frame.L)
+        return;
+    column.state->lambda = frame.L;
+    for (int k = 0; k < frame.bs.layers; ++k)
+        column.slots[k].accept = std::exp(-(frame.L - frame.Ls) * (column.slots[k].diameter - 0.5f))
+                                 * frame.ratio * frame.ratio * frame.ratio;
+}
 
-            const RainCoverSample* smp = cover.Find(ix, iz);
-            if (smp == nullptr)
-                continue;   // unknown cover: no rain
+void RainDropEmitter::ResolveColumn(const BandFrame& frame, Column& column)
+{
+    const int32_t ix = column.ix, iz = column.iz;
+    float& sheet = sheetBlocks[static_cast<size_t>((ix >> kSheetShift) - frame.sheetX) * (frame.bs.nb / kSheetBlock + 2)
+                               + static_cast<size_t>((iz >> kSheetShift) - frame.sheetZ)];
+    if (sheet < 0.0f)
+        sheet = frame.weather.Sheet((glm::vec2(static_cast<float>((ix >> kSheetShift) * kSheetBlock),
+                                               static_cast<float>((iz >> kSheetShift) * kSheetBlock))
+                                     + 0.5f * kSheetBlock) * RainCover::CELL);
+    column.densCell = frame.dens * sheet;
+    column.edge = frame.band == 0 ? frame.cover.EdgeSamples(ix, iz) : nullptr;
+    // Cell fade (Part D): a cell traced late or re-traced never switches its rain on in one frame.
+    column.cellFade = std::clamp((frame.coverTime - column.smp->knownAt) / RainCover::kCellFade, 0.0f, 1.0f);
+    LandingRange(*column.smp, column.edge, column.endLow, column.endHigh);
+    column.life = SplashLife(column.edge != nullptr ? static_cast<uint8_t>(RS_WATER) : column.smp->surface);   // edge: any
+}
 
-            // Splashes are timed by the real landing, also below the drawn window (seen from a roof).
-            const bool hit = (smp->flags & RC_HIT) != 0;
-            const bool splashColumn = hit && (probing || (splashes && (!cull || view.Sees(smp->point, kLandingReach))));
-            if (!drawable && !splashColumn)
+void RainDropEmitter::SimulateSlot(BandFrame& frame, Column& column, const DropSlot& slot)
+{
+    const bool draw = column.drawable && slot.lean >= column.minLean;
+    if (!draw && !column.splashColumn)
+        return;
+    const float thinShare = std::clamp((column.keep - slot.thinPick * (1.0f - kThinSoft)) / kThinSoft, 0.0f, 1.0f);
+    if (thinShare <= 0.0f)
+        return;   // thinned out at this distance
+    if (slot.rank >= frame.rankMax)
+        return;   // no drop size this slot could be accepted for
+    if (column.densCell < 0.0f)
+        ResolveColumn(frame, column);
+    const float thr = std::min(1.0f, column.densCell * slot.accept);
+    if (slot.rank >= thr)
+        return;
+
+    if (column.splashColumn)
+        LandSplashes(frame, column, slot);
+    if (draw)
+        DrawTrain(frame, column, slot, std::clamp((thr - slot.rank) / 0.03f, 0.0f, 1.0f), thinShare);
+}
+
+// An edge cell ends a near drop at the sub-sample of the drop's own quadrant: one sample per 0.5 m cell would
+// end drops over the lower side at the upper height (RAIN_DESIGN.md 8.2).
+RainDropEmitter::DropEnd RainDropEmitter::EndOf(const BandFrame& frame, const Column& column, const glm::vec2& h)
+{
+    const int quadrant = column.edge != nullptr ? RainCover::EdgeQuadrant(column.ix, column.iz, h) : -1;
+    const RainCoverSample* sample = column.edge != nullptr ? &column.edge->sub[quadrant] : column.smp;
+    return DropEnd{ quadrant, sample, EndHeight(*sample, frame.s, h, kNoLanding) };
+}
+
+void RainDropEmitter::LandSplashes(const BandFrame& frame, const Column& column, const DropSlot& slot)
+{
+    const RainProfile& p = frame.p;
+    const RainCover& cover = frame.cover;
+    const glm::vec2& s = frame.s;
+    const float D = slot.diameter;
+    const float v = slot.fallSpeed;
+    // Member n stands at offset + n * spacing - v t: the index of the member at height y, fractional.
+    const double fallen = v * frame.t - slot.offset;
+    const auto indexAt = [&](float y) { return (y + fallen) * slot.perMetre; };
+
+    // Only members just below a landing height can be within a splash's life.
+    const int64_t lastLanded = FloorToInt(indexAt(column.endHigh));
+    for (int64_t n = -FloorToInt(-indexAt(column.endLow - v * column.life)); n <= lastLanded; ++n)
+    {
+        const TrainMember m = MemberOf(slot, *column.state, n, frame.t);
+        const DropEnd end = EndOf(frame, column, m.h);
+        const float age = (end.y - m.y) / v;
+        if (!(age >= 0.0f && age < SplashLife(end.sample->surface)) || !(end.sample->flags & RC_HIT))
+            continue;
+        if (frame.probing)
+            floatEnds.push_back(FloatEnd{ *end.sample, glm::vec3(m.h.x - s.x * end.y, end.y, m.h.y - s.y * end.y),
+                                          column.yLo });
+
+        if (!frame.splashes || !RainCover::IsSplashCapable(*end.sample)
+            || (frame.cull && !frame.view.Sees(end.sample->point, kLandingReach)))
+            continue;
+        const float fr = end.quadrant >= 0 ? cover.SubFreeRadius(column.ix, column.iz, end.quadrant)
+                                           : FreeRadiusOf(cover, column.ix, column.iz);
+        const float rs = SplashRadius(D, p);
+        if (fr < rs)
+            continue;
+        const glm::vec2 spH = cover.ToRainSpace(end.sample->point);
+        glm::vec2 o = m.h - spH;
+        const float ol = glm::length(o);
+        if (ol > fr - rs)
+            o *= (fr - rs) / ol;
+        if (end.quadrant >= 0)
+            o = cover.ClampEdgeOffset(column.ix, column.iz, end.quadrant, o);
+
+        RainLanding land;
+        land.point.x = end.sample->point.x + o.x;
+        land.point.z = end.sample->point.z + o.y;
+        const glm::vec3& nrm = end.sample->normal;
+        land.point.y = end.sample->point.y
+                     - (nrm.x * (land.point.x - end.sample->point.x) + nrm.z * (land.point.z - end.sample->point.z)) / nrm.y;
+
+        // Same hand-over thinning as the drop it fell from (Part F).
+        const float dH = glm::length(glm::vec2(land.point.x - frame.cam.x, land.point.z - frame.cam.z));
+        const float r1 = p.nearRange + slot.handOver;
+        const float wHand = 1.0f - glm::smoothstep(r1, r1 + RainDensity::kHandoverWidth, dH);
+        if (slot.handPick >= wHand)
+            continue;
+        land.normal = nrm;
+        land.age = age;
+        land.diameter = D;
+        land.seed = m.seed;
+        land.surface = end.sample->surface;
+        land.cellFade = column.cellFade;
+        landings.push_back(land);
+    }
+}
+
+void RainDropEmitter::DrawTrain(BandFrame& frame, const Column& column, const DropSlot& slot, float slotFade,
+                                float thinShare)
+{
+    const glm::vec2& s = frame.s;
+    const float v = slot.fallSpeed;
+    const double fallen = v * frame.t - slot.offset;
+    const auto indexAt = [&](float y) { return (y + fallen) * slot.perMetre; };
+
+    // The members inside the window and above the landing height.
+    const int64_t last = FloorToInt(indexAt(column.yTop));
+    for (int64_t n = -FloorToInt(-indexAt(std::max(column.yLo, column.endLow))); n <= last; ++n)
+    {
+        const TrainMember m = MemberOf(slot, *column.state, n, frame.t);
+        const float yEnd = EndOf(frame, column, m.h).y;
+        const float y = m.y;
+        if (y <= yEnd)
+            continue;   // landed, or under cover
+
+        RainDrop drop;
+        const glm::vec2 off = (m.slant - s) * std::min(y - yEnd, kLeanHeight);
+        drop.head = glm::vec3(m.h.x - s.x * y - off.x, y, m.h.y - s.y * y - off.y);
+        drop.axis = glm::normalize(glm::vec3(m.slant.x * v, -v, m.slant.y * v));
+        drop.band = frame.band;
+
+        // A first, cheap view test with a generous radius: the exact one below needs the shaped quad.
+        if (frame.cull)
+        {
+            const glm::vec3 d = glm::abs(drop.head - frame.viewCam);
+            const float reach = frame.longestStreak + frame.quadPerMetre * (d.x + d.y + d.z);
+            if (!frame.view.Sees(drop.head, reach))
                 continue;
-
-            // The column's own values, looked up once and only when a slot needs them.
-            float densCell = -1.0f, cellFade = 0.0f;
-            const RainEdgeSamples* edge = nullptr;
-            float endLow = 0.0f, endHigh = 0.0f, life = 0.0f;   // where its drops can end, how long they splash
-
-            if (column.lambda != L)
-            {
-                column.lambda = L;
-                for (int k = 0; k < bs.layers; ++k)
-                    slots[k].accept = std::exp(-(L - Ls) * (slots[k].diameter - 0.5f)) * ratio * ratio * ratio;
-            }
-
-            for (int k = 0; k < bs.layers; ++k)
-            {
-                const DropSlot& slot = slots[k];
-                const bool draw = drawable && slot.lean >= minLean;
-                if (!draw && !splashColumn)
-                    continue;
-                const float thinShare = std::clamp((keep - slot.thinPick * (1.0f - kThinSoft)) / kThinSoft, 0.0f, 1.0f);
-                if (thinShare <= 0.0f)
-                    continue;   // thinned out at this distance
-                const float rank = slot.rank;
-                if (rank >= rankMax)
-                    continue;   // no drop size this slot could be accepted for
-                if (densCell < 0.0f)
-                {
-                    float& sheet = sheetBlocks[static_cast<size_t>((ix >> kSheetShift) - sheetX) * (bs.nb / kSheetBlock + 2)
-                                               + static_cast<size_t>((iz >> kSheetShift) - sheetZ)];
-                    if (sheet < 0.0f)
-                        sheet = weather.Sheet((glm::vec2(static_cast<float>((ix >> kSheetShift) * kSheetBlock),
-                                                         static_cast<float>((iz >> kSheetShift) * kSheetBlock))
-                                               + 0.5f * kSheetBlock) * RainCover::CELL);
-                    densCell = dens * sheet;
-                    edge = band == 0 ? cover.EdgeSamples(ix, iz) : nullptr;
-                    // Cell fade (Part D): a cell traced late or re-traced never switches its rain on in one frame.
-                    cellFade = std::clamp((coverTime - smp->knownAt) / RainCover::kCellFade, 0.0f, 1.0f);
-                    LandingRange(*smp, edge, endLow, endHigh);
-                    life = SplashLife(edge != nullptr ? static_cast<uint8_t>(RS_WATER) : smp->surface);   // edge: any
-                }
-                const float thr = std::min(1.0f, densCell * slot.accept);
-                if (rank >= thr)
-                    continue;
-                const float slotFade = std::clamp((thr - rank) / 0.03f, 0.0f, 1.0f);
-                const uint32_t seed = slot.seed;
-                const float D = slot.diameter;
-                const float v = slot.fallSpeed;
-
-                // Where a member's drop ends. An edge cell ends a near drop at the sub-sample of the drop's own
-                // quadrant: one sample per 0.5 m cell would end drops over the lower side at the upper height
-                // (RAIN_DESIGN.md 8.2).
-                int quadrant = -1;
-                const RainCoverSample* endSample = smp;
-                const auto landingHeight = [&](const TrainMember& m)
-                {
-                    quadrant = edge != nullptr ? RainCover::EdgeQuadrant(ix, iz, m.h) : -1;
-                    endSample = edge != nullptr ? &edge->sub[quadrant] : smp;
-                    return EndHeight(*endSample, s, m.h, kNoLanding);
-                };
-                // Member n stands at offset + n * spacing - v t: the index of the member at height y, fractional.
-                const double fallen = v * t - slot.offset;
-                const auto indexAt = [&](float y) { return (y + fallen) * slot.perMetre; };
-
-                if (splashColumn)
-                {
-                    // Only members just below a landing height can be within a splash's life.
-                    const int64_t lastLanded = FloorToInt(indexAt(endHigh));
-                    for (int64_t n = -FloorToInt(-indexAt(endLow - v * life)); n <= lastLanded; ++n)
-                    {
-                        const TrainMember m = MemberOf(slot, column, n, t);
-                        const float yEnd = landingHeight(m);
-                        const float age = (yEnd - m.y) / v;
-                        if (!(age >= 0.0f && age < SplashLife(endSample->surface)) || !(endSample->flags & RC_HIT))
-                            continue;
-                        if (probing)
-                            floatEnds.push_back(FloatEnd{ *endSample,
-                                                          glm::vec3(m.h.x - s.x * yEnd, yEnd, m.h.y - s.y * yEnd),
-                                                          yLo });
-
-                        if (!splashes || !RainCover::IsSplashCapable(*endSample)
-                            || (cull && !view.Sees(endSample->point, kLandingReach)))
-                            continue;
-                        const float fr = quadrant >= 0 ? cover.SubFreeRadius(ix, iz, quadrant)
-                                                       : FreeRadiusOf(cover, ix, iz);
-                        const float rs = SplashRadius(D, p);
-                        if (fr < rs)
-                            continue;
-                        const glm::vec2 spH = cover.ToRainSpace(endSample->point);
-                        glm::vec2 o = m.h - spH;
-                        const float ol = glm::length(o);
-                        if (ol > fr - rs)
-                            o *= (fr - rs) / ol;
-                        if (quadrant >= 0)
-                            o = cover.ClampEdgeOffset(ix, iz, quadrant, o);
-
-                        RainLanding land;
-                        land.point.x = endSample->point.x + o.x;
-                        land.point.z = endSample->point.z + o.y;
-                        const glm::vec3& nrm = endSample->normal;
-                        land.point.y = endSample->point.y
-                                     - (nrm.x * (land.point.x - endSample->point.x) + nrm.z * (land.point.z - endSample->point.z)) / nrm.y;
-
-                        // Same hand-over thinning as the drop it fell from (Part F).
-                        const float dH = glm::length(glm::vec2(land.point.x - cam.x, land.point.z - cam.z));
-                        const float r1 = p.nearRange + slot.handOver;
-                        const float wHand = 1.0f - glm::smoothstep(r1, r1 + RainDensity::kHandoverWidth, dH);
-                        if (slot.handPick >= wHand)
-                            continue;
-                        land.normal = nrm;
-                        land.age = age;
-                        land.diameter = D;
-                        land.seed = m.seed;
-                        land.surface = endSample->surface;
-                        land.cellFade = cellFade;
-                        landings.push_back(land);
-                    }
-                }
-
-                if (!draw)
-                    continue;
-
-                // The members inside the window and above the landing height.
-                const int64_t last = FloorToInt(indexAt(yTop));
-                for (int64_t n = -FloorToInt(-indexAt(std::max(yLo, endLow))); n <= last; ++n)
-                {
-                    const TrainMember m = MemberOf(slot, column, n, t);
-                    const float yEnd = landingHeight(m);
-                    const float y = m.y;
-                    if (y <= yEnd)
-                        continue;   // landed, or under cover
-
-                    RainDrop drop;
-                    const glm::vec2 off = (m.slant - s) * std::min(y - yEnd, kLeanHeight);
-                    drop.head = glm::vec3(m.h.x - s.x * y - off.x, y, m.h.y - s.y * y - off.y);
-                    drop.axis = glm::normalize(glm::vec3(m.slant.x * v, -v, m.slant.y * v));
-                    drop.band = band;
-
-                    // A first, cheap view test with a generous radius: the exact one below needs the shaped quad.
-                    if (cull)
-                    {
-                        const glm::vec3 d = glm::abs(drop.head - viewCam);
-                        const float reach = longestStreak + quadPerMetre * (d.x + d.y + d.z);
-                        if (!view.Sees(drop.head, reach))
-                            continue;
-                    }
-
-                    float fade = 0.0f;   // alpha before the random per-slot factors of each band
-                    float gain = 1.0f;   // distance strength
-                    if (band == 0)
-                    {
-                        const float dH = glm::length(glm::vec2(drop.head.x - cam.x, drop.head.z - cam.z));
-                        const float r1 = p.nearRange + slot.handOver;
-                        // Hand-over (Part F): beyond the near range the drops thin by rank over the hand-over zone,
-                        // keeping each drop's alpha, so their density falls and the distant sheets - which thicken
-                        // by 1 - w over the same hashed-edge curve - take the rain over.
-                        const float wHand = 1.0f - glm::smoothstep(r1, r1 + RainDensity::kHandoverWidth, dH);
-                        const float thin = slot.handPick < wHand ? 1.0f : 0.0f;
-                        // Part H (b)/(d): past the start distance, thin by rank and keep the remaining drops'
-                        // alpha higher, so the same energy shows in fewer, brighter streaks - fewer sub-pixel
-                        // streaks shimmer less while walking.
-                        float thinFar = 1.0f;
-                        if (owner->debug.farDropMode == 1 || owner->debug.farDropMode == 3)
-                        {
-                            const float wThin = 1.0f - glm::smoothstep(kFarStartDist, p.nearRange, dH);
-                            thinFar = RainHash::U01(RainHash::Hash(seed, 17)) < wThin
-                                      ? 1.0f / std::max(wThin, 0.25f) : 0.0f;
-                        }
-                        // Closer drops are the bokeh band's job - crisp lines that close look wrong.
-                        fade = thin * glm::smoothstep(0.6f, 1.2f, glm::length(drop.head - cam));
-                        drop.length = std::clamp(v * p.exposure, p.lenMin, p.lenMax);
-                        drop.coreWidth = D * 0.001f * p.dropWidth;
-                        drop.alpha = p.dropAlpha * p.visibility * slotFade * fade * cellFade * thinFar;
-                        gain = RainDensity::DistanceGain(p, dH);
-                    }
-                    else
-                    {
-                        // Under cover = no bokeh drop.
-                        if (hit && !(smp->landY < y))
-                            continue;
-                        const float d3 = glm::length(drop.head - cam);
-                        fade = glm::smoothstep(0.25f, 0.45f, d3) * (1.0f - glm::smoothstep(1.1f, 1.5f, d3));
-                        drop.length = std::clamp(v * p.exposure * 1.6f, 0.4f, kBokehLenMax);
-                        drop.coreWidth = 0.02f + 0.02f * RainHash::U01(RainHash::Hash(seed, 10));
-                        drop.alpha = p.bokehAlpha * (0.4f + 0.6f * RainHash::U01(RainHash::Hash(seed, 13)))
-                                     * p.visibility * slotFade * fade;
-                    }
-
-                    // Drops fade out towards both ends of the window.
-                    const float fadeLength = kWindowFade * (yTop - yLo);
-                    drop.alpha *= glm::smoothstep(0.0f, fadeLength, yTop - y) * glm::smoothstep(0.0f, fadeLength, y - yLo);
-
-                    if (drop.alpha < 0.002f)
-                        continue;
-
-                    // Lit where the simulated streak's middle is, before the far drops are lengthened.
-                    const glm::vec3 shadePos = drop.head - drop.axis * (drop.length * 0.5f);
-                    const float alpha = drop.alpha;
-
-                    drop.centre = shadePos;   // the quad stays centred there when far-drop shaping stretches it
-                    const float dist = glm::length(shadePos - viewCam);
-                    if (band == 0)
-                    {
-                        drop.coreWidth *= thinGain;
-                        gain *= thinShare;
-                    }
-                    ShapeQuad(drop, dist, pxK, owner->debug.farDropMode);
-                    // Distance strength and the thinning's fade. A distant drop never gets more opaque than a drop
-                    // next to the camera.
-                    if (gain != 1.0f)
-                        drop.alpha = std::min(drop.alpha * gain, p.dropAlpha * p.visibility);
-                    if (dist < 0.05f || !Camera::frustum.IsSphereVisible(drop.centre, drop.length * 0.5f + drop.quadWidth))
-                        continue;   // out of view: nothing to light or draw
-
-                    drop.tile = static_cast<uint8_t>(band == 0 ? RainHash::Hash(m.seed, 9) % 5
-                                                               : 5 + RainHash::Hash(m.seed, 9) % 2);
-                    drop.radiance = RainLighting::Shade(owner->LightCache().Interpolated(shadePos), shadePos, cam, p.gDrop,
-                                                        lightParams);
-                    building.push_back(drop);
-
-                    const float lum = 0.2126f * drop.radiance.r + 0.7152f * drop.radiance.g + 0.0722f * drop.radiance.b;
-                    lumSum += lum;
-                    lumMax = std::max(lumMax, lum);
-                    alphaSum += alpha;
-                }
-            }
         }
 
-    const int added = static_cast<int>(building.size() - countBefore);
-    if (band == 0)
-        owner->stats.nearDrops = added;
-    else
-        owner->stats.bokehDrops = added;
-
-    if (band == 0)
-    {
-        owner->stats.radLumMean = added > 0 ? lumSum / static_cast<float>(added) : 0.0f;
-        owner->stats.radLumMax = lumMax;
-        owner->stats.alphaMean = added > 0 ? alphaSum / static_cast<float>(added) : 0.0f;
+        float gain = 1.0f;   // distance strength
+        if (frame.band == 0)
+            gain = ShapeNearDrop(frame, column, slot, slotFade, drop);
+        else
+        {
+            // Under cover = no bokeh drop.
+            if ((column.smp->flags & RC_HIT) && !(column.smp->landY < y))
+                continue;
+            ShapeBokehDrop(frame, slot, slotFade, drop);
+        }
+        FinishDrop(frame, column, m.seed, thinShare, gain, drop);
     }
+}
+
+// Length, width and alpha of a near drop; returns its distance strength.
+float RainDropEmitter::ShapeNearDrop(const BandFrame& frame, const Column& column, const DropSlot& slot, float slotFade,
+                                     RainDrop& drop)
+{
+    const RainProfile& p = frame.p;
+    const float dH = glm::length(glm::vec2(drop.head.x - frame.cam.x, drop.head.z - frame.cam.z));
+    const float r1 = p.nearRange + slot.handOver;
+    // Hand-over (Part F): beyond the near range the drops thin by rank over the hand-over zone,
+    // keeping each drop's alpha, so their density falls and the distant sheets - which thicken
+    // by 1 - w over the same hashed-edge curve - take the rain over.
+    const float wHand = 1.0f - glm::smoothstep(r1, r1 + RainDensity::kHandoverWidth, dH);
+    const float thin = slot.handPick < wHand ? 1.0f : 0.0f;
+    // Closer drops are the bokeh band's job - crisp lines that close look wrong.
+    const float fade = thin * glm::smoothstep(0.6f, 1.2f, glm::length(drop.head - frame.cam));
+    drop.length = std::clamp(slot.fallSpeed * p.exposure, p.lenMin, p.lenMax);
+    drop.coreWidth = slot.diameter * 0.001f * p.dropWidth;
+    drop.alpha = p.dropAlpha * p.visibility * slotFade * fade * column.cellFade;
+    return RainDensity::DistanceGain(p, dH);
+}
+
+void RainDropEmitter::ShapeBokehDrop(const BandFrame& frame, const DropSlot& slot, float slotFade, RainDrop& drop)
+{
+    const RainProfile& p = frame.p;
+    const float d3 = glm::length(drop.head - frame.cam);
+    const float fade = glm::smoothstep(0.25f, 0.45f, d3) * (1.0f - glm::smoothstep(1.1f, 1.5f, d3));
+    drop.length = std::clamp(slot.fallSpeed * p.exposure * 1.6f, 0.4f, kBokehLenMax);
+    drop.coreWidth = 0.02f + 0.02f * RainHash::U01(RainHash::Hash(slot.seed, 10));
+    drop.alpha = p.bokehAlpha * (0.4f + 0.6f * RainHash::U01(RainHash::Hash(slot.seed, 13)))
+                 * p.visibility * slotFade * fade;
+}
+
+// Window fades, far shaping, view test, lighting; adds the drop when anything of it shows.
+void RainDropEmitter::FinishDrop(BandFrame& frame, const Column& column, uint32_t seed, float thinShare, float gain,
+                                 RainDrop& drop)
+{
+    const RainProfile& p = frame.p;
+    // Drops fade out towards both ends of the window.
+    const float fadeLength = kWindowFade * (column.yTop - column.yLo);
+    drop.alpha *= glm::smoothstep(0.0f, fadeLength, column.yTop - drop.head.y)
+                  * glm::smoothstep(0.0f, fadeLength, drop.head.y - column.yLo);
+
+    if (drop.alpha < 0.002f)
+        return;
+
+    // Lit where the simulated streak's middle is, before the far drops are lengthened.
+    const glm::vec3 shadePos = drop.head - drop.axis * (drop.length * 0.5f);
+    const float alpha = drop.alpha;
+
+    drop.centre = shadePos;   // the quad stays centred there when far-drop shaping stretches it
+    const float dist = glm::length(shadePos - frame.viewCam);
+    if (frame.band == 0)
+    {
+        drop.coreWidth *= column.thinGain;
+        gain *= thinShare;
+    }
+    ShapeQuad(drop, dist, frame.pxK);
+    // Distance strength and the thinning's fade. A distant drop never gets more opaque than a drop
+    // next to the camera.
+    if (gain != 1.0f)
+        drop.alpha = std::min(drop.alpha * gain, p.dropAlpha * p.visibility);
+    if (dist < 0.05f || !Camera::frustum.IsSphereVisible(drop.centre, drop.length * 0.5f + drop.quadWidth))
+        return;   // out of view: nothing to light or draw
+
+    drop.tile = static_cast<uint8_t>(frame.band == 0 ? RainHash::Hash(seed, 9) % 5
+                                                     : 5 + RainHash::Hash(seed, 9) % 2);
+    drop.radiance = RainLighting::Shade(owner->LightCache().Interpolated(shadePos), shadePos, frame.cam, p.gDrop,
+                                        frame.lightParams);
+    building.push_back(drop);
+
+    const float lum = 0.2126f * drop.radiance.r + 0.7152f * drop.radiance.g + 0.0722f * drop.radiance.b;
+    frame.lumSum += lum;
+    frame.lumMax = std::max(frame.lumMax, lum);
+    frame.alphaSum += alpha;
 }
 
 void RainDropEmitter::LandingRange(const RainCoverSample& smp, const RainEdgeSamples* edge, float& low, float& high)

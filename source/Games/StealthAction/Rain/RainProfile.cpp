@@ -42,6 +42,8 @@ nlohmann::json RainProfile::ToJson() const
     j["ca"] = R3(cardAlpha);
     j["fa"] = R3(farAlpha);
     j["dg"] = R3(distGain);
+    j["dm"] = distantMode;
+    j["la"] = R3(layerAlpha);
     j["bd"] = R3(bokehDensity);
     j["ba"] = R3(bokehAlpha);
     j["su"] = R3(slabAbove);
@@ -89,6 +91,8 @@ bool RainProfile::FromJson(const nlohmann::json& j)
     if (j.contains("ca") && j["ca"].is_number()) cardAlpha = j["ca"].get<float>();
     if (j.contains("fa") && j["fa"].is_number()) farAlpha = j["fa"].get<float>();
     if (j.contains("dg") && j["dg"].is_number()) distGain = j["dg"].get<float>();
+    if (j.contains("dm") && j["dm"].is_number_integer()) distantMode = j["dm"].get<int>();
+    if (j.contains("la") && j["la"].is_number()) layerAlpha = j["la"].get<float>();
     if (j.contains("bd") && j["bd"].is_number()) bokehDensity = j["bd"].get<float>();
     if (j.contains("ba") && j["ba"].is_number()) bokehAlpha = j["ba"].get<float>();
     if (j.contains("su") && j["su"].is_number()) slabAbove = j["su"].get<float>();
