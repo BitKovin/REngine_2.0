@@ -238,6 +238,7 @@ void RainSprayEmitter::FinalizeFrameData()
 {
     RainSprite::Commit(dropletCommand, dropletInstances, dropletTexture, PixelShader);
     RainSprite::Commit(wispCommand, wispInstances, kWispTexture, PixelShader);
+    dropletCommand.Water = wispCommand.Water = RainDrawCommand::WaterOf(owner->FrameProfile());
     SyncCommandFlags(dropletCommand);
     SyncCommandFlags(wispCommand);
 }

@@ -82,6 +82,8 @@ void RainSettingsMenu::Draw(RainSystem& rain)
         changed |= Slider("density", &e.density, 0.0f, 2.0f);
         changed |= Slider("visibility", &e.visibility, 0.0f, 3.0f);
         changed |= Slider("Distant rain strength", &e.distGain, 1.0f, 8.0f);
+        changed |= Slider("Distant rain speed", &e.distSpeed, 0.2f, 5.0f);
+        changed |= Slider("Distant rain haze", &e.distHaze, 0.0f, 12.0f);
         const char* methods[2] = { "sheets", "layers" };
         int method = e.distantMode == 1 ? 1 : 0;
         if (ImGui::Combo("Distant rain method", &method, methods, 2))
@@ -100,11 +102,15 @@ void RainSettingsMenu::Draw(RainSystem& rain)
 
     if (ImGui::CollapsingHeader("Drops", ImGuiTreeNodeFlags_DefaultOpen))
     {
-        changed |= Slider("exposure", &e.exposure, 0.01f, 0.15f);
+        changed |= Slider("fall speed", &e.speed, 0.2f, 3.0f);
+        changed |= Slider("exposure", &e.exposure, 0.01f, 0.25f);
         changed |= Slider("length min", &e.lenMin, 0.02f, 1.0f);
-        changed |= Slider("length max", &e.lenMax, 0.1f, 2.0f);
+        changed |= Slider("length max", &e.lenMax, 0.1f, 4.0f);
         changed |= Slider("drop alpha", &e.dropAlpha, 0.0f, 1.0f);
         changed |= Slider("drop width", &e.dropWidth, 0.2f, 5.0f);
+        changed |= Slider("water brightness", &e.waterBright, 0.0f, 2.0f);
+        changed |= Slider("water rim darkness", &e.waterRim, 0.0f, 1.0f);
+        changed |= Slider("strength by day", &e.dayStrength, 0.0f, 1.0f);
         changed |= Slider("near range", &e.nearRange, 10.0f, 50.0f);
         changed |= Slider("bokeh density", &e.bokehDensity, 0.0f, 2.0f);
         changed |= Slider("bokeh alpha", &e.bokehAlpha, 0.0f, 0.3f);

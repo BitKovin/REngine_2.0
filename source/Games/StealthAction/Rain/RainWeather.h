@@ -39,7 +39,8 @@ public:
     // plays no part in it.
     static glm::vec2 SlopeOf(const RainProfile& p);
     const glm::dvec2& SheetOffset() const;   // how far the density sheet has drifted (m)
-    double Fallen() const;             // how far a drop of the median diameter has fallen (m)
+    float StreakLength() const;        // streak of a drop of the median diameter (m)
+    double Fallen() const;             // how far that drop has fallen, in its own streak lengths
     static float FallSpeed(float dMm); // 9.65 - 10.3 * exp(-0.6 * d)   (m/s)
 
     // Density sheet (RAIN_DESIGN.md 5.3): S = 1 + gustiness * (fbm((h - wind * t) / 60 m) - 0.5), h in rain
@@ -72,4 +73,5 @@ private:
     float windDir = 215.0f;
     float windSpeed = 3.0f;
     float gustiness = 0.35f;
+    float streakLength = 1.0f;
 };

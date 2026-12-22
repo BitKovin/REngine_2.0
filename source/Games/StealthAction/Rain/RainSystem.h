@@ -27,7 +27,6 @@ struct RainDebugFlags
     bool floatCheck = false;   // look test: trace every splash record and drop end back to its surface
     // The probes cost more than a frame of rain, so the look test asks for them on a single frame only.
     bool floatProbe = false;
-    bool additive = false;   // look test: drops and splashes draw additive instead of alpha (temporary comparison aid, not saved)
 };
 
 struct RainStats

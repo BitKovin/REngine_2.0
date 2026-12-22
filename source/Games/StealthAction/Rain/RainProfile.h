@@ -30,12 +30,18 @@ public:
     float visibility = 1.0f;    // multiplies all rain alpha
     float density = 1.6f;       // art scale on the visible drop count
 
-    float exposure = 0.08f;     // streak length = fall speed x exposure (s)
+    float speed = 1.15f;        // rain time runs this much faster than real time (art)
+    float exposure = 0.12f;     // streak length = fall speed x exposure (s)
     float lenMin = 0.15f;       // streak length clamp, m
-    float lenMax = 1.0f;
+    float lenMax = 1.8f;
 
-    float dropAlpha = 0.25f;
-    float dropWidth = 2.0f;     // streak core = drop diameter x this
+    float dropAlpha = 0.6f;
+    float dropWidth = 1.5f;     // streak core = drop diameter x this
+
+    // Water shows the view around it like a lens (rain_water.sh): how bright that view is, and how dark its rim.
+    float waterBright = 1.15f;
+    float waterRim = 0.6f;
+    float dayStrength = 0.45f;  // share of all rain's alpha left in a bright scene; dark scenes keep it whole
 
     // Near splashes (RAIN_DESIGN.md 8, phase 2a).
     bool splashes = true;
@@ -57,8 +63,10 @@ public:
     float midSplashes = 0.5f;   // mid-ring splash rate, x the near band's landing rate per cell (RAIN_DESIGN.md 8.2)
     float cardAlpha = 1.0f;     // mid cards (band M) multiplier around the density-matched alpha (Part F)
     float farAlpha = 1.0f;      // far curtains (band F) multiplier around the density-matched alpha (Part F)
-    float distGain = 2.0f;      // strength of the distant rain, drops and sheets alike (RainDensity::DistanceGain)
-    int distantMode = 0;        // the distant rain method: 0 = sheets (RainCardEmitter), 1 = layers (RainLayerEmitter)
+    float distGain = 1.6f;      // strength of the distant rain, drops and sheets alike (RainDensity::DistanceGain)
+    float distSpeed = 1.6f;     // fall speed and length of the distant streaks x the median drop's
+    float distHaze = 5.0f;      // layers: veil of rain too fine to see as streaks, x the rain's coverage (0 = off)
+    int distantMode = 1;        // the distant rain method: 0 = sheets (RainCardEmitter), 1 = layers (RainLayerEmitter)
     float layerAlpha = 1.0f;    // layers multiplier around the density-matched alpha, like cardAlpha
     float bokehDensity = 0.5f;
     float bokehAlpha = 0.08f;

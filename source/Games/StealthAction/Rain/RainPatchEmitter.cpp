@@ -57,7 +57,7 @@ namespace
 RainPatchEmitter::RainPatchEmitter(RainSystem* owner)
     : owner(owner)
 {
-    PixelShader = "fs_rain_spray";   // like fs_unlit, but keeps the faint texels of a far, mipped atlas
+    PixelShader = "fs_rain_spray";   // the water film; keeps the faint texels of a far, mipped atlas
     DepthSorting = false;
     ParticleCulling = false;
     SetLook("heavy");
@@ -292,6 +292,7 @@ void RainPatchEmitter::PreFinalize()
 void RainPatchEmitter::FinalizeFrameData()
 {
     RainSprite::Commit(patchCommand, instances, texture, PixelShader);
+    patchCommand.Water = RainDrawCommand::WaterOf(owner->FrameProfile());
     SyncCommandFlags(patchCommand);
 }
 

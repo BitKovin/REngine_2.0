@@ -189,9 +189,13 @@ glm::vec3 RainLighting::Shade(const RainLightSample& s, const glm::vec3& pos, co
     return glm::min(rad, cap);
 }
 
+float RainLighting::FogAmount(float dist)
+{
+    return std::clamp((dist - FogManager::StartDistance) / (FogManager::EndDistance - FogManager::StartDistance),
+                      0.0f, 1.0f) * FogManager::Opacity;
+}
+
 glm::vec3 RainLighting::ApplyFog(const glm::vec3& rgb, float dist)
 {
-    const float f = std::clamp((dist - FogManager::StartDistance) / (FogManager::EndDistance - FogManager::StartDistance),
-                               0.0f, 1.0f) * FogManager::Opacity;
-    return glm::mix(rgb, FogManager::Color, f);
+    return glm::mix(rgb, FogManager::Color, FogAmount(dist));
 }

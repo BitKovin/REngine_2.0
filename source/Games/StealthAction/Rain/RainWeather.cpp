@@ -46,7 +46,7 @@ namespace
 void RainWeather::Update(float dt, const RainProfile& p, bool frozen, double fixedTime)
 {
     held = fixedTime >= 0.0;
-    step = held || frozen ? 0.0 : static_cast<double>(dt);
+    step = held || frozen ? 0.0 : static_cast<double>(dt) * p.speed;
     time = held ? fixedTime : time + step;   // held: look-test determinism, the rain time never advances
 
     // Fade toward the goal; fadeRate 0 means at once.
@@ -71,7 +71,9 @@ void RainWeather::Update(float dt, const RainProfile& p, bool frozen, double fix
 
     const glm::vec2 wind = BaseWind();
     sheetOffset = glm::dvec2(Advance(sheetOffset.x, wind.x), Advance(sheetOffset.y, wind.y));
-    fallen = Advance(fallen, FallSpeed(MedianDiameter()));
+    const float fall = FallSpeed(MedianDiameter());
+    streakLength = std::max(std::clamp(fall * p.exposure, p.lenMin, p.lenMax), 0.01f);
+    fallen = Advance(fallen, fall, streakLength);
 }
 
 double RainWeather::Advance(double phase, double rate, double per) const
@@ -82,6 +84,8 @@ double RainWeather::Advance(double phase, double rate, double per) const
 const glm::dvec2& RainWeather::SheetOffset() const { return sheetOffset; }
 
 double RainWeather::Fallen() const { return fallen; }
+
+float RainWeather::StreakLength() const { return streakLength; }
 
 float RainWeather::Presence() const { return glm::smoothstep(0.0f, kFaintIntensity, Intensity()); }
 

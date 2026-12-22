@@ -5,9 +5,9 @@
 #pragma once
 
 #include "RainCover.h"
+#include "RainDrawCommand.h"
 
 #include <Particle/ParticleEmitter.h>
-#include <Particle/ParticleDrawCommand.h>
 
 #include <bgfx/bgfx.h>
 #include <glm/glm.hpp>
@@ -17,8 +17,8 @@
 
 class RainSystem;
 
-// The sheets' instanced billboard draw, plus the textures and uniforms fs_rain_layer reads on top.
-class RainLayerDrawCommand : public ParticleDrawCommand
+// The rain's draw, plus the textures and uniforms fs_rain_layer reads on top.
+class RainLayerDrawCommand : public RainDrawCommand
 {
 public:
     static constexpr int kMaxRings = 16;   // fs_rain_layer.sc u_rainRings
@@ -29,10 +29,12 @@ public:
     bgfx::TextureHandle CoverCoarse = BGFX_INVALID_HANDLE;
     glm::vec4 CoverParams = glm::vec4(0.0f);   // xy = cover slope, z = cover time, w = cell fade (s)
     float LayerAlpha = 1.0f;           // scales the three density levels' alphas
+    float Haze = 0.0f;                 // alpha of the even veil per unit of rho
     // Per ring: x = angle between two segments, y = 1 / tan of it, z = 1 for the coarse cover cascade.
     std::array<glm::vec4, kMaxRings> Rings{};
 
-    void DrawForward(const mat4& view, const mat4& projection) override;
+protected:
+    void Bind(Shader& shader) const override;
 };
 
 // One cover cascade as the layer shader reads it: an R32F texture of SIZE x 2 SIZE texels on the cascade's torus,

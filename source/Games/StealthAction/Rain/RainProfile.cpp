@@ -26,7 +26,7 @@ namespace
     };
 
     // Slab heights switch because they set the drops' train spacing: blending them would make every drop race.
-    const std::array<Value, 42> kValues = { {
+    const std::array<Value, 48> kValues = { {
         { "v", &RainProfile::version, 0, 1000000 },
         { "look", &RainProfile::look },
         { "i", &RainProfile::intensity, 0, 1 },
@@ -40,6 +40,10 @@ namespace
         { "lmax", &RainProfile::lenMax, 0, 10 },
         { "da", &RainProfile::dropAlpha, 0, 1 },
         { "dw", &RainProfile::dropWidth, 0, 20 },
+        { "wb", &RainProfile::waterBright, 0, 4 },
+        { "wr", &RainProfile::waterRim, 0, 1 },
+        { "day", &RainProfile::dayStrength, 0, 2 },
+        { "spd", &RainProfile::speed, 0, 5 },
         { "spl", &RainProfile::splashes },
         { "spa", &RainProfile::splashAlpha, 0, 4 },
         { "spz", &RainProfile::splashSize, 0, 10 },
@@ -56,6 +60,8 @@ namespace
         { "ca", &RainProfile::cardAlpha, 0, 4 },
         { "fa", &RainProfile::farAlpha, 0, 4 },
         { "dg", &RainProfile::distGain, 0, 20 },
+        { "ds", &RainProfile::distSpeed, 0.1, 10 },
+        { "hz", &RainProfile::distHaze, 0, 50 },
         { "dm", &RainProfile::distantMode, 0, 1 },
         { "la", &RainProfile::layerAlpha, 0, 4 },
         { "bd", &RainProfile::bokehDensity, 0, 10 },

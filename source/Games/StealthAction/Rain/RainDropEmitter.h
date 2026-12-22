@@ -5,6 +5,7 @@
 #pragma once
 
 #include <Particle/ParticleEmitter.h>
+#include "RainDrawCommand.h"
 
 #include "RainCover.h"
 
@@ -178,6 +179,6 @@ private:
     std::vector<float> steepGaps;      // distance of the steep drop ends from their wall plane (m), look test
     std::vector<InstanceData> instances;
 
-    ParticleDrawCommand rainCommand;    // ParticleEmitter::drawCommand is private; we own ours
+    RainDrawCommand rainCommand;    // ParticleEmitter::drawCommand is private; we own ours
 
 };

@@ -1090,6 +1090,12 @@
     <ClCompile Include="Rain\RainLayerEmitter.cpp">
       <Filter>Rain</Filter>
     </ClCompile>
+    <ClCompile Include="Rain\RainDrawCommand.cpp">
+      <Filter>Rain</Filter>
+    </ClCompile>
+    <ClCompile Include="Rain\RainSky.cpp">
+      <Filter>Rain</Filter>
+    </ClCompile>
     <ClCompile Include="Rain\RainSystem.cpp">
       <Filter>Rain</Filter>
     </ClCompile>
@@ -1133,6 +1139,12 @@
       <Filter>Rain</Filter>
     </ClInclude>
     <ClInclude Include="Rain\RainLayerEmitter.h">
+      <Filter>Rain</Filter>
+    </ClInclude>
+    <ClInclude Include="Rain\RainDrawCommand.h">
+      <Filter>Rain</Filter>
+    </ClInclude>
+    <ClInclude Include="Rain\RainSky.h">
       <Filter>Rain</Filter>
     </ClInclude>
     <ClInclude Include="Rain\RainSystem.h">

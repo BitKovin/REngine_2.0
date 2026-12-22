@@ -7,15 +7,12 @@
 #include <Camera.h>
 #include <Time.hpp>
 #include <AssetRegistry.h>
-#include <ShaderManager.h>
 #include <Shader.hpp>
 #include <Renderer/Renderer.h>
-#include <Renderer/Abstractions/ViewIdManager.h>
 
 #include <glm/gtc/constants.hpp>
 #include <cmath>
 #include <chrono>
-#include <cstring>
 #include <algorithm>
 
 namespace
@@ -23,6 +20,8 @@ namespace
     // Rings grow by this factor from the hand-over zone out to kSlabEnd; the shader's soft depth range is the
     // same share of the distance (fs_rain_layer.sc RING_SPAN).
     constexpr float kRingRatio = 1.4f;
+    constexpr int   kHazeRings = 3;             // rings inside the near range: haze only, the drops are drawn singly
+    constexpr float kFarGrowth = 0.7f;          // streak size grows with distance to this power
     constexpr float kSlabEnd = 200.0f;          // m, the rain the outermost ring stands for ends here
     constexpr float kTilesPerSegment = 0.9f;    // segment spacing, in texture variant widths
     constexpr int   kMinSegments = 36;          // enough light and density samples around a near ring
@@ -69,56 +68,17 @@ namespace
 // Draw command and cover image
 // ---------------------------------------------------------------------------------------------------------------
 
-void RainLayerDrawCommand::DrawForward(const mat4& view, const mat4& projection)
+void RainLayerDrawCommand::Bind(Shader& shader) const
 {
-    // ParticleDrawCommand::DrawForward with extra bindings: UseProgram resets every uniform and texture, so they
-    // cannot be set around the engine's call.
-    if (Instances.empty())
-        return;
-
-    ParticleEmitter::InitBilboardVaoIfNeeded();
-    const bgfx::VertexBufferHandle vbh = ParticleEmitter::GetBillboardVbh();
-    const bgfx::IndexBufferHandle ibh = ParticleEmitter::GetBillboardIbh();
-    Shader* shader = ShaderManager::GetShaderProgram("vs_instanced_billboard", PixelShader);
-    if (!bgfx::isValid(vbh) || !bgfx::isValid(ibh) || shader == nullptr)
-        return;
-
-    const uint16_t stride = static_cast<uint16_t>(sizeof(InstanceData));
-    const uint32_t count = bgfx::getAvailInstanceDataBuffer(static_cast<uint32_t>(Instances.size()), stride);
-    if (count == 0)
-        return;
-    bgfx::InstanceDataBuffer idb;
-    bgfx::allocInstanceDataBuffer(&idb, count, stride);
-    std::memcpy(idb.data, Instances.data(), static_cast<size_t>(count) * stride);
-
-    const auto startState = BgfxStateManager::GetState();
-    BgfxStateManager::SetWriteDepth(false);
-    BgfxStateManager::SetCull(BgfxStateManager::Cull::None);
-    BgfxStateManager::SetBlend(BlendMode);
-
-    shader->UseProgram();
-    shader->SetUniform("view", view);
-    shader->SetUniform("projection", projection);
-    shader->SetUniform("is_decal", false);
-    shader->SetUniform("viewmodelScaleFactor", 1);
-    shader->SetUniform("isViewmodel", IsViewmodel);
-    Renderer::SetSurfaceShaderUniforms(shader);
-    shader->SetUniform("viewProjectionInv", glm::inverse(projection * view));
-    shader->SetUniform("u_rainCover", CoverParams);
-    shader->SetUniform("u_rainLayer", glm::vec4(LayerAlpha, 0.0f, 0.0f, 0.0f));
-    shader->SetUniform("u_rainRings", Rings.data(), Rings.size());
-    shader->SetTexture("u_texture", ResolvedTexture);
-    shader->SetTexture("u_textureE2", TextureE2);
-    shader->SetTexture("u_textureE3", TextureE3);
-    shader->SetTexture("s_coverMid", CoverMid);
-    shader->SetTexture("s_coverCoarse", CoverCoarse);
-
-    bgfx::setVertexBuffer(0, vbh);
-    bgfx::setIndexBuffer(ibh);
-    bgfx::setInstanceDataBuffer(&idb);
-    BgfxStateManager::Apply();
-    shader->Submit(ViewIdManager::GetCurrentId());
-    BgfxStateManager::SetState(startState);
+    shader.SetUniform("u_rainCover", CoverParams);
+    const RenderTexture* scene = Renderer::Instance->MainCamera.colorBuffer;
+    const bool packedFloat = scene != nullptr && scene->format() == TextureFormat::RG11B10F;
+    shader.SetUniform("u_rainLayer", glm::vec4(LayerAlpha, Haze, static_cast<float>(kHazeRings), packedFloat ? 1.0f : 0.0f));
+    shader.SetUniform("u_rainRings", Rings.data(), Rings.size());
+    shader.SetTexture("u_textureE2", TextureE2);
+    shader.SetTexture("u_textureE3", TextureE3);
+    shader.SetTexture("s_coverMid", CoverMid);
+    shader.SetTexture("s_coverCoarse", CoverCoarse);
 }
 
 void RainCoverImage::Sync(const RainCover& cover, bool coarse)
@@ -219,12 +179,15 @@ void RainLayerEmitter::Simulate()
         coarseImage.Sync(cover, true);
     }
 
-    // The first ring stands in the middle of the hand-over zone: the zone's mean weight is one half, so the slab
+    // The first ring with streaks stands in the middle of the hand-over zone: the zone's mean weight is one half, so the slab
     // from there on holds the same rain as the drops leave behind. Each ring stands for the slab from its own
     // radius to the next one's, so the shader can fade it in behind a surface in proportion to the rain in front.
     float radius = p.nearRange + 0.5f * RainDensity::kHandoverWidth;
+    // The rings before it carry the haze alone, which thus thickens evenly from close by.
+    const int firstRing = p.distHaze > 0.0f ? 0 : kHazeRings;
+    radius *= std::pow(kRingRatio, static_cast<float>(firstRing - kHazeRings));
     int unknown = 0;
-    for (int ring = 0; ring < kMaxRings && radius < kSlabEnd; ++ring, radius *= kRingRatio)
+    for (int ring = firstRing; ring < kMaxRings && radius < kSlabEnd; ++ring, radius *= kRingRatio)
     {
         const bool mid = radius <= kMidCascadeReach;
         const float known = mid ? cover.MidKnownRadius() : cover.CoarseKnownRadius();
@@ -257,13 +220,14 @@ void RainLayerEmitter::BuildRing(int ring, float radius, float slabEnd, float fa
     const RainWeather& weather = owner->Weather();
     const RainCover& cover = owner->Cover();
 
-    // Streaks as fine as the sheets' at the same distance: the same texture scale, mid sheets out to their outer
-    // edge and far curtains beyond.
-    static const RainCardBand midSheets = RainCardBand::Mid(), farSheets = RainCardBand::Far();
+    // The first ring's streaks are the mid sheets'. Farther ones grow with the distance: at their true size they
+    // would shrink to a pixel of noise that hardly seems to fall. They fall in proportion, as the scroll is in
+    // texture heights.
+    static const RainCardBand sheets = RainCardBand::Mid();
     const bool farScale = radius > RainCardBand::MidOuter(p);
-    const RainCardBand& sheets = farScale ? farSheets : midSheets;
-    const float tileWidth = 0.5f * (sheets.widthMin + sheets.widthMax) / sheets.uRepeat;
-    const float tileHeight = sheets.texWorldHeight;
+    const float grow = std::pow(kRingRatio, kFarGrowth * static_cast<float>(std::max(ring - kHazeRings, 0)));
+    const float tileWidth = grow * 0.5f * (sheets.widthMin + sheets.widthMax) / sheets.uRepeat;
+    const float tileHeight = grow * sheets.texStreaks * weather.StreakLength() * p.distSpeed;
 
     const int count = std::max(kMinSegments,
                                static_cast<int>(std::ceil(glm::two_pi<float>() * radius / (kTilesPerSegment * tileWidth))));
@@ -291,7 +255,7 @@ void RainLayerEmitter::BuildRing(int ring, float radius, float slabEnd, float fa
     const glm::vec2 camH = cover.ToRainSpace(cam);
     const bool coarse = radius > kMidCascadeReach;
     const float cell = coarse ? RainCover::COARSE_CELL : RainCover::MID_CELL;
-    const float scroll = static_cast<float>(std::fmod(weather.Fallen() / tileHeight, 1.0));
+    const float scroll = static_cast<float>(std::fmod(weather.Fallen() / sheets.texStreaks, 1.0));
 
     for (int i = 0; i < count; ++i)
     {
@@ -374,9 +338,9 @@ void RainLayerEmitter::PreFinalize()
         inst.UvPositionAndScale = glm::vec4(static_cast<float>(seg.index) * kSegmentStride + across - std::floor(across),
                                             static_cast<float>(seg.ring) * kRingStride + v - std::floor(v),
                                             2.0f * seg.halfWidth / seg.tileWidth, height / seg.tileHeight);
-        ringParams[seg.ring] = glm::vec4(seg.step, seg.radius / seg.halfWidth, seg.coarse ? 1.0f : 0.0f, 0.0f);
-        const float dist = glm::length(glm::vec3(seg.dir.x, 0.0f, seg.dir.y) * seg.radius);
-        inst.Color = glm::vec4(RainLighting::ApplyFog(seg.radiance, dist), seg.rho);
+        ringParams[seg.ring] = glm::vec4(seg.step, seg.radius / seg.halfWidth, seg.coarse ? 1.0f : 0.0f,
+                                         RainLighting::FogAmount(seg.radius));
+        inst.Color = glm::vec4(RainLighting::ApplyFog(seg.radiance, seg.radius), seg.rho);
         instances.push_back(inst);
         alphaSum += seg.rho;
     }
@@ -414,10 +378,14 @@ void RainLayerEmitter::FinalizeFrameData()
     const RainCover& cover = owner->Cover();
     command.CoverParams = glm::vec4(cover.Slope(), cover.CoverTime(), RainCover::kCellFade);
     command.LayerAlpha = owner->FrameProfile().layerAlpha * RainCardBand::MeanFill();
+    command.Haze = owner->FrameProfile().distHaze * command.LayerAlpha
+                   * RainDensity::TexAlpha(owner->FrameProfile().LookOrDefault(), 0);
     command.Rings = ringParams;
     command.IsDecal = false;
     command.PixelShader = PixelShader;
     command.BlendMode = BlendMode;
+    command.Water = RainDrawCommand::WaterOf(owner->FrameProfile());
+    command.PastSky = true;
 
     SyncCommandFlags(command);
 }

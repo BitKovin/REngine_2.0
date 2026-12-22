@@ -236,7 +236,6 @@ namespace RainLookTest
         const bool roundtrip = Has(args, "rain_roundtrip");
         const bool freeze = Has(args, "rain_freeze");
         const bool floatCheck = Has(args, "rain_floatcheck");
-        const bool additive = Has(args, "rain_additive");
         const double fixedTime = std::atof(ArgOr(args, "rain_time", "-1").c_str());
         const std::string poplogFile = ArgOr(args, "rain_poplog", "");
 
@@ -276,7 +275,6 @@ namespace RainLookTest
         rain->debug.fixedTime = Has(args, "rain_timestart") && settling ? std::atof(ArgOr(args, "rain_timestart", "0").c_str())
                                                                         : fixedTime;
         rain->debug.floatCheck = floatCheck;
-        rain->debug.additive = additive;
         rain->debug.nearBand = !Has(args, "rain_nodrops");   // shows the distant sheets alone
         // The shot line is logged before this frame's particle update, so the probes have to run on the frame
         // before it to be reported by it.

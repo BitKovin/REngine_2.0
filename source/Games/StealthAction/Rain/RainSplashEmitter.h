@@ -4,6 +4,7 @@
 #pragma once
 
 #include <Particle/ParticleEmitter.h>
+#include "RainDrawCommand.h"
 
 #include "RainDropEmitter.h"   // RainLanding
 
@@ -53,5 +54,5 @@ private:
     std::vector<SplashRecord> scratch;     // PreFinalize swaps it with published, so the records are never copied
     std::vector<InstanceData> instances;
 
-    ParticleDrawCommand splashCommand;     // ParticleEmitter::drawCommand is private; we own ours
+    RainDrawCommand splashCommand;     // ParticleEmitter::drawCommand is private; we own ours
 };

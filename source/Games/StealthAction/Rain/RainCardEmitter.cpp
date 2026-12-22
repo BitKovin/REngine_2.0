@@ -69,7 +69,7 @@ RainCardBand RainCardBand::Mid()
     b.heightMin = 3.0f;
     b.heightMax = 5.0f;
     b.bottomSink = 0.2f;
-    b.texWorldHeight = 5.0f;      // streaks as long as the drops' at the hand-over (1080p, about 16 px at 32-40 m)
+    b.texStreaks = 11.0f;         // streaks as long as the drops' at the hand-over
     b.uRepeat = 0.6f;             // and as wide (about 2 px); fs_rain_soft.sc holds the same value
     b.coverStep = RainCover::kMidCardStep;
     b.sortDistance = 1.5f;
@@ -92,7 +92,7 @@ RainCardBand RainCardBand::Far()
     b.heightMax = 12.0f;          // unused: topAboveCamera decides the height
     b.topAboveCamera = 25.0f;
     b.bottomSink = 0.5f;
-    b.texWorldHeight = 6.3f;      // at 60 m no longer than the mid sheets' streaks, finer from there on
+    b.texStreaks = 14.0f;         // at 60 m no longer than the mid sheets' streaks, finer from there on
     b.uRepeat = 1.9f;             // fs_rain_soft.sc holds the same value
     b.coverStep = RainCover::kCoarseCurtainStep;
     b.useCoarse = true;
@@ -203,7 +203,8 @@ void RainCardEmitter::Simulate()
     const glm::vec3 cam = Camera::position;
     const glm::vec2 camH = cover.ToRainSpace(cam);
     const double t = weather.Time();
-    const float fallen = static_cast<float>(weather.Fallen());
+    const float texHeight = band.texStreaks * weather.StreakLength() * p.distSpeed;
+    const float scroll = static_cast<float>(std::fmod(weather.Fallen() / band.texStreaks, 1.0));
     const float coverTime = cover.CoverTime();
 
     // The band's range anchors on the near range: the distant bands start beyond it (Part F hand-over).
@@ -329,8 +330,8 @@ void RainCardEmitter::Simulate()
             // world point keeps its V when the quad grows, shrinks or moves vertically. V = 0 at the top and
             // grows downward; the fall scroll moves the streaks down at the fall speed.
             const float topY = bottomY - axis.y * height;
-            card.vScale = height / band.texWorldHeight;
-            card.vOffset = phase - fallen / band.texWorldHeight - topY / band.texWorldHeight;
+            card.vScale = height / texHeight;
+            card.vOffset = phase - scroll - topY / texHeight;
             card.vOffset -= std::floor(card.vOffset);
 
             // Alpha (Part F): the sheet stands for rain in a slab of slot area / sheet width; its target
@@ -525,8 +526,10 @@ void RainCardEmitter::FinalizeFrameData()
     cardCommandE2.PixelShader = PixelShader;
     cardCommandE3.PixelShader = PixelShader;
     cardCommand.BlendMode = BlendMode;
+    cardCommand.PastSky = true;   // drawn first of the three
     cardCommandE2.BlendMode = BlendMode;
     cardCommandE3.BlendMode = BlendMode;
+    cardCommand.Water = cardCommandE2.Water = cardCommandE3.Water = RainDrawCommand::WaterOf(owner->FrameProfile());
 
     SyncCommandFlags(cardCommand);
     SyncCommandFlags(cardCommandE2);

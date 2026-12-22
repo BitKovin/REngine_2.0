@@ -87,5 +87,6 @@ public:
                            const RainLightParams& p);
 
     // The FogManager formula the surface shaders apply; particles need it on the CPU.
+    static float FogAmount(float dist);   // 0 = none, 1 = only fog
     static glm::vec3 ApplyFog(const glm::vec3& rgb, float dist);
 };

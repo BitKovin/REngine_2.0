@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "RainDrawCommand.h"
+
 #include <Particle/ParticleEmitter.h>
 
 #include <glm/glm.hpp>
@@ -52,6 +54,6 @@ private:
     std::vector<InstanceData> wispInstances;
     float updateMs = 0.0f;
 
-    ParticleDrawCommand dropletCommand;
-    ParticleDrawCommand wispCommand;
+    RainDrawCommand dropletCommand;
+    RainDrawCommand wispCommand;
 };

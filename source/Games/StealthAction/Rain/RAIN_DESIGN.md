@@ -20,7 +20,11 @@ Order of work: the look first, approved by the owner in game; performance after 
 * **Update (owner, same day): post effects are allowed**, such as a slight volumetric effect, within the
   frame budget. They go into the renderer plan's post stack (`Engine/Renderer/RENDERING_PLAN.md` 5.9) as effects of
   their own, preferably add-type effects that feed the composite instead of costing a full-res pass (section 7A).
-* **Update (owner, 2026-12-20): no fog and no haze, no grain.** The rain never writes the level fog.
+* **Update (owner, 2026-12-20): no fog, no grain.** The rain never writes the level fog.
+* **Update (owner, 2026-12-21): rain haze, on by default.** It comes from the distant rain alone (6.2) and leaves the
+  level's fog as it is.
+* **Update (owner, 2026-12-21): the night look is the reference;** by day the rain has to stand out less (`day`,
+  section 9).
 * **Cover uses physics traces** (as today).
 * **Light data only from the light volume (lightvol).** No bloom, no point-light list.
 * Scope: falling rain, splashes, splats, fog clouds. **No** wet surfaces, puddles or character wetness (the game has
@@ -53,7 +57,7 @@ Order of work: the look first, approved by the owner in game; performance after 
 
 1. **Rain is mostly invisible.** A streak is a drop smeared over the exposure; it covers a pixel only briefly, so it is
    very transparent. It shows only by **contrast**: bright against dark backgrounds, near lights, when backlit. Against
-   a bright sky it nearly vanishes or even reads slightly darker. Our lighting model (section 9) produces this by
+   a bright sky it nearly vanishes or even reads slightly darker. The water shading (section 9) produces this by
    itself; we never draw rain as always-bright additive lines.
 2. **Backlit drops glow.** Drops scatter light strongly forward. Looking toward a lamp (or the sun) through rain, the
    drops around it light up: that is the Hitman lamp look, and it comes from the lightvol's light direction, no bloom.
@@ -75,8 +79,8 @@ matching density, so no ring is visible.
 
 | Band | Range | What | Texture | Shader |
 |---|---|---|---|---|
-| B  bokeh drops | 0.25–1.5 m | a few wide, soft, very faint streaks close to the lens | `rain_streaks` (blurred tiles) | `fs_unlit` |
-| D  near drops | 0.6 m – nr (+ 4 m hand-over) | single streaks, each lands and splashes at its exact landing point | `rain_streaks` | `fs_unlit` |
+| B  bokeh drops | 0.25–1.5 m | a few wide, soft, very faint streaks close to the lens | `rain_streaks` (blurred tiles) | `fs_rain_drop` |
+| D  near drops | 0.6 m – nr (+ 4 m hand-over) | single streaks, each lands and splashes at its exact landing point | `rain_streaks` | `fs_rain_drop` |
 | M  mid sheets (distant method 0) | nr – nr + 31 m | axial sheets 3–4 m wide with streaks that scroll down | `rain_dist_d1/e2/e3` | `fs_rain_soft` |
 | F  far curtains (distant method 0) | nr + 31 – 220 m | tall axial sheets 12–20 m wide, to 25 m above the camera | `rain_dist_d1/e2/e3` | `fs_rain_soft` |
 | L  layers (distant method 1) | nr – 200 m | rings around the camera, cut to open air in the shader; replaces M and F | `rain_dist_d1/e2/e3` | `fs_rain_layer` |
@@ -100,9 +104,9 @@ downpour are not just "fewer/more lines".
 |---|---|---|
 | median drop diameter D0 | 0.89·R^0.21 mm (Marshall–Palmer) | 0.77 → 2.0 mm |
 | per-drop diameter | hashed sample of the exponential MP distribution, clamped 0.5–4.5 mm | |
-| fall speed v(D) | 9.65 − 10.3·e^(−0.6·D) m/s (Gunn–Kinzer fit) | ~2 → ~8.8 m/s |
+| fall speed v(D) | (9.65 − 10.3·e^(−0.6·D)) m/s (Gunn–Kinzer fit) × `spd` (1.15) | ~2.3 → ~10 m/s |
 | visible drop density | ∝ R^0.5 (art scale) | |
-| streak length | v · exposure (art, default 0.06 s), clamped | short → long |
+| streak length | v · exposure (art, default 0.12 s), clamped | short → long |
 | slant | per drop: wind / v(D) | small drops slant more |
 | splash rate | ∝ R | |
 | mist | drizzle bump at low R + spray growing above moderate | |
@@ -167,22 +171,27 @@ already shown. Neither method has a strength constant fitted by eye; `ca`, `fa` 
 the distant method thickens by the complement of the same curve, so the total density does not change at the edge.
 
 **Distance strength.** Physically matched rain cannot be seen past a few metres, so all falling rain, drops and
-distant alike, is strengthened by one curve of horizontal distance: 1 up to 8 m, `distGain` (`dg`, 2.0) from 35 m.
+distant alike, is strengthened by one curve of horizontal distance: 1 up to 8 m, `distGain` (`dg`, 1.6) from 35 m.
+
+**Speed and size.** Distant streaks fall and stretch by `distSpeed` (`ds`, 1.6), because the same speed looks slower the
+farther away it is. Rain time is counted in streak lengths of the median drop, so a change of intensity never makes the
+texture race.
 
 **No popping.** Drawn ranges stay inside the cover cascade's known radius by a margin, so cells become known before
 they are drawn; a newly known cell fades in over 0.6 s; the drawn edge falls back no faster than a set rate.
 
 The method is picked at runtime (`dm`, "Distant rain method" in the menu). The one not picked does no work.
 
-**Method 0: sheets** (mid sheets M, far curtains F; the default). One quad carries many streaks and the texture
+**Method 0: sheets** (mid sheets M, far curtains F). One quad carries many streaks and the texture
 scrolls down at the fall speed.
 * Stateless slots in a rain-space grid, each with a slow life cycle (fade in, hold 4–10 s, fade out). A sheet is
   placed only where the cover cascade says the cells under its whole width are open sky; its bottom sits slightly
   below the landing height, hidden by the soft depth fade.
-* Axial quad along the mean rain direction. The texture's V is anchored in world height.
+* Axial quad along the mean rain direction. The texture's V is anchored in world height; the texture is 11 (mid) or
+  14 (far) of the median drop's streak lengths tall, so distant streaks are as long as the near drops'.
 * One draw call per texture level and band. A sheet's side fade and life cycle show on average 0.3 of its coverage.
 
-**Method 1: layers** (L). Rings of quads around the camera at `nr` + 2 m, growing by 1.4× to 200 m; each ring stands
+**Method 1: layers** (L; the default, as it has no clumps and an even depth). Rings of quads around the camera at `nr` + 2 m, growing by 1.4× to 200 m; each ring stands
 for the rain between its radius and the next.
 * A ring is a polygon of segments, at least 36, about 0.9 texture widths long. Neighbouring segments overlap and
   cross-fade. Segments outside the view are skipped. All of them are one instanced draw.
@@ -193,12 +202,27 @@ for the rain between its radius and the next.
   movement, so a ring has parallax against the world. It does not grow when the camera walks toward it, because it
   moves along.
 * Coverage is multiplied by the sheets' mean fill (0.3), so both methods give about the same strength.
+* **Streak size grows with the ring,** by radius^0.7. At their true size far streaks shrink to a pixel of noise that
+  hardly seems to fall.
+* **Haze** (`distHaze`, `hz`, 5; 0 = off): the drops too fine to see one by one, as an even veil behind each ring's
+  streaks, with optical depth in proportion to the ring's rain. It follows intensity, density sheets, cover and the soft
+  depth fade like the streaks, but not the day toning (section 9). Three rings inside the near range carry haze alone,
+  so it thickens evenly from ~12 m. Its colour is half the light in it (the level fog's share at full brightness), not
+  the view: a veil coloured by the view shows ghosts of what it samples.
+* **Storage dither.** The scene is RG11B10F, which cuts off the remainder at every blend, blue most. Some twenty faint
+  veils on top of each other would stain the sky yellow, so the shader adds back up to one storage step, dithered. Off
+  for every other scene format.
 * Cover is one sample per 2 m cell (8 m beyond ~56 m), coarser than the roof edges it draws.
+
+**Sky depth** (`RainSky`, both methods). The sky is drawn on the level's sky surfaces, which can stand only tens of
+metres away and would cut the distant rain off along their edges. Before the distant rain is drawn, two depth-only draws of
+those surfaces mark the visible sky in the stencil and move its depth to the far plane. The rain can't skip the depth
+test instead: characters are only in the main depth buffer, not in the depth texture the shaders read.
 
 ## 7. Fog clouds
 
-There are none: the owner rejected fog and haze (section 1). Ground spray is water thrown off the ground, not mist, and
-is described with the splashes (8.3).
+There are none (section 1). Haze is part of the distant layers (6.2). Ground spray is water thrown off the ground, not
+mist, and is described with the splashes (8.3).
 
 ## 7A. Post effects (volumetric light, grade)
 
@@ -301,8 +325,21 @@ radiance = min(radiance, glintCap * (A + C))         // no fireflies
 g: drops 0.75, splashes 0.35, mist 0.5. Radiance is HDR (the colour buffer is float on desktop), so backlit rain can
 exceed 1.0 and the LUT/grade handles it.
 
-* **Alpha blending, not additive.** pixel = (1−α)·background + α·radiance. Against dark backgrounds rain shows; against
-  bright sky it fades or reads darker. This is target 1 for free.
+* **Water shows its surroundings** (`rain_water.sh`). A drop is a tiny lens, so its colour is not a paint of its own
+  but the view around it, taken from last frame's scene (`MainCamera.colorResolveBuffer`, HDR). This keeps rain
+  right by day and night: on a pale wall it is a little brighter and darker than the wall, in a dark street it is dark
+  except where a lamp lights it. Radiance alone is far above display white by day (white scratches), and additive
+  drawing vanishes against a bright sky.
+  * **Streaks** have a bright core (four wide samples, two thirds from above, × `wb`) and a rim darker than the
+    background (`wr`). The radiance adds at most a soft 0.5 to the core. The distant textures are too fine for two
+    tones and show the core only.
+  * **Splashes** are a thin film: it darkens the ground, and its dense parts catch the light. On dark ground the
+    radiance glows in them (e^(−3 · ground luminance)).
+  * The background is read **beside** the water, never at its own pixel: a splash that saw itself in last frame's
+    picture would brighten itself frame after frame.
+* **Day toning** (`dayStrength`, `day`, 0.45): in a bright scene the alpha of all water falls to this share. The brightness
+  is that of the wide view (0.22 to 0.42), each sample capped at 0.6 so one lamp-lit wall at night does not count as day.
+* **Alpha blending, not additive:** pixel = (1−α)·background + α·water.
 * **Fog.** Apply the level's own distance fog (the one the surface shaders apply, `FogManager`) to the particle colour
   on the CPU (`radiance = mix(radiance, fogColor, fogFactor)`), because particles don't get it otherwise. The rain
   only reads the fog, never writes it.
@@ -311,8 +348,12 @@ exceed 1.0 and the LUT/grade handles it.
 
 ## 10. Shaders
 
-* **`fs_unlit` (existing)** for drops, dots, bokeh drops, splashes, splats and ripples: texture × instance
-  colour is all they need, because all lighting is computed per particle on the CPU (section 9). No new shader.
+All rain fragment shaders colour the water with `rain_water.sh` (section 9) and are drawn by `RainDrawCommand`, which
+binds last frame's scene and the water values on top of the particle draw.
+
+* **`fs_rain_drop`** for drops and bokeh drops: streak texture alpha, bright core and dark rim across the streak. A drop
+  only a few pixels wide takes the mean of both tones, which would otherwise flicker as noise.
+* **`fs_rain_splash`** for splashes, splats and ripples: the film; the atlas alpha also says where the water is dense.
 * **`fs_rain_soft` (new)** for mid sheets and far curtains. Needed because:
   1. Big quads cut through the ground and walls. Without a soft depth fade every card shows a hard line where it meets
      geometry, the classic billboard giveaway. The shader reads `depthTexture`, which the particle draw already binds
@@ -321,11 +362,10 @@ exceed 1.0 and the LUT/grade handles it.
      U from the 4-wide atlas (`fract(uv.x * 4)`) and fades the sides; the top fades by world height relative to
      `cameraPosition` (already bound).
   It changes nothing in the vertex path or the renderer.
-* **`fs_rain_spray` (new)** for ground spray and splash patches: texture × instance colour with a soft depth fade. Its
-  alpha cut is 0.002 (far, mipped patches are below `fs_unlit`'s 0.01), and an instance alpha above 1 lifts the faint
-  drops of the splash atlas.
+* **`fs_rain_spray` (new)** for ground spray and splash patches: the film with a soft depth fade. Its alpha cut is
+  0.002 (far, mipped patches are very faint), and an instance alpha above 1 lifts the faint drops of the splash atlas.
 * **`fs_rain_layer` (new)** for the distant layers: the per-pixel cover lookup, the cross-fade between segments, three
-  texture levels in one draw, and the soft depth fade. Same vertex path.
+  texture levels in one draw, the soft depth fade, the haze and the storage dither (6.2). Same vertex path.
 * **`fs_rain_volumetric` (new, post)** for 7A.2: the ray march needs its own quarter-res pass; it can't live in the
   composite without marching at full res (4× the cost).
 * **`fs_postprocessing` (StealthAction's copy, extended)** for 7A.4 and the volumetric add: no new shader, so these
@@ -363,11 +403,12 @@ level. The level stores it and the rain loads it.
 
   | Group | Keys |
   |---|---|
-  | rain | `look` (texture set: `heavy`, `fine` or `spray`, section 13; unknown names fall back to `heavy`), `i` intensity, `vis` visibility, `den` density |
+  | rain | `look` (texture set: `heavy`, `fine` or `spray`, section 13; unknown names fall back to `heavy`), `i` intensity, `vis` visibility, `den` density, `spd` fall speed |
   | wind | `wd` direction, `ws` speed, `gu` gustiness |
   | drops | `exp` exposure, `lmin`, `lmax` length limits, `da` alpha, `dw` width, `bd` bokeh density, `ba` bokeh alpha |
+  | water | `wb` brightness of the view in it, `wr` darkness of its rim, `day` strength by day |
   | splashes | `spl` on, `spa`, `spz`, `spb`, `sla`, `puf`, `rip`, `rps`, `gs`, `msp`, `sy` ground spray, `fp` far splash patches |
-  | range and distant rain | `nr` near range, `dg` distance gain, `dm` distant method (0 sheets, 1 layers), `ca` mid sheets, `fa` far curtains, `la` layers |
+  | range and distant rain | `nr` near range, `dg` distance gain, `dm` distant method (0 sheets, 1 layers), `ca` mid sheets, `fa` far curtains, `la` layers, `ds` speed and length, `hz` haze |
   | drop window, cover | `su`, `sd` height above and below the camera; `tt`, `tb` trace top and bottom |
   | lighting | `ka`, `kb`, `kf`, `g`, `gc` |
 
@@ -454,10 +495,12 @@ New folder `source/Games/StealthAction/Rain/`. OOP, engine framework directly:
 * `RainDensity` — the optical depth model and the distance strength every band uses (6.2).
 * `RainLighting` — lightvol sample, phase function, fog helper.
 * Emitters: `RainDropEmitter` (bands B, D), `RainSplashEmitter`, `RainCardEmitter` (two instances: M, F),
-  `RainLayerEmitter` (L, with its own draw command and the cover textures), `RainSprayEmitter`, `RainPatchEmitter`
-  (both with `RainSprite.h` for the upright billboard and the draw command). They build instance data directly and hand it to their own `ParticleDrawCommand` (as
-  `RibbonEmitter` does), so the generic per-particle path (forced lighting / BSP cull) doesn't run for rain. No
+  `RainLayerEmitter` (L, with the cover textures), `RainSprayEmitter`, `RainPatchEmitter` (both with `RainSprite.h`
+  for the upright billboard). They build instance data directly and hand it to their own `RainDrawCommand` (as
+  `RibbonEmitter` does with `ParticleDrawCommand`), so the generic per-particle path (forced lighting / BSP cull) doesn't run for rain. No
   renderer changes.
+* `RainDrawCommand` — the particle draw plus what the water shading reads (section 9).
+* `RainSky` — moves the sky's depth to the far plane before the distant rain (6.2).
 * `RainProfile` — every rain value, JSON to and from the quote-free profile string, presets (section 12.1), and
   `RainTransition`, the changes over time (5.4).
 * `RainSettingsMenu` — the one ImGui rain settings window: sliders, presets, copy, paste, revert (section 12.3).
@@ -491,7 +534,7 @@ New folder `source/Games/StealthAction/Rain/`. OOP, engine framework directly:
 
 1. **Splats** are flat impact marks on the surface under each crown (section 8.1).
 2. **Eave drips:** left out.
-3. **Haze:** none (2026-12-20, replaces the earlier split between level fog and post).
+3. **Haze:** from the distant rain only, on by default (2026-12-21); never the level fog.
 4. **Streak length:** between physical and Hitman-long, ~0.3–0.7 m by default, with a slider.
 5. **Far range:** 220 m.
 6. **Tuning:** one rain settings menu that copies the profile as a JSON string; the level stores it and the rain loads

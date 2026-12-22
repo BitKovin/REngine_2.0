@@ -35,9 +35,8 @@ float RainDensity::TauPerMetre(const RainWeather& weather, const RainProfile& p,
     const float Hs = p.slabAbove + p.slabBelow;
     // Every visible slot is a train with one drop per Hs + rest of height.
     const float perM3 = kSlotsPerM2 * thr / (Hs + kSlotRest * v);
-    const float length = std::clamp(v * p.exposure, p.lenMin, p.lenMax);
     const float coreW = D0 * 0.001f * p.dropWidth;
-    return perM3 * length * coreW * p.dropAlpha * p.visibility * kTauCalibration;
+    return perM3 * weather.StreakLength() * coreW * p.dropAlpha * p.visibility * kTauCalibration;
 }
 
 float RainDensity::DistanceGain(const RainProfile& p, float distance)

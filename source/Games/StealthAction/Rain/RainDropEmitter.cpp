@@ -432,7 +432,7 @@ struct RainDropEmitter::DropEnd
 RainDropEmitter::RainDropEmitter(RainSystem* owner)
     : owner(owner)
 {
-    PixelShader = "fs_unlit";
+    PixelShader = "fs_rain_drop";
     BlendMode = BgfxStateManager::Blend::Alpha;
     DepthSorting = false;
     ParticleCulling = false;
@@ -1142,8 +1142,7 @@ void RainDropEmitter::PreFinalize()
             inst.model[3] = glm::vec4(centre, 1.0f);
             inst.UvPositionAndScale = glm::vec4(static_cast<float>(d.tile) / 8.0f, 0.0f, 1.0f / 8.0f, 1.0f);
         }
-        // Additive comparison aid (-rain_additive): premultiply so the added energy matches the alpha blend.
-        inst.Color = owner->debug.additive ? glm::vec4(rgb * a, a) : glm::vec4(rgb, a);
+        inst.Color = glm::vec4(rgb, a);
         instances.push_back(inst);
     }
 
@@ -1168,7 +1167,8 @@ void RainDropEmitter::FinalizeFrameData()
     rainCommand.ResolvedTexture = tex;
     rainCommand.IsDecal = false;
     rainCommand.PixelShader = PixelShader;
-    rainCommand.BlendMode = owner->debug.additive ? BgfxStateManager::Blend::Additive : BlendMode;
+    rainCommand.BlendMode = BlendMode;
+    rainCommand.Water = RainDrawCommand::WaterOf(owner->FrameProfile());
 
     SyncCommandFlags(rainCommand);
 }

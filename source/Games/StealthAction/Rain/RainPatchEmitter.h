@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "RainDrawCommand.h"
+
 #include <Particle/ParticleEmitter.h>
 
 #include <glm/glm.hpp>
@@ -70,5 +72,5 @@ private:
     std::vector<InstanceData> instances;
     float updateMs = 0.0f;
 
-    ParticleDrawCommand patchCommand;
+    RainDrawCommand patchCommand;
 };
