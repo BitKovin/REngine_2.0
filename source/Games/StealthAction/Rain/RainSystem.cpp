@@ -8,15 +8,27 @@
 #include "RainSettingsMenu.h"
 
 #include <Camera.h>
+#include <Logger.hpp>
 #include <MathHelper.hpp>
 #include <Time.hpp>
 #include <RegisterLevelObject.h>
+
+#include <chrono>
+
+namespace
+{
+    float MsSince(std::chrono::steady_clock::time_point t0)
+    {
+        return std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    }
+}
 
 RainSystem* RainSystem::Instance = nullptr;
 
 RainSystem::RainSystem()
 {
     Instance = this;
+    cover = std::make_unique<RainCover>();
     drops = new RainDropEmitter(this);
     emitters.push_back(drops);
     // Right after the drop emitter: emitters update in order, so the splash emitter reads this frame's landings.
@@ -40,18 +52,38 @@ RainSystem::~RainSystem()
         Instance = nullptr;
 }
 
+void RainSystem::FromData(EntityData data)
+{
+    ParticleSystem::FromData(data);
+
+    RainProfile p;
+    if (!data.HasPropery("profile"))
+        Logger::Log("rain: no profile key, using the default profile");
+    else if (const std::string text = data.GetPropertyString("profile"); text.empty())
+        Logger::Log("rain: the profile key is empty, using the default profile");
+    else if (!RainProfile::FromProfileString(text, p))
+        Logger::Log("rain: the profile does not parse, using the default profile");
+
+    SetProfile(p);
+    std::lock_guard<std::mutex> lock(profileMutex);
+    loadedProfile = p;
+}
+
 void RainSystem::AsyncUpdate()
 {
+    const auto t0 = std::chrono::steady_clock::now();
+
     // Snapshot the profile once, so a menu edit mid-frame cannot split one frame across two profiles.
     {
         std::lock_guard<std::mutex> lock(profileMutex);
+        transition.Advance(profile, Time::DeltaTimeF);
+        // Cover "now" uses rain time, so frozen time freezes retraces too.
+        weather.Update(Time::DeltaTimeF, profile, debug.freeze, debug.fixedTime);
         frameProfile = profile;
     }
+    frameProfile.visibility *= weather.Presence();
 
-    // Cover "now" uses rain time, so frozen time freezes retraces too.
-    weather.Update(Time::DeltaTimeF, frameProfile, debug.freeze, debug.fixedTime);
-    cover.Update(Camera::position, MathHelper::GetForwardVector(Camera::rotation), weather.MeanSlope(),
-                 frameProfile.traceTop, frameProfile.traceBottom, weather.Time());
+    UpdateCover();
     lightCache.Clear();
     drops->SetLook(frameProfile.LookOrDefault());
     splashes->SetLook(frameProfile.LookOrDefault());
@@ -62,6 +94,41 @@ void RainSystem::AsyncUpdate()
     layers->SetLook(frameProfile.LookOrDefault());
 
     ParticleSystem::AsyncUpdate();
+    stats.systemMs = MsSince(t0);
+}
+
+void RainSystem::UpdateCover()
+{
+    const auto t0 = std::chrono::steady_clock::now();
+    // A new grid is drawn from when it is built until the next one is: aim at the slant in the middle of that.
+    const glm::vec2 slant = SlopeAhead(1.5f * buildSeconds);
+    const float top = frameProfile.traceTop, bottom = frameProfile.traceBottom;
+    if (!cover->Aimed())
+        cover->Aim(slant, top, bottom);
+    else if (!nextCover && !oldCover && !cover->Fits(slant, top, bottom))
+    {
+        nextCover = std::make_unique<RainCover>();
+        nextCover->Aim(slant, top, bottom);
+        nextCover->Succeed(*cover);
+        buildStart = nextCover->CoverTime();
+    }
+
+    cover->Update(Camera::position, MathHelper::GetForwardVector(Camera::rotation), weather.Time());
+    if (nextCover)
+    {
+        nextCover->Build(Camera::position, weather.Time());
+        if (nextCover->Covers(*cover))
+        {
+            buildSeconds = static_cast<float>(nextCover->CoverTime() - buildStart);
+            nextCover->TakeOver();
+            oldCover = std::move(cover);
+            cover = std::move(nextCover);
+        }
+    }
+    // Freeing the caches of a whole grid at once would stall the frame.
+    else if (oldCover && oldCover->Release())
+        oldCover.reset();
+    stats.coverMs = MsSince(t0);
 }
 
 void RainSystem::UpdateDebugUI()
@@ -78,7 +145,18 @@ RainProfile RainSystem::GetProfile() const
 void RainSystem::SetProfile(const RainProfile& p)
 {
     std::lock_guard<std::mutex> lock(profileMutex);
+    transition.Cancel();
     profile = p;
+    profile.Clamp();
+}
+
+glm::vec2 RainSystem::SlopeAhead(float seconds) const
+{
+    std::lock_guard<std::mutex> lock(profileMutex);
+    RainProfile p = profile;
+    RainTransition ahead = transition;
+    ahead.Advance(p, seconds);
+    return RainWeather::SlopeOf(p);
 }
 
 const RainProfile& RainSystem::LoadedProfile() const
@@ -100,20 +178,39 @@ bool RainSystem::ApplyProfileString(const std::string& s)
     return true;
 }
 
+void RainSystem::ApplyProfile(const RainProfile& p, float seconds)
+{
+    std::lock_guard<std::mutex> lock(profileMutex);
+    transition.Start(profile, p, seconds);
+}
+
+void RainSystem::SetIntensity(float value, float seconds)
+{
+    std::lock_guard<std::mutex> lock(profileMutex);
+    RainProfile target = profile;
+    target.intensity = value;
+    transition.Start(profile, target, seconds, { "i" });
+}
+
+void RainSystem::SetWind(float dirDeg, float speed, float seconds)
+{
+    std::lock_guard<std::mutex> lock(profileMutex);
+    RainProfile target = profile;
+    target.windDir = dirDeg;
+    target.windSpeed = speed;
+    transition.Start(profile, target, seconds, { "wd", "ws" });
+}
+
 void RainSystem::Start(float seconds)
 {
+    std::lock_guard<std::mutex> lock(profileMutex);
     weather.Start(seconds);
 }
 
 void RainSystem::Stop(float seconds)
 {
-    weather.Stop(seconds);
-}
-
-void RainSystem::SetIntensity(float value)
-{
     std::lock_guard<std::mutex> lock(profileMutex);
-    profile.intensity = value;
+    weather.Stop(seconds);
 }
 
 float RainSystem::Intensity() const
@@ -123,17 +220,17 @@ float RainSystem::Intensity() const
 
 bool RainSystem::IsSheltered(const glm::vec3& p) const
 {
-    return cover.IsSheltered(p);
+    return cover->IsSheltered(p);
 }
 
 float RainSystem::OutdoorFactor() const
 {
-    return cover.OutdoorFactor();
+    return cover->OutdoorFactor();
 }
 
 const RainProfile& RainSystem::FrameProfile() const { return frameProfile; }
 const RainWeather& RainSystem::Weather() const { return weather; }
-const RainCover& RainSystem::Cover() const { return cover; }
+const RainCover& RainSystem::Cover() const { return *cover; }
 RainLightCache& RainSystem::LightCache() { return lightCache; }
 
 bool RainSystem::TexturesReady() const

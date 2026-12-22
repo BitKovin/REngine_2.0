@@ -196,8 +196,8 @@ namespace
         // `slots` firings of kMidLife seconds per `period` give the ring its rate, and the period never drops
         // below one splash life, so a slot's records are drawn out before its next cycle starts.
         MidRing(const RainProfile& prof, const RainCover& cov, const RainWeather& wea, const glm::vec3& camPos,
-                float outerEdge, float splashRate, double time)
-            : profile(prof), cover(cov), weather(wea), cam(camPos), outer(outerEdge), t(time)
+                float outerEdge, float splashRate)
+            : profile(prof), cover(cov), weather(wea), cam(camPos), outer(outerEdge)
         {
             slots = std::max(1, static_cast<int>(std::ceil(splashRate * kMidLife)));
             period = slots / splashRate;
@@ -210,7 +210,7 @@ namespace
         float outer = 0.0f;        // m, the ring's outer edge
         int slots = 0;             // slots per cell
         float period = 0.0f;       // s, one slot's cycle
-        double t = 0.0;            // rain time
+        double cycles = 0.0;       // slot cycles since the start
     };
 
     // One ring cell: every slot that fires this frame becomes a RainLanding, placed exactly like a near splash.
@@ -242,7 +242,7 @@ namespace
         {
             const uint32_t cell = RainHash::Cell(ix, iz);
             const uint32_t seed = RainHash::Hash(RainHash::Hash(cell, static_cast<uint32_t>(slot)), kMidSalt);
-            const double cyc = ring.t / ring.period + RainHash::U01(RainHash::Hash(seed, 3));
+            const double cyc = ring.cycles + RainHash::U01(RainHash::Hash(seed, 3));
             const double n = std::floor(cyc);
             const float tau = static_cast<float>(cyc - n) * ring.period;
             if (tau >= kMidLife)
@@ -351,7 +351,11 @@ struct RainDropEmitter::BandFrame
           splashes(band == 0 && profile.splashes),
           quadPerMetre(kFarMinPx * pxK / kCoreFraction),   // the minimum on-screen width grows with distance
           // Head to the far side of the quad's bounding sphere, lengthened far streaks and wide tiles included.
-          longestStreak(1.5f * std::max(profile.lenMax, kBokehLenMax) + 0.5f)
+          longestStreak(1.5f * std::max(profile.lenMax, kBokehLenMax) + 0.5f),
+          baseWind(weather.BaseWind()),
+          // The furthest the gusty wind gets from the base wind (WindAt: speed x (1 +- 0.6 g), direction +- 15 g deg).
+          gustBound(glm::length(baseWind) * (0.6f * profile.gustiness
+              + (1.0f + 0.6f * profile.gustiness) * 2.0f * std::sin(glm::radians(15.0f * profile.gustiness) * 0.5f)))
     {
         // The accept curve is monotonic in D, so the largest accept any slot can reach is at one end of [0.5, 4.5].
         const float acceptLo = ratio * ratio * ratio;                                // D = 0.5 mm
@@ -386,6 +390,8 @@ struct RainDropEmitter::BandFrame
     const bool splashes;
     const float quadPerMetre;
     const float longestStreak;
+    const glm::vec2 baseWind;
+    const float gustBound;
     float rankMax = 0.0f;
     RainLightParams lightParams;
     int sheetX = 0, sheetZ = 0;   // the sheet block of the window's first column
@@ -411,7 +417,8 @@ struct RainDropEmitter::Column
     // The column's cover values, looked up once and only when a slot needs them (densCell < 0: not yet).
     float densCell = -1.0f, cellFade = 0.0f;
     const RainEdgeSamples* edge = nullptr;
-    float endLow = 0.0f, endHigh = 0.0f, life = 0.0f;   // where its drops can end, how long they splash
+    float endLow = 0.0f, endHigh = 0.0f, life = 0.0f;   // where its drops can land, how long they splash
+    bool open = false;                                  // some of them hit nothing and fall out of the window
 };
 
 // Where one drop of a column ends.
@@ -524,7 +531,12 @@ void RainDropEmitter::SimulateBand(uint8_t band)
             if (newCell || column.state->generation != table.generation)
             {
                 *column.state = SlotColumn{ column.ix, column.iz, table.generation };
-                FillColumn(*column.state, column.slots, band, newCell);
+                FillColumn(*column.state, column.slots, frame, newCell);
+            }
+            if (column.state->leanGeneration != table.leanGeneration)
+            {
+                column.state->leanGeneration = table.leanGeneration;
+                FillLeans(*column.state, column.slots, frame);
             }
 
             if (!CullColumn(frame, column))
@@ -551,18 +563,23 @@ RainDropEmitter::BandSlots& RainDropEmitter::PrepareSlots(const BandFrame& frame
     const BandSettings& bs = frame.bs;
     const RainProfile& p = frame.p;
     BandSlots& table = bandSlots[frame.band];
-    const std::array<float, 7> inputs = { bs.slabAbove, bs.slabBelow, p.windDir, p.windSpeed, p.gustiness,
-                                          frame.s.x, frame.s.y };
+    const std::array<float, 2> slabs = { bs.slabAbove, bs.slabBelow };
+    const std::array<float, 5> leanInputs = { p.windDir, p.windSpeed, p.gustiness, frame.s.x, frame.s.y };
     const size_t columnCount = static_cast<size_t>(bs.nb) * bs.nb;
     if (table.columns.size() != columnCount)
     {
         table.columns.assign(columnCount, SlotColumn{});
         table.slots.assign(columnCount * bs.layers, DropSlot{});
     }
-    if (table.generation == 0 || table.inputs != inputs)
+    if (table.generation == 0 || table.slabs != slabs)
     {
-        table.inputs = inputs;
+        table.slabs = slabs;
         ++table.generation;
+    }
+    if (table.leanGeneration == 0 || table.leanInputs != leanInputs)
+    {
+        table.leanInputs = leanInputs;
+        ++table.leanGeneration;
         ++windGeneration;
     }
     return table;
@@ -637,7 +654,7 @@ void RainDropEmitter::ResolveColumn(const BandFrame& frame, Column& column)
     column.edge = frame.band == 0 ? frame.cover.EdgeSamples(ix, iz) : nullptr;
     // Cell fade (Part D): a cell traced late or re-traced never switches its rain on in one frame.
     column.cellFade = std::clamp((frame.coverTime - column.smp->knownAt) / RainCover::kCellFade, 0.0f, 1.0f);
-    LandingRange(*column.smp, column.edge, column.endLow, column.endHigh);
+    LandingRange(*column.smp, column.edge, column.endLow, column.endHigh, column.open);
     column.life = SplashLife(column.edge != nullptr ? static_cast<uint8_t>(RS_WATER) : column.smp->surface);   // edge: any
 }
 
@@ -746,7 +763,8 @@ void RainDropEmitter::DrawTrain(BandFrame& frame, const Column& column, const Dr
 
     // The members inside the window and above the landing height.
     const int64_t last = FloorToInt(indexAt(column.yTop));
-    for (int64_t n = -FloorToInt(-indexAt(std::max(column.yLo, column.endLow))); n <= last; ++n)
+    const float lowest = column.open ? column.yLo : std::max(column.yLo, column.endLow);
+    for (int64_t n = -FloorToInt(-indexAt(lowest)); n <= last; ++n)
     {
         const TrainMember m = MemberOf(slot, *column.state, n, frame.t);
         const float yEnd = EndOf(frame, column, m.h).y;
@@ -858,39 +876,38 @@ void RainDropEmitter::FinishDrop(BandFrame& frame, const Column& column, uint32_
     frame.alphaSum += alpha;
 }
 
-void RainDropEmitter::LandingRange(const RainCoverSample& smp, const RainEdgeSamples* edge, float& low, float& high)
+void RainDropEmitter::LandingRange(const RainCoverSample& smp, const RainEdgeSamples* edge, float& low, float& high,
+                                   bool& open)
 {
     low = std::numeric_limits<float>::max();
     high = kNoLanding;
+    open = false;
     const auto take = [&](const RainCoverSample& s)
     {
+        if (!(s.flags & RC_HIT))
+        {
+            open = true;
+            return;
+        }
         // A flat sample ends every drop at its height, a sloped one on its plane within the cell.
         float slack = 0.02f;
         if (!(s.flags & (RC_STEEP | RC_CEILING)))
             slack += kCellReach * std::sqrt(s.normal.x * s.normal.x + s.normal.z * s.normal.z) / std::max(s.normal.y, 0.1f);
-        low = std::min(low, (s.flags & RC_HIT) ? s.landY - slack : kNoLanding);
-        high = std::max(high, (s.flags & RC_HIT) ? s.landY + slack : kNoLanding);
+        low = std::min(low, s.landY - slack);
+        high = std::max(high, s.landY + slack);
     };
     if (edge == nullptr)
         take(smp);
     else
         for (const RainCoverSample& s : edge->sub)
             take(s);
+    low = std::min(low, high);   // nothing hit at all: an empty range
 }
 
-void RainDropEmitter::FillColumn(SlotColumn& column, DropSlot* slots, uint8_t band, bool newCell) const
+void RainDropEmitter::FillColumn(SlotColumn& column, DropSlot* slots, const BandFrame& frame, bool newCell) const
 {
-    const RainWeather& weather = owner->Weather();
-    const RainProfile& p = owner->FrameProfile();
-    const BandSettings bs = BandSettingsOf(band, p);
-    const glm::vec2 coverSlant = owner->Cover().Slope();
+    const BandSettings& bs = frame.bs;
 
-    // The furthest the gusty wind gets from the base wind (WindAt: speed x (1 +- 0.6 g), direction +- 15 g deg).
-    const float baseSpeed = glm::length(weather.BaseWind());
-    const float gustBound = baseSpeed * (0.6f * p.gustiness
-        + (1.0f + 0.6f * p.gustiness) * 2.0f * std::sin(glm::radians(15.0f * p.gustiness) * 0.5f));
-
-    column.lean = 0.0f;
     column.thinPick = 1.0f;
     for (int k = 0; k < bs.layers; ++k)
     {
@@ -911,18 +928,27 @@ void RainDropEmitter::FillColumn(SlotColumn& column, DropSlot* slots, uint8_t ba
                           - std::log(1.0f - 0.999f * RainHash::U01(RainHash::Hash(slot.seed, 15)));
             slot.diameter = std::clamp(0.5f + E / RainWeather::LambdaStorm(), 0.5f, 4.5f);   // mm
             slot.fallSpeed = RainWeather::FallSpeed(slot.diameter);
+
+            const float th = static_cast<float>(glm::two_pi<double>()) * RainHash::U01(RainHash::Hash(slot.seed, 7));
+            slot.turbulence = glm::vec2(std::cos(th), std::sin(th)) * std::tan(glm::radians(kTurbulenceDegrees))
+                              * RainHash::U01(RainHash::Hash(slot.seed, 6));
         }
         // One drop per slab height plus the rest: the density per volume the slab model gives, at every height.
         slot.spacing = bs.slabAbove + bs.slabBelow + kSlotRest * slot.fallSpeed;
         slot.perMetre = 1.0 / slot.spacing;
         slot.offset = RainHash::U01(RainHash::Hash(slot.seed, 3)) * slot.spacing;
-        const float th = static_cast<float>(glm::two_pi<double>()) * RainHash::U01(RainHash::Hash(slot.seed, 7));
-        slot.turbulence = glm::vec2(std::cos(th), std::sin(th)) * std::tan(glm::radians(kTurbulenceDegrees))
-                          * RainHash::U01(RainHash::Hash(slot.seed, 6));
-        slot.lean = glm::length(weather.BaseWind() / slot.fallSpeed + slot.turbulence - coverSlant)
-                  + gustBound / slot.fallSpeed;
-        column.lean = std::max(column.lean, slot.lean);
         column.thinPick = std::min(column.thinPick, slot.thinPick);
+    }
+}
+
+void RainDropEmitter::FillLeans(SlotColumn& column, DropSlot* slots, const BandFrame& frame)
+{
+    column.lean = 0.0f;
+    for (int k = 0; k < frame.bs.layers; ++k)
+    {
+        DropSlot& slot = slots[k];
+        slot.lean = glm::length(frame.baseWind / slot.fallSpeed + slot.turbulence - frame.s) + frame.gustBound / slot.fallSpeed;
+        column.lean = std::max(column.lean, slot.lean);
     }
 }
 
@@ -967,7 +993,8 @@ void RainDropEmitter::SimulateMidRing()
     if (outer <= p.nearRange || rate <= 0.0f)
         return;
 
-    const MidRing ring(p, cover, weather, Camera::position, outer, rate, weather.Time());
+    MidRing ring(p, cover, weather, Camera::position, outer, rate);
+    ring.cycles = midCycles = weather.Advance(midCycles, 1.0, ring.period);
 
     const glm::vec2 camH = cover.ToRainSpace(ring.cam);
     const int32_t ccx = static_cast<int32_t>(std::floor(camH.x / RainCover::CELL));

@@ -108,17 +108,28 @@ downpour are not just "fewer/more lines".
 | mist | drizzle bump at low R + spray growing above moderate | |
 
 ### 5.2 Wind and gusts
-* Base wind: direction (degrees) and speed (m/s), rampable.
+* Base wind: direction (degrees) and speed (m/s).
 * Gust strength G(t): smooth noise over time (periods 4–12 s), amplitude from **gustiness** 0..1. The rain angle swings
   slowly, never jitters.
 * Turbulence: per drop ±2–3° of angle and a small sideways sway, hashed per slot.
-* The rain direction used for cover traces is the median drop's mean direction, quantised (re-base like the old system
-  when it drifts past ~4°).
+* The rain direction used for cover traces is the median drop's mean direction. It does not depend on the start/stop
+  fade. The cover is traced anew when it drifts more than 4° (section 11).
 
 ### 5.3 Density sheets
-A low-frequency 2D noise field in rain space, scrolling with the wind: `S(x, t) = 1 + gustiness · (fbm((x − wind·t) / 60 m) − 0.5)`.
+A low-frequency 2D noise field in rain space, scrolling with the wind: `S(x) = 1 + gustiness · (fbm((x − offset) / 60 m) − 0.5)`.
 It multiplies drop rank thresholds, card alpha, splash rate and mist, so waves of heavier rain sweep across the scene.
 Gust fronts in G(t) and sheets share the same noise so a gust arrives with its sheet.
+
+### 5.4 Changes over time
+* Every profile value changes on its own clock (`RainTransition`), eased in and out. A later call takes over only the
+  values it names, from what is on screen.
+* Wind direction turns the short way; from calm it takes the new direction at once. Values that cannot blend (`look`,
+  `spl`, `dm`, `su`, `sd`, `tt`, `tb`) switch once, at the middle.
+* Anything that moves at a changeable rate (sheet offset, fall distance of the sheets' and layers' textures, the mid
+  splash ring) is accumulated frame by frame: rate × total time would race when the rate changes. With the test time
+  held it is exactly rate × time.
+* Start and Stop fade the intensity. Below intensity 0.15 the visibility also fades to 0, so nothing is left to pop at
+  the end of a Stop (this also dims a profile with `i` under 0.15).
 
 ## 6. Falling rain
 
@@ -329,9 +340,17 @@ Same principle as the old system, rewritten:
   surface kind, static or not, open-sky flag. Fine cells use sphere/line traces at the jittered sample point; coarse
   cells a conservative box.
 * **Static hits are cached for the level's lifetime** (the static world never changes): returning to a place costs no
-  traces. Non-static hits re-trace on a short timer. A wind re-base re-traces progressively.
+  traces. Non-static hits re-trace on a short timer.
 * Filling is lazy and prioritised: view cone first, nearest first. Unknown cells draw no rain (never rain indoors by
-  mistake).
+  mistake). Only a level load or a teleport shows rain filling in.
+* **A changed slant or trace range** (more than 4°, or `tt`/`tb`) does not clear the grid. A second grid with the new
+  values fills in the background (0.8 ms per frame) while the drawn one keeps drawing. When it knows as much around the
+  camera, it takes over in one frame; its cells count as long known, so nothing fades in again. Only one is in the
+  making at a time, and it exists only while needed.
+* While a change runs, the new grid aims at the slant expected 1.5 build times ahead, so the cover does not trail the
+  rain by the build time.
+* After a swap, the old grid is emptied over several frames and the patch spots are read again 500 per frame (they
+  draw as they were until then), so the swap frame stays short.
 * Queries: `IsSheltered(point)`, `OutdoorFactor()` (camera neighbourhood, smoothed).
 
 ## 12. Control: one rain settings menu and a profile string (owner decision)
@@ -354,19 +373,22 @@ level. The level stores it and the rain loads it.
 
 * `ToJson()` / `FromJson()` with the engine's `json.hpp`. Missing fields keep their defaults and unknown fields are
   ignored, so levels saved earlier keep loading when fields are added later.
+* One table in `RainProfile.cpp` (key, member, limits, how it blends) drives writing, reading, clamping and blending.
+  Parsed values are clamped to limits at least as wide as the menu's sliders; non-finite numbers become the default.
 * Presets (drizzle, light, moderate, heavy, storm) are `RainProfile` values in C++, used only as starting points in the
   menu.
 
 ### 12.2 Stored in the level
-* Not built yet. The `rain` entity has **one key: `profile`**, holding the string. On spawn, `RainSystem` parses it. With no key, or a
-  string that doesn't parse, it uses the default profile and logs a line saying so.
+* The `rain` entity has **one key: `profile`**, holding the string. `RainSystem::FromData` parses it into the live and
+  the loaded profile (Revert returns to it). With no key, an empty one, or a string that doesn't parse, it uses the
+  default profile and logs a line saying which.
 * **No double quotes.** Level entity values can't contain `"`: the BSP entity parser reads one `"key" "value"` pair per
   line (`MapParser::ParseBSPEntities`, regex `"([^"]*)"`). So the string uses single quotes instead:
   `{'v':1,'intensity':0.8,'windDir':215,...}`. The loader swaps `'` for `"` before parsing, and also accepts normal
   JSON. Values are only numbers and fixed names, so no apostrophes ever appear in them.
-* One line, compact (short field names, 3 significant digits). **Check first:** the map compiler's length limit for an
-  entity value (some Quake-style tools cut at 1024 characters). If the full profile doesn't fit, stop and ask the owner.
-* Add the `rain` point entity with its `profile` key to StealthAction's `entities.ent`, so the editor can place it.
+* One line, compact (short field names, 3 significant digits). The map compiler cuts an entity value at 1024
+  characters; the default string is 413, and Copy profile warns in the log past 1000.
+* The `rain` point entity with its `profile` key is in StealthAction's `entities.ent`, so the editor can place it.
 
 ### 12.3 The menu (one ImGui window, dev builds)
 * Every profile value as a slider or field, grouped: Rain, Wind, Drops, Splashes, Lighting, Cover, Debug.
@@ -381,9 +403,10 @@ level. The level stores it and the rain loads it.
 
 ### 12.4 From code (scripted changes)
 `ApplyProfile(profile, seconds)` blends every value to another profile over time (a storm building up, a level
-event). Shortcuts for the common cases: `SetIntensity(value, seconds)`, `SetWind(dirDeg, speed, seconds)`.
-`Start(seconds)` / `Stop(seconds)` fade the rain in or out. Queries: `Intensity()`, `IsSheltered(point)`,
-`OutdoorFactor()`.
+event; section 5.4). Shortcuts for the common cases: `SetIntensity(value, seconds)`, `SetWind(dirDeg, speed, seconds)`.
+`Start(seconds)` / `Stop(seconds)` fade the rain in or out. Seconds of 0 or less mean at once. `SetProfile` (menu,
+paste, Revert) applies at once and ends all running changes; a Start or Stop fade goes on. Queries: `Intensity()`,
+`IsSheltered(point)`, `OutdoorFactor()`.
 
 ## 13. Textures (generated)
 
@@ -426,7 +449,7 @@ softening removes vector crispness.
 
 New folder `source/Games/StealthAction/Rain/`. OOP, engine framework directly:
 * `RainSystem` — the `rain` entity: owns the parts below, public control API.
-* `RainWeather` — intensity ramps, presets, R → physical values, wind, gusts, density sheets, rain time.
+* `RainWeather` — start/stop fade, R → physical values, wind, gusts, density sheets, rain time.
 * `RainCover` — trace cascades, landing samples, free radius, edge refinement, shelter queries.
 * `RainDensity` — the optical depth model and the distance strength every band uses (6.2).
 * `RainLighting` — lightvol sample, phase function, fog helper.
@@ -435,7 +458,8 @@ New folder `source/Games/StealthAction/Rain/`. OOP, engine framework directly:
   (both with `RainSprite.h` for the upright billboard and the draw command). They build instance data directly and hand it to their own `ParticleDrawCommand` (as
   `RibbonEmitter` does), so the generic per-particle path (forced lighting / BSP cull) doesn't run for rain. No
   renderer changes.
-* `RainProfile` — every rain value, JSON to and from the quote-free profile string, presets (section 12.1).
+* `RainProfile` — every rain value, JSON to and from the quote-free profile string, presets (section 12.1), and
+  `RainTransition`, the changes over time (5.4).
 * `RainSettingsMenu` — the one ImGui rain settings window: sliders, presets, copy, paste, revert (section 12.3).
 * `RainLookTest` — command line options for headless look and timing checks.
 * Post (section 7A, not built): `RainVolumetricEffect` (HDR, add-type: owns the lightvol 3D textures and the
@@ -456,8 +480,8 @@ New folder `source/Games/StealthAction/Rain/`. OOP, engine framework directly:
 4. **Ground spray and far splash patches** (built; owner look check open). The spray is off by default (`sy` 0).
 5. **Post effects** (needs the renderer plan's phase C): volumetric, rain grade. Check: night with lamps, looking
    toward the sun, indoors, each effect on/off in the menu with its GPU time shown.
-6. **Level and code control:** the `profile` key loaded on spawn (quote-free string, length check), the `rain` entity in
-   `entities.ent`, `ApplyProfile` and the shortcuts, ramps. Check: a profile copied
+6. **Level and code control** (built; owner check open): the `profile` key loaded on spawn, `ApplyProfile` and the
+   shortcuts, changes over time. Check: a profile copied
    from the menu, pasted into `testgraph`'s rain entity, compiled, loads the same rain.
 7. **Performance** (only after the look is approved): whole game ≥ 1000 fps on `testgraph`, so rain ≈ 0.29 ms of frame
    cost or less, post effects included. Likely levers: lightvol cache per lightvol cell, fewer cull tests, job split,

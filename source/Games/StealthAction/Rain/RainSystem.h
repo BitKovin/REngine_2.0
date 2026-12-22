@@ -12,6 +12,7 @@
 #include <glm/glm.hpp>
 
 #include <atomic>
+#include <memory>
 #include <mutex>
 #include <string>
 
@@ -46,6 +47,8 @@ struct RainStats
     std::atomic<float> splashPreFinalizeMs{ 0.0f };
     std::atomic<float> cardUpdateMs{ 0.0f };
     std::atomic<float> farUpdateMs{ 0.0f };
+    std::atomic<float> systemMs{ 0.0f };          // the whole of RainSystem::AsyncUpdate
+    std::atomic<float> coverMs{ 0.0f };           // cover traces, the grid in the making included
     std::atomic<int> spray{ 0 };              // ground spray puffs drawn
     std::atomic<int> patches{ 0 };            // far splash patch quads drawn
     std::atomic<float> sprayUpdateMs{ 0.0f };     // Update + PreFinalize
@@ -107,18 +110,24 @@ public:
     RainSystem();
     ~RainSystem();
 
+    void FromData(EntityData data) override;   // the level's profile (RAIN_DESIGN.md 12.2)
+
     void AsyncUpdate() override;
     void UpdateDebugUI() override;
 
-    RainProfile GetProfile() const;
-    void SetProfile(const RainProfile& p);
+    RainProfile GetProfile() const;   // what is on screen now, mid change too
+    void SetProfile(const RainProfile& p);   // at once, ending all running changes
     const RainProfile& LoadedProfile() const;   // what the level loaded; the default until a level stores one
     void Revert();
     bool ApplyProfileString(const std::string& s);   // false = not applied
 
+    // Changes over time, callable from game code at any time; seconds <= 0 means at once. Each value moves on its
+    // own, so a later call takes over only the values it names.
+    void ApplyProfile(const RainProfile& p, float seconds);
+    void SetIntensity(float value, float seconds);
+    void SetWind(float dirDeg, float speed, float seconds);
     void Start(float seconds);
     void Stop(float seconds);
-    void SetIntensity(float value);   // sets profile intensity (the ramp of RAIN_DESIGN.md 15 is not implemented)
 
     float Intensity() const;
     RainDropEmitter* Drops() const { return drops; }
@@ -135,17 +144,26 @@ public:
     const RainProfile& FrameProfile() const;
     const RainWeather& Weather() const;
     const RainCover& Cover() const;
+    bool CoverChanging() const { return nextCover != nullptr; }
     RainLightCache& LightCache();   // cleared each AsyncUpdate, filled by the emitters' Update
 
 private:
-    mutable std::mutex profileMutex;
+    void UpdateCover();   // fills the drawn grid and, after a change of slant or trace range, the one to take over
+    glm::vec2 SlopeAhead(float seconds) const;   // the slant the running changes will have led to by then
+
+    mutable std::mutex profileMutex;   // profile, loadedProfile, transition and the weather's start/stop fade
     RainProfile profile;
     RainProfile loadedProfile;
     RainProfile frameProfile;
+    RainTransition transition;
 
     RainWeather weather;
     RainLightCache lightCache;
-    RainCover cover;
+    std::unique_ptr<RainCover> cover;       // the drawn grid, too large to live in the object
+    std::unique_ptr<RainCover> nextCover;   // only while the drawn one no longer fits the rain
+    std::unique_ptr<RainCover> oldCover;    // taken over from, being emptied
+    double buildStart = 0;                  // cover time the grid in the making was started at
+    float buildSeconds = 1.5f;              // how long the last one took
     RainDropEmitter* drops = nullptr;
     RainSplashEmitter* splashes = nullptr;
     RainSprayEmitter* spray = nullptr;
@@ -153,5 +171,4 @@ private:
     RainCardEmitter* cards = nullptr;
     RainCardEmitter* farCards = nullptr;
     RainLayerEmitter* layers = nullptr;
-    double lastRebaseCheck = 0;
 };

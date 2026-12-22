@@ -8,6 +8,7 @@
 #include <glm/glm.hpp>
 #include <Physics.h>
 
+#include <chrono>
 #include <cstdint>
 #include <unordered_map>
 #include <vector>
@@ -79,9 +80,19 @@ public:
     // A curtain-open coarse cell and its 4 neighbours must all land within this spread (m) of each other.
     static constexpr float kCoarseCurtainStep = 4.0f;
 
-    // Rebase check, then fill cells within the budget. now = rain time (s).
-    void Update(const glm::vec3& camPos, const glm::vec3& camForward, glm::vec2 desiredSlope, float traceTop, float traceBottom,
-                double now);
+    // A grid is traced along one slant and trace range for its whole life. Rain that drifts away from them gets a
+    // second grid, built next to the drawn one, which takes over once it knows as much.
+    bool Aimed() const { return aimed; }
+    void Aim(glm::vec2 slant, float traceTop, float traceBottom);   // before the first Update
+    bool Fits(glm::vec2 slant, float traceTop, float traceBottom) const;   // within 4 degrees and the same range
+    void Succeed(const RainCover& drawn);   // makes this the grid in the making behind `drawn`
+    void Build(const glm::vec3& camPos, double now);   // one frame's share of the grid in the making
+    bool Covers(const RainCover& drawn) const;   // built as far as `drawn` knows: ready to take over
+    void TakeOver() { knownBack = 0.0f; }   // drawn from now on: cells found later fade in
+    bool Release();   // of a grid no longer used: frees one frame's share of its caches, true once they are empty
+
+    // Fill cells within the budget. now = rain time (s).
+    void Update(const glm::vec3& camPos, const glm::vec3& camForward, double now);
 
     glm::vec2 Slope() const;                       // the slope the grid was traced with
     glm::vec2 ToRainSpace(const glm::vec3& p) const;   // h(p) = p.xz + s * p.y
@@ -126,7 +137,7 @@ public:
     int TracesLastFrame() const;
     int MidTracesLastFrame() const;   // mid cell traces run this frame
     int CoarseTracesLastFrame() const;   // coarse cell traces run this frame
-    int Rebases() const;
+    int Generation() const { return generation; }   // goes up with every grid that takes over
 
     int maxTracesPerFrame = 1500;
     float maxTraceMs = 2.0f;
@@ -136,6 +147,11 @@ public:
     static uint8_t SurfaceOf(const Physics::HitResult& hit);
 
 private:
+    using Clock = std::chrono::steady_clock;
+
+    // What the grid in the making may spend on traces a frame.
+    static constexpr float kBuildMs = 0.8f;
+
     // Mid cascade fill budget: at most this many mid cell traces per frame (RAIN_DESIGN.md 11, phase 3a).
     static constexpr int kMidTracesPerFrame = 48;
 
@@ -143,18 +159,22 @@ private:
     static constexpr int   kCoarseTracesPerFrame = 16;
     static constexpr float kCoarseRadius = 3.5f;
 
-    void Clear();
+    void FillFinePass(const glm::vec2& camH, const glm::vec2* viewForward, double now, Clock::time_point deadline);
+    // One sweep through the fill order for the grid in the making, resumed every frame until it has been through.
+    void SweepFine(int32_t cx, int32_t cz, double now, Clock::time_point deadline);
     void FillCell(int32_t ix, int32_t iz, float traceTop, float traceBottom, double now, int& traces);
-    void FillMidPass(int32_t cx, int32_t cz, double now, int& traces);   // nearest first, kMidTracesPerFrame budget
+    void FillMidPass(const glm::vec2& camH, double now, int maxCells, Clock::time_point deadline);   // nearest first
     void FillMidCell(int32_t ix, int32_t iz, float traceTop, float traceBottom, double now, int& traces);
-    void FillCoarsePass(int32_t cx, int32_t cz, double now, int& traces);   // nearest first, kCoarseTracesPerFrame budget
+    void FillCoarsePass(const glm::vec2& camH, double now, int maxCells, Clock::time_point deadline);   // nearest first
     void FillCoarseCell(int32_t ix, int32_t iz, float traceTop, float traceBottom, double now, int& traces);
     void TraceCoarseSample(int32_t ix, int32_t iz, float traceTop, float traceBottom, double now,
                            RainCoverSample& out, int& traces) const;   // conservative sphere sweep + ceiling check
     bool NeedsTrace(const RainCoverSample& slot, int32_t ix, int32_t iz, double now) const;   // also when the slot holds another cell
     void TraceSample(int32_t ix, int32_t iz, const glm::vec2& h, float traceTop, float traceBottom, double now,
                      RainCoverSample& out, int& traces) const;   // one column: the down trace and the ceiling check
-    void FillEdgePass(int32_t cx, int32_t cz, double now, int& traces);   // sub-samples of the cells touched this frame
+    // Sub-samples of the edge cells, from the offset `from` on until the deadline; returns where it stopped.
+    size_t FillEdgePass(int32_t cx, int32_t cz, double now, size_t from, Clock::time_point deadline);
+    float KnownStamp() const { return static_cast<float>(coverTime) - knownBack; }   // knownAt of a cell found now
     void FillEdgeSamples(int32_t ix, int32_t iz, float traceTop, float traceBottom, double now, int& traces);
     void PruneEdgeSamples(int32_t cx, int32_t cz);   // drop the edge samples of cells that left the torus window
     bool IsEdgeCell(int32_t ix, int32_t iz) const;
@@ -163,7 +183,11 @@ private:
 
     glm::vec2 slope = glm::vec2(0.0f);
     float curTraceTop = 0.0f, curTraceBottom = 0.0f;
-    bool hasTraceRange = false;
+    bool aimed = false;
+    int generation = 1;
+    float knownBack = 0.0f;   // the grid in the making stamps its cells as long known, so none fades in when it takes over
+    size_t fineSwept = 0;     // how far the grid in the making has got through the fill order: first the cells ...
+    size_t edgeSwept = 0;     // ... then the edge cells
 
     // Torus of N x N slots around the camera cell; each slot keeps the absolute ix, iz it holds.
     RainCoverSample slots[N][N];
@@ -174,22 +198,16 @@ private:
     // The mid cascade: its own torus, static cache and distance-sorted fill order.
     RainCoverSample midSlots[MID_N][MID_N];
     std::unordered_map<uint64_t, RainCoverSample> midStaticCache;
-    std::vector<glm::ivec2> midOffsets;
     int midTracesLastFrame = 0;
 
     // The coarse cascade: same layout as the mid one.
     RainCoverSample coarseSlots[COARSE_N][COARSE_N];
     std::unordered_map<uint64_t, RainCoverSample> coarseStaticCache;
-    std::vector<glm::ivec2> coarseOffsets;
     int coarseTracesLastFrame = 0;
 
     // Edge sub-samples per absolute cell; entries of cells that left the torus window are erased.
     std::unordered_map<uint64_t, RainEdgeSamples> edgeSamples;
 
-    // Fill order: every (dx, dz) inside the torus radius, sorted by distance.
-    std::vector<glm::ivec2> offsets;
-
-    int rebaseCount = 0;
     int tracesLastFrame = 0;
     double coverTime = 0.0;
     float fineKnownR = 0.0f, midKnownR = 0.0f, coarseKnownR = 0.0f;

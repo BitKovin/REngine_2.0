@@ -203,7 +203,7 @@ void RainCardEmitter::Simulate()
     const glm::vec3 cam = Camera::position;
     const glm::vec2 camH = cover.ToRainSpace(cam);
     const double t = weather.Time();
-    const float v = RainWeather::FallSpeed(weather.MedianDiameter());
+    const float fallen = static_cast<float>(weather.Fallen());
     const float coverTime = cover.CoverTime();
 
     // The band's range anchors on the near range: the distant bands start beyond it (Part F hand-over).
@@ -330,7 +330,7 @@ void RainCardEmitter::Simulate()
             // grows downward; the fall scroll moves the streaks down at the fall speed.
             const float topY = bottomY - axis.y * height;
             card.vScale = height / band.texWorldHeight;
-            card.vOffset = phase - static_cast<float>(t) * v / band.texWorldHeight - topY / band.texWorldHeight;
+            card.vOffset = phase - fallen / band.texWorldHeight - topY / band.texWorldHeight;
             card.vOffset -= std::floor(card.vOffset);
 
             // Alpha (Part F): the sheet stands for rain in a slab of slot area / sheet width; its target

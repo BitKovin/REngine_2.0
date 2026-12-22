@@ -2,6 +2,82 @@
 
 #include <cmath>
 #include <algorithm>
+#include <array>
+#include <type_traits>
+#include <variant>
+
+namespace
+{
+    enum class Blend
+    {
+        Linear,
+        Angle,    // degrees, the short way round
+        Switch    // cannot blend; text, flags and whole numbers always switch
+    };
+
+    // One value of the profile: its key in the string, its member, and the limits of a number. The limits keep any
+    // input from hanging the game or breaking its maths, and are at least as wide as the menu's sliders.
+    struct Value
+    {
+        const char* key;
+        std::variant<float RainProfile::*, int RainProfile::*, bool RainProfile::*, std::string RainProfile::*> member;
+        double lo = 0.0, hi = 0.0;
+        Blend blend = Blend::Linear;
+    };
+
+    // Slab heights switch because they set the drops' train spacing: blending them would make every drop race.
+    const std::array<Value, 42> kValues = { {
+        { "v", &RainProfile::version, 0, 1000000 },
+        { "look", &RainProfile::look },
+        { "i", &RainProfile::intensity, 0, 1 },
+        { "wd", &RainProfile::windDir, -360, 720, Blend::Angle },
+        { "ws", &RainProfile::windSpeed, 0, 40 },
+        { "gu", &RainProfile::gustiness, 0, 1 },
+        { "vis", &RainProfile::visibility, 0, 10 },
+        { "den", &RainProfile::density, 0, 10 },
+        { "exp", &RainProfile::exposure, 0, 1 },
+        { "lmin", &RainProfile::lenMin, 0, 5 },
+        { "lmax", &RainProfile::lenMax, 0, 10 },
+        { "da", &RainProfile::dropAlpha, 0, 1 },
+        { "dw", &RainProfile::dropWidth, 0, 20 },
+        { "spl", &RainProfile::splashes },
+        { "spa", &RainProfile::splashAlpha, 0, 4 },
+        { "spz", &RainProfile::splashSize, 0, 10 },
+        { "spb", &RainProfile::splashBright, 0, 50 },
+        { "sla", &RainProfile::splatAlpha, 0, 4 },
+        { "puf", &RainProfile::puffAlpha, 0, 4 },
+        { "rip", &RainProfile::rippleAlpha, 0, 4 },
+        { "rps", &RainProfile::rippleSize, 0, 10 },
+        { "gs", &RainProfile::gSplash, -0.95, 0.95 },   // the scattering function divides by zero at 1
+        { "sy", &RainProfile::groundSpray, 0, 10 },
+        { "fp", &RainProfile::farSplashes, 0, 10 },
+        { "nr", &RainProfile::nearRange, 0, 60 },       // the near drops' memory grows with its square
+        { "msp", &RainProfile::midSplashes, 0, 2 },
+        { "ca", &RainProfile::cardAlpha, 0, 4 },
+        { "fa", &RainProfile::farAlpha, 0, 4 },
+        { "dg", &RainProfile::distGain, 0, 20 },
+        { "dm", &RainProfile::distantMode, 0, 1 },
+        { "la", &RainProfile::layerAlpha, 0, 4 },
+        { "bd", &RainProfile::bokehDensity, 0, 10 },
+        { "ba", &RainProfile::bokehAlpha, 0, 1 },
+        { "su", &RainProfile::slabAbove, 1, 60, Blend::Switch },
+        { "sd", &RainProfile::slabBelow, 1, 60, Blend::Switch },
+        { "tt", &RainProfile::traceTop, -100, 1000, Blend::Switch },
+        { "tb", &RainProfile::traceBottom, -1000, 100, Blend::Switch },
+        { "ka", &RainProfile::kAmbient, 0, 10 },
+        { "kb", &RainProfile::kBack, 0, 10 },
+        { "kf", &RainProfile::kForward, 0, 10 },
+        { "g", &RainProfile::gDrop, -0.95, 0.95 },
+        { "gc", &RainProfile::glintCap, 0, 100 },
+    } };
+
+    template <typename Member>
+    void Set(RainProfile& p, Member member, double v, const Value& value)
+    {
+        using Number = std::remove_reference_t<decltype(p.*member)>;
+        p.*member = static_cast<Number>(std::clamp(v, value.lo, value.hi));
+    }
+}
 
 double RainProfile::R3(double x)
 {
@@ -15,48 +91,14 @@ double RainProfile::R3(double x)
 nlohmann::json RainProfile::ToJson() const
 {
     nlohmann::json j;
-    j["v"] = version;
-    j["look"] = look;
-    j["i"] = R3(intensity);
-    j["wd"] = R3(windDir);
-    j["ws"] = R3(windSpeed);
-    j["gu"] = R3(gustiness);
-    j["vis"] = R3(visibility);
-    j["den"] = R3(density);
-    j["exp"] = R3(exposure);
-    j["lmin"] = R3(lenMin);
-    j["lmax"] = R3(lenMax);
-    j["da"] = R3(dropAlpha);
-    j["dw"] = R3(dropWidth);
-    j["spl"] = splashes;
-    j["spa"] = R3(splashAlpha);
-    j["spz"] = R3(splashSize);
-    j["spb"] = R3(splashBright);
-    j["sla"] = R3(splatAlpha);
-    j["puf"] = R3(puffAlpha);
-    j["rip"] = R3(rippleAlpha);
-    j["rps"] = R3(rippleSize);
-    j["gs"] = R3(gSplash);
-    j["sy"] = R3(groundSpray);
-    j["fp"] = R3(farSplashes);
-    j["nr"] = R3(nearRange);
-    j["msp"] = R3(midSplashes);
-    j["ca"] = R3(cardAlpha);
-    j["fa"] = R3(farAlpha);
-    j["dg"] = R3(distGain);
-    j["dm"] = distantMode;
-    j["la"] = R3(layerAlpha);
-    j["bd"] = R3(bokehDensity);
-    j["ba"] = R3(bokehAlpha);
-    j["su"] = R3(slabAbove);
-    j["sd"] = R3(slabBelow);
-    j["tt"] = R3(traceTop);
-    j["tb"] = R3(traceBottom);
-    j["ka"] = R3(kAmbient);
-    j["kb"] = R3(kBack);
-    j["kf"] = R3(kForward);
-    j["g"] = R3(gDrop);
-    j["gc"] = R3(glintCap);
+    for (const Value& value : kValues)
+        std::visit([&](auto member)
+        {
+            if constexpr (std::is_same_v<decltype(member), float RainProfile::*>)
+                j[value.key] = R3(this->*member);
+            else
+                j[value.key] = this->*member;
+        }, value.member);
     return j;
 }
 
@@ -66,49 +108,54 @@ bool RainProfile::FromJson(const nlohmann::json& j)
         return false;
 
     // Missing keys keep the current value, wrong-typed keys are ignored.
-    if (j.contains("v") && j["v"].is_number_integer()) version = j["v"].get<int>();
-    if (j.contains("look") && j["look"].is_string()) look = j["look"].get<std::string>();
-    if (j.contains("i") && j["i"].is_number()) intensity = j["i"].get<float>();
-    if (j.contains("wd") && j["wd"].is_number()) windDir = j["wd"].get<float>();
-    if (j.contains("ws") && j["ws"].is_number()) windSpeed = j["ws"].get<float>();
-    if (j.contains("gu") && j["gu"].is_number()) gustiness = j["gu"].get<float>();
-    if (j.contains("vis") && j["vis"].is_number()) visibility = j["vis"].get<float>();
-    if (j.contains("den") && j["den"].is_number()) density = j["den"].get<float>();
-    if (j.contains("exp") && j["exp"].is_number()) exposure = j["exp"].get<float>();
-    if (j.contains("lmin") && j["lmin"].is_number()) lenMin = j["lmin"].get<float>();
-    if (j.contains("lmax") && j["lmax"].is_number()) lenMax = j["lmax"].get<float>();
-    if (j.contains("da") && j["da"].is_number()) dropAlpha = j["da"].get<float>();
-    if (j.contains("dw") && j["dw"].is_number()) dropWidth = j["dw"].get<float>();
-    if (j.contains("spl") && j["spl"].is_boolean()) splashes = j["spl"].get<bool>();
-    if (j.contains("spa") && j["spa"].is_number()) splashAlpha = j["spa"].get<float>();
-    if (j.contains("spz") && j["spz"].is_number()) splashSize = j["spz"].get<float>();
-    if (j.contains("spb") && j["spb"].is_number()) splashBright = j["spb"].get<float>();
-    if (j.contains("sla") && j["sla"].is_number()) splatAlpha = j["sla"].get<float>();
-    if (j.contains("puf") && j["puf"].is_number()) puffAlpha = j["puf"].get<float>();
-    if (j.contains("rip") && j["rip"].is_number()) rippleAlpha = j["rip"].get<float>();
-    if (j.contains("rps") && j["rps"].is_number()) rippleSize = j["rps"].get<float>();
-    if (j.contains("gs") && j["gs"].is_number()) gSplash = j["gs"].get<float>();
-    if (j.contains("sy") && j["sy"].is_number()) groundSpray = j["sy"].get<float>();
-    if (j.contains("fp") && j["fp"].is_number()) farSplashes = j["fp"].get<float>();
-    if (j.contains("nr") && j["nr"].is_number()) nearRange = j["nr"].get<float>();
-    if (j.contains("msp") && j["msp"].is_number()) midSplashes = j["msp"].get<float>();
-    if (j.contains("ca") && j["ca"].is_number()) cardAlpha = j["ca"].get<float>();
-    if (j.contains("fa") && j["fa"].is_number()) farAlpha = j["fa"].get<float>();
-    if (j.contains("dg") && j["dg"].is_number()) distGain = j["dg"].get<float>();
-    if (j.contains("dm") && j["dm"].is_number_integer()) distantMode = j["dm"].get<int>();
-    if (j.contains("la") && j["la"].is_number()) layerAlpha = j["la"].get<float>();
-    if (j.contains("bd") && j["bd"].is_number()) bokehDensity = j["bd"].get<float>();
-    if (j.contains("ba") && j["ba"].is_number()) bokehAlpha = j["ba"].get<float>();
-    if (j.contains("su") && j["su"].is_number()) slabAbove = j["su"].get<float>();
-    if (j.contains("sd") && j["sd"].is_number()) slabBelow = j["sd"].get<float>();
-    if (j.contains("tt") && j["tt"].is_number()) traceTop = j["tt"].get<float>();
-    if (j.contains("tb") && j["tb"].is_number()) traceBottom = j["tb"].get<float>();
-    if (j.contains("ka") && j["ka"].is_number()) kAmbient = j["ka"].get<float>();
-    if (j.contains("kb") && j["kb"].is_number()) kBack = j["kb"].get<float>();
-    if (j.contains("kf") && j["kf"].is_number()) kForward = j["kf"].get<float>();
-    if (j.contains("g") && j["g"].is_number()) gDrop = j["g"].get<float>();
-    if (j.contains("gc") && j["gc"].is_number()) glintCap = j["gc"].get<float>();
+    for (const Value& value : kValues)
+    {
+        const auto found = j.find(value.key);
+        if (found == j.end())
+            continue;
+        std::visit([&](auto member)
+        {
+            using Member = decltype(member);
+            if constexpr (std::is_same_v<Member, std::string RainProfile::*>)
+            {
+                if (found->is_string())
+                    this->*member = found->template get<std::string>();
+            }
+            else if constexpr (std::is_same_v<Member, bool RainProfile::*>)
+            {
+                if (found->is_boolean())
+                    this->*member = found->template get<bool>();
+            }
+            else
+            {
+                const bool typed = std::is_same_v<Member, int RainProfile::*> ? found->is_number_integer() : found->is_number();
+                // Clamped as a double: out of the member's range the conversion itself is undefined.
+                if (typed)
+                    Set(*this, member, found->template get<double>(), value);
+            }
+        }, value.member);
+    }
+    Clamp();
     return true;
+}
+
+void RainProfile::Clamp()
+{
+    const RainProfile defaults;
+    for (const Value& value : kValues)
+        std::visit([&](auto member)
+        {
+            using Member = decltype(member);
+            if constexpr (std::is_same_v<Member, float RainProfile::*> || std::is_same_v<Member, int RainProfile::*>)
+            {
+                const double v = static_cast<double>(this->*member);
+                Set(*this, member, std::isfinite(v) ? v : static_cast<double>(defaults.*member), value);
+            }
+        }, value.member);
+
+    // Pairs that are only usable in order: a length range, and a trace from above to below.
+    lenMax = std::max(lenMax, lenMin);
+    traceTop = std::max(traceTop, traceBottom + 1.0f);
 }
 
 std::string RainProfile::ToProfileString() const
@@ -165,4 +212,67 @@ std::string RainProfile::LookOrDefault() const
     if (look == "heavy" || look == "fine" || look == "spray")
         return look;
     return "heavy";
+}
+
+void RainTransition::Start(RainProfile& current, RainProfile target, float seconds, std::initializer_list<std::string_view> keys)
+{
+    target.Clamp();
+    changes.resize(kValues.size());
+    // From calm there is no direction to turn from.
+    const bool calm = current.windSpeed <= 0.0f;
+    for (size_t i = 0; i < kValues.size(); ++i)
+    {
+        const Value& value = kValues[i];
+        if (keys.size() != 0 && std::find(keys.begin(), keys.end(), value.key) == keys.end())
+            continue;
+        std::visit([&](auto member)
+        {
+            from.*member = current.*member;
+            to.*member = target.*member;
+        }, value.member);
+        const bool atOnce = !(seconds > 0.0f) || (calm && value.blend == Blend::Angle);
+        changes[i] = Change{ atOnce ? 0.0f : seconds, 0.0f };
+        if (atOnce)
+            std::visit([&](auto member) { current.*member = to.*member; }, value.member);
+    }
+}
+
+void RainTransition::Advance(RainProfile& current, float dt)
+{
+    for (size_t i = 0; i < changes.size(); ++i)
+    {
+        Change& change = changes[i];
+        if (change.seconds <= 0.0f)
+            continue;
+        change.elapsed += dt;
+        const float share = std::min(1.0f, change.elapsed / change.seconds);
+        const Value& value = kValues[i];
+        std::visit([&](auto member)
+        {
+            if constexpr (std::is_same_v<decltype(member), float RainProfile::*>)
+            {
+                if (value.blend != Blend::Switch)
+                {
+                    float step = to.*member - from.*member;
+                    if (value.blend == Blend::Angle)
+                        step = std::remainder(step, 360.0f);
+                    const float eased = share * share * (3.0f - 2.0f * share);
+                    current.*member = share < 1.0f ? from.*member + step * eased : to.*member;
+                    return;
+                }
+            }
+            if (share >= 0.5f)
+            {
+                current.*member = to.*member;
+                change.seconds = 0.0f;
+            }
+        }, value.member);
+        if (share >= 1.0f)
+            change.seconds = 0.0f;
+    }
+}
+
+void RainTransition::Cancel()
+{
+    changes.clear();
 }

@@ -32,6 +32,7 @@ private:
     {
         int32_t gx = 0, gz = 0;   // the spot this slot holds
         bool read = false;
+        int grid = 0;             // the cover grid it was read from
         glm::vec3 point;          // on the ground, at the spot's centre
         glm::vec3 normal;
         float knownAt = 0.0f;     // cover time, newest of its cells
@@ -60,7 +61,7 @@ private:
     static constexpr int kSpotWrap = 128;   // spots a side: more than the patches' reach both ways
     std::vector<Spot> spots = std::vector<Spot>(kSpotWrap * kSpotWrap);   // torus around the camera, like the cover
     std::vector<float> blockRates;          // landing rate per block of spots this frame (< 0: not yet)
-    int rebases = -1;             // cover rebase count the spots were read at
+    int rereads = 0;              // spots of a replaced cover grid still to be read again this frame
     float drawRadius = 0.0f;      // the drawn outer edge falls back no faster than a set rate
 
     std::vector<Record> building;    // filled by Update on the game thread

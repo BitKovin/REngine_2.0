@@ -22,7 +22,11 @@ public:
     void Update(float dt, const RainProfile& p, bool frozen, double fixedTime);
 
     double Time() const;               // rain time, s (double: long sessions)
+    // A value that moves at rate / per units a second. The rate may change, so it is accumulated frame by frame:
+    // rate x total time would race across the whole session's length. While the test time is held it is exactly that.
+    double Advance(double phase, double rate, double per = 1.0) const;
     float  Intensity() const;          // profile intensity x start/stop fade
+    float  Presence() const;           // alpha of all rain: it thins out to nothing below the lightest rain
     bool   IsOn() const;               // Intensity() > 0.001
     float  RainRate() const;           // R = 0.25 * pow(200, I) mm/h
     float  Lambda() const;             // 4.1 * pow(R, -0.21)  (1/mm)
@@ -31,7 +35,11 @@ public:
     float  DensityFraction() const;    // clamp(p.density * sqrt(R / 50), 0, 1), 0 when off
     glm::vec2 BaseWind() const;        // windSpeed * (sin(dir), cos(dir)), dir in radians from windDir
     glm::vec2 WindAt(double t) const;  // with gusts
-    glm::vec2 MeanSlope() const;       // BaseWind() / FallSpeed(MedianDiameter())
+    // Sideways metres per metre fallen of the median drop: the slant the cover is traced along. The start/stop fade
+    // plays no part in it.
+    static glm::vec2 SlopeOf(const RainProfile& p);
+    const glm::dvec2& SheetOffset() const;   // how far the density sheet has drifted (m)
+    double Fallen() const;             // how far a drop of the median diameter has fallen (m)
     static float FallSpeed(float dMm); // 9.65 - 10.3 * exp(-0.6 * d)   (m/s)
 
     // Density sheet (RAIN_DESIGN.md 5.3): S = 1 + gustiness * (fbm((h - wind * t) / 60 m) - 0.5), h in rain
@@ -41,11 +49,19 @@ public:
     static constexpr float kSheetMin = 0.3f;
     static constexpr float kSheetMax = 1.7f;
 
+    // Under this intensity (the lightest preset) the rain also fades in alpha: the drop count alone does not reach
+    // zero, so a stopping rain would vanish at a tenth of a storm's density.
+    static constexpr float kFaintIntensity = 0.15f;
+
     void Start(float seconds);         // fade 0 -> 1 over seconds (0 = at once)
     void Stop(float seconds);          // fade -> 0
 
 private:
     double time = 0;
+    double step = 0;                   // how far the rain time moved this frame
+    bool held = false;                 // the test time is held
+    glm::dvec2 sheetOffset{ 0.0 };
+    double fallen = 0;
     float fade = 1.0f;                 // rain is on when spawned
     float fadeGoal = 1.0f;
     float fadeRate = 0.0f;             // fade units per second; 0 = at once

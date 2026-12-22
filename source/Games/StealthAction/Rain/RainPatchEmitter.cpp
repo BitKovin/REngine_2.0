@@ -21,6 +21,8 @@ namespace
     constexpr float kSpacing = kSpotCells * RainCover::CELL;   // m
     constexpr float kJitter = 0.45f;              // m, a patch stands this far from its spot's centre at most
     constexpr float kRetry = 0.5f;                // s, a closed spot is checked again
+    // Spots read from a cover grid that was replaced keep drawing and are read again this many a frame.
+    constexpr int kRereads = 500;
     // The density sheet's features are tens of metres wide: one landing rate per 8 x 8 spots (12 m).
     constexpr int kRateShift = 3;
 
@@ -78,8 +80,10 @@ const RainPatchEmitter::Spot* RainPatchEmitter::SpotAt(int32_t gx, int32_t gz)
 {
     const RainCover& cover = owner->Cover();
     Spot& spot = spots[static_cast<size_t>(gx & (kSpotWrap - 1)) * kSpotWrap + static_cast<size_t>(gz & (kSpotWrap - 1))];
-    if (!spot.read || spot.gx != gx || spot.gz != gz)
+    const bool stale = spot.read && spot.grid != cover.Generation() && rereads > 0;
+    if (!spot.read || spot.gx != gx || spot.gz != gz || stale)
     {
+        rereads -= stale ? 1 : 0;
         spot = Spot();
         spot.gx = gx;
         spot.gz = gz;
@@ -87,6 +91,7 @@ const RainPatchEmitter::Spot* RainPatchEmitter::SpotAt(int32_t gx, int32_t gz)
     if (!spot.open && (!spot.read || cover.CoverTime() >= spot.retryAt))
     {
         spot.read = true;
+        spot.grid = cover.Generation();
         const int32_t ix = gx * kSpotCells + kSpotCells / 2;
         const int32_t iz = gz * kSpotCells + kSpotCells / 2;
         const RainCoverSample* centre = nullptr;
@@ -117,12 +122,7 @@ void RainPatchEmitter::Update(float dt)
     const RainWeather& weather = owner->Weather();
     const RainCover& cover = owner->Cover();
 
-    if (rebases != cover.Rebases())
-    {
-        rebases = cover.Rebases();
-        spots.assign(spots.size(), Spot());
-        drawRadius = 0.0f;
-    }
+    rereads = kRereads;
 
     if (p.splashes && p.farSplashes > 0.0f && weather.IsOn() && weather.DensityFraction() > 0.0f)
     {

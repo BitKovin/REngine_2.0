@@ -105,12 +105,13 @@ private:
         double spacing = 0.0;      // m between two members
         double perMetre = 0.0;     // 1 / spacing
         glm::vec2 turbulence;      // this slot's own lean, sideways metres per metre fallen
-        float lean = 0.0f;         // the most a member's slant can differ from the cover's slant, gusts included
+        float lean = 0.0f;         // the most a member's slant can differ from the cover's slant, gusts included (FillLeans)
     };
     struct SlotColumn
     {
         int32_t ix = 0, iz = 0;
         uint32_t generation = 0;   // 0 = never filled
+        uint32_t leanGeneration = 0;
         float lambda = -1.0f;      // the rain rate the slots' accept values were computed for
         float lean = 0.0f;         // the largest slot lean of the column
         float thinPick = 0.0f;     // the lowest thinPick of its slots: the last one the thinning removes
@@ -119,8 +120,10 @@ private:
     {
         std::vector<SlotColumn> columns;   // wrap size x wrap size
         std::vector<DropSlot> slots;       // layers per column
-        std::array<float, 7> inputs{};     // wind, slab and cover slant values the slots were computed with
-        uint32_t generation = 0;           // bumped when `inputs` changes
+        std::array<float, 2> slabs{};      // the slab heights the trains were computed with
+        std::array<float, 5> leanInputs{};     // wind and cover slant values the leans were computed with
+        uint32_t generation = 0;           // bumped when `slabs` changes
+        uint32_t leanGeneration = 0;       // bumped when `leanInputs` changes
     };
     // One drop of a train this frame.
     struct TrainMember
@@ -145,10 +148,13 @@ private:
     void FinishDrop(BandFrame& frame, const Column& column, uint32_t seed, float thinShare, float gain, RainDrop& drop);
 
     // Starts over a column's slots: the cell's hashes when the wrap slot holds a new cell, the train values always.
-    void FillColumn(SlotColumn& column, DropSlot* slots, uint8_t band, bool newCell) const;
+    void FillColumn(SlotColumn& column, DropSlot* slots, const BandFrame& frame, bool newCell) const;
+    // How far the wind takes each slot off the cover's slant: apart, the wind changes often and trains do not.
+    static void FillLeans(SlotColumn& column, DropSlot* slots, const BandFrame& frame);
     TrainMember MemberOf(const DropSlot& slot, const SlotColumn& column, int64_t n, double t);
-    // The lowest and highest height a column's drops can end at (all four sub-samples of an edge cell).
-    static void LandingRange(const RainCoverSample& smp, const RainEdgeSamples* edge, float& low, float& high);
+    // The lowest and highest height a column's drops can land at (all four sub-samples of an edge cell), and whether
+    // some of them hit nothing at all.
+    static void LandingRange(const RainCoverSample& smp, const RainEdgeSamples* edge, float& low, float& high, bool& open);
     // Gusty wind near rain time t, from a table of fixed times: the same answer whoever asks and whenever.
     glm::vec2 GustWind(double t);
 
@@ -160,6 +166,7 @@ private:
     };
     std::array<WindSample, 1024> windTable{};
     uint32_t windGeneration = 1;
+    double midCycles = 0;       // where the mid ring is in its slot cycle, in cycles
     BandSlots bandSlots[2];
     std::vector<float> sheetBlocks;     // the density sheet per block of columns, filled during a band's loop
     std::vector<RainDrop> building;     // filled by Update on the game thread

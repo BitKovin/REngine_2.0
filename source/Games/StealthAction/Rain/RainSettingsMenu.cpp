@@ -2,6 +2,7 @@
 #include "RainSystem.h"
 
 #include <imgui/imgui.h>
+#include <Logger.hpp>
 
 #include <string>
 
@@ -39,6 +40,9 @@ void RainSettingsMenu::Draw(RainSystem& rain)
         const std::string s = rain.GetProfile().ToProfileString();
         ImGui::SetClipboardText(s.c_str());
         status = "copied " + std::to_string(s.size()) + " characters";
+        // The map compiler cuts entity values at 1024 characters.
+        if (s.size() > 1000)
+            Logger::Log("rain: the copied profile is " + std::to_string(s.size()) + " characters, a level cannot hold it");
     }
     ImGui::SameLine();
     if (ImGui::Button("Paste profile"))
@@ -110,7 +114,7 @@ void RainSettingsMenu::Draw(RainSystem& rain)
 
     if (ImGui::CollapsingHeader("Splashes", ImGuiTreeNodeFlags_DefaultOpen))
     {
-        ImGui::Checkbox("splashes", &e.splashes);
+        changed |= ImGui::Checkbox("splashes", &e.splashes);
         changed |= Slider("splash alpha", &e.splashAlpha, 0.0f, 1.0f);
         changed |= Slider("splash size", &e.splashSize, 0.3f, 3.0f);
         changed |= Slider("Splash brightness", &e.splashBright, 0.0f, 8.0f);
@@ -151,9 +155,10 @@ void RainSettingsMenu::Draw(RainSystem& rain)
 
         ImGui::Text("near drops %d   bokeh drops %d   instances %d",
                     rain.stats.nearDrops.load(), rain.stats.bokehDrops.load(), rain.stats.instances.load());
-        ImGui::Text("cover known %d / %d   traces %d   rebases %d   outdoor %.2f",
+        ImGui::Text("cover known %d / %d   traces %d   grid %d%s   outdoor %.2f",
                     rain.Cover().KnownCount(), RainCover::N * RainCover::N,
-                    rain.Cover().TracesLastFrame(), rain.Cover().Rebases(), rain.OutdoorFactor());
+                    rain.Cover().TracesLastFrame(), rain.Cover().Generation(), rain.CoverChanging() ? " (changing)" : "",
+                    rain.OutdoorFactor());
         ImGui::Text("update %.3f ms   prefinalize %.3f ms",
                     rain.stats.updateMs.load(), rain.stats.preFinalizeMs.load());
         ImGui::Text("profile string %d chars", static_cast<int>(rain.GetProfile().ToProfileString().size()));

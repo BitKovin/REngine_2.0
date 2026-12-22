@@ -291,8 +291,7 @@ void RainLayerEmitter::BuildRing(int ring, float radius, float slabEnd, float fa
     const glm::vec2 camH = cover.ToRainSpace(cam);
     const bool coarse = radius > kMidCascadeReach;
     const float cell = coarse ? RainCover::COARSE_CELL : RainCover::MID_CELL;
-    const float scroll = static_cast<float>(std::fmod(weather.Time() * RainWeather::FallSpeed(weather.MedianDiameter())
-                                                      / tileHeight, 1.0));
+    const float scroll = static_cast<float>(std::fmod(weather.Fallen() / tileHeight, 1.0));
 
     for (int i = 0; i < count; ++i)
     {

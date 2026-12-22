@@ -5,8 +5,8 @@
 
 #include <glm/gtc/constants.hpp>
 #include <cmath>
-#include <chrono>
 #include <algorithm>
+#include <limits>
 
 namespace
 {
@@ -48,6 +48,17 @@ namespace
         return out;
     }
 
+    // The fill orders, the same for every grid.
+    const std::vector<glm::ivec2>& FineOffsets() { static const auto o = BuildOffsets(RainCover::N); return o; }
+    const std::vector<glm::ivec2>& MidOffsets() { static const auto o = BuildOffsets(RainCover::MID_N); return o; }
+    const std::vector<glm::ivec2>& CoarseOffsets() { static const auto o = BuildOffsets(RainCover::COARSE_N); return o; }
+
+    std::chrono::steady_clock::time_point After(float ms)
+    {
+        return std::chrono::steady_clock::now()
+               + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<float, std::milli>(ms));
+    }
+
     // True when the cell and its 4 neighbours are all known hits whose landing heights span less than step (m):
     // one card fits without straddling a roof edge (RAIN_DESIGN.md 6.2). find looks one cascade up.
     template <typename Find>
@@ -72,50 +83,146 @@ uint64_t RainCover::CellKey(int32_t ix, int32_t iz)
     return (static_cast<uint64_t>(static_cast<uint32_t>(ix)) << 32) | static_cast<uint32_t>(iz);
 }
 
-void RainCover::Clear()
+void RainCover::Aim(glm::vec2 slant, float traceTop, float traceBottom)
 {
-    for (auto& row : slots)
-        for (auto& s : row)
-            s = RainCoverSample();
-    staticCache.clear();
-    edgeSamples.clear();
-    for (auto& row : midSlots)
-        for (auto& s : row)
-            s = RainCoverSample();
-    midStaticCache.clear();
-    for (auto& row : coarseSlots)
-        for (auto& s : row)
-            s = RainCoverSample();
-    coarseStaticCache.clear();
-    fineKnownR = midKnownR = coarseKnownR = 0.0f;
+    slope = slant;
+    curTraceTop = traceTop;
+    curTraceBottom = traceBottom;
+    aimed = true;
 }
 
-void RainCover::Update(const glm::vec3& camPos, const glm::vec3& camForward, glm::vec2 desiredSlope, float traceTop, float traceBottom,
-                       double now)
+bool RainCover::Fits(glm::vec2 slant, float traceTop, float traceBottom) const
 {
-    if (offsets.empty())
-        offsets = BuildOffsets(RainCover::N);
+    return traceTop == curTraceTop && traceBottom == curTraceBottom
+           && glm::dot(FallDir(slope), FallDir(slant)) >= std::cos(glm::radians(4.0f));
+}
 
-    // Rebase: trace range changed, or the rain direction drifted more than 4 degrees.
-    if (!hasTraceRange)
-    {
-        slope = desiredSlope;
-        curTraceTop = traceTop;
-        curTraceBottom = traceBottom;
-        hasTraceRange = true;
-        Clear();
-        ++rebaseCount;
-    }
-    else if (traceTop != curTraceTop || traceBottom != curTraceBottom
-             || glm::dot(FallDir(slope), FallDir(desiredSlope)) < std::cos(glm::radians(4.0f)))
-    {
-        slope = desiredSlope;
-        curTraceTop = traceTop;
-        curTraceBottom = traceBottom;
-        Clear();
-        ++rebaseCount;
-    }
+void RainCover::Succeed(const RainCover& drawn)
+{
+    generation = drawn.generation + 1;
+    coverTime = drawn.coverTime;   // one clock, so knownAt means the same in both
+    outdoor = drawn.outdoor;
+    lastNow = drawn.lastNow;
+    hasLastNow = drawn.hasLastNow;
+    knownBack = kCellFade;
+    staticCache.reserve(N * N);    // no rehash of a full cache within one frame
+}
 
+bool RainCover::Covers(const RainCover& drawn) const
+{
+    return edgeSwept == FineOffsets().size() && fineKnownR >= drawn.fineKnownR && midKnownR >= drawn.midKnownR
+           && coarseKnownR >= drawn.coarseKnownR;
+}
+
+bool RainCover::Release()
+{
+    int left = 4000;   // entries a frame
+    for (auto* cache : { &staticCache, &midStaticCache, &coarseStaticCache })
+        while (left > 0 && !cache->empty())
+        {
+            cache->erase(cache->begin());
+            --left;
+        }
+    return left > 0;
+}
+
+void RainCover::Build(const glm::vec3& camPos, double now)
+{
+    const Clock::time_point deadline = After(kBuildMs);
+    tracesLastFrame = 0;
+    coverTime += static_cast<double>(Time::DeltaTimeF);
+
+    // The small cascades first, they are done in a fraction of the fine one's time.
+    const glm::vec2 camH = ToRainSpace(camPos);
+    const int32_t cx = static_cast<int32_t>(std::floor(camH.x / CELL));
+    const int32_t cz = static_cast<int32_t>(std::floor(camH.y / CELL));
+    FillMidPass(camH, now, std::numeric_limits<int>::max(), deadline);
+    FillCoarsePass(camH, now, std::numeric_limits<int>::max(), deadline);
+    // Going through the whole order costs more than a frame's share, so it is resumed, not restarted. Edges compare
+    // neighbouring cells, so they wait for all of them.
+    if (fineSwept < FineOffsets().size())
+        SweepFine(cx, cz, now, deadline);
+    else if (edgeSwept < FineOffsets().size())
+        edgeSwept = FillEdgePass(cx, cz, now, edgeSwept, deadline);
+    else
+        // What walking has uncovered meanwhile, and the known radius.
+        FillFinePass(camH, nullptr, now, deadline);
+}
+
+void RainCover::SweepFine(int32_t cx, int32_t cz, double now, Clock::time_point deadline)
+{
+    const std::vector<glm::ivec2>& offsets = FineOffsets();
+    for (; fineSwept < offsets.size(); ++fineSwept)
+    {
+        if (tracesLastFrame >= maxTracesPerFrame || (fineSwept % 32 == 0 && Clock::now() >= deadline))
+            return;
+        const int32_t ix = cx + offsets[fineSwept].x;
+        const int32_t iz = cz + offsets[fineSwept].y;
+        if (NeedsTrace(slots[PosMod(ix, N)][PosMod(iz, N)], ix, iz, now))
+            FillCell(ix, iz, curTraceTop, curTraceBottom, now, tracesLastFrame);
+    }
+}
+
+// Nearest first within the torus, until the trace budget or the deadline; viewForward limits it to the view cone.
+void RainCover::FillFinePass(const glm::vec2& camH, const glm::vec2* viewForward, double now, Clock::time_point deadline)
+{
+    if (tracesLastFrame >= maxTracesPerFrame)
+        return;
+    const int32_t cx = static_cast<int32_t>(std::floor(camH.x / CELL));
+    const int32_t cz = static_cast<int32_t>(std::floor(camH.y / CELL));
+    // View cone: horizontal angle between camForward.xz and the cell centre direction below 60 degrees, or distance below 3 m.
+    const float coneCos = std::cos(glm::radians(60.0f));
+    int sinceCheck = 0;
+    bool unkSeen = false;
+    float unkDist = 0.0f;
+    for (const glm::ivec2& off : FineOffsets())
+    {
+        const int32_t ix = cx + off.x;
+        const int32_t iz = cz + off.y;
+        RainCoverSample& slot = slots[PosMod(ix, RainCover::N)][PosMod(iz, RainCover::N)];
+
+        // The nearest unknown cell bounds the known region.
+        if (!unkSeen && SlotUnknown(slot, ix, iz))
+        {
+            unkSeen = true;
+            unkDist = std::sqrt(static_cast<float>(off.x * off.x + off.y * off.y)) * RainCover::CELL;
+        }
+
+        if (!NeedsTrace(slot, ix, iz, now))
+            continue;
+
+        if (viewForward != nullptr)
+        {
+            // Cell centre in rain space, converted back to world XZ at camera height for the direction test.
+            const glm::vec2 centreH((static_cast<float>(ix) + 0.5f) * CELL, (static_cast<float>(iz) + 0.5f) * CELL);
+            const glm::vec2 toCell = centreH - camH;
+            const float len = glm::length(toCell);
+            const bool close = len < 3.0f;
+            const bool inCone = len > 1e-4f && glm::dot(glm::vec2(toCell.x, toCell.y) / len, *viewForward) > coneCos;
+            if (!close && !inCone)
+                continue;
+        }
+
+        FillCell(ix, iz, curTraceTop, curTraceBottom, now, tracesLastFrame);
+        ++sinceCheck;
+        if (tracesLastFrame >= maxTracesPerFrame)
+            break;
+        if (sinceCheck >= 32)
+        {
+            sinceCheck = 0;
+            if (Clock::now() >= deadline)
+                break;
+        }
+    }
+    // The nearest unknown cell bounds the known region. A budget-cut pass keeps the first unknown it saw
+    // before filling (conservative), so the radius grows gradually while the cascade fills instead of
+    // jumping when the pass first completes (no pop-in of the drawn bands).
+    if (viewForward == nullptr)
+        fineKnownR = unkSeen ? unkDist : (RainCover::N * 0.5f - 1.0f) * RainCover::CELL;
+}
+
+void RainCover::Update(const glm::vec3& camPos, const glm::vec3& camForward, double now)
+{
     tracesLastFrame = 0;
     coverTime += static_cast<double>(Time::DeltaTimeF);
 
@@ -123,90 +230,26 @@ void RainCover::Update(const glm::vec3& camPos, const glm::vec3& camForward, glm
     const int32_t cx = static_cast<int32_t>(std::floor(camH.x / CELL));
     const int32_t cz = static_cast<int32_t>(std::floor(camH.y / CELL));
 
-    // View cone: horizontal angle between camForward.xz and the cell centre direction below 60 degrees, or distance below 3 m.
     const glm::vec2 fwd = glm::normalize(glm::vec2(camForward.x, camForward.z));
-    const float coneCos = std::cos(glm::radians(60.0f));
+    FillFinePass(camH, &fwd, now, After(maxTraceMs));       // pass 1: view cone first
+    FillFinePass(camH, nullptr, now, After(maxTraceMs));    // pass 2: everything else in the window
 
-    const auto needsAndFill = [&](bool inConeOnly)
-    {
-        if (tracesLastFrame >= maxTracesPerFrame)
-            return;
-        const auto start = std::chrono::steady_clock::now();
-        int sinceCheck = 0;
-        bool unkSeen = false;
-        float unkDist = 0.0f;
-        for (const glm::ivec2& off : offsets)
-        {
-            const int32_t ix = cx + off.x;
-            const int32_t iz = cz + off.y;
-            RainCoverSample& slot = slots[PosMod(ix, RainCover::N)][PosMod(iz, RainCover::N)];
-
-            // The nearest unknown cell bounds the known region (Part D cover margins).
-            if (!unkSeen && SlotUnknown(slot, ix, iz))
-            {
-                unkSeen = true;
-                unkDist = std::sqrt(static_cast<float>(off.x * off.x + off.y * off.y)) * RainCover::CELL;
-            }
-
-            if (!NeedsTrace(slot, ix, iz, now))
-                continue;
-
-            if (inConeOnly)
-            {
-                // Cell centre in rain space, converted back to world XZ at camera height for the direction test.
-                const glm::vec2 centreH((static_cast<float>(ix) + 0.5f) * CELL, (static_cast<float>(iz) + 0.5f) * CELL);
-                const glm::vec2 toCell = centreH - camH;
-                const float len = glm::length(toCell);
-                const bool close = len < 3.0f;
-                const bool inCone = len > 1e-4f && glm::dot(glm::vec2(toCell.x, toCell.y) / len, fwd) > coneCos;
-                if (!close && !inCone)
-                    continue;
-            }
-
-            FillCell(ix, iz, curTraceTop, curTraceBottom, now, tracesLastFrame);
-            ++sinceCheck;
-            if (tracesLastFrame >= maxTracesPerFrame)
-                break;
-            if (sinceCheck >= 32)
-            {
-                sinceCheck = 0;
-                const float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
-                if (ms >= maxTraceMs)
-                    break;
-            }
-        }
-        // The nearest unknown cell bounds the known region. A budget-cut pass keeps the first unknown it saw
-        // before filling (conservative), so the radius grows gradually while the cascade fills instead of
-        // jumping when the pass first completes (Part D: no pop-in of the drawn bands).
-        if (!inConeOnly)
-            fineKnownR = unkSeen ? unkDist : (RainCover::N * 0.5f - 1.0f) * RainCover::CELL;
-    };
-
-    needsAndFill(true);    // pass 1: view cone first
-    needsAndFill(false);   // pass 2: everything else in the window
-
-    FillEdgePass(cx, cz, now, tracesLastFrame);
+    FillEdgePass(cx, cz, now, 0, Clock::time_point::max());
     PruneEdgeSamples(cx, cz);
 
     // The mid cascade fills after the fine one, nearest first, with its own small budget; its LineTraces count
     // in tracesLastFrame like every other trace.
     {
-        const int32_t cmx = static_cast<int32_t>(std::floor(camH.x / MID_CELL));
-        const int32_t cmz = static_cast<int32_t>(std::floor(camH.y / MID_CELL));
-        midTracesLastFrame = 0;
         const int before = tracesLastFrame;
-        FillMidPass(cmx, cmz, now, tracesLastFrame);
+        FillMidPass(camH, now, kMidTracesPerFrame, Clock::time_point::max());
         midTracesLastFrame = tracesLastFrame - before;
     }
 
     // The coarse cascade fills last, nearest first, with the smallest budget; its traces count in
     // tracesLastFrame like every other trace.
     {
-        const int32_t cgx = static_cast<int32_t>(std::floor(camH.x / COARSE_CELL));
-        const int32_t cgz = static_cast<int32_t>(std::floor(camH.y / COARSE_CELL));
-        coarseTracesLastFrame = 0;
         const int before = tracesLastFrame;
-        FillCoarsePass(cgx, cgz, now, tracesLastFrame);
+        FillCoarsePass(camH, now, kCoarseTracesPerFrame, Clock::time_point::max());
         coarseTracesLastFrame = tracesLastFrame - before;
     }
 
@@ -454,10 +497,14 @@ bool RainCover::IsEdgeCell(int32_t ix, int32_t iz) const
 // Third pass, after the main samples: the sub-samples of every edge cell in the window that does not have them
 // yet. Sweeping the whole window (like pass 2) rather than only this frame's fills, because the main fills run
 // out of their trace budget first and would otherwise starve the cells they touched.
-void RainCover::FillEdgePass(int32_t cx, int32_t cz, double now, int& traces)
+size_t RainCover::FillEdgePass(int32_t cx, int32_t cz, double now, size_t from, Clock::time_point deadline)
 {
-    for (const glm::ivec2& off : offsets)
+    const std::vector<glm::ivec2>& offsets = FineOffsets();
+    for (size_t i = from; i < offsets.size(); ++i)
     {
+        if (i != from && i % 64 == 0 && Clock::now() >= deadline)
+            return i;
+        const glm::ivec2& off = offsets[i];
         const int32_t ix = cx + off.x;
         const int32_t iz = cz + off.y;
         if (!IsEdgeCell(ix, iz))
@@ -466,10 +513,11 @@ void RainCover::FillEdgePass(int32_t cx, int32_t cz, double now, int& traces)
         const auto have = edgeSamples.find(CellKey(ix, iz));
         if (have != edgeSamples.end() && (have->second.isStatic || now < static_cast<double>(have->second.retraceAt)))
             continue;
-        if (traces >= maxTracesPerFrame)
-            return;
-        FillEdgeSamples(ix, iz, curTraceTop, curTraceBottom, now, traces);
+        if (tracesLastFrame >= maxTracesPerFrame)
+            return i;
+        FillEdgeSamples(ix, iz, curTraceTop, curTraceBottom, now, tracesLastFrame);
     }
+    return offsets.size();
 }
 
 void RainCover::FillEdgeSamples(int32_t ix, int32_t iz, float traceTop, float traceBottom, double now, int& traces)
@@ -529,8 +577,6 @@ int RainCover::MidTracesLastFrame() const { return midTracesLastFrame; }
 
 int RainCover::CoarseTracesLastFrame() const { return coarseTracesLastFrame; }
 
-int RainCover::Rebases() const { return rebaseCount; }
-
 bool RainCover::NeedsTrace(const RainCoverSample& slot, int32_t ix, int32_t iz, double now) const
 {
     // A torus slot still holding a cell from an earlier camera position is as good as empty.
@@ -549,7 +595,7 @@ void RainCover::FillCell(int32_t ix, int32_t iz, float traceTop, float traceBott
     if (cached != staticCache.end())
     {
         slot = cached->second;
-        slot.knownAt = static_cast<float>(coverTime);   // known in this slot now: the emitters fade it in
+        slot.knownAt = KnownStamp();   // known in this slot now: the emitters fade it in
         return;
     }
 
@@ -561,23 +607,23 @@ void RainCover::FillCell(int32_t ix, int32_t iz, float traceTop, float traceBott
 
     const RainCoverSample prev = slot;
     TraceSample(ix, iz, h, traceTop, traceBottom, now, slot, traces);
-    slot.knownAt = CellSettled(prev, slot, ix, iz) ? prev.knownAt : static_cast<float>(coverTime);
+    slot.knownAt = CellSettled(prev, slot, ix, iz) ? prev.knownAt : KnownStamp();
     if (slot.flags & RC_STATIC)
         staticCache[key] = slot;
 }
 
-// The mid cascade: nearest first within the 64 x 64 torus, at most kMidTracesPerFrame cells per frame.
-void RainCover::FillMidPass(int32_t cx, int32_t cz, double now, int& traces)
+// The mid cascade: nearest first within the 64 x 64 torus, at most maxCells traces.
+void RainCover::FillMidPass(const glm::vec2& camH, double now, int maxCells, Clock::time_point deadline)
 {
-    if (midOffsets.empty())
-        midOffsets = BuildOffsets(RainCover::MID_N);
-
+    const int32_t cx = static_cast<int32_t>(std::floor(camH.x / MID_CELL));
+    const int32_t cz = static_cast<int32_t>(std::floor(camH.y / MID_CELL));
     int fills = 0;
     bool unkSeen = false;
     float unkDist = 0.0f;
-    for (const glm::ivec2& off : midOffsets)
+    for (const glm::ivec2& off : MidOffsets())
     {
-        if (fills >= kMidTracesPerFrame)
+        // Past the deadline only after some cells, so a spent budget never reads as "all known".
+        if (fills >= maxCells || (fills > 0 && fills % 8 == 0 && Clock::now() >= deadline))
             break;   // budget ran out: the first unknown seen before filling bounds the region (conservative)
         const int32_t ix = cx + off.x;
         const int32_t iz = cz + off.y;
@@ -589,7 +635,7 @@ void RainCover::FillMidPass(int32_t cx, int32_t cz, double now, int& traces)
         }
         if (!NeedsTrace(slot, ix, iz, now))
             continue;
-        FillMidCell(ix, iz, curTraceTop, curTraceBottom, now, traces);
+        FillMidCell(ix, iz, curTraceTop, curTraceBottom, now, tracesLastFrame);
         ++fills;
     }
     midKnownR = unkSeen ? unkDist : (RainCover::MID_N * 0.5f - 1.0f) * RainCover::MID_CELL;
@@ -605,7 +651,7 @@ void RainCover::FillMidCell(int32_t ix, int32_t iz, float traceTop, float traceB
     if (cached != midStaticCache.end())
     {
         slot = cached->second;
-        slot.knownAt = static_cast<float>(coverTime);
+        slot.knownAt = KnownStamp();
         return;
     }
 
@@ -617,23 +663,23 @@ void RainCover::FillMidCell(int32_t ix, int32_t iz, float traceTop, float traceB
 
     const RainCoverSample prev = slot;
     TraceSample(ix, iz, h, traceTop, traceBottom, now, slot, traces);
-    slot.knownAt = CellSettled(prev, slot, ix, iz) ? prev.knownAt : static_cast<float>(coverTime);
+    slot.knownAt = CellSettled(prev, slot, ix, iz) ? prev.knownAt : KnownStamp();
     if (slot.flags & RC_STATIC)
         midStaticCache[key] = slot;
 }
 
 // The coarse cascade: nearest first within the 64 x 64 torus, at most kCoarseTracesPerFrame cells per frame.
-void RainCover::FillCoarsePass(int32_t cx, int32_t cz, double now, int& traces)
+void RainCover::FillCoarsePass(const glm::vec2& camH, double now, int maxCells, Clock::time_point deadline)
 {
-    if (coarseOffsets.empty())
-        coarseOffsets = BuildOffsets(RainCover::COARSE_N);
-
+    const int32_t cx = static_cast<int32_t>(std::floor(camH.x / COARSE_CELL));
+    const int32_t cz = static_cast<int32_t>(std::floor(camH.y / COARSE_CELL));
     int fills = 0;
     bool unkSeen = false;
     float unkDist = 0.0f;
-    for (const glm::ivec2& off : coarseOffsets)
+    for (const glm::ivec2& off : CoarseOffsets())
     {
-        if (fills >= kCoarseTracesPerFrame)
+        // Past the deadline only after some cells, so a spent budget never reads as "all known".
+        if (fills >= maxCells || (fills > 0 && fills % 8 == 0 && Clock::now() >= deadline))
             break;   // budget ran out: the first unknown seen before filling bounds the region (conservative)
         const int32_t ix = cx + off.x;
         const int32_t iz = cz + off.y;
@@ -645,7 +691,7 @@ void RainCover::FillCoarsePass(int32_t cx, int32_t cz, double now, int& traces)
         }
         if (!NeedsTrace(slot, ix, iz, now))
             continue;
-        FillCoarseCell(ix, iz, curTraceTop, curTraceBottom, now, traces);
+        FillCoarseCell(ix, iz, curTraceTop, curTraceBottom, now, tracesLastFrame);
         ++fills;
     }
     coarseKnownR = unkSeen ? unkDist : (RainCover::COARSE_N * 0.5f - 1.0f) * RainCover::COARSE_CELL;
@@ -661,13 +707,13 @@ void RainCover::FillCoarseCell(int32_t ix, int32_t iz, float traceTop, float tra
     if (cached != coarseStaticCache.end())
     {
         slot = cached->second;
-        slot.knownAt = static_cast<float>(coverTime);
+        slot.knownAt = KnownStamp();
         return;
     }
 
     const RainCoverSample prev = slot;
     TraceCoarseSample(ix, iz, traceTop, traceBottom, now, slot, traces);
-    slot.knownAt = CellSettled(prev, slot, ix, iz) ? prev.knownAt : static_cast<float>(coverTime);
+    slot.knownAt = CellSettled(prev, slot, ix, iz) ? prev.knownAt : KnownStamp();
     if (slot.flags & RC_STATIC)
         coarseStaticCache[key] = slot;
 }

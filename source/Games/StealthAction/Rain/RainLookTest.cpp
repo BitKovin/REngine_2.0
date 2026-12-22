@@ -8,6 +8,8 @@
 #include <Renderer/PostProcess/CompositeEffect.h>
 #include <Logger.hpp>
 #include <Screenshot.h>
+#include <MapParser.h>
+#include <LevelObjectFactory.h>
 #include <Camera.h>
 #include <MathHelper.hpp>
 #include "Entities/Player/Player.hpp"
@@ -64,6 +66,97 @@ namespace RainLookTest
                 }
                 return false;
             };
+        }
+
+        // -rain_spawnkey "<profile string>" (no value: no key): spawns the rain the way a level does, from a BSP
+        // entity text block, and checks that the loaded profile is the string's.
+        void SpawnFromKey(const std::vector<std::string>& value)
+        {
+            std::string block = "{\n\"classname\" \"rain\"\n\"origin\" \"0 0 0\"\n";
+            if (!value.empty())
+                block += "\"profile\" \"" + value[0] + "\"\n";
+            block += "}\n";
+            const EntityData data = MapParser::ParseBSPEntities(block).at(0);
+
+            Entity* e = LevelObjectFactory::instance().create(data.Classname);
+            e->FromData(data);
+            Level::Current->AddEntity(e);
+            e->LoadAssetsIfNeeded();
+            e->Start();
+
+            RainProfile expected;   // the default when the string does not parse
+            if (!value.empty())
+                RainProfile::FromProfileString(value[0], expected);
+            const std::string loaded = RainSystem::Instance->LoadedProfile().ToProfileString();
+            if (loaded == expected.ToProfileString())
+                Logger::Log("rain_spawnkey: ok " + std::to_string(loaded.size()));
+            else
+                Logger::Log("rain_spawnkey: FAIL\n  expected: " + expected.ToProfileString() + "\n  loaded: " + loaded);
+            Logger::Log("rain_spawnkey loaded: " + loaded);
+        }
+
+        // Puts the keys of a profile string on top of p, so a change names only what it changes.
+        bool Overlay(std::string text, RainProfile& p)
+        {
+            std::replace(text.begin(), text.end(), '\'', '"');
+            const nlohmann::json j = nlohmann::json::parse(text, nullptr, false);
+            return !j.is_discarded() && p.FromJson(j);
+        }
+
+        // The changes over time, started 100 frames after the textures are ready: -rain_ramp "<keys>" over
+        // -rain_rampsec <s>, -rain_rampstop <s> (Stop), -rain_rampstart <s> (Start; alone the rain begins stopped,
+        // after a Stop it follows half way through). -rain_rampshots takes five shots across the change
+        // (<file>_0..4), -rain_swapshot the frames before, at and after the next cover swap (<file>_swap0..2, the
+        // swap log line says which is which).
+        void Ramps(const std::map<std::string, std::vector<std::string>>& args, RainSystem& rain, int frame, int texReadyFrame,
+                   const std::string& file)
+        {
+            static float elapsed = 0.0f;   // s since the change started
+            static int shots = 0;
+            static int swapFrom = 0;       // the cover grid when the swap shots began, 0 = done
+            const auto seconds = [&args](const char* name)
+            {
+                return static_cast<float>(std::atof(ArgOr(args, name, "0").c_str()));
+            };
+            const float rampSec = seconds("rain_rampsec"), stopSec = seconds("rain_rampstop"), startSec = seconds("rain_rampstart");
+            const bool stop = Has(args, "rain_rampstop"), start = Has(args, "rain_rampstart");
+
+            if (frame == 10 && start && !stop)
+                rain.Stop(0.0f);
+            if (texReadyFrame < 0 || frame < texReadyFrame + 100)
+                return;
+
+            const bool first = frame == texReadyFrame + 100;
+            const float before = elapsed;
+            elapsed = first ? 0.0f : elapsed + Time::DeltaTimeF;
+            if (first)
+            {
+                shots = 0;
+                swapFrom = Has(args, "rain_swapshot") ? rain.Cover().Generation() : 0;
+                RainProfile target = rain.GetProfile();
+                if (Has(args, "rain_ramp") && Overlay(ArgOr(args, "rain_ramp", ""), target))
+                    rain.ApplyProfile(target, rampSec);
+                if (stop)
+                    rain.Stop(stopSec);
+                else if (start)
+                    rain.Start(startSec);
+            }
+            if (stop && start && before < 0.5f * stopSec && elapsed >= 0.5f * stopSec)
+                rain.Start(startSec);
+
+            const float length = Has(args, "rain_ramp") ? rampSec : stop ? stopSec : startSec;
+            if (Has(args, "rain_rampshots") && shots < 5 && elapsed >= length * shots / 4.0f)
+                Screenshot::Request(file + "_" + std::to_string(shots++));
+            if (swapFrom != 0)
+            {
+                Screenshot::Request(file + "_swap" + std::to_string(frame % 3));
+                if (rain.Cover().Generation() != swapFrom)
+                {
+                    Logger::Log("rain_look: swap shots: before _swap" + std::to_string((frame - 2) % 3) + " swap _swap"
+                                + std::to_string((frame - 1) % 3) + " after _swap" + std::to_string(frame % 3));
+                    swapFrom = 0;
+                }
+            }
         }
 
         // Comma-separated names of the post effects active on the main camera's post stack (RENDERING_PLAN.md 5.9).
@@ -152,8 +245,14 @@ namespace RainLookTest
         if (frame == 5 && ParseNumbers(ArgOr(args, "rain_res", ""), 'x', res.x, res.y))
             ResizeWindowOnMainThread(res);
 
+        // Frame 5: -rain_fps <n> limits the frame rate.
+        if (frame == 5 && Has(args, "rain_fps"))
+            Time::SetTargetFrameRate(std::atof(ArgOr(args, "rain_fps", "60").c_str()));
+
         // Frame 5: spawn the rain entity if the level did not.
-        if (frame == 5 && RainSystem::Instance == nullptr)
+        if (frame == 5 && Has(args, "rain_spawnkey"))
+            SpawnFromKey(args["rain_spawnkey"]);
+        else if (frame == 5 && RainSystem::Instance == nullptr)
         {
             Entity* e = Entity::Spawn("rain");
             if (e != nullptr)
@@ -171,8 +270,11 @@ namespace RainLookTest
         if (texReadyFrame < 0 && rain->TexturesReady())
             texReadyFrame = frame;
 
-        // Hold the rain time from the first frame on, so two runs draw the same rain.
-        rain->debug.fixedTime = fixedTime;
+        // Hold the rain time from the first frame on, so two runs draw the same rain. -rain_timestart <s> holds it
+        // there only until shortly before the changes: the rain then runs on as if that long had passed.
+        const bool settling = texReadyFrame < 0 || frame < texReadyFrame + 50;
+        rain->debug.fixedTime = Has(args, "rain_timestart") && settling ? std::atof(ArgOr(args, "rain_timestart", "0").c_str())
+                                                                        : fixedTime;
         rain->debug.floatCheck = floatCheck;
         rain->debug.additive = additive;
         rain->debug.nearBand = !Has(args, "rain_nodrops");   // shows the distant sheets alone
@@ -180,21 +282,22 @@ namespace RainLookTest
         // before it to be reported by it.
         rain->debug.floatProbe = floatCheck && frame == texReadyFrame + wait - 1;
 
-        // From frame 10: optional profile, look, intensity, position, rotation.
+        // Frame 10: optional profile, then look and intensity, once: changes over time would be undone otherwise.
+        if (frame == 10)
+        {
+            const std::string prof = ArgOr(args, "rain_profile", "");
+            if (!prof.empty() && !rain->ApplyProfileString(prof))
+                Logger::Log("rain_look: profile string did not parse, using defaults");
+            RainProfile p = rain->GetProfile();
+            p.look = look;
+            p.intensity = intensity;
+            rain->SetProfile(p);
+        }
+        Ramps(args, *rain, frame, texReadyFrame, file);
+
+        // From frame 10: position and rotation.
         if (frame >= 10)
         {
-            if (frame == 10)
-            {
-                const std::string prof = ArgOr(args, "rain_profile", "");
-                if (!prof.empty() && !rain->ApplyProfileString(prof))
-                    Logger::Log("rain_look: profile string did not parse, using defaults");
-            }
-            {
-                RainProfile p = rain->GetProfile();
-                p.look = look;
-                p.intensity = intensity;
-                rain->SetProfile(p);
-            }
             rain->debug.freeze = freeze && frame >= 150;
 
             // -rain_move <m/s> walks from frame 60 on along the horizontal camera forward, turned by
@@ -248,11 +351,14 @@ namespace RainLookTest
             }
         }
 
-        // -rain_poplog <file>: per frame after warm-up, each emitter's drawn instance alpha sum and the draws
-        // on unknown cover cells (Part D). unk_draw is 0 by construction: no emitter draws on an unknown cell.
+        // -rain_poplog <file>: per frame after warm-up, each emitter's drawn instance alpha sum, the draws on unknown
+        // cover cells (unk_draw is 0 by construction: no emitter draws on an unknown cell), the weather, the cover
+        // grid and the game thread's rain time.
         if (!poplogFile.empty() && texReadyFrame >= 0 && frame > texReadyFrame + 60)
         {
             std::ofstream pl(poplogFile, std::ios::app);
+            const RainProfile now = rain->GetProfile();
+            pl.precision(9);
             pl << "poplog " << frame
                << " drops " << rain->stats.dropAlphaSum.load()
                << " splashes " << rain->stats.splashAlphaSum.load()
@@ -262,7 +368,23 @@ namespace RainLookTest
                << " upload " << rain->stats.layerUploadBytes.load()
                << " spray " << rain->stats.sprayAlphaSum.load()
                << " patches " << rain->stats.patchAlphaSum.load()
-               << " unk_draw " << rain->stats.unkDraw.load() << "\n";
+               << " unk_draw " << rain->stats.unkDraw.load()
+               << " time " << rain->Weather().Time()
+               << " intensity " << rain->Intensity()
+               << " wd " << now.windDir
+               << " ws " << now.windSpeed
+               << " slope_x " << rain->Cover().Slope().x
+               << " slope_z " << rain->Cover().Slope().y
+               << " grid " << rain->Cover().Generation()
+               << " changing " << rain->CoverChanging()
+               << " sheet_x " << rain->Weather().SheetOffset().x
+               << " sheet_z " << rain->Weather().SheetOffset().y
+               << " sys_ms " << rain->stats.systemMs.load()
+               << " cover_ms " << rain->stats.coverMs.load()
+               << " pre_ms " << rain->stats.preFinalizeMs.load()
+               << " upd_ms " << rain->stats.updateMs.load()
+               << " patch_ms " << rain->stats.patchUpdateMs.load()
+               << " dt " << Time::DeltaTimeF << "\n";
         }
 
         // Frame 20: profile string roundtrip.

@@ -4,7 +4,10 @@
 
 #pragma once
 
+#include <initializer_list>
 #include <string>
+#include <string_view>
+#include <vector>
 #include <json.hpp>
 
 class RainProfile
@@ -78,6 +81,8 @@ public:
     // Missing keys keep the current value, unknown keys ignored, wrong-typed keys ignored.
     // Returns false only if j is not an object.
     bool FromJson(const nlohmann::json& j);
+    // Brings every value inside its safe limits; a level's or a caller's numbers are not trusted.
+    void Clamp();
 
     // Compact dump with every '"' replaced by '\'' - safe for BSP entity values.
     std::string ToProfileString() const;
@@ -90,4 +95,25 @@ public:
     static const char* PresetNames[5];
 
     std::string LookOrDefault() const;
+};
+
+// Running changes of a profile's values over time, each value on its own clock.
+class RainTransition
+{
+public:
+    // Takes the values named by keys (none = all) from current to target over seconds, easing in and out; <= 0 sets
+    // them at once. Values that cannot blend switch in the middle. Other running changes go on.
+    void Start(RainProfile& current, RainProfile target, float seconds, std::initializer_list<std::string_view> keys = {});
+    void Advance(RainProfile& current, float dt);
+    void Cancel();
+
+private:
+    struct Change
+    {
+        float seconds = 0.0f;   // 0 = not running
+        float elapsed = 0.0f;
+    };
+
+    RainProfile from, to;
+    std::vector<Change> changes;   // one per value, as they are listed in the profile's table
 };

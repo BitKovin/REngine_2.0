@@ -27,6 +27,15 @@ namespace
         return glm::mix(glm::mix(a, b, ux), glm::mix(c, d, ux), uz);
     }
 
+    float RateOf(float intensity) { return 0.25f * std::pow(200.0f, intensity); }        // mm/h
+    float DiameterOf(float rate) { return 0.89f * std::pow(rate, 0.21f); }                // median drop, mm
+
+    glm::vec2 WindOf(float dirDeg, float speed)
+    {
+        const float rad = glm::radians(dirDeg);
+        return glm::vec2(speed * std::sin(rad), speed * std::cos(rad));
+    }
+
     // 3 octaves of value noise (lacunarity 2, gain 0.5), normalised back to about [0, 1].
     float Fbm3(const glm::vec2& p)
     {
@@ -36,10 +45,9 @@ namespace
 
 void RainWeather::Update(float dt, const RainProfile& p, bool frozen, double fixedTime)
 {
-    if (fixedTime >= 0.0)
-        time = fixedTime;   // look-test determinism: the rain time never advances
-    else if (!frozen)
-        time += dt;
+    held = fixedTime >= 0.0;
+    step = held || frozen ? 0.0 : static_cast<double>(dt);
+    time = held ? fixedTime : time + step;   // held: look-test determinism, the rain time never advances
 
     // Fade toward the goal; fadeRate 0 means at once.
     if (fadeRate > 0.0f && fade != fadeGoal)
@@ -60,7 +68,22 @@ void RainWeather::Update(float dt, const RainProfile& p, bool frozen, double fix
     windDir = p.windDir;
     windSpeed = p.windSpeed;
     gustiness = p.gustiness;
+
+    const glm::vec2 wind = BaseWind();
+    sheetOffset = glm::dvec2(Advance(sheetOffset.x, wind.x), Advance(sheetOffset.y, wind.y));
+    fallen = Advance(fallen, FallSpeed(MedianDiameter()));
 }
+
+double RainWeather::Advance(double phase, double rate, double per) const
+{
+    return held ? time * rate / per : phase + step * rate / per;
+}
+
+const glm::dvec2& RainWeather::SheetOffset() const { return sheetOffset; }
+
+double RainWeather::Fallen() const { return fallen; }
+
+float RainWeather::Presence() const { return glm::smoothstep(0.0f, kFaintIntensity, Intensity()); }
 
 double RainWeather::Time() const { return time; }
 
@@ -68,13 +91,13 @@ float RainWeather::Intensity() const { return intensity * fade; }
 
 bool RainWeather::IsOn() const { return Intensity() > 0.001f; }
 
-float RainWeather::RainRate() const { return 0.25f * std::pow(200.0f, Intensity()); }
+float RainWeather::RainRate() const { return RateOf(Intensity()); }
 
 float RainWeather::Lambda() const { return 4.1f * std::pow(RainRate(), -0.21f); }
 
 float RainWeather::LambdaStorm() { return 4.1f * std::pow(50.0f, -0.21f); }
 
-float RainWeather::MedianDiameter() const { return 0.89f * std::pow(RainRate(), 0.21f); }
+float RainWeather::MedianDiameter() const { return DiameterOf(RainRate()); }
 
 float RainWeather::DensityFraction() const
 {
@@ -83,11 +106,7 @@ float RainWeather::DensityFraction() const
     return std::clamp(density * std::sqrt(RainRate() / 50.0f), 0.0f, 1.0f);
 }
 
-glm::vec2 RainWeather::BaseWind() const
-{
-    const float rad = glm::radians(windDir);
-    return glm::vec2(windSpeed * std::sin(rad), windSpeed * std::cos(rad));
-}
+glm::vec2 RainWeather::BaseWind() const { return WindOf(windDir, windSpeed); }
 
 glm::vec2 RainWeather::WindAt(double t) const
 {
@@ -102,9 +121,9 @@ glm::vec2 RainWeather::WindAt(double t) const
     return glm::vec2(speed * std::sin(rad), speed * std::cos(rad));
 }
 
-glm::vec2 RainWeather::MeanSlope() const
+glm::vec2 RainWeather::SlopeOf(const RainProfile& p)
 {
-    return BaseWind() / FallSpeed(MedianDiameter());
+    return WindOf(p.windDir, p.windSpeed) / FallSpeed(DiameterOf(RateOf(p.intensity)));
 }
 
 float RainWeather::FallSpeed(float dMm)
@@ -116,7 +135,7 @@ float RainWeather::FallSpeed(float dMm)
 float RainWeather::Sheet(const glm::vec2& h) const
 {
     // The sheet scrolls with the base wind; 60 m is the wavelength the design fixes (RAIN_DESIGN.md 5.3).
-    const glm::vec2 q = (h - BaseWind() * static_cast<float>(time)) / 60.0f;
+    const glm::vec2 q = (h - glm::vec2(sheetOffset)) / 60.0f;
     return std::clamp(1.0f + gustiness * (Fbm3(q) - 0.5f), kSheetMin, kSheetMax);
 }
 
