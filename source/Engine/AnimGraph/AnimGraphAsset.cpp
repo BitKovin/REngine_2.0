@@ -89,13 +89,20 @@ namespace
 		AnimLoader load;
 		std::vector<Text> texts;
 		ValueWires values;
-		std::vector<std::string> open;   // the functions that are being read
+
+		struct Body                        // a function that is being read
+		{
+			std::string name;
+			const json* function;
+			std::map<std::string, int> inputs;    // by their names: the node whose pose goes in, -1 = none
+		};
+		std::vector<Body> open;
 
 		// The number of the node that gives the pose of a graph, -1 = none.
 		int ReadGraph(const json& graph, const std::string& prefix)
 		{
 			std::map<std::string, int> numbers;            // by the id in this graph
-			std::map<std::string, const json*> calls;      // of functions
+			std::map<std::string, const json*> stands;     // for a pose from elsewhere: calls of functions, and what goes into this one
 			std::vector<std::pair<AnimNode*, const json*>> found;
 
 			// The nodes are pointed at until the end of this: no copy.
@@ -104,14 +111,14 @@ namespace
 			for (const json& entry : nodes)
 			{
 				const std::string id = TextOf(entry, "id"), type = TextOf(entry, "type");
-				if (id.empty() || numbers.count(id) || calls.count(id))
+				if (id.empty() || numbers.count(id) || stands.count(id))
 				{
 					load.Mistake("", id.empty() ? "a node has no id" : "two nodes have the id \"" + id + "\"");
 					continue;
 				}
-				if (type == "Function")
+				if (type == "Function" || type == "Parent" || type == "Input")
 				{
-					calls[id] = &entry;
+					stands[id] = &entry;
 					continue;
 				}
 				if (FindValueNode(type))
@@ -124,7 +131,7 @@ namespace
 				const AnimNodeType* known = AnimRegistry::Find(ClassName(type));
 				if (known == nullptr)
 				{
-					std::vector<std::string> names;
+					std::vector<std::string> names = { "Function", "Input" };
 					for (const auto& [name, each] : AnimRegistry::Types()) names.push_back(TypeInFile(name));
 					for (const ValueNodeType& each : ValueNodeTypes()) names.push_back(each.type);
 					MistakeAt(prefix + id, "type", "there is no node \"" + type + "\"" + DidYouMean(type, names));
@@ -141,8 +148,35 @@ namespace
 				asset.nodes.push_back(std::move(node));
 			}
 
-			for (const auto& [id, entry] : calls)
-				numbers[id] = ReadFunction(TextOf(*entry, "function"), prefix + id);
+			// What goes into a call may be another call, so that one is read before it.
+			std::vector<std::string> asked;
+			const std::function<void(const std::string&)> settle = [&](const std::string& id)
+			{
+				const json& entry = *stands.at(id);
+				asked.push_back(id);
+				std::map<std::string, int> given;
+				int first = -1;
+				if (const auto inputs = entry.find("inputs"); inputs != entry.end() && inputs->is_object())
+					for (const auto& [name, wire] : inputs->items())
+					{
+						if (wire.is_null()) continue;
+						const std::string from = wire.is_string() ? wire.get<std::string>() : std::string(), place = "inputs." + name;
+						given[name] = -1;
+						if (std::find(asked.begin(), asked.end(), from) != asked.end()) MistakeAt(prefix + id, place, "the wire goes in a circle");
+						else if (stands.count(from) == 0 && numbers.count(from) == 0) MistakeAt(prefix + id, place, wire.is_string() ? "no node \"" + from + "\"" : "a pose input holds the id of a node");
+						else
+						{
+							if (numbers.count(from) == 0) settle(from);
+							given[name] = numbers.at(from);
+						}
+						if (first < 0) first = given[name];
+					}
+				asked.pop_back();
+				const int gives = ReadStand(entry, prefix + id, given);
+				numbers[id] = entry.value("muted", false) ? first : gives;
+				asset.calls[prefix + id] = numbers[id];
+			};
+			for (const auto& [id, entry] : stands) if (numbers.count(id) == 0) settle(id);
 
 			for (const auto& [node, entry] : found)
 			{
@@ -165,7 +199,35 @@ namespace
 			return at->second;
 		}
 
-		int ReadFunction(const std::string& name, const std::string& id)
+		// Whose pose it is that a call of a function, or an input inside of one, stands for.
+		int ReadStand(const json& entry, const std::string& id, const std::map<std::string, int>& given)
+		{
+			const std::string type = TextOf(entry, "type");
+			if (type == "Function") return ReadFunction(TextOf(entry, "function"), id, given);
+			if (type == "Input")
+			{
+				const std::string name = TextOf(entry, "name");
+				if (open.empty()) MistakeAt(id, "", "an input belongs into a function");
+				else if (const auto at = open.back().inputs.find(name); at != open.back().inputs.end()) return at->second;
+				else MistakeAt(id, "name", "\"" + open.back().name + "\"" + (open.back().function->contains("parent") ? " of the parent" : "") + " has no input \"" + name + "\"" + DidYouMean(name, NamesOf(open.back().inputs)));
+				return -1;
+			}
+			if (open.empty() || open.back().function->contains("parent") == false)
+			{
+				MistakeAt(id, "", "there is nothing of a parent here: this belongs into a function that a child graph overrides");
+				return -1;
+			}
+			return ReadBody(open.back().name, (*open.back().function)["parent"], id, given);
+		}
+
+		static std::vector<std::string> NamesOf(const std::map<std::string, int>& inputs)
+		{
+			std::vector<std::string> names;
+			for (const auto& [name, number] : inputs) names.push_back(name);
+			return names;
+		}
+
+		int ReadFunction(const std::string& name, const std::string& id, const std::map<std::string, int>& given)
 		{
 			static const json none = json::object();
 			const json& functions = file.contains("functions") && file["functions"].is_object() ? file["functions"] : none;
@@ -176,16 +238,26 @@ namespace
 				MistakeAt(id, "function", "no function \"" + name + "\"" + DidYouMean(name, names));
 				return -1;
 			}
-			if (std::find(open.begin(), open.end(), name) != open.end())
+			if (std::any_of(open.begin(), open.end(), [&name](const Body& body) { return body.name == name; }))
 			{
 				MistakeAt(id, "function", "\"" + name + "\" is inside of itself");
 				return -1;
 			}
+			return ReadBody(name, functions[name], id, given);
+		}
 
-			open.push_back(name);
-			const int result = ReadGraph(functions[name], id + "/");
+		int ReadBody(const std::string& name, const json& function, const std::string& id, const std::map<std::string, int>& given)
+		{
+			Body body{ name, &function, {} };
+			for (const std::string& input : ChildGraph::InputsOf(function)) body.inputs[input] = -1;
+			for (const auto& [input, number] : given)
+			{
+				if (const auto at = body.inputs.find(input); at != body.inputs.end()) at->second = number;
+				else MistakeAt(id, "inputs." + input, "\"" + name + "\" has no input \"" + input + "\"" + DidYouMean(input, NamesOf(body.inputs)));
+			}
+			open.push_back(std::move(body));
+			const int result = ReadGraph(function, id + "/");
 			open.pop_back();
-			asset.calls[id] = result;
 			return result;
 		}
 

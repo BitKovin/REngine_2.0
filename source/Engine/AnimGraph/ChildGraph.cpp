@@ -9,6 +9,7 @@ namespace
 {
 	const char* const RootKeys[] = { "model", "clipsFrom", "skeleton", "ground" };
 	const char* const Mark = "overrides";
+	const char* const Parents = "parent";       // the parent's version, in an override
 
 	std::string TextOf(const json& value, const char* key)
 	{
@@ -163,7 +164,7 @@ namespace
 	// What makes the graph what it is. A child has it from its parent.
 	bool IsFixed(const std::string& key)
 	{
-		static const std::set<std::string> fixed = { "id", "type", "at", "title", "note", "comments", "function", "pins", "states", "arrows", "pose" };
+		static const std::set<std::string> fixed = { "id", "type", "at", "title", "note", "comments", "function", "inputs", "pins", "states", "arrows", "pose" };
 		return fixed.count(key) > 0;
 	}
 
@@ -250,6 +251,40 @@ namespace
 	}
 }
 
+namespace
+{
+	void ForNodes(json& graph, const std::function<void(json&)>& visit)
+	{
+		if (graph.is_object() == false || graph.contains("nodes") == false || graph["nodes"].is_array() == false) return;
+		for (json& node : graph["nodes"])
+		{
+			visit(node);
+			if (node.is_object() && node.contains("states") && node["states"].is_array())
+				for (json& state : node["states"]) if (state.is_object() && state.contains("pose")) ForNodes(state["pose"], visit);
+		}
+	}
+
+	// An override with the parent's version in it, and with each of its inputs: the parent may have got one since.
+	void Join(json& function, const json& parents)
+	{
+		function[Mark] = true;
+		function[Parents] = parents;
+		if (parents.is_object() == false || parents.contains("nodes") == false || parents["nodes"].is_array() == false) return;
+		std::vector<std::string> there;
+		for (const json& node : function["nodes"]) if (TextOf(node, "type") == "Input") there.push_back(TextOf(node, "name"));
+		for (const json& node : parents["nodes"])
+		{
+			if (TextOf(node, "type") != "Input" || std::find(there.begin(), there.end(), TextOf(node, "name")) != there.end()) continue;
+			json input = node;
+			std::string id = TextOf(node, "id");
+			while (FindIn(function["nodes"], "id", id)) id += "_";
+			input["id"] = id;
+			there.push_back(TextOf(node, "name"));
+			function["nodes"].push_back(std::move(input));
+		}
+	}
+}
+
 namespace ChildGraph
 {
 	bool IsChild(const json& file) { return TextOf(file, "parent").empty() == false; }
@@ -300,11 +335,67 @@ namespace ChildGraph
 		return graph.contains("functions") && graph["functions"].contains(function) && graph["functions"][function].contains(Mark);
 	}
 
-	void Override(json& graph, const std::string& function, bool on)
+	void Override(json& graph, const std::string& function, const json& parents)
 	{
 		if (graph.contains("functions") == false || graph["functions"].contains(function) == false) return;
-		if (on) graph["functions"][function][Mark] = true;
-		else graph["functions"][function].erase(Mark);
+		const json at = parents.is_object() ? parents.value("outputAt", json::array({ 0, 0 })) : json::array({ 0, 0 });
+		const auto place = [&at](int left, int down) { return json::array({ static_cast<int>(at[0].get<double>()) - left, static_cast<int>(at[1].get<double>()) + down }); };
+
+		json own = { { "nodes", json::array() }, { "output", "n_parent" }, { "outputAt", at } }, inputs = json::object();
+		for (const std::string& name : InputsOf(parents))
+		{
+			const std::string id = "n_input" + (inputs.empty() ? "" : std::to_string(inputs.size() + 1));
+			own["nodes"].push_back({ { "id", id }, { "type", "Input" }, { "name", name }, { "at", place(440, 80 * static_cast<int>(inputs.size())) } });
+			inputs[name] = id;
+		}
+		json call = { { "id", "n_parent" }, { "type", "Parent" }, { "at", place(220, 0) } };
+		if (inputs.empty() == false) call["inputs"] = inputs;
+		own["nodes"].push_back(std::move(call));
+		json theirs = parents;
+		if (theirs.is_object()) theirs.erase(Mark);
+		Join(own, theirs);
+		graph["functions"][function] = std::move(own);
+	}
+
+	std::vector<std::string> InputsOf(const json& function)
+	{
+		std::vector<std::string> names;
+		if (function.is_object() == false) return names;
+		if (function.contains(Parents)) return InputsOf(function[Parents]);
+		if (function.contains("nodes") && function["nodes"].is_array())
+			for (const json& node : function["nodes"])
+				if (const std::string name = TextOf(node, "name"); TextOf(node, "type") == "Input" && std::find(names.begin(), names.end(), name) == names.end()) names.push_back(name);
+		return names;
+	}
+
+	void Detach(json& graph)
+	{
+		Unmark(graph);
+		if (graph.contains("functions") == false || graph["functions"].is_object() == false) return;
+		std::vector<std::string> left;
+		for (const auto& [name, function] : graph["functions"].items()) if (function.is_object() && function.contains(Parents)) left.push_back(name);
+		while (left.empty() == false)
+		{
+			const std::string name = left.back();
+			left.pop_back();
+			json& functions = graph["functions"];
+			json parents = functions[name][Parents];
+			functions[name].erase(Parents);
+
+			std::string fresh = name + " base";
+			for (int i = 2; functions.contains(fresh); ++i) fresh = name + " base " + std::to_string(i);
+			bool called = false;
+			ForNodes(functions[name], [&](json& node)
+			{
+				if (TextOf(node, "type") != "Parent") return;
+				node["type"] = "Function";
+				node["function"] = fresh;
+				called = true;
+			});
+			if (called == false) continue;
+			if (parents.contains(Parents)) left.push_back(fresh);
+			functions[fresh] = std::move(parents);
+		}
 	}
 
 	void Unmark(json& graph)
@@ -342,7 +433,12 @@ namespace ChildGraph
 				const bool there = graph.contains("functions") && graph["functions"].contains(name);
 				if (IsWhole(nodes))
 				{
-					if (there) graph["functions"][name] = nodes, Override(graph, name);
+					if (there)
+					{
+						const json parents = graph["functions"][name];
+						graph["functions"][name] = nodes;
+						Join(graph["functions"][name], parents);
+					}
 					else lost.push_back({ name, "", "", nodes, "the parent has no such function" });
 					continue;
 				}
@@ -418,6 +514,7 @@ namespace ChildGraph
 				{
 					functions[name] = now["functions"][name];
 					functions[name].erase(Mark);
+					functions[name].erase(Parents);
 				}
 				else if (now["functions"].contains(name)) CompareNodes(graph, now["functions"][name], "", inside);
 				if (inside.empty() == false) functions[name] = inside;

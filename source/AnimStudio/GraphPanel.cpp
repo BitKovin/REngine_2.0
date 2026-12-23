@@ -247,6 +247,7 @@ void GraphPanel::TakeTitle(const QString& text)
     const Json* node = m_graph.ObjectOf(m_view, item);
     if (!node) return;
     if (Text(*node, "type") == "Function") { m_graph.RenameFunction(Text(*node, "function"), text); return; }
+    if (Text(*node, "type") == "Input") { m_graph.RenameInput(m_view.function, Text(*node, "name"), text); return; }
     const Json* type = m_graph.TypeOf(Text(*node, "type"));
     m_graph.Set(m_view, m_items, "title", text.isEmpty() || (type && Text(*type, "title") == text) ? Json() : Json(text.toStdString()));
     Refresh();
@@ -354,7 +355,7 @@ void GraphPanel::Collect()
         else if (m_view.IsSpace()) { m_items = {}; m_title = m_view.space; m_kind = "Blend space"; }
         else if (m_view.IsMachine()) m_items = { { Kind::Node, m_view.steps.takeLast() } };
         else if (!m_view.steps.isEmpty()) m_items = { { Kind::State, m_view.steps.takeLast() } };
-        else if (!m_view.function.isEmpty()) { m_title = m_view.function; m_kind = "Function"; m_canRename = !m_graph.IsChild(); return; }
+        else if (!m_view.function.isEmpty()) { m_title = m_view.function; m_kind = m_graph.Overrides(m_view.function) ? "Overrides that of " + m_graph.ParentName() : QString("Function"); m_canRename = !m_graph.IsChild(); return; }
         else { m_title = m_graph.Name(); m_kind = m_graph.IsChild() ? "Child graph" : "Graph"; return; }
     }
 
@@ -422,10 +423,10 @@ void GraphPanel::Collect()
         const Json* known = m_graph.TypeOf(type);
         const bool value = known && known->value("value", false);
         m_title = m_graph.TitleOf(*first);
-        const QString plain = type == "Function" ? "Function" : known ? Text(*known, "title") : type;
+        const QString plain = type == "Parent" ? m_title : known ? Text(*known, "title") : type;
         if (plain != m_title) m_kind = plain;
         if (m_items.size() > 1) m_kind = QString("%1 selected").arg(m_items.size());
-        m_canRename = m_items.size() == 1 && !value;
+        m_canRename = m_items.size() == 1 && !value && type != "Parent" && !(type == "Input" && m_graph.Overrides(m_view.function));
         m_canMute = !value;
     }
     if (m_fixed) m_canRename = false;
@@ -1478,7 +1479,7 @@ void GraphPanel::BuildNow(QVBoxLayout* column)
         connect(play, &QAbstractButton::clicked, this, run);
         connect(stop, &QAbstractButton::clicked, this, [this, slot] { m_graph.Stop(slot()); });
     }
-    if (!node || Text(*object, "type") == "Function") return;
+    if (!node || (type && Text(*type, "category") == "Functions")) return;
 
     QVBoxLayout* body = BuildGroup(column, "Now");
     auto* now = new Painted([this](QPainter* p, int width) {

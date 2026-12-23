@@ -20,7 +20,8 @@
 //       },
 //       "functions": {
 //           "Arms": { "n_hold": { "clip": "pistol_low" } },    values in the parent's function
-//           "Legs": { "nodes": [ ... ], "output": "n_a" }      or one of its own instead: an override
+//           "Legs": { "nodes": [ ... ], "output": "n_a" }      or one of its own instead: an override. It has the inputs of the parent's
+//                                                              and calls that one with a node { "type": "Parent" }
 //       }
 //   }
 //
@@ -54,10 +55,15 @@ namespace ChildGraph
 
 	std::vector<Lost> Apply(nlohmann::json& graph, const nlohmann::json& child);        // the functions that the child overrides are marked
 
-	// The functions of a graph that Apply gave back: is it the child's own, and not the parent's? The mark is not for files.
+	// The functions of a graph that Apply gave back: is it the child's own, and not the parent's? The mark is not for files, and
+	// neither is the parent's version, which stays in the function under "parent" for the nodes that call it.
 	bool IsOverride(const nlohmann::json& graph, const std::string& function);
-	void Override(nlohmann::json& graph, const std::string& function, bool on = true);
+	void Override(nlohmann::json& graph, const std::string& function, const nlohmann::json& parents);    // it starts with a call to the parent's: the same pose as before
 	void Unmark(nlohmann::json& graph);
+	void Detach(nlohmann::json& graph);                                                 // no child any more: what is called of the parent becomes a function of its own
+
+	// What goes into a function: the names of its nodes { "type": "Input", "name": "Pose" }. An override has those of the parent's.
+	std::vector<std::string> InputsOf(const nlohmann::json& function);
 
 	void Put(nlohmann::json& child, const Lost& lost);                                  // back into the file: it may fit again one day
 	std::string IndexPath(const nlohmann::json& node, const std::string& field);        // "arrows.Stand>Crouch.time" is "arrows.2.time"; empty: there is none

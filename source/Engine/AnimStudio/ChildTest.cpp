@@ -34,6 +34,8 @@ namespace AnimStudio
 				ParentChanges();
 				Chain();
 				Overrides();
+				Inputs();
+				CallsParent();
 				OtherFolder();
 				Lost();
 				BackAndForth();
@@ -176,17 +178,17 @@ namespace AnimStudio
 				const ChildGraph::Whole one = ChildGraph::Load(child, folder, read), two = ChildGraph::Load(grand, folder, read);
 				json changed = arms;
 				changed["nodes"][1]["clip"] = "pistol_aim";
-				const bool apart = one.graph["functions"]["Arms"] == arms && (*Find(json(one.graph)["graph"]["nodes"], "id", "n_gaze"))["yawLimit"] == 33;
-				const bool below = two.graph["functions"]["Arms"] == changed && two.lost.size() == 1 && two.lost[0].node == "n_hold";
+				const auto nodesOf = [](const json& graph) { return graph["functions"]["Arms"]["nodes"]; };
+				const bool apart = nodesOf(one.graph) == arms["nodes"] && (*Find(json(one.graph)["graph"]["nodes"], "id", "n_gaze"))["yawLimit"] == 33;
+				const bool below = nodesOf(two.graph) == changed["nodes"] && two.lost.size() == 1 && two.lost[0].node == "n_hold";
 
-				// It says so also where it is still as the parent has it, and is the parent's again without it.
+				// It starts with a call to the parent's, and what is written of it has nothing of the parent in it.
 				json now = guard;
-				ChildGraph::Override(now, "Arms");
-				const json said = ChildGraph::Changes(guard, now);
+				ChildGraph::Override(now, "Arms", guard["functions"]["Arms"]);
+				const json said = ChildGraph::Changes(guard, now), &written = said.at("functions").at("Arms");
 				json again = guard;
-				const bool kept = said == json({ { "functions", { { "Arms", guard["functions"]["Arms"] } } } }) && ChildGraph::Apply(again, said).empty() && again == now && ChildGraph::IsOverride(again, "Arms");
-				ChildGraph::Override(now, "Arms", false);
-				const bool back = now == guard && ChildGraph::Changes(guard, now).empty();
+				const bool kept = said.size() == 1 && written.size() == 3 && written["nodes"].size() == 1 && written["nodes"][0]["type"] == "Parent" && written["outputAt"] == guard["functions"]["Arms"]["outputAt"] &&
+					ChildGraph::Apply(again, said).empty() && again == now && ChildGraph::IsOverride(again, "Arms");
 
 				// The parent has no such function any more: it is told and stays in the file.
 				json none = guard, file = json::object();
@@ -195,8 +197,116 @@ namespace AnimStudio
 				for (const ChildGraph::Lost& each : lost) ChildGraph::Put(file, each);
 				const bool stays = lost.size() == 1 && file == json({ { "functions", { { "Arms", arms } } } });
 
-				check(wrong.empty() && same.degrees < 0.1f && same.metres < 1e-5f && other.degrees > 5.0f && apart && below && kept && back && stays, "child_override",
-					Text("like the same function in a copy: %.2f degrees apart, from its parent's %.1f; apart from the parent %d, a child of it %d, kept %d, taken back %d, told %d%s", same.degrees, other.degrees, apart, below, kept, back, stays, wrong.c_str()));
+				check(wrong.empty() && same.degrees < 0.1f && same.metres < 1e-5f && other.degrees > 5.0f && apart && below && kept && stays, "child_override",
+					Text("like the same function in a copy: %.2f degrees apart, from its parent's %.1f; apart from the parent %d, a child of it %d, kept %d, told %d%s", same.degrees, other.degrees, apart, below, kept, stays, wrong.c_str()));
+			}
+
+			// guard with its Gaze in a function: the pose goes in and comes out turned.
+			json WithGaze() const
+			{
+				json graph = guard;
+				json& gaze = *Find(graph["graph"]["nodes"], "id", "n_gaze");
+				json inside = gaze;
+				inside["pose"] = "n_in";
+				graph["functions"]["Gaze"] = { { "nodes", json::array({ { { "id", "n_in" }, { "type", "Input" }, { "name", "Pose" } }, inside }) }, { "output", "n_gaze" }, { "outputAt", { 300, 40 } } };
+				gaze = { { "id", "n_gaze" }, { "type", "Function" }, { "function", "Gaze" }, { "inputs", { { "Pose", "n_action" } } } };
+				return graph;
+			}
+
+			std::vector<std::string> MistakesOf(const json& graph) const
+			{
+				std::vector<std::string> all;
+				const auto read = AnimGraphAsset::Read(graph, folder, "wrong");
+				for (const AnimMistake& mistake : read ? read->mistakes : std::vector<AnimMistake>()) all.push_back(mistake.node + ", " + mistake.field + ": " + mistake.message);
+				return all;
+			}
+
+			// A pose that goes into a function is the same as wires in its place: once, twice in a row, and from inside of a state.
+			void Inputs()
+			{
+				std::string wrong;
+				const json once = WithGaze();
+				const Difference same = Apart(once, guard, wrong);
+
+				json twice = once, hand = guard, state = once;
+				twice["graph"]["nodes"].insert(twice["graph"]["nodes"].begin(), json{ { "id", "n_a" }, { "type", "Function" }, { "function", "Gaze" }, { "inputs", { { "Pose", "n_gaze" } } } });
+				twice["graph"]["output"] = "n_a";
+				json more = *Find(guard["graph"]["nodes"], "id", "n_gaze");
+				more["id"] = "n_a", more["pose"] = "n_gaze";
+				hand["graph"]["nodes"].push_back(more);
+				hand["graph"]["output"] = "n_a";
+				const Difference both = Apart(twice, hand, wrong), other = Apart(twice, guard, wrong);
+
+				json& gaze = state["functions"]["Gaze"];
+				const json turned = gaze["nodes"][1];
+				gaze["nodes"][1] = { { "id", "n_gaze" }, { "type", "StateMachine" }, { "start", "On" }, { "arrows", json::array() }, { "states", json::array({ { { "name", "On" },
+					{ "pose", { { "nodes", json::array({ { { "id", "n_in" }, { "type", "Input" }, { "name", "Pose" } }, turned }) }, { "output", "n_gaze" } } } } }) } };
+				const Difference within = Apart(state, guard, wrong);
+
+				json bad = once;
+				json& nodes = bad["graph"]["nodes"];
+				(*Find(nodes, "id", "n_gaze"))["inputs"] = { { "Pose", "n_gaze" }, { "Pos", "n_task" }, { "Rest", "n_nobody" } };
+				nodes.push_back({ { "id", "n_x" }, { "type", "Input" }, { "name", "Pose" } });
+				nodes.push_back({ { "id", "n_y" }, { "type", "Parent" } });
+				bad["functions"]["Gaze"]["nodes"].push_back({ { "id", "n_z" }, { "type", "Parent" } });
+				const std::vector<std::string> told = MistakesOf(bad);
+				int found = 0;
+				for (const char* part : { "n_gaze, inputs.Pose: the wire goes in a circle", "\"Gaze\" has no input \"Pos\". Did you mean \"Pose\"", "no node \"n_nobody\"", "n_x, : an input belongs into a function", "n_y, : there is nothing of a parent", "n_gaze/n_z, : there is nothing of a parent" })
+					found += std::any_of(told.begin(), told.end(), [part](const std::string& each) { return each.find(part) != std::string::npos; });
+				std::string all;
+				if (found != 6) for (const std::string& each : told) all += "; " + each;
+				check(wrong.empty() && same.degrees < 0.1f && same.metres < 1e-5f && both.degrees < 0.1f && both.metres < 1e-5f && other.degrees > 5.0f && within.degrees < 0.1f && within.metres < 1e-5f && found == 6, "function_inputs",
+					Text("like wires in its place: %.2f degrees apart, twice in a row %.2f (one more turns it by %.1f), in a state %.2f; %d of 6 mistakes told%s%s", same.degrees, both.degrees, other.degrees, within.degrees, found, wrong.c_str(), all.c_str()));
+			}
+
+			// An override calls the function that it takes the place of; so does one of a child below it.
+			void CallsParent()
+			{
+				const json parent = WithGaze(), turned = parent["functions"]["Gaze"]["nodes"][1];
+				const auto below = [](const std::string& file, const json& functions) { return json{ { "parent", file }, { "functions", functions } }; };
+				const auto twist = [&turned](const char* bone, const char* from) { json node = turned; node["id"] = "n_more"; node["pose"] = from; node["bones"] = json::array({ { { "bone", bone } } }); return node; };
+
+				// As it starts nothing is other than before. Then something is put behind the call, and in front of it.
+				json start = parent;
+				ChildGraph::Override(start, "Gaze", parent["functions"]["Gaze"]);
+				const json fresh = ChildGraph::Changes(parent, start)["functions"]["Gaze"];
+				json behind = fresh, front = fresh;
+				behind["nodes"].push_back(twist("spine_01", "n_parent"));
+				behind["output"] = "n_more";
+				front["nodes"].push_back(twist("spine_02", "n_input"));
+				(*Find(front["nodes"], "id", "n_parent"))["inputs"]["Pose"] = "n_more";
+
+				const std::map<std::string, json> files = { { folder + "parent", parent }, { folder + "one", below("parent", { { "Gaze", behind } }) }, { folder + "two", below("one", { { "Gaze", front } }) } };
+				const auto load = [&](const json& file) { return ChildGraph::Load(file, folder, [&files](const std::string& path) { const auto found = files.find(path); return found != files.end() ? found->second : json(); }); };
+				const ChildGraph::Whole same = load(below("parent", { { "Gaze", fresh } })), one = load(files.at(folder + "one")), two = load(files.at(folder + "two"));
+
+				json handOne = guard, handTwo = guard;
+				const auto put = [&](json& graph, json node, const char* id, const char* from) { node["id"] = id; node["pose"] = from; graph["graph"]["nodes"].push_back(node); return id; };
+				handOne["graph"]["output"] = put(handOne, twist("spine_01", ""), "n_behind", "n_gaze");
+				handTwo["graph"]["output"] = put(handTwo, twist("spine_01", ""), "n_behind", "n_gaze");
+				(*Find(handTwo["graph"]["nodes"], "id", "n_gaze"))["pose"] = put(handTwo, twist("spine_02", ""), "n_front", "n_action");
+
+				std::string wrong;
+				const Difference asBefore = Apart(same.graph, guard, wrong), first = Apart(one.graph, handOne, wrong), second = Apart(two.graph, handTwo, wrong), other = Apart(two.graph, guard, wrong);
+
+				// A graph of its own moves the same, with nothing left of a parent in it.
+				json alone = two.graph;
+				ChildGraph::Detach(alone);
+				const Difference apart = Apart(alone, handTwo, wrong);
+				const bool clean = alone.dump().find("\"Parent\"") == std::string::npos && alone.dump().find("\"parent\"") == std::string::npos && alone["functions"].size() == parent["functions"].size() + 2;
+
+				// The parent gets one more input: the override has it as well, and the call in the graph can give it something.
+				json grown = parent;
+				grown["functions"]["Gaze"]["nodes"].push_back({ { "id", "n_input" }, { "type", "Input" }, { "name", "Other" } });
+				(*Find(grown["graph"]["nodes"], "id", "n_gaze"))["inputs"]["Other"] = "n_task";
+				const json joined = ChildGraph::Load(files.at(folder + "one"), folder, [&grown](const std::string&) { return grown; }).graph;
+				int inputs = 0;
+				for (const json& node : joined["functions"]["Gaze"]["nodes"]) inputs += node["type"] == "Input";
+				const bool more = inputs == 2 && ChildGraph::InputsOf(joined["functions"]["Gaze"]) == std::vector<std::string>{ "Pose", "Other" } && MistakesOf(joined).empty();
+
+				const bool alike = asBefore.degrees < 0.1f && asBefore.metres < 1e-5f && first.degrees < 0.1f && first.metres < 1e-5f && second.degrees < 0.1f && second.metres < 1e-5f && apart.degrees < 0.1f && apart.metres < 1e-5f;
+				check(wrong.empty() && alike && other.degrees > 5.0f && clean && more, "child_calls_parent",
+					Text("a new override moves like its parent: %.2f degrees apart; more behind the call %.2f, a child of it with more in front %.2f, as a graph of its own %.2f (clean %d); an input that the parent got is there %d%s", asBefore.degrees, first.degrees, second.degrees, apart.degrees, clean, more, wrong.c_str()));
 			}
 
 			// Blend spaces, montages and masks come from the folder of the parent. Its own ones count instead.

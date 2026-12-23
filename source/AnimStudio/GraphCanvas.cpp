@@ -213,6 +213,7 @@ void GraphCanvas::AddPins(Box& box, const Json& fields, const Json& object, cons
                 }
                 continue;
             }
+            if (static const Json none = Json::object(); name == "inputs" && !value) value = &none;
             if (type == "struct") { if (value) AddPins(box, field["fields"], *value, path + name + '.', pins, layer); continue; }
 
             Pin pin;
@@ -328,6 +329,19 @@ void GraphCanvas::LayPose()
         {
             box.function = true;
             box.head = QColor(0x54, 0x50, 0x70);
+            AddPins(box, m_graph.PinsOf(node), node, QString(), pins, QString());
+            box.pins.push_back({ QString(), QString(), "pose", true, true });
+        }
+        else if (type == "Parent")
+        {
+            box.function = true;
+            box.head = QColor(0x7a, 0x5c, 0x1e);
+            AddPins(box, m_graph.PinsOf(node), node, QString(), pins, QString());
+            box.pins.push_back({ QString(), QString(), "pose", true, true });
+        }
+        else if (type == "Input")
+        {
+            box.head = QColor(0x54, 0x54, 0x5a);
             box.pins.push_back({ QString(), QString(), "pose", true, true });
         }
         else if (!known)
@@ -370,7 +384,7 @@ void GraphCanvas::LayPose()
         for (Pin& pin : box.pins) if (pin.pose && pin.out && !m_graph.AdditiveOf(box.engineId).isEmpty()) pin.type = "additive";
 
         // A node with a name of its own still says what it is.
-        const QString plain = type == "Function" ? "Function" : known ? Text(*known, "title") : type;
+        const QString plain = type == "Parent" ? box.title : known ? Text(*known, "title") : type;
         if (box.look == Box::Look::Node && box.title != plain) box.sub = box.sub.isEmpty() ? plain : plain + QString("  %1  ").arg(QChar(0x00b7)) + box.sub;
         Place(box, AtOf(node));
         m_boxes.push_back(box);
@@ -671,12 +685,6 @@ QRectF GraphCanvas::ParentRect() const
     return QRectF(rects.isEmpty() ? 20 : rects.last().right() + 16, 14, Wide("child of " + m_graph.ParentName(), 13) + 2, 26);
 }
 
-QRectF GraphCanvas::OverrideRect() const
-{
-    const QRectF parent = ParentRect();
-    return parent.isNull() || m_view.function.isEmpty() ? QRectF() : QRectF(parent.right() + 14, 16, Wide("Override", 13) + 20, 22);
-}
-
 void GraphCanvas::PaintOwn(QPainter& p, const QPointF& at) const
 {
     p.setPen(QPen(QColor(0x14, 0x14, 0x16), 1.5));
@@ -691,16 +699,6 @@ void GraphCanvas::PaintTrail(QPainter& p)
         p.setFont(Sized(13));
         p.setPen(m_doing == Doing::Nothing && rect.contains(mapFromGlobal(QCursor::pos())) ? Theme::Text : Theme::Faint);
         p.drawText(rect, Qt::AlignVCenter, "child of " + m_graph.ParentName());
-    }
-    if (const QRectF rect = OverrideRect(); !rect.isNull())
-    {
-        const bool under = m_doing == Doing::Nothing && rect.contains(mapFromGlobal(QCursor::pos()));
-        p.setPen(Qt::NoPen);
-        p.setBrush(under ? QColor(0x4a, 0x4a, 0x50) : QColor(0x39, 0x39, 0x3e));
-        p.drawRoundedRect(rect, 5, 5);
-        p.setFont(Sized(13));
-        p.setPen(Theme::Text);
-        p.drawText(rect, Qt::AlignCenter, "Override");
     }
     const auto trail = Trail();
     const QList<QRectF> rects = TrailRects();
@@ -1253,7 +1251,6 @@ void GraphCanvas::mousePressEvent(QMouseEvent* e)
         return;
     }
     if (ParentRect().contains(e->position())) { emit GraphAsked(m_graph.ParentPath()); return; }
-    if (OverrideRect().contains(e->position())) { m_graph.Override(m_view.function); return; }
 
     const QPointF at = ToGraph(m_press);
     const bool more = e->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier);
@@ -1355,7 +1352,7 @@ void GraphCanvas::mouseMoveEvent(QMouseEvent* e)
         int hovered = -1, pin = -1;
         if (m_view.IsPose()) { if (!PinAt(at, &hovered, &pin)) hovered = BoxAt(at); }
         else if (m_view.IsMachine()) { bool edge = false; hovered = StateAt(at, &edge); pin = edge ? 1 : 0; }
-        const bool onTrail = TrailAt(now) >= 0 || ParentRect().contains(now) || OverrideRect().contains(now), fixed = m_graph.IsFixed(m_view);
+        const bool onTrail = TrailAt(now) >= 0 || ParentRect().contains(now), fixed = m_graph.IsFixed(m_view);
         Qt::Edges edges;
         if (hovered < 0 && !onTrail && !fixed) CommentAt(at, &edges);
         const bool across = edges & (Qt::LeftEdge | Qt::RightEdge), down = edges & (Qt::TopEdge | Qt::BottomEdge);
@@ -1593,11 +1590,25 @@ void GraphCanvas::EndWire(const QPoint& globalPoint)
         if (pin.out && !any(pin.pose ? "pose" : "pin")) continue;
         add(Text(type, "title"), Text(type, "category"), Text(type, "type"), Json::object());
     }
-    if (pin.pose && !pin.out)
+    if (pin.pose)
+    {
+        if (m_graph.Overrides(m_view.function) && (!pin.out || !m_graph.InputsOf(m_view.function).isEmpty())) add("Parent: " + m_view.function, "Functions", "Parent", Json::object());
         for (const auto& [name, graph] : Named(m_graph.Root(), "functions").items())
-            if (name != m_view.function.toStdString()) add(QString::fromStdString(name), "Functions", "Function", { { "function", name } });
+            if (name != m_view.function.toStdString() && (!pin.out || !m_graph.InputsOf(QString::fromStdString(name)).isEmpty())) add(QString::fromStdString(name), "Functions", "Function", { { "function", name } });
+        if (!pin.out) for (const auto& [title, fields] : InputOffers()) add(title, "Functions", "Input", fields);
+    }
     InSections(entries);
     ListPopup::Open(this, entries, true, 300)->MoveTo(globalPoint);
+}
+
+// A new one where the function itself is open; inside of its states those that it has.
+QList<QPair<QString, Json>> GraphCanvas::InputOffers() const
+{
+    QList<QPair<QString, Json>> offers;
+    if (m_view.function.isEmpty()) return offers;
+    if (m_view.steps.isEmpty()) { if (!m_graph.Overrides(m_view.function)) offers.push_back({ "Input", Json::object() }); }
+    else for (const QString& name : m_graph.InputsOf(m_view.function)) offers.push_back({ "Input: " + name, { { "name", name.toStdString() } } });
+    return offers;
 }
 
 QList<ListEntry> GraphCanvas::Offers(const QPointF& at)
@@ -1624,6 +1635,10 @@ QList<ListEntry> GraphCanvas::Offers(const QPointF& at)
                 entry.words = Text(type, "doc");
                 entries.push_back(entry);
             }
+        if (!value && m_graph.Overrides(m_view.function))
+            entries.push_back({ "Parent: " + m_view.function, "Functions", [this, at] { m_graph.AddNode("Parent", at); } });
+        if (!value)
+            for (const auto& [title, fields] : InputOffers()) entries.push_back({ title, "Functions", [this, at, fields = fields] { m_graph.AddNode("Input", at, fields); } });
         if (!value)
             for (const auto& [name, graph] : Named(m_graph.Root(), "functions").items())
                 if (name != m_view.function.toStdString()) entries.push_back({ QString::fromStdString(name), "Functions", [this, at, name = name] { m_graph.AddNode("Function", at, { { "function", name } }); } });
@@ -1677,7 +1692,13 @@ void GraphCanvas::Menu(const QPoint& globalPoint, const QPointF& at)
         if (!m_graph.IsSelected(item)) m_graph.Select({ item });
         const Json* node = m_graph.NodeAt(m_view, item.id);
         const QString type = node ? Text(*node, "type") : QString();
-        if (type == "StateMachine" || type == "Function" || type == "BlendSpace" || type == "PlayClip") { menu.addAction("Open", this, &GraphCanvas::OpenSelected); menu.addSeparator(); }
+        if (type == "StateMachine" || type == "Function" || type == "Parent" || type == "BlendSpace" || type == "PlayClip")
+        {
+            menu.addAction(type == "Parent" ? "Open in " + m_graph.ParentName() : QString("Open"), this, &GraphCanvas::OpenSelected);
+            if (const QString function = type == "Function" ? Text(*node, "function") : QString(); m_graph.IsChild() && !function.isEmpty() && !m_graph.Overrides(function))
+                menu.addAction("Override", this, [this, function] { m_graph.Override(function); m_graph.Show({ function, {}, {} }); });
+            menu.addSeparator();
+        }
         menu.addAction("Copy", QKeySequence::Copy, this, [this] { m_graph.Copy(); });
         if (!fixed) menu.addAction("Duplicate", QKeySequence(Qt::CTRL | Qt::Key_D), this, [this] { m_graph.Duplicate(); });
         if (!fixed) menu.addAction("Delete", QKeySequence(Qt::Key_Delete), this, [this] { Remove(); });
@@ -1754,6 +1775,7 @@ void GraphCanvas::OpenSelected()
     }
     else if (type == "StateMachine") { inside.steps.push_back(item.id); m_graph.Show(inside); }
     else if (type == "Function") m_graph.Show({ Text(*node, "function"), {}, {} });
+    else if (type == "Parent") emit GraphAsked(m_graph.ParentPath(), QString(m_view.function));      // a copy: the view changes on the way
     else if (type == "BlendSpace")
     {
         // The one that plays, or the first that is named.

@@ -89,7 +89,13 @@ MainWindow::MainWindow(QWidget* parent) : QWidget(parent)
     });
     connect(m_graphs, &GraphScreen::NewAsked, this, [this] { AskNewGraph(); });
     connect(m_graphs, &GraphScreen::ChildAsked, this, [this] { AskNewGraph(true); });
-    connect(m_graphs, &GraphScreen::GraphAsked, this, &MainWindow::Open);
+    connect(m_graphs, &GraphScreen::GraphAsked, this, [this](const QString& path, const QString& function) {
+        m_travels = true;                                   // one step to go back, not two
+        Open(path);
+        if (!function.isEmpty() && m_graph.Path() == path && m_graph.Exists({ function, {}, {} })) m_graph.Show({ function, {}, {} });
+        m_travels = false;
+        Refresh();
+    });
     connect(m_graphs, &GraphScreen::OpenAsked, this, &MainWindow::PickGraph);
     connect(m_graphs, &GraphScreen::ModelPicked, this, &MainWindow::Open);
 

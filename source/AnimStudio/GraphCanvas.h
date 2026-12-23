@@ -29,6 +29,7 @@ public:
     void OpenSelected();                                    // what is inside, or the clip it plays
     void GoUp();
     void AddMenu(const QPoint& globalPoint);                // everything that can be put here
+    QList<QPair<QString, Json>> InputOffers() const;
     QList<ListEntry> Offers(const QPointF& at);             // the same as a list
     QPointF Middle() const { return ToGraph(rect().center()); }
     QPointF UnderMouse() const;                             // or the middle, when it is not here
@@ -36,7 +37,6 @@ public:
     void AddComment();                                      // round what is selected, or where the mouse is
 
     // For the tests: where things are, on the widget.
-    QRectF OverrideRect() const;                            // a button at the top, where a function of the parent is open
     QPoint PointOf(const QString& node) const;
     QPoint PinOf(const QString& node, const QString& path) const;                       // an empty path: the output
     QPoint ArrowPoint(int index) const;
@@ -44,7 +44,7 @@ public:
     QPoint PointOnField(const QPointF& at) const { return ToWidget(FieldToPaper(at)).toPoint(); }
 
 signals:
-    void GraphAsked(const QString& path);                   // the parent of a child graph, to be opened
+    void GraphAsked(const QString& path, const QString& function = QString());   // the parent of a child graph, to be opened
     void ClipAsked(const QString& clip);                    // a double click on a node or a point that plays it
 
 protected:

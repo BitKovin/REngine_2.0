@@ -768,6 +768,11 @@ A piece of graph with its own inputs and outputs, poses and values alike: Aim (p
 (pose, recoil). It is used as one node, several times if needed, also from other graph files (8.3). Selected nodes can
 be turned into one. Groups and reroute knots come from rgraph.
 
+**Built (2026-12-23), for poses.** A node `{ "type": "Input", "name": "Pose" }` in the function is a pose that goes in. A call
+has a pin for each: `{ "type": "Function", "function": "Gaze", "inputs": { "Pose": "n_action" } }`. The states of a machine
+in the function can use the same inputs. A call is put in place of the node while loading, so it costs nothing. Values as
+inputs are not there yet: a function reads the variables of the graph.
+
 ### 7.5 Expressions and rules
 
 An expression is one line of rscript: `scared and speed < 1`. It can stand in every value pin, and **every rule of a
@@ -907,9 +912,11 @@ overrides. A change in the parent reaches all children. The game loads a child l
 ```
 
 * A function is either values in that of the parent (`Arms`) or a whole one instead of it (`Legs`): an override. It has the
-  form of any function. From then on nothing that changes in the parent's reaches it. A child of this child has the override
-  and can change values in it or override it again. It can only be one that the parent has; a child has no new
-  functions or variables, and an override cannot call the parent's version.
+  form of any function, with the inputs and the output of the parent's: they cannot be renamed or taken out, and one that the
+  parent gets later is there as well. A node `{ "type": "Parent", "inputs": { ... } }` in it calls the parent's version, any number
+  of times or not at all. That one is always as the parent has it: values that the child had changed in it are gone when it
+  overrides the function. A child of this child has the override, can change values in it, or override it again and call it.
+  It can only be a function that the parent has; a child has no new functions or variables.
 * `parent` is a file in the same folder, or a path from `GameData/`. It can be a child itself. A circle or a missing file
   is an error that says so.
 * `model`, `clipsFrom`, `skeleton` and `ground` replace those of the parent. `null` anywhere is: as if it were not set.
@@ -1259,6 +1266,8 @@ that can be heard in the preview when it fires.
 **Ragdoll joints jump apart** for a moment, by up to 28 cm (22 of 256 test runs over 15 cm), in the hand-made bodies
 too. When a thin part has sunk into the floor, Jolt may move it by up to 20 cm in one correction
 (`mMaxPenetrationDistance`), and the joint cannot follow. With 2 cm, no run is over 15 cm and the worst is 8.7 cm.
+With it, though, a body that follows its animation can bend over at once: on 2026-12-23 `shoot`, `repeat` and `grab` of
+`AnimStudioTest --only test` failed with it every time and passed without it.
 That value is for every game and none was played with it yet, so it is not in main: there four `ragdoll` checks of
 `-anim_selftest` fail (dog, humanGun, base, mobster).
 The user allowed the change in the worktree: one line in `Physics::Init`. It changes every contact in every game:
@@ -1338,12 +1347,15 @@ back until then. The panel of the graph lists the last notifies that came. `guar
 `AnimStudioTest --only montage`, and `montage` in `preview_test.py`.
 
 **Child graphs** (2026-12-23): as in 8.2. `Engine/AnimStudio/ChildTest.cpp` changes 200 graphs at random and compares what comes
-back from the differences. `-anim_graph_only` has 84 checks.
+back from the differences. `-anim_graph_only` has 86 checks.
 
 In the app a child is made from the panel of its parent ("Child graphs"), the list of graphs or the search. It looks and runs like the
-parent; every value can be changed, nothing can be moved, wired, added or removed, and trying it says whose nodes they are. A function
-can be overridden: with the button at the top when it is open, or in its menu in the list on the left. It starts as the parent's and is
-edited like in any graph; the list says "override", and its menu or the list of changes takes it back. A yellow
+parent; every value can be changed, nothing can be moved, wired, added or removed, and trying it says whose nodes they are. **Override**, beside the plus over the list on the left, has the functions of the parent that can be made another way. The
+new one has the same inputs and output with a call of the parent's between them ("Parent: Arms"), so it moves as before, and is then
+edited like in any graph. The call can be placed again from the list of nodes; a double click on it opens the function in the parent.
+The list on the left has only the functions that are overridden, marked "override"; the others are opened from where they are used.
+The menu in the list or the list of changes takes an override back. Without a parent ("None") a version that is called becomes a function
+of its own, "Arms base". A yellow
 dot marks what differs, also on the machine or function it is in. The panel of the graph lists all changes: a click goes there, the
 arrow takes it back. There the parent can be opened, replaced by another, or left ("None": a graph of its own with everything in
 it). A blend space or montage of a parent in another folder gets a file of its own beside the child only when it is changed.

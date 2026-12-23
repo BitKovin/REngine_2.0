@@ -2,6 +2,7 @@
 
 #include "Theme.h"
 
+#include <numeric>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QListWidget>
@@ -151,10 +152,23 @@ void ListPopup::Fill()
             if (m_entries[above].depth < depth) { around.insert(above); depth = m_entries[above].depth; }
     }
 
+    // What is called like that comes before what only has the word in its description. A tree keeps its order.
+    QList<int> order(m_entries.size());
+    std::iota(order.begin(), order.end(), 0);
+    if (!words.isEmpty() && std::none_of(m_entries.begin(), m_entries.end(), [](const ListEntry& entry) { return entry.depth > 0; }))
+    {
+        const QString whole = words.join(' ');
+        const auto rank = [&](int i) {
+            const QString name = m_entries[i].text.toLower();
+            return name == whole ? 0 : name.startsWith(whole) ? 1 : std::all_of(words.begin(), words.end(), [&](const QString& word) { return name.contains(word); }) ? 2 : 3;
+        };
+        std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return rank(a) < rank(b); });
+    }
+
     m_list->clear();
     int current = -1;
     QString group;
-    for (int i = 0; i < m_entries.size(); ++i)
+    for (const int i : order)
     {
         const ListEntry& entry = m_entries[i];
         if (!found.contains(i) && !around.contains(i)) continue;

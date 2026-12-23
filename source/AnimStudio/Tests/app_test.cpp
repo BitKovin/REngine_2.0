@@ -976,6 +976,25 @@ namespace
             return nullptr;
         }
 
+        // A row of a short list, which has no search line.
+        QStringList Rows() const
+        {
+            QStringList rows;
+            if (QWidget* popup = QApplication::activePopupWidget())
+                if (auto* list = popup->findChild<QListWidget*>()) for (int i = 0; i < list->count(); ++i) rows.push_back(list->item(i)->text());
+            return rows;
+        }
+
+        void ClickRow(const QString& text)
+        {
+            QWidget* popup = QApplication::activePopupWidget();
+            auto* list = popup ? popup->findChild<QListWidget*>() : nullptr;
+            const int row = int(Rows().indexOf(text));
+            if (!list || row < 0) { Check(false, "list", "no list with '" + text + "' is open"); return; }
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(list->item(row)).center());
+            QTest::qWait(60);
+        }
+
         void Take(const QString& typed)
         {
             QWidget* popup = QApplication::activePopupWidget();
@@ -1851,36 +1870,68 @@ namespace
         d.ClosePopup();
         Check(back && graph.Root() == shown && fewer == count - 1 && again == count && reset && graph.Root() == before, "child_reset", QString("%1 changes, %2 after a click, %3 when undone").arg(count).arg(fewer).arg(again));
 
-        // A function is overridden: from then on it is edited like in any graph, and only that one.
+        // A function is overridden, with the button beside the list. It starts as a call to the parent's and is then edited like in any graph.
         {
+            const auto tree = [&] { QStringList names; for (const GraphEdit::Row& row : graph.Tree()) if (row.depth == 0) names.push_back(row.name); return names; };
+            const auto button = [&] { return d.Button("Override"); };
             graph.Show(arms);
             QTest::qWait(60);
             const QString why = said([&] { graph.AddNode("PlayClip", QPointF()); });
+            const bool none = !tree().contains("Arms") && button() && button()->isEnabled();
             d.Shot("8_function");
-            const QPoint button = canvas->OverrideRect().center().toPoint();
-            QTest::mouseClick(canvas, Qt::LeftButton, {}, button);
-            QTest::qWait(60);
-            const bool open = graph.Overrides("Arms") && !graph.IsFixed(arms) && graph.IsFixed({}) && canvas->OverrideRect().isNull();
-            const QString added = graph.AddNode("PlayClip", QPointF(-400, 330), { { "clip", "sword_idle" } });
-            graph.Connect("n_pick", QString(), { "n_shot", "pose" });
-            graph.Disconnect({ "n_shot", "pose" });
-            const bool wired = graph.Connect(added, QString(), { "n_shot", "pose" });
-            graph.Move({ { Part::Node, "n_hold" } }, QPointF(0, -40), "x");
-            graph.Remove({ { Part::Node, "n_block" } });
+            graph.Show({});
+            if (button()) QTest::mouseClick(button(), Qt::LeftButton);
+            QTest::qWait(80);
+            d.ShotPopup("8_functions");
+            const bool offered = g.Rows() == QStringList{ "Arms" };
+            QString told;
+            told = said([&] { g.ClickRow("Arms"); });
+            const Json start = graph.Root()["functions"]["Arms"];
+            const bool open = graph.Overrides("Arms") && graph.Shown() == arms && !graph.IsFixed(arms) && graph.IsFixed({}) && tree().contains("Arms") && button() && !button()->isEnabled();
+            const bool calls = start["nodes"].size() == 1 && Text(start["nodes"][0], "type") == "Parent" && Text(start, "output") == "n_parent" && graph.TitleOf(start["nodes"][0]) == "Parent: Arms";
+            (void)runs();
+            graph.SetVariable("weapon", "Held");
+            QTest::qWait(500);
+            Json played = g.Now();
+            const bool as = played.contains("nodes") && played["nodes"].contains("n_arms/n_parent/n_hold") && played["nodes"].contains("n_arms/n_parent");
+            d.Settle();
+            canvas->ShowAll();
+            d.Shot("9_override");
+
+            graph.Move({ { Part::Node, "n_parent" } }, QPointF(-200, 26), "x");
+            const QString added = graph.AddNode("PlayClip", QPointF(20, -60), { { "clip", "sword_idle" } }), pick = graph.AddNode("BlendByBool", QPointF(250, 0), { { "value", "blocking" } });
+            const bool wired = graph.Connect("n_parent", QString(), { pick, "whenFalse" }) && graph.Connect(added, QString(), { pick, "whenTrue" }) && graph.Connect(pick, QString(), {});
             graph.Set(arms, { { Part::Node, added } }, "rate", 2);
             graph.Reset(arms, { { Part::Node, added } }, "rate");              // here the default, there is none of the parent
             const bool plain = !graph.NodeAt(arms, added)->contains("rate");
             const QString stays = said([&] { graph.Show({}); graph.AddNode("PlayClip", QPointF()); graph.Show(arms); });
+            // The call can be deleted, and put there again from the list of nodes. Outside of an override it has no place.
+            graph.Remove({ { Part::Node, "n_parent" } });
+            const bool cut = !graph.NodeAt(arms, "n_parent") && !graph.NodeAt(arms, pick)->contains("whenFalse");
+            graph.Undo();
+            g.Settle();
+            g.Open(canvas->rect().bottomRight() - QPoint(300, 60));
+            g.Take("Parent");
+            const QString again = graph.Selected().size() == 1 ? graph.Selected().first().id : QString();
+            const Json* second = graph.NodeAt(arms, again);
+            const bool placed = second && again != "n_parent" && Text(*second, "type") == "Parent";
+            const QString put = again + " " + (second ? Text(*second, "type") : QString("none"));
+            graph.Undo();
             save();
             (void)runs();
             graph.SetVariable("weapon", "Held");
-            QTest::qWait(600);
-            const Json played = g.Now();
+            graph.SetVariable("blocking", true);
+            QTest::qWait(700);
+            played = g.Now();
             const bool plays = played.contains("nodes") && played["nodes"].contains("n_arms/" + added.toStdString());
+            graph.SetVariable("blocking", false);
+            QTest::qWait(500);
             const Json written = file(path)["functions"]["Arms"], own = graph.Root()["functions"]["Arms"];
-            const bool saved = written.contains("nodes") && written["nodes"].is_array() && !written.contains("overrides") && file(path)["nodes"] == expected["nodes"] && written["nodes"] == own["nodes"];
+            const bool saved = written.contains("nodes") && written["nodes"].is_array() && !written.contains("overrides") && !written.contains("parent") && file(path)["nodes"] == expected["nodes"] && written["nodes"] == own["nodes"];
+            g.Click(canvas->PointOf("n_parent"));
             d.Settle();
-            d.Shot("9_override");
+            canvas->ShowAll();
+            d.Shot("9_wired");
             QString trouble;
             const bool same = graph.Reload(&trouble) && graph.Root()["functions"]["Arms"] == own && graph.Overrides("Arms") && !graph.IsChanged();
             graph.Show({});
@@ -1888,23 +1939,39 @@ namespace
             QTest::qWait(80);
             d.Settle();
             d.Shot("10_listed");
-            const bool listed = labels().contains("Overridden") || std::any_of(graph.Changes().begin(), graph.Changes().end(), [](const GraphEdit::Own& each) { return each.detail == "Overridden" && each.title == "Arms"; });
+            const bool listed = std::any_of(graph.Changes().begin(), graph.Changes().end(), [](const GraphEdit::Own& each) { return each.detail == "Overridden" && each.title == "Arms"; });
             const bool marked = graph.HasOwn({}, "n_arms");
             const GraphEdit::Own change = *std::find_if(graph.Changes().begin(), graph.Changes().end(), [](const GraphEdit::Own& each) { return each.detail == "Overridden"; });
             graph.Reset(change);
-            const bool theirs = !graph.Overrides("Arms") && graph.Root()["functions"]["Arms"] == whole["functions"]["Arms"];
+            const bool theirs = !graph.Overrides("Arms") && !tree().contains("Arms") && graph.Root()["functions"]["Arms"] == whole["functions"]["Arms"];
             graph.Undo();
             const bool undone = graph.Overrides("Arms");
-            // A graph of its own has it like any other function.
+            // The function opens in the parent with a double click on the call, and Back returns.
+            graph.Show(arms);
+            g.Settle();
+            g.Open(canvas->PointOf("n_parent"));
+            const QString opened = graph.Path() + " " + graph.Shown().Key() + " " + QString::number(graph.Selected().size());
+            const bool there = runs() && graph.Path() == parent && graph.Shown() == arms;
+            window.Travel(true);
+            const bool returned = runs() && graph.Path() == path && graph.Shown() == arms;
+            // A graph of its own has it like any other function, and the parent's as another one.
             graph.SetParent(QString());
-            const bool alone = !graph.IsChild() && !graph.Root()["functions"]["Arms"].contains("overrides") && graph.Root()["functions"]["Arms"]["nodes"] == own["nodes"];
+            const Json& functions = graph.Root()["functions"];
+            const bool alone = !graph.IsChild() && functions.size() == 2 && functions.contains("Arms base") && functions["Arms base"]["nodes"] == whole["functions"]["Arms"]["nodes"] && !functions["Arms"].contains("overrides") && !functions["Arms"].contains("parent")
+                && Text(*graph.NodeAt(arms, "n_parent"), "function") == "Arms base";
+            g.Settle();
+            const bool right = graph.Mistakes().isEmpty();
             graph.Undo();
             graph.Reset(change);
             graph.Set(arms, { { Part::Node, "n_hold" } }, "clip", "pistol_idle");
             save();
-            Check(why.endsWith("or override Arms") && open && wired && plain && stays == "The nodes are those of guard. Open it to change them" && plays && saved && same && listed && marked && theirs && undone && alone && file(path) == expected, "child_override",
-                QString("told %1, opened %2, wired %3, default %4, others stay %5, plays %6, saved %7, read again %8, listed %9").arg(why).arg(open).arg(wired).arg(plain).arg(stays).arg(plays).arg(saved).arg(same).arg(listed)
-                    + QString(", marked %1, the parent's again %2, undone %3, alone %4, the file as before %5").arg(marked).arg(theirs).arg(undone).arg(alone).arg(file(path) == expected));
+            QStringList bad;
+            const auto want = [&bad](bool fine, const QString& what) { if (!fine) bad.push_back(what); };
+            want(why.endsWith("or override Arms"), "told why"); want(none, "not in the list before"); want(offered, "offered"); want(open, "opened and in the list"); want(calls, "starts with the call"); want(as, "plays the parent's");
+            want(told.contains("without the values"), "told of the values"); want(wired, "wired"); want(plain, "default"); want(stays == "The nodes are those of guard. Open it to change them", "others stay"); want(cut, "call deleted"); want(placed, "call placed: " + put);
+            want(plays, "plays"); want(saved, "saved"); want(same, "read again"); want(listed, "listed"); want(marked, "marked"); want(theirs, "the parent's again"); want(undone, "undone"); want(there, "opens in the parent: " + opened); want(returned, "back"); want(alone, "alone"); want(right, "alone without mistakes");
+            want(file(path) == expected, "the file as before");
+            Check(bad.isEmpty(), "child_override", bad.isEmpty() ? QString("picked with the button, calls the parent's, is edited, saved and taken back") : "not: " + bad.join(", ") + "; " + QString::fromStdString(written.dump()));
         }
 
         // A variable keeps everything but its default.
@@ -1984,6 +2051,92 @@ namespace
         Check(free && own && undone && file(path).contains("parent") && graph.Mistakes().isEmpty(), "child_detached", QString("on its own: %1; written whole: %2; undone: %3").arg(free ? "yes" : "no", own ? "yes" : "no", undone ? "yes" : "no"));
         graph.Set({}, { { Part::Variable, "gazeYaw" } }, "default", 0);
         save();
+
+        // A function with poses that go into it; a child has the same ones.
+        {
+            const QString leaned = folder + "/leaned.animgraph.json", lower = folder + "/leaned_child.animgraph.json";
+            const bool fresh = window.NewGraph(leaned) && runs();
+            const QString walk = graph.AddNode("PlayClip", QPointF(-300, 0), { { "clip", "walk" } }), idle = graph.AddNode("PlayClip", QPointF(-300, 90), { { "clip", "idle" } });
+            const QString name = graph.AddFunction("Lean");
+            const GraphEdit::View lean{ name, {}, {} };
+            const QString call = graph.AddNode("Function", QPointF(-60, 0), { { "function", name.toStdString() } });
+            graph.Move({ { Part::Output } }, QPointF(160, 0), "x");
+            graph.Show(lean);
+            canvas->ShowAll();
+            g.Settle();
+            g.Open(canvas->rect().bottomRight() - QPoint(300, 60));
+            g.Take("Input");
+            const QString first = graph.Selected().value(0).id;
+            const QString other = graph.AddNode("Input", QPointF(-200, 90)), turn = graph.AddNode("TurnChain", QPointF(0, 0), { { "bones", Json::array({ { { "bone", "spine_02" } } }) }, { "yaw", 40 }, { "yawLimit", 90 } }), blend = graph.AddNode("BlendByBool", QPointF(200, 0));
+            graph.Set(lean, { { Part::Node, first } }, "at", { -200, 0 });
+            graph.Move({ { Part::Output } }, QPointF(420, 0), "x");
+            const bool names = graph.InputsOf(name) == QStringList{ "Pose", "Pose 2" };
+            graph.Connect(first, QString(), { turn, "pose" });
+            graph.Connect(turn, QString(), { blend, "whenFalse" });
+            graph.Connect(other, QString(), { blend, "whenTrue" });
+            graph.Connect(blend, QString(), {});
+            graph.Set(lean, { { Part::Node, blend } }, "value", false);
+            graph.Show({});
+            graph.Connect(call, QString(), {});
+            g.Settle();
+            canvas->ShowAll();
+            // With the mouse, from the clip to the pin of the function.
+            g.Drag(canvas->PinOf(walk, QString()), canvas->PinOf(call, "inputs.Pose"));
+            g.Drag(canvas->PinOf(idle, QString()), canvas->PinOf(call, "inputs.Pose 2"));
+            const Json given = (*graph.NodeAt({}, call))["inputs"];
+            const bool wired = given == Json({ { "Pose", walk.toStdString() }, { "Pose 2", idle.toStdString() } });
+            graph.RenameInput(name, "Pose 2", "Rest");
+            const bool renamed = graph.InputsOf(name) == QStringList{ "Pose", "Rest" } && Text((*graph.NodeAt({}, call))["inputs"], "Rest") == idle;
+            const bool circle = graph.WouldCircle(call, call) && !graph.Connect(call, QString(), { call, "inputs.Pose" });
+            save();
+            (void)runs();
+            QTest::qWait(300);
+            const Json played = g.Now();
+            const bool plays = fresh && played.contains("nodes") && played["nodes"].contains(walk.toStdString()) && played["nodes"].contains(call.toStdString() + "/" + turn.toStdString()) && graph.Mistakes().isEmpty();
+            g.Click(canvas->PointOf(call));
+            d.Settle();
+            canvas->ShowAll();
+            d.Shot("11_call");
+            graph.Show(lean);
+            g.Settle();
+            canvas->ShowAll();
+            g.Click(canvas->PointOf(first));
+            d.Settle();
+            d.Shot("12_inputs");
+
+            // Without the input nothing goes in there; without the function the wire goes on.
+            graph.Remove({ { Part::Node, other } });
+            const bool gone = !(*graph.NodeAt({}, call))["inputs"].contains("Rest") && graph.InputsOf(name) == QStringList{ "Pose" };
+            graph.Show({});
+            graph.Remove({ { Part::Node, call } });
+            const bool through = Text(*graph.GraphAt({}), "output") == walk;
+            graph.Undo();
+            graph.Undo();
+            save();
+
+            const bool below = window.NewGraph(lower, leaned) && runs();
+            graph.Override(name);
+            graph.Show(lean);
+            const QString kept = said([&] { graph.Remove({ { Part::Node, "n_input" } }); });
+            const QString fixed = said([&] { graph.RenameInput(name, "Pose", "Other"); });
+            const Json body = graph.Root()["functions"][name.toStdString()];
+            const bool both = body["nodes"].size() == 3 && body["nodes"][2]["inputs"] == Json({ { "Pose", "n_input" }, { "Rest", "n_input2" } }) && graph.InputsOf(name) == QStringList{ "Pose", "Rest" };
+            save();
+            (void)runs();
+            QTest::qWait(300);
+            const Json now = g.Now();
+            const bool same = below && now.contains("nodes") && now["nodes"].contains(call.toStdString() + "/n_parent/" + turn.toStdString()) && graph.Mistakes().isEmpty();
+            graph.Select({});
+            g.Settle();
+            canvas->ShowAll();
+            d.Settle();
+            d.Shot("13_both");
+            QStringList bad;
+            const auto want = [&bad](bool fine, const QString& what) { if (!fine) bad.push_back(what); };
+            want(names, "names"); want(wired, "wired"); want(renamed, "renamed"); want(circle, "circle"); want(plays, "plays"); want(gone, "input removed"); want(through, "wired through"); want(kept == "Lean has the inputs that it has in leaned", "input stays"); want(fixed == kept, "name stays");
+            want(both, "an override has them"); want(same, "calls the parent's");
+            Check(bad.isEmpty(), "function_inputs", bad.isEmpty() ? QString("placed, wired with the mouse, renamed, removed, and the same in an override") : "not: " + bad.join(", ") + "; " + QString::fromStdString(given.dump() + body.dump()) + kept);
+        }
     }
 
     void CheckGraph(Driver& d, const QString& path)

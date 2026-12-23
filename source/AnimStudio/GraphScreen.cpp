@@ -182,7 +182,7 @@ GraphScreen::GraphScreen(Workspace& workspace, GraphEdit& graph, ModelView* view
     connect(m_montage, &MontageTimeline::ClipAsked, this, &GraphScreen::ClipAsked);
     connect(m_new, &QAbstractButton::clicked, this, &GraphScreen::NewAsked);
     connect(m_canvas, &GraphCanvas::GraphAsked, this, &GraphScreen::GraphAsked);
-    connect(m_panel, &GraphPanel::GraphAsked, this, &GraphScreen::GraphAsked);
+    connect(m_panel, &GraphPanel::GraphAsked, this, [this](const QString& path) { emit GraphAsked(path); });
     connect(m_panel, &GraphPanel::ChildAsked, this, &GraphScreen::ChildAsked);
     connect(&m_graph, &GraphEdit::Found, this, [this] { m_canvas->Reveal(); });
     connect(m_other, &QAbstractButton::clicked, this, [this] { emit OpenAsked(m_other); });
@@ -227,8 +227,12 @@ QWidget* GraphScreen::MakeSide()
     line->setContentsMargins(0, 0, 8, 0);
     m_segment = new Segment({ "Graph", "Clips" }, true);
     m_add = new IconButton("plus", "Add a function, a blend space or a montage", 28, 16);
+    m_override = new PickButton(false);
+    m_override->SetText("Override");
+    m_override->SetPlain(true);
     line->addWidget(m_segment);
     line->addStretch();
+    line->addWidget(m_override);
     line->addWidget(m_add);
     column->addLayout(line);
 
@@ -285,7 +289,12 @@ QWidget* GraphScreen::MakeSide()
         m_segment->SetCurrent(index);
         m_parts->setVisible(index == 0 && m_graph.IsOpen());
         m_clips->setVisible(index == 1 && m_graph.IsOpen());
-        m_add->setVisible(index == 0 && m_graph.IsOpen());
+        Refresh();
+    });
+    connect(m_override, &QAbstractButton::clicked, this, [this] {
+        QList<ListEntry> entries;
+        for (const QString& name : m_graph.Overridable()) entries.push_back({ name, QString(), [this, name] { m_graph.Override(name); m_graph.Show({ name, {}, {} }); } });
+        ListPopup::Open(m_override, entries, entries.size() > 8, 200, ListPopup::Side::Below, true);
     });
     connect(m_add, &QAbstractButton::clicked, this, &GraphScreen::AddPart);
     connect(m_addVariable, &QAbstractButton::clicked, this, &GraphScreen::AddVariable);
@@ -453,6 +462,11 @@ void GraphScreen::Refresh()
     m_segment->setVisible(m_graph.IsOpen());
     m_addVariable->setVisible(!m_graph.IsChild());
     m_add->setVisible(m_graph.IsOpen() && m_segment->Current() == 0);
+    m_add->setToolTip(m_graph.IsChild() ? "Add a blend space or a montage" : "Add a function, a blend space or a montage");
+    const bool some = !m_graph.Overridable().isEmpty();
+    m_override->setVisible(m_graph.IsOpen() && m_graph.IsChild() && m_segment->Current() == 0 && m_graph.Root().contains("functions"));
+    m_override->setEnabled(some);
+    m_override->setToolTip(some ? QString("A function of %1 made another way here").arg(m_graph.ParentName()) : QString("All functions of %1 are overridden").arg(m_graph.ParentName()));
 
     m_play->SetIcon(m_workspace.IsPlaying() ? "pause" : "play");
     m_play->setToolTip(m_workspace.IsPlaying() ? "Pause (Space)" : "Play (Space)");
@@ -657,8 +671,8 @@ void GraphScreen::TreeMenu(const QPoint& at)
     QMenu menu;
     if (function && m_graph.IsChild())
     {
-        if (m_graph.Overrides(view.function)) menu.addAction("Back to that of " + m_graph.ParentName(), this, [this, view] { m_graph.DropOverride(view.function); });
-        else menu.addAction("Override", this, [this, view] { m_graph.Override(view.function); m_graph.Show(view); });
+        menu.addAction("Open in " + m_graph.ParentName(), this, [this, view] { emit GraphAsked(m_graph.ParentPath(), view.function); });
+        menu.addAction("Back to that of " + m_graph.ParentName(), this, [this, view] { m_graph.DropOverride(view.function); });
         menu.exec(m_tree->viewport()->mapToGlobal(at));
         return;
     }

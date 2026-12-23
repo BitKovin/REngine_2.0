@@ -4,6 +4,7 @@
 #include "MontageData.h"
 #include "AnimGraph/ChildGraph.h"
 
+#include <QHash>
 #include <QMap>
 #include <QObject>
 #include <QPointF>
@@ -101,7 +102,8 @@ public:
     const QStringList& Children() const { return m_children; }                // the paths of those that have this one as their parent
     bool IsFixed(const View& view) const { return IsChild() && !view.IsFile() && !Overrides(view.function); }     // the nodes there are the parent's
     bool Overrides(const QString& function) const;                            // the child has one of its own instead of the parent's
-    void Override(const QString& function);                                   // it starts as the parent's
+    QStringList Overridable() const;                                          // the parent's functions that it does not override
+    void Override(const QString& function);                                   // it starts with a call to the parent's
     void DropOverride(const QString& function);
     bool Refuses(const View& view);                                           // the same, and says why
     const QList<Own>& Changes() const { return m_changes; }
@@ -146,6 +148,8 @@ public:
     const Json* MontageAt(const QString& name) const;
     const Json* ObjectOf(const View& view, const Item& item) const;
     const Json& FieldsOf(const View& view, const Item& item) const;           // what can be set on it
+    const Json& PinsOf(const Json& node) const;                               // of a node in the open view: its fields; for a call of a function what goes into it
+    QStringList InputsOf(const QString& function) const;
     QString TitleOf(const Json& node) const;
     QStringList SpacesOf(const Json& node) const;                             // of a blend space node: all that it chooses from
     QString AxisOf(const Json& node, const QString& pin, const char* field = "name") const;  // what its "x" or "y" stands for in them
@@ -179,6 +183,8 @@ public:
     QString AddFunction(const QString& name);
     void RenameFunction(const QString& name, const QString& to);
     void RemoveFunction(const QString& name);
+    void RenameInput(const QString& function, const QString& name, const QString& to);
+    bool KeepsInput(const View& view, const Json& node) const;                // an input that an override has from the parent's function
     QString AddVariable(const QString& type);                                 // its name; it is selected
     void RenameVariable(const QString& name, const QString& to);              // and everything that reads it
     void RemoveVariable(const QString& name);                                 // only when nothing reads it
@@ -308,6 +314,7 @@ private:
     mutable QString m_placesAre;
     mutable QList<Place> m_places;                                            // the last ones that were asked for
     mutable Json m_montageFields;
+    mutable QHash<QString, std::shared_ptr<Json>> m_inputPins;                // of calls, by the names of the inputs
     mutable Json m_variableFields;                                            // what FieldsOf() gave for a variable
     QStringList m_masks, m_bones;                                             // a bone right after the one it hangs on, as a tree
     QHash<QString, int> m_depths;

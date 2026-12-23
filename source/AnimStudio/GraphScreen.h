@@ -41,7 +41,7 @@ signals:
     void ClipAsked(const QString& clip);                    // to be opened on the Clips screen
     void NewAsked();                                        // a new graph
     void OpenAsked(QWidget* at);                            // the list of all graphs
-    void GraphAsked(const QString& path);                   // this one: the parent of a child graph, or a child
+    void GraphAsked(const QString& path, const QString& function = QString());   // this one: the parent of a child graph, or a child
     void ChildAsked();                                      // a new child of this graph
     void ModelPicked(const QString& path);                  // another model is to run this graph
 
@@ -79,6 +79,7 @@ private:
 
     Segment* m_segment;
     IconButton *m_add, *m_addVariable;
+    PickButton* m_override;                                 // in a child: what it can have another way than its parent
     QWidget *m_parts, *m_clips;                             // the two pages on the left
     QListWidget *m_tree, *m_clipList;
     QLineEdit* m_search;
