@@ -406,6 +406,11 @@ void EngineMain::Init(std::vector<std::string> args)
 
     FileSystemEngine::Init();
 
+    // The animation preview is made of dark greys. The usual format has few steps there, and fewer in blue than in the
+    // other colours, which gives them a tint; this one has 10 bits for each.
+    if (Arguments.count("anim_preview"))
+        Renderer::PreferLowPrecision = true;
+
     MainRenderer = new Renderer();
 
     UiRenderer::Init();

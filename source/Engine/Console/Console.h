@@ -17,6 +17,8 @@ public:
 
     void RegisterCommand(const ConsoleCommand& cmd);
     void Execute(const std::string& input);
+    // While a command runs: everything typed after its name, quotes and spaces as they were.
+    const std::string& CurrentArgumentText() const { return m_argumentText; }
     void Draw(const char* title, bool* open = nullptr);
     void AddLog(const char* fmt, ...);
     void ClearLog();
@@ -87,6 +89,7 @@ private:
     std::vector<LogItem> m_items;
     std::vector<std::string> m_history;
     std::unordered_map<std::string, ConsoleCommand> m_commands;
+    std::string m_argumentText;
     std::vector<std::string> m_recentCommands;
 
     // Suggestion system

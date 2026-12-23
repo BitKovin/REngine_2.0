@@ -1,0 +1,84 @@
+{
+	"fastest": 1.6,
+	"past": "Faster",
+	"points": [
+		{
+			"at": [
+				0,
+				0
+			],
+			"clip": "idle"
+		},
+		{
+			"at": [
+				0,
+				1.51
+			],
+			"clip": "walk"
+		},
+		{
+			"at": [
+				0,
+				3.51
+			],
+			"clip": "run"
+		},
+		{
+			"at": [
+				1.12,
+				0
+			],
+			"clip": "walk_r"
+		},
+		{
+			"at": [
+				2.79,
+				0
+			],
+			"clip": "run_r"
+		},
+		{
+			"at": [
+				0,
+				-1.18
+			],
+			"clip": "walk_b"
+		},
+		{
+			"at": [
+				0,
+				-2.56
+			],
+			"clip": "run_b"
+		},
+		{
+			"at": [
+				-1.12,
+				0
+			],
+			"clip": "walk_l"
+		},
+		{
+			"at": [
+				-2.53,
+				0
+			],
+			"clip": "run_l"
+		}
+	],
+	"steps": false,
+	"x": {
+		"max": 5.5,
+		"min": -5.5,
+		"name": "Right",
+		"smooth": 0.2,
+		"unit": "m/s"
+	},
+	"y": {
+		"max": 5.5,
+		"min": -5.5,
+		"name": "Forward",
+		"smooth": 0.2,
+		"unit": "m/s"
+	}
+}

@@ -31,6 +31,8 @@
 
 #include "Cloth/BoneClothData.h"
 
+#include "AnimStudio/ClipData.h"
+
 #include <atomic>
 #include <memory>
 #include <shared_mutex>
@@ -186,7 +188,32 @@ struct AnimationData
 	string animationName;
 	vector<AnimationEvent> animationEvents;
 
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(AnimationData, animationName, animationEvents)
+	// Optional in the .skmm (AnimStudio/ClipData.h).
+	vector<ClipRange> ranges;
+	vector<FloatCurve> curves;
+	vector<FootContact> contacts;
+	ClipAdditive additive;
+
+	// The lists that may be absent are written only when they hold something, so that saving does not add them.
+	friend void to_json(nlohmann::json& j, const AnimationData& data)
+	{
+		j = { { "animationName", data.animationName }, { "animationEvents", data.animationEvents } };
+
+		if (data.ranges.empty() == false) j["ranges"] = data.ranges;
+		if (data.curves.empty() == false) j["curves"] = data.curves;
+		if (data.contacts.empty() == false) j["contacts"] = data.contacts;
+		if (data.additive.space.empty() == false) j["additive"] = data.additive;
+	}
+
+	friend void from_json(const nlohmann::json& j, AnimationData& data)
+	{
+		data.animationName = j.value("animationName", string());
+		data.animationEvents = j.value("animationEvents", vector<AnimationEvent>());
+		data.ranges = j.value("ranges", vector<ClipRange>());
+		data.curves = j.value("curves", vector<FloatCurve>());
+		data.contacts = j.value("contacts", vector<FootContact>());
+		data.additive = j.value("additive", ClipAdditive());
+	}
 };
 
 struct HitboxData

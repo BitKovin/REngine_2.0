@@ -1,0 +1,472 @@
+{
+	"functions": {
+		"Arms": {
+			"nodes": [
+				{
+					"at": [
+						-400,
+						-220
+					],
+					"clip": "pistol_hold",
+					"id": "n_hold",
+					"type": "PlayClip"
+				},
+				{
+					"at": [
+						-400,
+						-110
+					],
+					"clip": "pistol_idle",
+					"id": "n_ready",
+					"type": "PlayClip"
+				},
+				{
+					"at": [
+						-400,
+						0
+					],
+					"clip": "pistol_aim",
+					"id": "n_aim",
+					"type": "PlayClip"
+				},
+				{
+					"at": [
+						-170,
+						0
+					],
+					"bones": [
+						{
+							"bone": "spine_02"
+						}
+					],
+					"id": "n_turn",
+					"pitch": "aimPitch",
+					"pitchLimit": 70,
+					"pose": "n_aim",
+					"title": "Aim",
+					"type": "TurnChain",
+					"yaw": "aimYaw",
+					"yawLimit": 30
+				},
+				{
+					"at": [
+						-640,
+						140
+					],
+					"clip": "sword_block",
+					"id": "n_block",
+					"type": "PlayClip"
+				},
+				{
+					"at": [
+						-640,
+						250
+					],
+					"clip": "sword_idle",
+					"id": "n_guard",
+					"type": "PlayClip"
+				},
+				{
+					"at": [
+						-400,
+						150
+					],
+					"id": "n_sword",
+					"title": "Sword",
+					"toFalse": 0.3,
+					"toTrue": 0.3,
+					"type": "BlendByBool",
+					"value": "blocking",
+					"whenFalse": "n_guard",
+					"whenTrue": "n_block"
+				},
+				{
+					"at": [
+						70,
+						0
+					],
+					"entries": [
+						{
+							"pose": "n_hold",
+							"time": 0.3,
+							"value": "Held"
+						},
+						{
+							"pose": "n_ready",
+							"time": 0.3,
+							"value": "Ready"
+						},
+						{
+							"pose": "n_turn",
+							"time": 0.3,
+							"value": "Aimed"
+						},
+						{
+							"pose": "n_sword",
+							"time": 0.3,
+							"value": "Sword"
+						}
+					],
+					"id": "n_pick",
+					"type": "BlendByEnum",
+					"value": "weapon"
+				},
+				{
+					"at": [
+						300,
+						0
+					],
+					"blendIn": 0.1,
+					"blendOut": 0.3,
+					"id": "n_shot",
+					"name": "Arms",
+					"pose": "n_pick",
+					"type": "Slot"
+				}
+			],
+			"output": "n_shot",
+			"outputAt": [
+				470,
+				0
+			]
+		}
+	},
+	"graph": {
+		"nodes": [
+			{
+				"arrows": [
+					{
+						"from": [
+							"Stand"
+						],
+						"priority": 2,
+						"time": 0.3,
+						"to": "Scared",
+						"when": "scared and speed < 1"
+					},
+					{
+						"from": [
+							"Scared"
+						],
+						"priority": 2,
+						"time": 0.3,
+						"to": "Stand",
+						"when": "not scared or speed > 1"
+					},
+					{
+						"from": [
+							"Stand",
+							"Scared"
+						],
+						"time": 0.3,
+						"to": "Crouch",
+						"when": "crouched"
+					},
+					{
+						"from": [
+							"Crouch"
+						],
+						"time": 0.3,
+						"to": "Stand",
+						"when": "not crouched"
+					}
+				],
+				"at": [
+					-620,
+					0
+				],
+				"id": "n_move",
+				"start": "Stand",
+				"states": [
+					{
+						"at": [
+							0,
+							0
+						],
+						"name": "Stand",
+						"pose": {
+							"nodes": [
+								{
+									"at": [
+										0,
+										0
+									],
+									"id": "n_walk",
+									"space": "weapon == Sword ? sword_move : walk_run",
+									"type": "BlendSpace",
+									"x": "moveRight",
+									"y": "moveForward"
+								}
+							],
+							"output": "n_walk",
+							"outputAt": [
+								420,
+								0
+							]
+						}
+					},
+					{
+						"at": [
+							340,
+							-150
+						],
+						"name": "Scared",
+						"pose": {
+							"nodes": [
+								{
+									"at": [
+										0,
+										0
+									],
+									"clip": "scared",
+									"id": "n_clip",
+									"type": "PlayClip"
+								}
+							],
+							"output": "n_clip",
+							"outputAt": [
+								320,
+								0
+							]
+						}
+					},
+					{
+						"at": [
+							340,
+							150
+						],
+						"name": "Crouch",
+						"pose": {
+							"nodes": [
+								{
+									"at": [
+										0,
+										0
+									],
+									"id": "n_walk",
+									"space": "crouch_walk",
+									"type": "BlendSpace",
+									"x": "moveRight",
+									"y": "moveForward"
+								}
+							],
+							"output": "n_walk",
+							"outputAt": [
+								420,
+								0
+							]
+						}
+					}
+				],
+				"title": "Move",
+				"type": "StateMachine"
+			},
+			{
+				"at": [
+					-620,
+					120
+				],
+				"function": "Arms",
+				"id": "n_arms",
+				"type": "Function"
+			},
+			{
+				"at": [
+					-460,
+					0
+				],
+				"base": "n_move",
+				"id": "n_layer",
+				"layers": [
+					{
+						"fade": 0.3,
+						"mask": "weapon == Held ? right_arm : upper",
+						"pose": "n_arms",
+						"rotation": "Character",
+						"weight": "weapon != Holstered"
+					}
+				],
+				"type": "LayeredBlend"
+			},
+			{
+				"at": [
+					-80,
+					0
+				],
+				"blendIn": 0.3,
+				"blendOut": 0.3,
+				"id": "n_task",
+				"name": "Task",
+				"pose": "n_layer",
+				"type": "Slot"
+			},
+			{
+				"at": [
+					70,
+					0
+				],
+				"blendIn": 0.3,
+				"blendOut": 0.3,
+				"id": "n_action",
+				"name": "Action",
+				"pose": "n_task",
+				"type": "Slot"
+			},
+			{
+				"at": [
+					220,
+					0
+				],
+				"bones": [
+					{
+						"bone": "spine_03",
+						"pitch": 0.2,
+						"roll": 0.2,
+						"yaw": 0.2
+					},
+					{
+						"bone": "neck_01",
+						"pitch": 0.3,
+						"roll": 0.3,
+						"yaw": 0.3
+					},
+					{
+						"bone": "head",
+						"pitch": 0.5,
+						"roll": 0.5,
+						"yaw": 0.5
+					}
+				],
+				"fade": 0.2,
+				"id": "n_gaze",
+				"pitch": "gazePitch",
+				"pose": "n_action",
+				"title": "Gaze",
+				"type": "TurnChain",
+				"weight": "not Playing(\"Action\")",
+				"yaw": "gazeYaw"
+			}
+		],
+		"output": "n_gaze",
+		"outputAt": [
+			510,
+			0
+		]
+	},
+	"ground": {
+		"forward": "moveForward",
+		"right": "moveRight"
+	},
+	"model": "GameData/models/npc/base.glb",
+	"skeleton": "npc",
+	"variables": [
+		{
+			"default": 0,
+			"doc": "How fast it moves over the ground",
+			"name": "speed",
+			"range": [
+				0,
+				6
+			],
+			"type": "float",
+			"unit": "m/s"
+		},
+		{
+			"default": 0,
+			"doc": "Speed along the way it faces",
+			"name": "moveForward",
+			"range": [
+				-6,
+				6
+			],
+			"type": "float",
+			"unit": "m/s"
+		},
+		{
+			"default": 0,
+			"doc": "Speed to its right",
+			"name": "moveRight",
+			"range": [
+				-6,
+				6
+			],
+			"type": "float",
+			"unit": "m/s"
+		},
+		{
+			"default": false,
+			"doc": "It is crouched",
+			"name": "crouched",
+			"type": "bool"
+		},
+		{
+			"default": false,
+			"doc": "It panics",
+			"name": "scared",
+			"type": "bool"
+		},
+		{
+			"default": "Holstered",
+			"doc": "What the hands do",
+			"entries": [
+				"Holstered",
+				"Held",
+				"Ready",
+				"Aimed",
+				"Sword"
+			],
+			"name": "weapon",
+			"type": "enum"
+		},
+		{
+			"default": false,
+			"doc": "The sword is held up against a blow",
+			"name": "blocking",
+			"type": "bool"
+		},
+		{
+			"default": 0,
+			"doc": "Where the gun points, from the way the body faces; more is to the left",
+			"name": "aimYaw",
+			"range": [
+				-30,
+				30
+			],
+			"type": "float",
+			"unit": "deg"
+		},
+		{
+			"default": 0,
+			"doc": "Where the gun points, down",
+			"name": "aimPitch",
+			"range": [
+				-70,
+				70
+			],
+			"type": "float",
+			"unit": "deg"
+		},
+		{
+			"default": 0,
+			"doc": "Where the head looks, from the way the body faces; more is to the left",
+			"name": "gazeYaw",
+			"range": [
+				-90,
+				90
+			],
+			"type": "float",
+			"unit": "deg"
+		},
+		{
+			"default": 0,
+			"doc": "Where the head looks, down",
+			"name": "gazePitch",
+			"range": [
+				-60,
+				60
+			],
+			"type": "float",
+			"unit": "deg"
+		}
+	]
+}

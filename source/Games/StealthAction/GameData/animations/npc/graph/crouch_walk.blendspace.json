@@ -1,0 +1,55 @@
+{
+	"fastest": 1.6,
+	"past": "Faster",
+	"points": [
+		{
+			"at": [
+				0,
+				0
+			],
+			"clip": "crouch_idle"
+		},
+		{
+			"at": [
+				0,
+				1.13
+			],
+			"clip": "crouch_f"
+		},
+		{
+			"at": [
+				1.12,
+				0
+			],
+			"clip": "crouch_r"
+		},
+		{
+			"at": [
+				0,
+				-1.16
+			],
+			"clip": "crouch_b"
+		},
+		{
+			"at": [
+				-1.04,
+				0
+			],
+			"clip": "crouch_l"
+		}
+	],
+	"x": {
+		"max": 2.5,
+		"min": -2.5,
+		"name": "Right",
+		"smooth": 0.2,
+		"unit": "m/s"
+	},
+	"y": {
+		"max": 2.5,
+		"min": -2.5,
+		"name": "Forward",
+		"smooth": 0.2,
+		"unit": "m/s"
+	}
+}

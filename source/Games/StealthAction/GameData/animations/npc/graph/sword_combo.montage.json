@@ -1,0 +1,30 @@
+{
+	"slot": "Action",
+	"blendIn": 0.15,
+	"clips": [
+		{
+			"clip": "sword_attack_main",
+			"to": 1.18
+		},
+		{
+			"clip": "sword_kick"
+		}
+	],
+	"sections": [
+		{
+			"name": "swing",
+			"at": 0.0
+		},
+		{
+			"name": "kick",
+			"at": 1.18
+		}
+	],
+	"ranges": [
+		{
+			"name": "can_combo",
+			"start": 0.7,
+			"end": 1.1
+		}
+	]
+}

@@ -16,6 +16,8 @@
 #include <Logger.hpp>
 #include "Debug/AiTests/AiTest.h"
 #include "Debug/AiTests/PerfCrowd.h"
+#include "Debug/AnimSelfTest.h"
+#include <AnimStudio/PreviewSession.h>
 
 #include <UI/Kit/KitPages.h>
 #include <UI/Kit/Settings/InputIconLibrary.h>
@@ -126,7 +128,8 @@ public:
         // Automated test runs (-ui_test) stay off the network: no connect, no host socket. The manager still runs as a lone server
         // (the player spawns through it) on a transport that has no socket, so nothing is sent or received.
         const bool testRun = EngineMain::MainInstance != nullptr && EngineMain::MainInstance->Arguments.count("ui_test") > 0
-            || EngineMain::MainInstance->Arguments.count("ai_test") > 0 || EngineMain::MainInstance->Arguments.count("perf_crowd") > 0;
+            || EngineMain::MainInstance->Arguments.count("ai_test") > 0 || EngineMain::MainInstance->Arguments.count("perf_crowd") > 0
+            || EngineMain::MainInstance->Arguments.count("anim_selftest") > 0 || EngineMain::MainInstance->Arguments.count("anim_preview") > 0;
         
         if (testRun)
         {
@@ -169,6 +172,8 @@ public:
 #ifndef DISTRIBUTION
         AiTest::InitFromArguments(); // -ai_test: automated AI scenarios (Debug/AiTests)
         AiTest::InitPerfCrowdFromArguments(); // -perf_crowd: the crowd benchmark (Debug/AiTests/PerfCrowd.h)
+        InitAnimSelfTestFromArguments();  // -anim_selftest: the checks of the animation tools (AnimStudio/SelfTest.h)
+        AnimStudio::InitPreviewFromArguments();  // -anim_preview: the preview of the animation tools
 #endif
 
         NetworkManager::BeginLevelLoad(Level::Current);

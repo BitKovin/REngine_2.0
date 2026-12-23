@@ -373,6 +373,8 @@
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="Debug\AnimSelfTest.cpp" />
+    <ClCompile Include="Debug\NpcAnimRival.cpp" />
     <ClCompile Include="Debug\AiTests\AiTestShots.cpp" />
     <ClCompile Include="Entities\Enemy\Debuff.cpp" />
     <ClCompile Include="Entities\Enemy\Debuffs\DisbalanceDebuff.cpp" />
@@ -615,6 +617,8 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Ai\NpcTasks\TaskState.h" />
+    <ClInclude Include="Debug\AnimSelfTest.h" />
+    <ClInclude Include="Debug\NpcAnimRival.h" />
     <ClInclude Include="Debug\AiTests\AiTest.h" />
     <ClInclude Include="Debug\AiTests\AiTestShots.h" />
     <ClInclude Include="Debug\AiTests\PerfCrowd.h" />
