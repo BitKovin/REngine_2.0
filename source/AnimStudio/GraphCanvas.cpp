@@ -74,7 +74,7 @@ namespace
     // The lists of what can be added: what goes together stands together, under a heading.
     void InSections(QList<ListEntry>& entries)
     {
-        static const QStringList order = { "Clips", "Blends", "Additive", "Bones", "Functions", "Variables", "Values", "Math", "Compare", "Logic" };
+        static const QStringList order = { "Clips", "Blends", "Additive", "Bones", "Functions", "Inputs", "Variables", "Values", "Math", "Compare", "Logic" };
         const auto place = [](const ListEntry& entry) { const int at = int(order.indexOf(entry.detail)); return at < 0 ? int(order.size()) : at; };
         // Nodes by name. Math and what follows keeps its own order: + before -, < before >.
         std::stable_sort(entries.begin(), entries.end(), [&](const ListEntry& a, const ListEntry& b)
@@ -234,6 +234,7 @@ void GraphCanvas::AddPins(Box& box, const Json& fields, const Json& object, cons
             const bool turned = std::find(pins.begin(), pins.end(), Json(pin.path.toStdString())) != pins.end();
             if (!pin.wired && field.value("inPanel", false) != turned) continue;
             pin.type = type;
+            if (type == "enum" && field.contains("entries")) for (const Json& entry : field["entries"]) pin.entries.push_back(Text(entry));
             if (layer.size() > 0 && layer[layer.size() - 1].isDigit()) pin.label += ' ' + layer.section(' ', -1);
             if (!pin.wired)
             {
@@ -301,11 +302,12 @@ void GraphCanvas::LayPose()
     const std::function<QString(const QString&, const QString&, int)> typeOf = [&](const QString& id, const QString& out, int depth) -> QString {
         const Json* node = m_graph.NodeAt(m_view, id);
         const Json* type = node ? m_graph.TypeOf(Text(*node, "type")) : nullptr;
+        if (node && Text(*node, "type") == "Input") return Text(*node, "valueType");
         if (!type || depth > 20 || !type->contains("outs")) return "any";
         QString gives = "any";
         for (const Json& each : (*type)["outs"]) if (Text(each, "name") == out) gives = Text(each, "type");
         if (gives != "any") return gives;
-        if (Text(*node, "type") == "Variable") { const Json* variable = m_graph.Variable(Text(*node, "name")); return variable ? Text(*variable, "type") : "any"; }
+        if (Text(*node, "type") == "Variable") { const Json* variable = m_graph.Known(Text(*node, "name")); return variable ? Text(*variable, "type") : "any"; }
         for (const Json& field : (*type)["fields"])
         {
             const auto held = node->find(Text(field, "name").toStdString());
@@ -341,8 +343,9 @@ void GraphCanvas::LayPose()
         }
         else if (type == "Input")
         {
+            const QString gives = Text(node, "valueType");
             box.head = QColor(0x54, 0x54, 0x5a);
-            box.pins.push_back({ QString(), QString(), "pose", true, true });
+            box.pins.push_back({ QString(), QString(), gives.isEmpty() ? "pose" : gives, gives.isEmpty(), true });
         }
         else if (!known)
         {
@@ -1520,9 +1523,14 @@ bool GraphCanvas::event(QEvent* e)
             {
                 const Pin& found = m_boxes[box].pins[pin];
                 if (found.written.size() > 30) text = found.written;
-                else for (const Json& field : (*type)["fields"]) if (Text(field, "name") == found.path) text = Text(field, "doc");
+                else for (const Json& field : m_graph.PinsOf(*node))
+                {
+                    if (Text(field, "name") == found.path) text = Text(field, "doc");
+                    if (Text(field, "name") == "inputs") for (const Json& each : field["fields"]) if ("inputs." + Text(each, "name") == found.path) text = Text(each, "doc");
+                }
             }
-            else if (text.isEmpty() && type) text = Text(*type, "doc");
+            if (text.isEmpty() && node && !Text(*node, "doc").isEmpty()) text = Text(*node, "doc");
+            if (text.isEmpty() && pin < 0 && type) text = Text(*type, "doc");
         }
     }
     else if (m_view.IsMachine())
@@ -1580,8 +1588,12 @@ void GraphCanvas::EndWire(const QPoint& globalPoint)
         } });
     };
     if (!pin.pose && !pin.out)
+    {
+        for (const Offer& offer : InputOffers(pin.type, pin.label))
+            if (Pin give{ QString(), QString(), Text(offer.fields, "valueType"), false, true }; Fits(pin, give)) add(offer.title, offer.group, "Input", offer.fields);
         for (const Json& variable : m_graph.Variables())
             if (Pin give{ QString(), QString(), Text(variable, "type"), false, true }; Fits(pin, give)) add(Text(variable, "name"), "Variables", "Variable", { { "name", variable["name"] } });
+    }
     for (const Json& type : m_graph.NodeTypes())
     {
         const bool value = type.value("value", false);
@@ -1590,24 +1602,43 @@ void GraphCanvas::EndWire(const QPoint& globalPoint)
         if (pin.out && !any(pin.pose ? "pose" : "pin")) continue;
         add(Text(type, "title"), Text(type, "category"), Text(type, "type"), Json::object());
     }
-    if (pin.pose)
+    if (pin.pose || pin.out)
     {
-        if (m_graph.Overrides(m_view.function) && (!pin.out || !m_graph.InputsOf(m_view.function).isEmpty())) add("Parent: " + m_view.function, "Functions", "Parent", Json::object());
+        // A call of a function has a place for the wire, or gives the pose that is asked for.
+        const auto takes = [&](const QString& type, const QString& function) {
+            if (!pin.out) return true;
+            for (const Json& field : m_graph.PinsOf({ { "type", type.toStdString() }, { "function", function.toStdString() } }))
+                for (const Json& each : field["fields"])
+                    if (Pin end{ QString(), QString(), Text(each, "type"), Text(each, "kind") == "pose", false }; Fits(pin, end)) return true;
+            return false;
+        };
+        if (m_graph.Overrides(m_view.function) && takes("Parent", m_view.function)) add("Parent: " + m_view.function, "Functions", "Parent", Json::object());
         for (const auto& [name, graph] : Named(m_graph.Root(), "functions").items())
-            if (name != m_view.function.toStdString() && (!pin.out || !m_graph.InputsOf(QString::fromStdString(name)).isEmpty())) add(QString::fromStdString(name), "Functions", "Function", { { "function", name } });
-        if (!pin.out) for (const auto& [title, fields] : InputOffers()) add(title, "Functions", "Input", fields);
+            if (const QString function = QString::fromStdString(name); function != m_view.function && takes("Function", function)) add(function, "Functions", "Function", { { "function", name } });
+        if (!pin.out) for (const Offer& offer : InputOffers("pose")) add(offer.title, offer.group, "Input", offer.fields);
     }
     InSections(entries);
     ListPopup::Open(this, entries, true, 300)->MoveTo(globalPoint);
 }
 
-// A new one where the function itself is open; inside of its states those that it has.
-QList<QPair<QString, Json>> GraphCanvas::InputOffers() const
+// Poses go in at the function itself, so a new one is only made there; what is there can be put down in its states too.
+// A value can be put down as often as one likes. No type: all of them, and one that is still to be given a type.
+QList<GraphCanvas::Offer> GraphCanvas::InputOffers(const QString& type, const QString& name) const
 {
-    QList<QPair<QString, Json>> offers;
+    QList<Offer> offers;
     if (m_view.function.isEmpty()) return offers;
-    if (m_view.steps.isEmpty()) { if (!m_graph.Overrides(m_view.function)) offers.push_back({ "Input", Json::object() }); }
-    else for (const QString& name : m_graph.InputsOf(m_view.function)) offers.push_back({ "Input: " + name, { { "name", name.toStdString() } } });
+    const bool inside = !m_view.steps.isEmpty(), pose = type == "pose";
+    if (!pose) for (const Json& input : m_graph.ValueInputs()) offers.push_back({ Text(input, "name"), "Inputs", { { "name", input["name"] }, { "valueType", input["type"] } } });
+    if (inside && (pose || type.isEmpty()))
+        for (const QString& each : m_graph.InputsOf(m_view.function))
+            if (std::none_of(offers.begin(), offers.end(), [&](const Offer& offer) { return offer.title == each; })) offers.push_back({ "Input: " + each, "Functions", { { "name", each.toStdString() } } });
+    if (inside || m_graph.Overrides(m_view.function)) return offers;
+    if (pose || type.isEmpty()) offers.push_back({ "Input", "Functions", Json::object() });
+    else if (type != "mask" && type != "enum")
+    {
+        const QString of = type == "any" ? "float" : type;
+        offers.push_back({ "New input", "Inputs", { { "valueType", of.toStdString() }, { "name", m_graph.FreshInput(m_view.function, of, name).toStdString() } } });
+    }
     return offers;
 }
 
@@ -1638,7 +1669,12 @@ QList<ListEntry> GraphCanvas::Offers(const QPointF& at)
         if (!value && m_graph.Overrides(m_view.function))
             entries.push_back({ "Parent: " + m_view.function, "Functions", [this, at] { m_graph.AddNode("Parent", at); } });
         if (!value)
-            for (const auto& [title, fields] : InputOffers()) entries.push_back({ title, "Functions", [this, at, fields = fields] { m_graph.AddNode("Input", at, fields); } });
+            for (const Offer& offer : InputOffers())
+            {
+                ListEntry entry{ offer.title, offer.group, [this, at, fields = offer.fields] { m_graph.AddNode("Input", at, fields); } };
+                if (offer.fields.empty()) entry.words = "What goes into the function: a pose, number, bool, vector, enum, clip";
+                entries.push_back(entry);
+            }
         if (!value)
             for (const auto& [name, graph] : Named(m_graph.Root(), "functions").items())
                 if (name != m_view.function.toStdString()) entries.push_back({ QString::fromStdString(name), "Functions", [this, at, name = name] { m_graph.AddNode("Function", at, { { "function", name } }); } });
@@ -1865,6 +1901,15 @@ void GraphCanvas::EditValue(int index, int number)
     const QList<GraphEdit::Item> item = { { Kind::Node, box.id } };
     const auto put = [this, item, pin](const Json& value) { m_graph.Set(m_view, item, pin.path, value); };
     if (pin.value.is_boolean()) { put(!pin.value.get<bool>()); return; }
+
+    if (!pin.entries.isEmpty() && (pin.value.is_null() || pin.entries.contains(pin.written)))
+    {
+        auto* anchor = new QWidget(this);
+        anchor->setGeometry(QRectF(ToWidget(pin.box.topLeft()), pin.box.size() * m_zoom).toRect());
+        GraphFields::PickName(anchor, pin.entries, pin.written, [put](const QString& name) { put(name.toStdString()); }, [this, index, number] { Write(index, number); });
+        anchor->deleteLater();
+        return;
+    }
 
     const bool named = pin.type == "clip" || pin.type == "mask" || pin.type == "blend space";
     if (named && (pin.value.is_null() || m_graph.NamesOf(pin.type).contains(pin.written)))

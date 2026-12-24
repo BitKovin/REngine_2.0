@@ -207,6 +207,7 @@ namespace
 		{
 			if (e.kind == rs::EK::Ident)
 			{
+				if (const ExpressionInput* input = reader.input ? reader.input(e.name) : nullptr) return input->type;
 				const int variable = variables.Find(e.name);
 				return variable >= 0 ? variables.all[variable].type : ValueType{};
 			}
@@ -244,6 +245,7 @@ namespace
 		std::vector<std::string> KnownNames(const ValueType& wanted) const
 		{
 			std::vector<std::string> names = variables.Names();
+			if (reader.inputs) for (const std::string& name : reader.inputs()) names.push_back(name);
 			if (wanted.kind == ValueKind::Enum && wanted.of) names.insert(names.end(), wanted.of->entries.begin(), wanted.of->entries.end());
 			if (wanted.kind == ValueKind::Clip || wanted.kind == ValueKind::BlendSpace || wanted.kind == ValueKind::Mask)
 				names = reader.names(wanted.kind);
@@ -257,6 +259,17 @@ namespace
 				if (const int entry = wanted.of->Find(e.name); entry >= 0) return Constant(wanted, AnimValue::Of(entry), e.name);
 			if (wanted.kind == ValueKind::Clip || wanted.kind == ValueKind::BlendSpace || wanted.kind == ValueKind::Mask)
 				if (const int found = reader.find(wanted.kind, e.name); found >= 0) return Constant(wanted, AnimValue::Of(found), e.name);
+
+			if (const ExpressionInput* input = reader.input ? reader.input(e.name) : nullptr)
+			{
+				if (input->expression >= 0) return input->expression;
+				AnimExpression typed;
+				typed.op = AnimOp::Variable;
+				typed.type = input->type;
+				typed.index = -1;
+				typed.text = e.name;
+				return out.Add(std::move(typed));
+			}
 
 			const int variable = variables.Find(e.name);
 			if (variable < 0)

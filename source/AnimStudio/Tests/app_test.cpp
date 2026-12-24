@@ -19,6 +19,7 @@
 #include "Timeline.h"
 #include "Widgets.h"
 
+#include <QAbstractItemView>
 #include <QApplication>
 #include <QPointer>
 #include <QDir>
@@ -2136,6 +2137,176 @@ namespace
             want(names, "names"); want(wired, "wired"); want(renamed, "renamed"); want(circle, "circle"); want(plays, "plays"); want(gone, "input removed"); want(through, "wired through"); want(kept == "Lean has the inputs that it has in leaned", "input stays"); want(fixed == kept, "name stays");
             want(both, "an override has them"); want(same, "calls the parent's");
             Check(bad.isEmpty(), "function_inputs", bad.isEmpty() ? QString("placed, wired with the mouse, renamed, removed, and the same in an override") : "not: " + bad.join(", ") + "; " + QString::fromStdString(given.dump() + body.dump()) + kept);
+        }
+
+        // And with values: made from a pin, given a type in the panel, read by wire and by name, set and wired where it is called.
+        {
+            const QString aimed = folder + "/aimed.animgraph.json", lower = folder + "/aimed_child.animgraph.json";
+            QStringList bad;
+            const auto want = [&bad](bool fine, const QString& what) { if (!fine) bad.push_back(what); };
+            const auto text = [](const Json* json) { return json ? QString::fromStdString(json->dump()) : QString("nothing"); };
+            want(window.NewGraph(aimed) && runs(), "opens");
+            graph.RenameVariable(graph.AddVariable("float"), "look");
+            const QString weapon = graph.AddVariable("enum");
+            graph.RenameVariable(weapon, "weapon");
+            graph.RenameEntry("weapon", 1, "Rifle");
+            const QString idle = graph.AddNode("PlayClip", QPointF(-300, 0), { { "clip", "idle" } });
+            const QString name = graph.AddFunction("Aim");
+            const GraphEdit::View aim{ name, {}, {} };
+            const QString call = graph.AddNode("Function", QPointF(-60, 0), { { "function", name.toStdString() } });
+            graph.Connect(call, QString(), {});
+            graph.Move({ { Part::Output } }, QPointF(200, 0), "x");
+            graph.Show(aim);
+            const QString pose = graph.AddNode("Input", QPointF(-260, 0)), turn = graph.AddNode("TurnChain", QPointF(0, 0), { { "bones", Json::array({ { { "bone", "spine_02" } } }) }, { "yawLimit", 90 }, { "pitchLimit", 90 } }), blend = graph.AddNode("BlendByBool", QPointF(230, 0));
+            graph.Move({ { Part::Output } }, QPointF(460, 0), "x");
+            graph.Connect(pose, QString(), { turn, "pose" });
+            graph.Connect(turn, QString(), { blend, "whenTrue" });
+            graph.Connect(pose, QString(), { blend, "whenFalse" });
+            graph.Connect(blend, QString(), {});
+            graph.Select({});
+            g.Settle();
+            canvas->ShowAll();
+
+            // From the pin onto nothing.
+            g.Drag(canvas->PinOf(turn, "yaw"), canvas->PinOf(turn, "yaw") + QPoint(-150, 120));
+            d.ShotPopup("14_input_offers");
+            g.Take("New input");
+            const Json wire = g.Value(turn, "yaw");
+            const QString yaw = wire.is_object() ? Text(wire, "node") : QString();
+            want(!yaw.isEmpty() && g.Value(yaw, "valueType") == "float" && g.Value(yaw, "name") == "yaw", "made from a pin: " + text(graph.NodeAt(aim, yaw)));
+            graph.Set(aim, { { Part::Node, turn } }, "pitch", "yaw * 0.5");
+
+            // One that gets its type in the panel.
+            const QString held = graph.AddNode("Input", QPointF(-20, 220));
+            g.Settle();
+            canvas->ShowAll();
+            auto* type = g.InPanel<PickButton>("Type");
+            want(type, "a row for the type");
+            if (type) { QTest::mouseClick(type, Qt::LeftButton); QTest::qWait(60); d.ShotPopup("15_types"); g.ClickRow("enum"); }
+            want(g.Value(held, "valueType") == "enum" && g.Value(held, "enum") == "weapon" && g.Value(held, "name") == "choice", "an enum: " + text(graph.NodeAt(aim, held)));
+            graph.RenameInput(name, "choice", "held");
+            graph.Set(aim, { { Part::Node, blend } }, "value", "held == Rifle");
+            g.Settle();
+            canvas->ShowAll();
+            d.Settle();
+            d.Shot("16_input_enum");
+            graph.Select({ { Part::Node, yaw } });
+            graph.Set(aim, { { Part::Node, yaw } }, "default", 12.0);
+            graph.Set(aim, { { Part::Node, yaw } }, "doc", "How far it turns, in degrees");
+            g.Settle();
+            d.Settle();
+            d.Shot("17_input_number");
+
+            // Where it is called: the default, a value, an expression.
+            graph.Show({});
+            graph.Connect(idle, QString(), { call, "inputs.Pose" });
+            graph.Set({}, { { Part::Node, call } }, "inputs.held", "Rifle");
+            graph.Select({ { Part::Node, call } });
+            const auto angle = [](const Json* now, size_t axis) { return now && now->contains("now") && (*now)["now"].contains("Turned") ? (*now)["now"]["Turned"][axis].get<double>() : -999.0; };
+            const auto turned = [&](size_t axis) { g.Settle(); return angle(graph.Now(graph.EngineId(aim, turn)), axis); };
+            QTest::qWait(300);
+            const double byItself = turned(0), half = turned(1);
+            canvas->ShowAll();
+            d.Settle();
+            d.Shot("18_call_values");
+            want(byItself == 12 && half == 6, QString("the default: %1 and %2").arg(byItself).arg(half));
+            const QPoint box = canvas->PinOf(call, "inputs.held");
+            g.Click(box + QPoint(60, 0));
+            const QStringList entries = g.Rows();
+            d.ShotPopup("19_entries");
+            if (QApplication::activePopupWidget()) QApplication::activePopupWidget()->close();
+            want(entries.contains("Rifle") && entries.contains("First"), "the entries on the canvas: " + entries.join(", "));
+            auto* number = g.InPanel<NumberField>("yaw");
+            want(number, "a number in the panel");
+            graph.Set({}, { { Part::Node, call } }, "inputs.yaw", 30);
+            QTest::qWait(200);
+            const double set = turned(0);
+            graph.SetVariable("look", 20.0);
+            graph.Set({}, { { Part::Node, call } }, "inputs.yaw", "look * 2");
+            QTest::qWait(200);
+            const double worked = turned(0);
+            want(set == 30 && worked == 40 && graph.Mistakes().isEmpty(), QString("set %1, worked out %2, %3 mistakes").arg(set).arg(worked).arg(graph.Mistakes().size()));
+
+            // Names: in the function, where it is called, and none that is taken.
+            const QString asVariable = said([&] { graph.RenameInput(name, "yaw", "look"); }), asInput = said([&] { graph.RenameVariable("look", "yaw"); });
+            graph.RenameInput(name, "yaw", "side");
+            graph.RenameVariable("look", "aside");
+            graph.RenameEntry("weapon", 1, "Shotgun");
+            const Json* called = graph.NodeAt({}, call);
+            const Json* chain = graph.NodeAt(aim, turn);
+            want(!asVariable.isEmpty() && !asInput.isEmpty(), "taken names");
+            want((*called)["inputs"] == Json({ { "Pose", idle.toStdString() }, { "held", "Shotgun" }, { "side", "aside * 2" } }) && (*chain)["pitch"] == "side * 0.5" && (*chain)["yaw"] == wire && (*graph.NodeAt(aim, blend))["value"] == "held == Shotgun", "renamed: " + text(called) + text(chain) + text(graph.NodeAt(aim, blend)));
+            const QString enumUsed = said([&] { graph.RemoveVariable("weapon"); });
+            graph.Show(aim);
+            const QString used = said([&] { graph.Remove({ { Part::Node, held } }); });
+            want(!enumUsed.isEmpty() && graph.Variable("weapon") && used.contains("held") && graph.NodeAt(aim, held), "what is used stays: " + enumUsed + ", " + used);
+
+            // In a state of the function it is the same input.
+            const Json flat = graph.Root();
+            const QString machine = graph.AddNode("StateMachine", QPointF(0, 400));
+            const GraphEdit::View state{ name, { machine, "State" }, {} };
+            graph.Show(state);
+            const QString again = graph.AddNode("Input", QPointF(0, 0), { { "name", "side" } });
+            graph.RenameInput(name, "side", "around");
+            const Json* inState = graph.NodeAt(state, again);
+            want(inState && (*inState)["valueType"] == "float" && (*inState)["name"] == "around" && graph.InputsOf(name).size() == 3, "in a state: " + text(inState));
+            graph.Show(aim);
+            while (graph.CanUndo() && graph.Root() != flat) graph.Undo();
+            graph.Show(aim);
+
+            // Typed in the function its name is offered, and coloured like a variable.
+            graph.Select({ { Part::Node, turn } });
+            g.Settle();
+            if (auto* line = g.InPanel<ExpressionLine>("Pitch"))
+            {
+                line->setFocus();
+                line->selectAll();
+                QTest::keyClicks(line, "si");
+                QTest::qWait(80);
+                QWidget* popup = QApplication::activePopupWidget();
+                auto* offers = popup ? qobject_cast<QAbstractItemView*>(popup) : nullptr;
+                want(offers && offers->model()->index(0, 0).data().toString() == "side", "offered while typing");
+                d.ShotPopup("20_typing");
+                QTest::keyClick(line, Qt::Key_Escape);
+                QTest::keyClick(line, Qt::Key_Escape);
+            }
+            else want(false, "a line for the pitch");
+
+            // Another type: the call gives nothing any more; back with one step.
+            const Json whole = graph.Root();
+            graph.Set(aim, { { Part::Node, yaw } }, "valueType", "pose");
+            want(!graph.NodeAt(aim, turn)->contains("yaw") && !(*graph.NodeAt({}, call))["inputs"].contains("side"), "another type");
+            graph.Undo();
+            want(graph.Root() == whole, "undone");
+            save();
+            graph.Show({});
+            want(window.Open(aimed) && runs() && graph.Root() == whole, "the same from the file");
+
+            // A child gives other values, and its override has the same inputs.
+            want(window.NewGraph(lower, aimed) && runs(), "a child");
+            graph.Set({}, { { Part::Node, call } }, "inputs.side", 15);
+            QTest::qWait(300);
+            const double own = turned(0);
+            want(own == 15 && graph.IsOwn({}, { Part::Node, call }, "inputs.side"), QString("a child's own value: %1").arg(own));
+            graph.Override(name);
+            graph.Show(aim);
+            const Json before = graph.Root()["functions"][name.toStdString()];
+            graph.Set(aim, { { Part::Node, "n_parent" } }, "inputs.side", "side + 10");
+            save();
+            (void)runs();
+            QTest::qWait(300);
+            g.Settle();
+            const Json now = g.Now();
+            const std::string inside = call.toStdString() + "/n_parent/" + turn.toStdString();
+            const double more = now.contains("nodes") && now["nodes"].contains(inside) ? angle(&now["nodes"][inside], 0) : -999.0;
+            want(more == 25 && graph.Mistakes().isEmpty(), QString("an override gives the parent's 10 more: %1, %2 mistakes, %3").arg(more).arg(graph.Mistakes().size()).arg(graph.Mistakes().isEmpty() ? QString() : graph.Mistakes().first().message));
+            want(before["nodes"].size() == 4 && graph.FieldsOf(aim, { Part::Node, "n_input" }).empty(), "the inputs of the parent's: " + QString::fromStdString(before.dump()));
+            graph.Select({ { Part::Node, "n_parent" } });
+            g.Settle();
+            canvas->ShowAll();
+            d.Settle();
+            d.Shot("21_override_values");
+            Check(bad.isEmpty(), "function_values", bad.isEmpty() ? QString("made from a pin, typed in the panel, read by wire and name, given, renamed, and the same in a child and its override") : "not: " + bad.join("; "));
         }
     }
 

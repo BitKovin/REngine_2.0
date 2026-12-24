@@ -29,7 +29,8 @@ public:
     void OpenSelected();                                    // what is inside, or the clip it plays
     void GoUp();
     void AddMenu(const QPoint& globalPoint);                // everything that can be put here
-    QList<QPair<QString, Json>> InputOffers() const;
+    struct Offer { QString title, group; Json fields; };
+    QList<Offer> InputOffers(const QString& type = QString(), const QString& name = QString()) const;
     QList<ListEntry> Offers(const QPointF& at);             // the same as a list
     QPointF Middle() const { return ToGraph(rect().center()); }
     QPointF UnderMouse() const;                             // or the middle, when it is not here
@@ -70,6 +71,7 @@ private:
         QRectF box;                                         // of its value, on the paper; empty when there is none
         Json value;                                         // what is written in the box
         QString written;
+        QStringList entries;                                // of an enum that is known
     };
     struct Box
     {

@@ -35,6 +35,7 @@ namespace AnimStudio
 				Chain();
 				Overrides();
 				Inputs();
+				ValueInputs();
 				CallsParent();
 				OtherFolder();
 				Lost();
@@ -257,6 +258,107 @@ namespace AnimStudio
 				if (found != 6) for (const std::string& each : told) all += "; " + each;
 				check(wrong.empty() && same.degrees < 0.1f && same.metres < 1e-5f && both.degrees < 0.1f && both.metres < 1e-5f && other.degrees > 5.0f && within.degrees < 0.1f && within.metres < 1e-5f && found == 6, "function_inputs",
 					Text("like wires in its place: %.2f degrees apart, twice in a row %.2f (one more turns it by %.1f), in a state %.2f; %d of 6 mistakes told%s%s", same.degrees, both.degrees, other.degrees, within.degrees, found, wrong.c_str(), all.c_str()));
+			}
+
+			// Gaze with values that go in, by wire and by name: twice as far as `look`, only where `held` is Aimed.
+			json WithLook() const
+			{
+				json graph = WithGaze();
+				json turned = graph["functions"]["Gaze"]["nodes"][1];
+				turned["yaw"] = { { "node", "n_twice" } };
+				turned["weight"] = "on";
+				const auto input = [](const char* id, const char* name, const char* type) { return json{ { "id", id }, { "type", "Input" }, { "name", name }, { "valueType", type } }; };
+				json on = input("n_on", "on", "bool"), held = input("n_held", "held", "enum");
+				on["default"] = true;
+				held["enum"] = "weapon";
+				graph["functions"]["Gaze"] = { { "output", "n_pick" }, { "outputAt", { 300, 40 } }, { "nodes", json::array({ { { "id", "n_in" }, { "type", "Input" }, { "name", "Pose" } }, input("n_look", "look", "float"), on, held, turned,
+					{ { "id", "n_twice" }, { "type", "Multiply" }, { "a", { { "node", "n_look" } } }, { "b", 2 } },
+					{ { "id", "n_pick" }, { "type", "BlendByBool" }, { "value", "held == Aimed" }, { "whenTrue", "n_gaze" }, { "whenFalse", "n_in" } } }) } };
+				json& nodes = graph["graph"]["nodes"];
+				nodes.push_back({ { "id", "n_plus" }, { "type", "Add" }, { "a", "gazeYaw" }, { "b", 1 } });
+				(*Find(nodes, "id", "n_gaze"))["inputs"] = { { "Pose", "n_action" }, { "look", { { "node", "n_plus" } } }, { "on", "not Playing(\"Action\")" }, { "held", "weapon" } };
+				return graph;
+			}
+
+			// The same without a function.
+			json LookByHand(const char* yaw) const
+			{
+				json hand = guard;
+				json& nodes = hand["graph"]["nodes"];
+				(*Find(nodes, "id", "n_gaze"))["yaw"] = yaw;
+				nodes.push_back({ { "id", "n_pick" }, { "type", "BlendByBool" }, { "value", "weapon == Aimed" }, { "whenTrue", "n_gaze" }, { "whenFalse", "n_action" } });
+				hand["graph"]["output"] = "n_pick";
+				return hand;
+			}
+
+			void ValueInputs()
+			{
+				std::string wrong;
+				const json parent = WithLook(), hand = LookByHand("(gazeYaw + 1) * 2");
+				const Difference same = Apart(parent, hand, wrong), other = Apart(parent, LookByHand("gazeYaw + 1"), wrong);
+
+				// A function that hands its own value on to another one, with the same name for it.
+				json nested = parent;
+				json call = *Find(nested["graph"]["nodes"], "id", "n_gaze");
+				call["inputs"]["Pose"] = "n_in";
+				call["inputs"]["look"] = "look + 1";
+				nested["functions"]["Around"] = { { "output", "n_gaze" }, { "nodes", json::array({ { { "id", "n_in" }, { "type", "Input" }, { "name", "Pose" } }, { { "id", "n_look" }, { "type", "Input" }, { "name", "look" }, { "valueType", "float" } }, call }) } };
+				*Find(nested["graph"]["nodes"], "id", "n_gaze") = { { "id", "n_gaze" }, { "type", "Function" }, { "function", "Around" }, { "inputs", { { "Pose", "n_action" }, { "look", "gazeYaw" } } } };
+				const Difference through = Apart(nested, hand, wrong);
+
+				// In the rule of an arrow and in a state, with a clip that is handed over and one that is the default.
+				const auto machine = [](const char* when, const char* first, const char* second) { return json{ { "id", "n_two" }, { "type", "StateMachine" }, { "start", "A" },
+					{ "arrows", json::array({ { { "from", json::array({ "A" }) }, { "to", "B" }, { "when", when }, { "time", 0.3 } } }) },
+					{ "states", json::array({ { { "name", "A" }, { "pose", { { "nodes", json::array({ { { "id", "n_a" }, { "type", "PlayClip" }, { "clip", first } } }) }, { "output", "n_a" } } } },
+						{ { "name", "B" }, { "pose", { { "nodes", json::array({ { { "id", "n_b" }, { "type", "PlayClip" }, { "clip", second } } }) }, { "output", "n_b" } } } } }) } }; };
+				json rules = guard, plain = guard;
+				rules["functions"]["Two"] = { { "output", "n_two" }, { "nodes", json::array({ { { "id", "n_1" }, { "type", "Input" }, { "name", "look" }, { "valueType", "float" } }, { { "id", "n_2" }, { "type", "Input" }, { "name", "shown" }, { "valueType", "clip" } },
+					{ { "id", "n_3" }, { "type", "Input" }, { "name", "first" }, { "valueType", "clip" }, { "default", "walk" } }, machine("look > 30", "first", "shown") }) } };
+				rules["graph"]["nodes"].push_back({ { "id", "n_call" }, { "type", "Function" }, { "function", "Two" }, { "inputs", { { "look", "gazeYaw" }, { "shown", "sword_idle" } } } });
+				rules["graph"]["output"] = "n_call";
+				plain["graph"]["nodes"].push_back(machine("gazeYaw > 30", "walk", "sword_idle"));
+				plain["graph"]["output"] = "n_two";
+				const Difference inRules = Apart(rules, plain, wrong);
+
+				// An override has them and hands them on; what is changed on the way counts.
+				json start = parent;
+				ChildGraph::Override(start, "Gaze", parent["functions"]["Gaze"]);
+				const json fresh = ChildGraph::Changes(parent, start)["functions"]["Gaze"];
+				json more = fresh;
+				(*Find(more["nodes"], "id", "n_parent"))["inputs"]["look"] = "look + 10";
+				json grown = parent;
+				(*Find(grown["functions"]["Gaze"]["nodes"], "id", "n_on"))["default"] = false;
+				const auto below = [&](const json& from, const json& gaze) { return ChildGraph::Load({ { "parent", "parent" }, { "functions", { { "Gaze", gaze } } } }, folder, [&from](const std::string&) { return from; }).graph; };
+				const Difference asBefore = Apart(below(parent, fresh), hand, wrong), farther = Apart(below(parent, more), LookByHand("(gazeYaw + 11) * 2"), wrong);
+
+				// Without an override a child can give other values to a call, but no other pose.
+				const json giving = { { "parent", "parent" }, { "nodes", { { "n_gaze", { { "inputs.look", "gazeYaw + 11" }, { "inputs.Pose", "n_nothing" }, { "inputs.lok", 3 } } } } } };
+				const ChildGraph::Whole given = ChildGraph::Load(giving, folder, [&parent](const std::string&) { return parent; });
+				const Difference own = Apart(given.graph, LookByHand("(gazeYaw + 11) * 2"), wrong);
+				const json written = ChildGraph::Changes(parent, given.graph), asked = { { "n_gaze", { { "inputs.look", "gazeYaw + 11" } } } };
+				const bool says = given.lost.size() == 2 && written.value("nodes", json()) == asked;
+				json late = below(grown, fresh);
+				bool follows = false;
+				for (const json& node : late["functions"]["Gaze"]["nodes"]) follows = follows || (node.value("name", std::string()) == "on" && node["default"] == false);
+
+				json bad = parent;
+				(*Find(bad["graph"]["nodes"], "id", "n_gaze"))["inputs"] = { { "Pose", "n_action" }, { "look", "gazeYaw + weapon" }, { "on", { { "node", "n_nobody" } } } };
+				json& inside = bad["functions"]["Gaze"]["nodes"];
+				(*Find(inside, "id", "n_pick"))["value"] = "lok > 1";
+				inside.push_back({ { "id", "n_x" }, { "type", "Input" }, { "name", "my look" }, { "valueType", "float" } });
+				inside.push_back({ { "id", "n_y" }, { "type", "Input" }, { "name", "which" }, { "valueType", "enum" }, { "enum", "wepon" } });
+				const std::vector<std::string> told = MistakesOf(bad);
+				int found = 0;
+				for (const char* part : { "n_gaze, inputs.look: ", "n_gaze, inputs.on: the wire leads nowhere", "n_gaze/n_pick, value: no \"lok\". Did you mean \"look\"", "n_gaze/n_x, name: a value is called", "n_gaze/n_y, enum: no enum variable \"wepon\". Did you mean \"weapon\"" })
+					found += std::any_of(told.begin(), told.end(), [part](const std::string& each) { return each.find(part) != std::string::npos; });
+				std::string all;
+				if (found != 5) for (const std::string& each : told) all += "; " + each;
+
+				bool alike = true;
+				for (const Difference& each : { same, through, inRules, asBefore, farther, own }) alike = alike && each.degrees < 0.1f && each.metres < 1e-5f;
+				check(wrong.empty() && alike && other.degrees > 5.0f && follows && says && found == 5, "function_values",
+					Text("like the values in its place: %.2f degrees apart (%.1f when it is another one), through two functions %.2f, in rules and states %.2f, an override %.2f and with more added %.2f; a new default reaches it %d; a child gives another one %.2f and says so %d; %d of 5 mistakes told%s%s",
+						same.degrees, other.degrees, through.degrees, inRules.degrees, asBefore.degrees, farther.degrees, follows, own.degrees, says, found, wrong.c_str(), all.c_str()));
 			}
 
 			// An override calls the function that it takes the place of; so does one of a child below it.

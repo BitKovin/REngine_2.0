@@ -45,7 +45,22 @@ namespace
 	{
 	public:
 
-		Builder(AnimGraphAsset& into, const json& from) : asset(into), file(from), load(into) {}
+		Builder(AnimGraphAsset& into, const json& from) : asset(into), file(from), load(into)
+		{
+			load.UseInputs([this](const std::string& name) -> const ExpressionInput*
+			{
+				const int scope = Scope();
+				if (scope < 0) return nullptr;
+				const auto found = scopes[scope].values.find(name);
+				return found != scopes[scope].values.end() ? &found->second.is : nullptr;
+			},
+			[this]()
+			{
+				std::vector<std::string> names;
+				if (const int scope = Scope(); scope >= 0) for (const auto& [name, value] : scopes[scope].values) names.push_back(name);
+				return names;
+			});
+		}
 
 		void Build()
 		{
@@ -60,6 +75,8 @@ namespace
 			for (int number = 0; number < static_cast<int>(asset.nodes.size()); ++number) CountUses(number);
 
 			// Values are read once all slots are known: Playing("Action") may stand before the slot.
+			// First what goes into functions, from the outside to the inside: the texts in there use it.
+			for (size_t i = 0; i < scopes.size(); ++i) ReadInputs(static_cast<int>(i));
 			for (const Text& text : texts) ReadValue(text);
 			for (const auto& node : asset.nodes)
 			{
@@ -95,8 +112,65 @@ namespace
 			std::string name;
 			const json* function;
 			std::map<std::string, int> inputs;    // by their names: the node whose pose goes in, -1 = none
+			int scope;
 		};
 		std::vector<Body> open;
+
+		// The values that go into one call of a function. A text in there finds them by their names.
+		struct ValueInput
+		{
+			ExpressionInput is;
+			const json* given = nullptr;          // what the call has for it
+			json start;                           // when it has nothing
+		};
+		struct Call
+		{
+			std::string id, prefix;               // of the call, and of the graph that it stands in
+			int around = -1;                      // the call that this one is inside of
+			std::map<std::string, ValueInput> values;
+		};
+		std::vector<Call> scopes;
+		std::vector<int> scopeOf;                 // of every node
+		int textScope = -2;                       // while a text is read that belongs to no node
+
+		int Scope() const { return textScope != -2 ? textScope : load.node ? scopeOf[load.node->place.number] : -1; }
+
+		void ReadInputs(int scope)
+		{
+			for (auto& [name, value] : scopes[scope].values)
+			{
+				const Call& call = scopes[scope];
+				textScope = call.around;
+				if (value.given) value.is.expression = ReadWire(*value.given, call.prefix, value.is.type, call.id, "inputs." + name);
+				else if (value.start.is_null() == false)
+				{
+					textScope = -1;
+					value.is.expression = ReadWire(value.start, "", value.is.type, call.id, "inputs." + name);
+				}
+				textScope = -2;
+				if (value.is.expression >= 0) continue;
+
+				AnimExpression nothing;
+				nothing.type = value.is.type;
+				if (value.is.type.kind == ValueKind::Clip || value.is.type.kind == ValueKind::BlendSpace) nothing.constant.number = -1;
+				nothing.text = value.is.type.kind == ValueKind::Bool ? "false" : "0";
+				value.is.expression = asset.expressions.Add(std::move(nothing));
+			}
+		}
+
+		// The type of an input that is a value. An enum is that of a variable: values of both can be compared.
+		ValueType TypeOfInput(const json& input, const std::string& id)
+		{
+			const std::string kind = TextOf(input, "valueType"), name = TextOf(input, "enum");
+			ValueType type{ VariableKind(kind) };
+			if (type.kind == ValueKind::None) MistakeOnce(id, "valueType", "there is no type \"" + kind + "\"" + DidYouMean(kind, { "bool", "int", "float", "vec2", "vec3", "enum", "clip", "blend space" }));
+			if (type.kind != ValueKind::Enum) return type;
+
+			const int variable = asset.variables.Find(name);
+			if (variable >= 0 && asset.variables.all[variable].type.kind == ValueKind::Enum) return asset.variables.all[variable].type;
+			MistakeOnce(id, "enum", name.empty() ? "it is not chosen which enum" : "no enum variable \"" + name + "\"" + DidYouMean(name, asset.variables.Names()));
+			return {};
+		}
 
 		// The number of the node that gives the pose of a graph, -1 = none.
 		int ReadGraph(const json& graph, const std::string& prefix)
@@ -116,7 +190,8 @@ namespace
 					load.Mistake("", id.empty() ? "a node has no id" : "two nodes have the id \"" + id + "\"");
 					continue;
 				}
-				if (type == "Function" || type == "Parent" || type == "Input")
+				const bool isValue = type == "Input" && open.empty() == false && scopes[open.back().scope].values.count(TextOf(entry, "name"));
+				if (type == "Function" || type == "Parent" || (type == "Input" && isValue == false))
 				{
 					stands[id] = &entry;
 					continue;
@@ -143,6 +218,7 @@ namespace
 				node->place.number = static_cast<int>(asset.nodes.size());
 				node->place.muted = entry.value("muted", false);
 				numbers[id] = node->place.number;
+				scopeOf.push_back(open.empty() ? -1 : open.back().scope);
 				found.push_back({ node.get(), &entry });
 				if (type == "Slot" && TextOf(entry, "name").empty() == false) load.Slot(TextOf(entry, "name"));
 				asset.nodes.push_back(std::move(node));
@@ -155,11 +231,13 @@ namespace
 				const json& entry = *stands.at(id);
 				asked.push_back(id);
 				std::map<std::string, int> given;
+				std::map<std::string, const json*> written;
 				int first = -1;
 				if (const auto inputs = entry.find("inputs"); inputs != entry.end() && inputs->is_object())
 					for (const auto& [name, wire] : inputs->items())
 					{
 						if (wire.is_null()) continue;
+						if (TakesValue(entry, name)) { written[name] = &wire; continue; }
 						const std::string from = wire.is_string() ? wire.get<std::string>() : std::string(), place = "inputs." + name;
 						given[name] = -1;
 						if (std::find(asked.begin(), asked.end(), from) != asked.end()) MistakeAt(prefix + id, place, "the wire goes in a circle");
@@ -172,7 +250,7 @@ namespace
 						if (first < 0) first = given[name];
 					}
 				asked.pop_back();
-				const int gives = ReadStand(entry, prefix + id, given);
+				const int gives = ReadStand(entry, prefix, id, given, written);
 				numbers[id] = entry.value("muted", false) ? first : gives;
 				asset.calls[prefix + id] = numbers[id];
 			};
@@ -199,17 +277,34 @@ namespace
 			return at->second;
 		}
 
-		// Whose pose it is that a call of a function, or an input inside of one, stands for.
-		int ReadStand(const json& entry, const std::string& id, const std::map<std::string, int>& given)
+		using Written = std::map<std::string, const json*>;
+
+		// Whether what a call holds for an input is a value and not the node of a pose.
+		bool TakesValue(const json& entry, const std::string& name) const
 		{
-			const std::string type = TextOf(entry, "type");
-			if (type == "Function") return ReadFunction(TextOf(entry, "function"), id, given);
+			const json* function = nullptr;
+			if (TextOf(entry, "type") == "Function")
+			{
+				const auto functions = file.find("functions");
+				if (functions != file.end() && functions->is_object() && functions->contains(TextOf(entry, "function"))) function = &(*functions)[TextOf(entry, "function")];
+			}
+			else if (open.empty() == false) function = open.back().function;
+			if (function == nullptr) return false;
+			for (const json& input : ChildGraph::InputNodesOf(*function)) if (TextOf(input, "name") == name) return input.contains("valueType");
+			return false;
+		}
+
+		// Whose pose it is that a call of a function, or an input inside of one, stands for.
+		int ReadStand(const json& entry, const std::string& prefix, const std::string& own, const std::map<std::string, int>& given, const Written& written)
+		{
+			const std::string type = TextOf(entry, "type"), id = prefix + own;
+			if (type == "Function") return ReadFunction(TextOf(entry, "function"), prefix, id, given, written);
 			if (type == "Input")
 			{
 				const std::string name = TextOf(entry, "name");
 				if (open.empty()) MistakeAt(id, "", "an input belongs into a function");
 				else if (const auto at = open.back().inputs.find(name); at != open.back().inputs.end()) return at->second;
-				else MistakeAt(id, "name", "\"" + open.back().name + "\"" + (open.back().function->contains("parent") ? " of the parent" : "") + " has no input \"" + name + "\"" + DidYouMean(name, NamesOf(open.back().inputs)));
+				else MistakeAt(id, "name", "\"" + open.back().name + "\"" + (open.back().function->contains("parent") ? " of the parent" : "") + " has no input \"" + name + "\"" + DidYouMean(name, ChildGraph::InputsOf(*open.back().function)));
 				return -1;
 			}
 			if (open.empty() || open.back().function->contains("parent") == false)
@@ -217,17 +312,10 @@ namespace
 				MistakeAt(id, "", "there is nothing of a parent here: this belongs into a function that a child graph overrides");
 				return -1;
 			}
-			return ReadBody(open.back().name, (*open.back().function)["parent"], id, given);
+			return ReadBody(open.back().name, (*open.back().function)["parent"], prefix, id, given, written);
 		}
 
-		static std::vector<std::string> NamesOf(const std::map<std::string, int>& inputs)
-		{
-			std::vector<std::string> names;
-			for (const auto& [name, number] : inputs) names.push_back(name);
-			return names;
-		}
-
-		int ReadFunction(const std::string& name, const std::string& id, const std::map<std::string, int>& given)
+		int ReadFunction(const std::string& name, const std::string& prefix, const std::string& id, const std::map<std::string, int>& given, const Written& written)
 		{
 			static const json none = json::object();
 			const json& functions = file.contains("functions") && file["functions"].is_object() ? file["functions"] : none;
@@ -243,17 +331,29 @@ namespace
 				MistakeAt(id, "function", "\"" + name + "\" is inside of itself");
 				return -1;
 			}
-			return ReadBody(name, functions[name], id, given);
+			return ReadBody(name, functions[name], prefix, id, given, written);
 		}
 
-		int ReadBody(const std::string& name, const json& function, const std::string& id, const std::map<std::string, int>& given)
+		int ReadBody(const std::string& name, const json& function, const std::string& prefix, const std::string& id, const std::map<std::string, int>& given, const Written& written)
 		{
-			Body body{ name, &function, {} };
-			for (const std::string& input : ChildGraph::InputsOf(function)) body.inputs[input] = -1;
+			Body body{ name, &function, {}, static_cast<int>(scopes.size()) };
+			Call call{ id, prefix, open.empty() ? -1 : open.back().scope, {} };
+			for (const json& input : ChildGraph::InputNodesOf(function))
+			{
+				const std::string own = TextOf(input, "name"), at = id + "/" + TextOf(input, "id");
+				if (input.contains("valueType") == false) { body.inputs[own] = -1; continue; }
+				ValueInput value;
+				value.is.type = TypeOfInput(input, at);
+				if (IsPlainName(own) == false) MistakeAt(at, "name", "a value is called with letters, digits and _, and no word that expressions use");
+				if (input.contains("default")) value.start = input["default"];
+				if (const auto found = written.find(own); found != written.end()) value.given = found->second;
+				call.values[own] = std::move(value);
+			}
+			scopes.push_back(std::move(call));
 			for (const auto& [input, number] : given)
 			{
 				if (const auto at = body.inputs.find(input); at != body.inputs.end()) at->second = number;
-				else MistakeAt(id, "inputs." + input, "\"" + name + "\" has no input \"" + input + "\"" + DidYouMean(input, NamesOf(body.inputs)));
+				else MistakeAt(id, "inputs." + input, "\"" + name + "\" has no input \"" + input + "\"" + DidYouMean(input, ChildGraph::InputsOf(function)));
 			}
 			open.push_back(std::move(body));
 			const int result = ReadGraph(function, id + "/");
@@ -357,7 +457,7 @@ namespace
 		void ReadValue(const Text& text)
 		{
 			load.node = text.node;
-			const int expression = text.wire ? ReadWire(text) : load.Read(text.text, text.field->value, text.path, {});
+			const int expression = text.wire ? ReadWire(*text.wire, text.prefix, text.field->value, text.node->place.id, text.path) : load.Read(text.text, text.field->value, text.path, {});
 			load.node = nullptr;
 			if (expression < 0) return;
 
@@ -376,30 +476,37 @@ namespace
 		}
 
 		// What the value nodes in front of a pin give, as one expression. A mistake is reported at the node that has it.
-		int ReadWire(const Text& text)
+		int ReadWire(const json& wire, const std::string& prefix, const ValueType& type, const std::string& at, const std::string& path)
 		{
 			std::string whole;
 			ValueWires::Mistake lost;
-			if (values.TextOf(*text.wire, text.prefix, whole, lost) == false)
+			if (values.TextOf(wire, prefix, whole, lost) == false)
 			{
-				MistakeOnce(lost.node.empty() ? text.node->place.id : lost.node, lost.node.empty() ? text.path : lost.field, lost.message);
+				MistakeOnce(lost.node.empty() ? at : lost.node, lost.node.empty() ? path : lost.field, lost.message);
 				return -1;
 			}
 
 			ExpressionMistake mistake;
-			const int expression = load.Try(whole, text.field->value, mistake);
+			const int expression = load.Try(whole, type, mistake);
 			if (expression >= 0) return expression;
+			if (wire.is_object() == false)
+			{
+				MistakeAt(at, path, mistake.message);
+				asset.mistakes.back().from = mistake.from;
+				asset.mistakes.back().length = mistake.length;
+				return -1;
+			}
 
-			for (const std::string& id : values.Behind(*text.wire, text.prefix))
+			for (const std::string& id : values.Behind(wire, prefix))
 			{
 				std::string part;
-				const json wire = { { "node", id }, { "out", values.All().at(id).type->outs[0].name } };
-				if (values.TextOf(wire, "", part, lost) == false || load.TypeOf(part, mistake).kind != ValueKind::None) continue;
+				const json out = { { "node", id }, { "out", values.All().at(id).type->outs[0].name } };
+				if (values.TextOf(out, "", part, lost) == false || load.TypeOf(part, mistake).kind != ValueKind::None) continue;
 				MistakeOnce(id, values.All().at(id).type->type == "Variable" ? "name" : values.All().at(id).type->type == "Expression" ? "text" : "", mistake.message);
 				return -1;
 			}
-			load.Try(whole, text.field->value, mistake);
-			MistakeOnce(text.node->place.id, text.path, mistake.message);
+			load.Try(whole, type, mistake);
+			MistakeOnce(at, path, mistake.message);
 			return -1;
 		}
 
@@ -664,6 +771,12 @@ AnimLoader::AnimLoader(AnimGraphAsset& into) : graph(into), reader(into.expressi
 	reader.notifies = [this]() { return graph.NotifyNames(); };
 }
 
+void AnimLoader::UseInputs(std::function<const ExpressionInput*(const std::string&)> input, std::function<std::vector<std::string>()> names)
+{
+	reader.input = std::move(input);
+	reader.inputs = std::move(names);
+}
+
 int AnimLoader::Slot(const std::string& name)
 {
 	const auto found = std::find(graph.slots.begin(), graph.slots.end(), name);
@@ -698,6 +811,14 @@ ValueType AnimLoader::TypeOf(const std::string& text, ExpressionMistake& mistake
 	other.names = reader.names;
 	other.slots = reader.slots;
 	other.notifies = reader.notifies;
+	other.inputs = reader.inputs;
+	ExpressionInput typed;                     // the numbers of its expressions are none of this list
+	if (reader.input) other.input = [&](const std::string& name) -> const ExpressionInput*
+	{
+		const ExpressionInput* found = reader.input(name);
+		if (found) typed.type = found->type;
+		return found ? &typed : nullptr;
+	};
 	const int result = other.Read(text, {}, {}, mistake);
 	return result < 0 ? ValueType{} : scratch.all[result].type;
 }

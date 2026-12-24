@@ -15,6 +15,7 @@
 //       "variables": { "speed": 1.2 },                         defaults
 //       "nodes": {
 //           "n_gaze": { "yawLimit": 40 },
+//           "n_aim": { "inputs.yaw": "look * 0.5" },           a value that goes into a function
 //           "n_move": { "arrows.Stand>Crouch.time": 0.6 },     a list goes by what an entry is called, else by its number
 //           "n_move/Stand/n_idle": { "clip": "idle_tired" }    in a state
 //       },
@@ -62,8 +63,11 @@ namespace ChildGraph
 	void Unmark(nlohmann::json& graph);
 	void Detach(nlohmann::json& graph);                                                 // no child any more: what is called of the parent becomes a function of its own
 
-	// What goes into a function: the names of its nodes { "type": "Input", "name": "Pose" }. An override has those of the parent's.
-	std::vector<std::string> InputsOf(const nlohmann::json& function);
+	// What goes into a function: its nodes { "type": "Input", "name": "Pose" }, each name once. An override has those of the parent's.
+	// A value has its type with it: { "type": "Input", "name": "yaw", "valueType": "float", "default": 0 }. An enum is that of a
+	// variable: "valueType": "enum", "enum": "weapon".
+	std::vector<nlohmann::json> InputNodesOf(const nlohmann::json& function);
+	std::vector<std::string> InputsOf(const nlohmann::json& function);                  // only the names
 
 	void Put(nlohmann::json& child, const Lost& lost);                                  // back into the file: it may fit again one day
 	std::string IndexPath(const nlohmann::json& node, const std::string& field);        // "arrows.Stand>Crouch.time" is "arrows.2.time"; empty: there is none

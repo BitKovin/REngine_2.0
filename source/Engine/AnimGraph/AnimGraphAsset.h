@@ -107,6 +107,7 @@ public:
 	ValueType TypeOf(const std::string& text, ExpressionMistake& mistake) const;            // None when it cannot be read
 
 	const AnimNode* node = nullptr;   // the one being loaded
+	void UseInputs(std::function<const ExpressionInput*(const std::string&)> input, std::function<std::vector<std::string>()> names);   // of the function that the text is in
 	AnimGraphAsset& graph;
 
 private:

@@ -71,7 +71,7 @@ QList<GraphPaint::Piece> GraphPaint::Pieces(const QString& text, const GraphEdit
         const QString part = match.captured();
         QColor color = quiet;
         if (part == "and" || part == "or" || part == "not") color = quiet;
-        else if (const Json* variable = graph.Variable(part)) color = Text(*variable, "type") == "bool" ? QColor(0xff, 0x7a, 0x6e) : Of(Text(*variable, "type"));
+        else if (const Json* variable = graph.Known(part)) color = Text(*variable, "type") == "bool" ? QColor(0xff, 0x7a, 0x6e) : Of(Text(*variable, "type"));
         else if (part[0].isLetterOrNumber() || part[0] == '"' || part[0] == '_')
         {
             const bool call = std::any_of(graph.Functions().begin(), graph.Functions().end(), [&](const Json& function) { return Text(function, "name") == part; });

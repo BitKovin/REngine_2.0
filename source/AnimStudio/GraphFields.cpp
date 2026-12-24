@@ -158,10 +158,11 @@ void ExpressionLine::Offer()
     // Behind "weapon ==" come the entries of that enum.
     static const QRegularExpression compared("([A-Za-z_]\\w*)\\s*[=!]=\\s*$");
     const QRegularExpressionMatch before = compared.match(text().left(start));
-    if (const Json* variable = before.hasMatch() ? m_graph.Variable(before.captured(1)) : nullptr; variable && variable->contains("entries"))
+    if (const Json* variable = before.hasMatch() ? m_graph.Known(before.captured(1)) : nullptr; variable && variable->contains("entries"))
         for (const Json& entry : (*variable)["entries"]) add(Text(entry), Text(*variable, "type"));
 
     for (const QString& name : m_graph.NamesOf(m_type)) add(name, m_type);
+    for (const Json& input : m_graph.ValueInputs()) add(Text(input, "name"), Text(input, "type"));
     for (const Json& variable : m_graph.Variables()) add(Text(variable, "name"), Text(variable, "type"));
     for (const Json& function : m_graph.Functions())
         if (m_rule || !function.value("inRules", false)) add(Text(function, "name"), Text(function, "doc"), Text(function, "use"));

@@ -134,6 +134,22 @@ namespace
         }
     }
 
+    // What a value is as long as nobody says it.
+    Json StartOf(const QString& type, const Json& entries)
+    {
+        if (type == "bool") return false;
+        if (type == "vec2") return Json({ 0, 0 });
+        if (type == "vec3") return Json({ 0, 0, 0 });
+        if (type == "enum") return entries.empty() ? Json("") : entries[0];
+        return type == "clip" || type == "blend space" ? Json() : Json(0);
+    }
+
+    // The first name of a new variable or input of a type.
+    QString FirstNameOf(const QString& type)
+    {
+        return type.isEmpty() ? "Pose" : type == "bool" ? "isOn" : type == "enum" ? "choice" : type == "clip" ? "clip" : type == "blend space" ? "space" : type.startsWith("vec") ? "vector" : "value";
+    }
+
     // A word of an expression replaced by another one; what is in quotes or after a point is something else.
     QString Replaced(const QString& text, const QString& word, const QString& by)
     {
@@ -768,7 +784,7 @@ const Json* GraphEdit::TypeOf(const QString& node) const
     // These are of the file, and not nodes in the game.
     static const Json ours = Json::parse(R"([
         { "type": "Function", "title": "Function", "category": "Functions", "doc": "A graph with a name, used here", "fields": [] },
-        { "type": "Input", "title": "Input", "category": "Functions", "doc": "The pose that goes into the function where it is used", "fields": [] },
+        { "type": "Input", "title": "Input", "category": "Functions", "doc": "What goes into the function where it is used: a pose or a value", "fields": [] },
         { "type": "Parent", "title": "Parent", "category": "Functions", "doc": "This function as the parent graph has it", "fields": [] } ])");
     for (const Json& type : ours)
         if (Text(type, "type") == node) return &type;
@@ -783,7 +799,59 @@ QStringList GraphEdit::InputsOf(const QString& function) const
     return names;
 }
 
-const Json& GraphEdit::PinsOf(const Json& node) const
+std::vector<Json> GraphEdit::InputNodes(const QString& function) const
+{
+    const Json& functions = Named(m_state.graph, "functions");
+    const auto found = functions.find(S(function));
+    return found != functions.end() ? ChildGraph::InputNodesOf(*found) : std::vector<Json>();
+}
+
+const Json& GraphEdit::EntriesOf(const Json& input) const
+{
+    const Json* variable = Text(input, "valueType") == "enum" ? Variable(Text(input, "enum")) : nullptr;
+    return variable && variable->contains("entries") ? (*variable)["entries"] : NoList;
+}
+
+const Json& GraphEdit::ValueInputs() const
+{
+    const QString are = QString("%1 %2").arg(m_view.function).arg(m_version);
+    if (are == m_inputsAre) return m_inputs;
+    m_inputsAre = are;
+    m_inputs = Json::array();
+    for (const Json& input : InputNodes(m_view.function))
+    {
+        if (!input.contains("valueType")) continue;
+        Json each = { { "name", input["name"] }, { "type", input["valueType"] } };
+        if (const Json& entries = EntriesOf(input); !entries.empty()) each["entries"] = entries;
+        m_inputs.push_back(std::move(each));
+    }
+    return m_inputs;
+}
+
+const Json* GraphEdit::Known(const QString& name) const
+{
+    for (const Json& input : ValueInputs())
+        if (Text(input, "name") == name) return &input;
+    return Variable(name);
+}
+
+bool GraphEdit::GivesValue(const Json& node) const
+{
+    if (Text(node, "type") == "Input") return node.contains("valueType");
+    const Json* type = TypeOf(Text(node, "type"));
+    return type && type->value("value", false);
+}
+
+const Json& GraphEdit::Kept(const Json& fields) const
+{
+    std::shared_ptr<Json>& kept = m_kept[QString::fromStdString(fields.dump())];
+    if (!kept) kept = std::make_shared<Json>(fields);
+    return *kept;
+}
+
+const Json& GraphEdit::PinsOf(const Json& node) const { return PinsOf(node, m_view.function); }
+
+const Json& GraphEdit::PinsOf(const Json& node, const QString& function) const
 {
     const QString kind = Text(node, "type");
     if (kind != "Function" && kind != "Parent")
@@ -791,15 +859,18 @@ const Json& GraphEdit::PinsOf(const Json& node) const
         const Json* type = TypeOf(kind);
         return type ? (*type)["fields"] : NoList;
     }
-    const QStringList names = InputsOf(kind == "Parent" ? m_view.function : Text(node, "function"));
-    std::shared_ptr<Json>& pins = m_inputPins[names.join('\n')];
-    if (!pins)
+    Json fields = Json::array();
+    for (const Json& input : InputNodes(kind == "Parent" ? function : Text(node, "function")))
     {
-        Json fields = Json::array();
-        for (const QString& name : names) fields.push_back({ { "name", S(name) }, { "label", S(name) }, { "kind", "pose" }, { "type", "pose" }, { "doc", "Goes into the function" } });
-        pins = std::make_shared<Json>(names.isEmpty() ? Json::array() : Json::array({ { { "name", "inputs" }, { "label", "Inputs" }, { "kind", "setting" }, { "type", "struct" }, { "fields", fields } } }));
+        const QString type = Text(input, "valueType");
+        Json field = { { "name", input["name"] }, { "label", input["name"] }, { "kind", type.isEmpty() ? "pose" : "pin" }, { "type", type.isEmpty() ? "pose" : S(type) }, { "doc", input.value("doc", Json("Goes into the function")) } };
+        const bool said = input.contains("default") && (input["default"].is_array() || !type.startsWith("vec"));      // a vector has a field for each number
+        if (!type.isEmpty()) field["default"] = said ? input["default"] : StartOf(type, EntriesOf(input));
+        if (type == "enum") field["entries"] = EntriesOf(input);
+        fields.push_back(std::move(field));
     }
-    return *pins;
+    if (fields.empty()) return NoList;
+    return Kept(Json::array({ { { "name", "inputs" }, { "label", "Inputs" }, { "kind", "setting" }, { "type", "struct" }, { "fields", fields } } }));
 }
 
 const Json& GraphEdit::Variables() const
@@ -822,7 +893,7 @@ const Json* GraphEdit::Variable(const QString& name) const
 
 QString GraphEdit::TypeOfText(const QString& expression) const
 {
-    const Json* variable = Variable(expression.trimmed());
+    const Json* variable = Known(expression.trimmed());
     return variable ? Text(*variable, "type") : QString();
 }
 
@@ -863,12 +934,14 @@ QList<GraphEdit::Place> GraphEdit::Places(const QString& variable) const
     m_placesAre = are;
     m_places.clear();
 
+    QString in;                                             // the function that is looked through
     const auto reads = [&](const Json& node) {
-        Json alone = { { "graph", { { "nodes", Json::array({ node }) } } } };
-        return UsesOf(alone, variable) > 0;
+        Json alone = { { "nodes", Json::array({ node }) } };
+        return UsesIn(alone, in, variable, QString()) > 0;
     };
     const std::function<void(const View&, const QString&)> look = [&](const View& view, const QString& where) {
         const Json* graph = GraphAt(view);
+        in = view.function;
         for (const Json& node : graph ? graph->value("nodes", NoList) : NoList)
         {
             const QString id = Text(node, "id"), title = TitleOf(node);
@@ -1116,6 +1189,33 @@ const Json& GraphEdit::FieldsOf(const View& view, const Item& item) const
     static const Json comment = Json::parse(R"([ { "name": "color", "label": "Colour", "group": "Comment", "kind": "setting", "type": "color", "doc": "Of the box and its heading" } ])");
 
     if (item.kind == Item::Kind::Comment) return comment;
+    if (const Json* node = item.kind == Item::Kind::Node ? ObjectOf(view, item) : nullptr; node && Text(*node, "type") == "Input")
+    {
+        // An override has those of its parent.
+        if (IsFixed(view) || Overrides(view.function)) return NoList;
+        const QString type = Text(*node, "valueType");
+        const auto row = [](const char* name, const char* label, const char* of, const char* doc) {
+            return Json{ { "name", name }, { "label", label }, { "group", "Input" }, { "kind", "setting" }, { "type", of }, { "doc", doc } };
+        };
+        Json kind = row("valueType", "Type", "name", "What goes in"), rows = Json::array();
+        kind["entries"] = { "pose", "bool", "int", "float", "vec2", "vec3", "enum", "clip", "blend space" };
+        kind["default"] = "pose";
+        rows.push_back(kind);
+        if (type == "enum")
+        {
+            rows.push_back(row("enum", "Entries of", "name", "The variable that has the same entries"));
+            rows.back()["entries"] = Json::array();
+            for (const Json& variable : Variables()) if (Text(variable, "type") == "enum") rows.back()["entries"].push_back(variable["name"]);
+        }
+        if (!type.isEmpty())
+        {
+            rows.push_back(row("default", "Default", S(type).c_str(), "What it is where nothing goes in"));
+            rows.back()["default"] = StartOf(type, EntriesOf(*node));
+            if (type == "enum") rows.back()["entries"] = EntriesOf(*node);
+        }
+        rows.push_back(row("doc", "Note", "name", "What it is for. Shown when the mouse is on its pin"));
+        return Kept(rows);
+    }
     if (item.kind == Item::Kind::Variable)
     {
         const Json* variable = ObjectOf(view, item);
@@ -1127,7 +1227,7 @@ const Json& GraphEdit::FieldsOf(const View& view, const Item& item) const
         };
         Json kind = row("type", "Type", "name", "What it holds"), start = row("default", "Default", type, "What it is until code sets it");
         kind["entries"] = { "bool", "int", "float", "vec2", "vec3", "enum", "clip", "blend space" };
-        start["default"] = type == "bool" ? Json(false) : type == "vec2" ? Json({ 0, 0 }) : type == "vec3" ? Json({ 0, 0, 0 }) : type == "enum" ? (entries.empty() ? Json("") : entries[0]) : type == "clip" || type == "blend space" ? Json() : Json(0);
+        start["default"] = StartOf(type, entries);
         if (type == "enum") start["entries"] = entries;
         if (variable->contains("unit")) start["unit"] = (*variable)["unit"];
 
@@ -1210,8 +1310,7 @@ const Json& GraphEdit::FieldsOf(const View& view, const Item& item) const
     if (item.kind == Item::Kind::State) return machine("states");
     if (item.kind == Item::Kind::Arrow) return machine("arrows");
     const Json* node = item.kind == Item::Kind::Node ? ObjectOf(view, item) : nullptr;
-    const Json* type = node ? TypeOf(Text(*node, "type")) : nullptr;
-    return type ? (*type)["fields"] : NoList;
+    return node ? PinsOf(*node, view.function) : NoList;
 }
 
 // The names of the nodes in the game have the way to them in front: n_move/Stand/n_walk.
@@ -1322,6 +1421,11 @@ void GraphEdit::Set(const View& view, const QList<Item>& items, const QString& p
     {
         Json* object = Object(next, view, item);
         if (!object) continue;
+        if (item.kind == Item::Kind::Node && Text(*object, "type") == "Input" && !view.function.isEmpty() && (path == "valueType" || path == "enum" || path == "default" || path == "doc"))
+        {
+            SetInput(next, view.function, Text(*object, "name"), path, value);
+            continue;
+        }
         SetAt(*object, path, value);
 
         // A default that is tried out, and what does not go with another type.
@@ -1336,11 +1440,88 @@ void GraphEdit::Set(const View& view, const QList<Item>& items, const QString& p
 
         // A blend by an enum starts with an input for each of its values.
         if (Text(*object, "type") == "BlendByEnum" && path == "value" && value.is_string() && object->value("entries", NoList).empty())
-            if (const Json* variable = Variable(Text(value)); variable && variable->contains("entries"))
+            if (const Json* variable = Known(Text(value)); variable && variable->contains("entries"))
                 for (const Json& entry : (*variable)["entries"]) (*object)["entries"].push_back({ { "value", entry } });
     }
     Apply(std::move(next), gesture);
     if (!tried.isEmpty()) SetVariable(tried, value);
+}
+
+// An input is one thing, wherever it stands in the function.
+void GraphEdit::SetInput(State& next, const QString& function, const QString& name, const QString& path, const Json& value)
+{
+    Json& body = next.graph["functions"][S(function)];
+    QStringList nodes;
+    QString was;
+    const auto each = [&](const std::function<void(Json&)>& how) {
+        ForGraph(body, [&](Json& graph) { for (Json& node : graph["nodes"]) if (Text(node, "type") == "Input" && Text(node, "name") == name) how(node); });
+    };
+    each([&](Json& node) { nodes.push_back(Text(node, "id")); was = Text(node, "valueType"); });
+    if (path == "default" || path == "doc") { each([&](Json& node) { SetAt(node, path, value); }); return; }
+
+    // Another type: what went in before is of the old one.
+    const QString type = path == "enum" ? was : value.is_string() && value != "pose" ? Text(value) : QString();
+    if (path == "valueType" && type == was) return;
+    Json from = path == "enum" ? value : Json();
+    if (type == "enum" && path != "enum")
+    {
+        for (const Json& variable : Variables()) if (from.is_null() && Text(variable, "type") == "enum") from = variable["name"];
+        if (from.is_null()) { emit Said("Add a variable of the type enum first. The input has the same entries"); return; }
+    }
+    each([&](Json& node) {
+        for (const char* key : { "valueType", "enum", "default" }) node.erase(key);
+        if (!type.isEmpty()) node["valueType"] = S(type);
+        if (type == "enum") node["enum"] = from;
+    });
+    const QStringList numbers{ "bool", "int", "float" };
+    if (!numbers.contains(was) || !numbers.contains(type)) CallInput(next, function, name, QString());
+    if (was.isEmpty() != type.isEmpty())
+        ForGraph(body, [&](Json& graph) {
+            for (Json& node : graph["nodes"])
+            {
+                QList<QPair<Json*, std::string>> cut;
+                ForWires(node, PinsOf(node, function), [&](Json& holder, const std::string& key, bool pose) { if (nodes.contains(pose ? Text(holder[key]) : Text(holder[key], "node"))) cut.push_back({ &holder, key }); });
+                for (const auto& [holder, key] : cut) holder->erase(key);
+            }
+            if (nodes.contains(Text(graph, "output"))) graph["output"] = "";
+        });
+
+    // "Pose 2" is no name for a number, and "isOn" none for a clip.
+    const auto isFirst = [&](const QString& of) { return QRegularExpression('^' + FirstNameOf(of) + " ?\\d*$").match(name).hasMatch(); };
+    if ((isFirst(was) && !isFirst(type)) || (!type.isEmpty() && (!IsPlainName(name) || Variable(name))))
+    {
+        const QString to = FreshInput(function, type);
+        each([&](Json& node) { node["name"] = S(to); });
+        CallInput(next, function, name, to);
+        if (!was.isEmpty()) ForGraph(body, [&](Json& graph) { UsesIn(graph, function, name, to); });
+    }
+}
+
+// What the calls of a function give to an input goes to one with another name, or away.
+void GraphEdit::CallInput(State& next, const QString& function, const QString& name, const QString& to) const
+{
+    ForGraphs(next.graph, [&](Json& graph) {
+        for (Json& node : graph["nodes"])
+        {
+            if (Text(node, "type") != "Function" || Text(node, "function") != function || !node.contains("inputs") || !node["inputs"].contains(S(name))) continue;
+            if (!to.isEmpty()) node["inputs"][S(to)] = node["inputs"][S(name)];
+            node["inputs"].erase(S(name));
+            if (node.contains("pins"))
+                for (Json& pin : node["pins"]) if (!to.isEmpty() && Text(pin) == "inputs." + name) pin = S("inputs." + to);
+        }
+    });
+}
+
+QString GraphEdit::FreshInput(const QString& function, const QString& type, const QString& wanted) const
+{
+    QString first;
+    for (const QChar& letter : wanted) if (letter.isLetterOrNumber() || letter == '_') first += letter;
+    if (!first.isEmpty()) first[0] = first[0].toLower();
+    if (type.isEmpty() || !IsPlainName(first)) first = FirstNameOf(type);
+    const QStringList used = InputsOf(function) + (type.isEmpty() ? QStringList() : NamesOf("variable"));
+    QString name = first;
+    for (int i = 2; used.contains(name); ++i) name = QString(type.isEmpty() ? "%1 %2" : "%1%2").arg(first).arg(i);
+    return name;
 }
 
 QString GraphEdit::FreshId(const Json& graph) const
@@ -1381,13 +1562,10 @@ QString GraphEdit::AddNode(const QString& type, const QPointF& at, const Json& f
         for (int i = 2; used.contains(name); ++i) name = QString("Slot%1").arg(i);
         node["name"] = S(name);
     }
-    if (type == "Input" && !node.contains("name"))
-    {
-        const QStringList used = InputsOf(m_view.function);
-        QString name = "Pose";
-        for (int i = 2; used.contains(name); ++i) name = QString("Pose %1").arg(i);
-        node["name"] = S(name);
-    }
+    if (type == "Input" && !node.contains("name")) node["name"] = S(FreshInput(m_view.function, Text(node, "valueType")));
+    if (type == "Input")
+        for (const Json& known : InputNodes(m_view.function))          // one that is there already, put down once more
+            if (known["name"] == node["name"]) for (const char* key : { "valueType", "enum", "default", "doc" }) if (known.contains(key)) node[key] = known[key];
     NodesOf(*graph)->push_back(std::move(node));
     m_selected = { { Item::Kind::Node, id } };
     Apply(std::move(next));
@@ -1480,21 +1658,36 @@ void GraphEdit::Remove(const QList<Item>& items)
         if (!graph) return;
         QStringList ids;
         for (const Item& item : items) if (item.kind == Item::Kind::Node) ids.push_back(item.id);
+        const auto isLast = [&](const Json& input, const QString& self) {
+            const Json& nodes = *NodesOf(*graph);
+            return std::none_of(nodes.begin(), nodes.end(), [&](const Json& other) { return Text(other, "type") == "Input" && other["name"] == input["name"] && Text(other, "id") != self && !ids.contains(Text(other, "id")); });
+        };
         for (const Json& node : *NodesOf(*graph))
-            if (const QString id = Text(node, "id"); ids.contains(id) && KeepsInput(m_view, node))
+            if (const QString id = Text(node, "id"); ids.contains(id) && KeepsInput(m_view, node) && isLast(node, id))
             {
                 ids.removeAll(id);
                 emit Said(QString("%1 has the inputs that it has in %2").arg(m_view.function, ParentName()));
             }
         if (ids.isEmpty()) { if (next.graph == m_state.graph) return; m_selected.clear(); Apply(std::move(next)); return; }
 
-        // Without an input nothing can go in there any more.
+        // Without an input nothing can go in there any more. One that is still read by its name stays, like a variable.
         if (!m_view.function.isEmpty() && m_view.steps.isEmpty())
             for (const Json& node : *NodesOf(*graph))
-                if (ids.contains(Text(node, "id")) && Text(node, "type") == "Input")
-                    ForGraphs(next.graph, [&, name = Text(node, "name")](Json& each) {
-                        for (Json& call : each["nodes"]) if (Text(call, "type") == "Function" && Text(call, "function") == m_view.function && call.contains("inputs")) call["inputs"].erase(S(name));
-                    });
+            {
+                const QString id = Text(node, "id"), name = Text(node, "name");
+                if (!ids.contains(id) || Text(node, "type") != "Input" || !isLast(node, id)) continue;
+                Json left = *graph;
+                left["nodes"] = Json::array();
+                for (const Json& each : *NodesOf(*graph)) if (!ids.contains(Text(each, "id"))) left["nodes"].push_back(each);
+                int uses = 0;
+                if (node.contains("valueType")) ForGraph(left, [&](Json& each) { uses += UsesIn(each, m_view.function, name, QString()); });
+                if (uses > 0)
+                {
+                    emit Said(QString("\"%1\" is still used in %2 %3").arg(name).arg(uses).arg(uses == 1 ? "place" : "places"));
+                    return;
+                }
+                CallInput(next, m_view.function, name, QString());
+            }
 
         // Where a node had one pose going through it, the wire is closed again.
         QMap<QString, QString> through;
@@ -1505,7 +1698,7 @@ void GraphEdit::Remove(const QList<Item>& items)
             for (const Json& field : PinsOf(node))
             {
                 if (Text(field, "kind") == "pose") poses.push_back(Text(field, "name"));
-                if (Text(field, "name") == "inputs") for (const Json& each : field["fields"]) poses.push_back("inputs." + Text(each, "name"));
+                if (Text(field, "name") == "inputs") for (const Json& each : field["fields"]) if (Text(each, "kind") == "pose") poses.push_back("inputs." + Text(each, "name"));
             }
             const Json* from = poses.size() == 1 ? At(node, poses.first()) : nullptr;
             if (from && from->is_string()) through.insert(Text(node, "id"), Text(*from));
@@ -1564,8 +1757,7 @@ bool GraphEdit::Connect(const QString& from, const QString& out, const End& to)
     else if (Json* node = Find((*graph)["nodes"], "id", to.node))
     {
         const Json* source = Find((*graph)["nodes"], "id", from);
-        const Json* type = source ? TypeOf(Text(*source, "type")) : nullptr;
-        if (type && type->value("value", false))
+        if (source && GivesValue(*source))
         {
             Json wire = { { "node", S(from) } };
             if (!out.isEmpty()) wire["out"] = S(out);
@@ -1921,18 +2113,14 @@ void GraphEdit::RenameInput(const QString& function, const QString& name, const 
     if (!fits.match(to).hasMatch()) { emit Said("A name starts with a letter and has no point in it"); return; }
     if (Overrides(function)) { emit Said(QString("%1 has the inputs that it has in %2").arg(function, ParentName())); return; }
     if (InputsOf(function).contains(to)) { emit Said(QString("there is an input \"%1\" already").arg(to)); return; }
+    const std::vector<Json> inputs = InputNodes(function);
+    if (std::any_of(inputs.begin(), inputs.end(), [&](const Json& input) { return Text(input, "name") == name && input.contains("valueType"); }) && !IsFree(to, false)) return;
     State next = m_state;
-    Json inside = { { "graph", next.graph["functions"][S(function)] } };
-    ForGraphs(inside, [&](Json& graph) { for (Json& node : graph["nodes"]) if (Text(node, "type") == "Input" && Text(node, "name") == name) node["name"] = S(to); });
-    next.graph["functions"][S(function)] = inside["graph"];
-    ForGraphs(next.graph, [&](Json& graph) {
-        for (Json& node : graph["nodes"])
-        {
-            if (Text(node, "type") != "Function" || Text(node, "function") != function || !node.contains("inputs") || !node["inputs"].contains(S(name))) continue;
-            node["inputs"][S(to)] = node["inputs"][S(name)];
-            node["inputs"].erase(S(name));
-        }
+    ForGraph(next.graph["functions"][S(function)], [&](Json& graph) {
+        for (Json& node : graph["nodes"]) if (Text(node, "type") == "Input" && Text(node, "name") == name) node["name"] = S(to);
+        UsesIn(graph, function, name, to);
     });
+    CallInput(next, function, name, to);
     Apply(std::move(next));
 }
 
@@ -1950,19 +2138,23 @@ void GraphEdit::RemoveFunction(const QString& name)
 }
 
 // Every graph there is: of the file, of its functions, of all states.
-void GraphEdit::ForGraphs(Json& root, const std::function<void(Json&)>& visit) const
+void GraphEdit::ForGraphs(Json& root, const std::function<void(Json&)>& visit) const { ForGraphs(root, [&](Json& graph, const QString&) { visit(graph); }); }
+
+void GraphEdit::ForGraphs(Json& root, const std::function<void(Json&, const QString& function)>& visit) const
 {
-    const std::function<void(Json&)> into = [&](Json& graph) {
-        if (!graph.is_object()) return;
-        NodesOf(graph);
-        visit(graph);
-        for (Json& node : graph["nodes"])
-            if (node.contains("states") && node["states"].is_array())
-                for (Json& state : node["states"]) if (state.contains("pose")) into(state["pose"]);
-    };
-    if (root.contains("graph")) into(root["graph"]);
+    if (root.contains("graph")) ForGraph(root["graph"], [&](Json& graph) { visit(graph, QString()); });
     if (root.contains("functions") && root["functions"].is_object())
-        for (auto& [name, graph] : root["functions"].items()) into(graph);
+        for (auto& [name, graph] : root["functions"].items()) ForGraph(graph, [&, function = QString::fromStdString(name)](Json& each) { visit(each, function); });
+}
+
+void GraphEdit::ForGraph(Json& graph, const std::function<void(Json&)>& visit)
+{
+    if (!graph.is_object()) return;
+    NodesOf(graph);
+    visit(graph);
+    for (Json& node : graph["nodes"])
+        if (node.contains("states") && node["states"].is_array())
+            for (Json& state : node["states"]) if (state.contains("pose")) ForGraph(state["pose"], visit);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1974,11 +2166,31 @@ bool GraphEdit::IsPlainName(const QString& name)
     return fits.match(name).hasMatch() && !QStringList{ "and", "or", "not", "true", "false", "null" }.contains(name);
 }
 
+// The value inputs of all functions.
+QStringList GraphEdit::InputNames() const
+{
+    QStringList names;
+    for (const auto& [function, graph] : Named(m_state.graph, "functions").items())
+        for (const Json& input : ChildGraph::InputNodesOf(graph)) if (input.contains("valueType")) names.push_back(Text(input, "name"));
+    return names;
+}
+
+bool GraphEdit::IsFree(const QString& name, bool variable)
+{
+    const bool function = std::any_of(m_functions.begin(), m_functions.end(), [&](const Json& each) { return Text(each, "name") == name; });
+    const QString wrong = !IsPlainName(name) ? "a name has letters, digits and _" : function ? QString("\"%1\" is a function of expressions").arg(name) : Variable(name) ? QString("there is a variable \"%1\" already").arg(name)
+        : variable && InputNames().contains(name) ? QString("a function has an input \"%1\" already").arg(name) : QString();
+    if (wrong.isEmpty()) return true;
+    emit Said(wrong);
+    emit Changed();
+    return false;
+}
+
 QString GraphEdit::AddVariable(const QString& type)
 {
     if (!IsOpen() || Refuses({})) return QString();
-    const QStringList used = NamesOf("variable");
-    const QString first = type == "bool" ? "isOn" : type == "enum" ? "choice" : type == "clip" ? "clip" : type == "blend space" ? "space" : type.startsWith("vec") ? "vector" : "value";
+    const QStringList used = NamesOf("variable") + InputNames();
+    const QString first = FirstNameOf(type);
     QString name = first;
     for (int i = 2; used.contains(name); ++i) name = QString("%1%2").arg(first).arg(i);
 
@@ -1995,34 +2207,34 @@ QString GraphEdit::AddVariable(const QString& type)
 int GraphEdit::UsesOf(Json& root, const QString& variable, const QString& to) const
 {
     int uses = 0;
-    ForGraphs(root, [&](Json& graph) {
-        for (Json& node : graph["nodes"])
-        {
-            if (Text(node, "type") == "Variable" && Text(node, "name") == variable) { ++uses; if (!to.isEmpty()) node["name"] = S(to); }
-            const Json* type = TypeOf(Text(node, "type"));
-            if (type) ForTexts(node, (*type)["fields"], [&](Json& text, const QString& of) {
-                const QString was = Text(text);
-                if ((of == "clip" || of == "mask" || of == "blend space") && NamesOf(of).contains(was)) return;      // the name of a clip, not of the variable
-                const QString now = Replaced(was, variable, to);
-                if (now == was) return;
-                ++uses;
-                if (!to.isEmpty()) text = S(now);
-            });
-        }
-    });
+    ForGraphs(root, [&](Json& graph, const QString& function) { uses += UsesIn(graph, function, variable, to); });
+    return uses;
+}
+
+int GraphEdit::UsesIn(Json& graph, const QString& function, const QString& name, const QString& to) const
+{
+    int uses = 0;
+    for (Json& node : graph["nodes"])
+    {
+        const auto held = [&](const char* key) { if (Text(node, key) == name) { ++uses; if (!to.isEmpty()) node[key] = S(to); } };
+        if (Text(node, "type") == "Variable") held("name");
+        if (Text(node, "type") == "Input") held("enum");
+        ForTexts(node, PinsOf(node, function), [&](Json& text, const QString& of) {
+            const QString was = Text(text);
+            if ((of == "clip" || of == "mask" || of == "blend space") && NamesOf(of).contains(was)) return;      // the name of a clip, not of the variable
+            const QString now = Replaced(was, name, to);
+            if (now == was) return;
+            ++uses;
+            if (!to.isEmpty()) text = S(now);
+        });
+    }
     return uses;
 }
 
 void GraphEdit::RenameVariable(const QString& name, const QString& to)
 {
     if (to == name || !Variable(name) || Refuses({})) return;
-    const bool function = std::any_of(m_functions.begin(), m_functions.end(), [&](const Json& each) { return Text(each, "name") == to; });
-    if (!IsPlainName(to) || function || Variable(to))
-    {
-        emit Said(Variable(to) ? QString("there is a variable \"%1\" already").arg(to) : function ? QString("\"%1\" is a function of expressions").arg(to) : "a name has letters, digits and _");
-        emit Changed();
-        return;
-    }
+    if (!IsFree(to, true)) return;
     State next = m_state;
     Find(next.graph["variables"], "name", name)->operator[]("name") = S(to);
     UsesOf(next.graph, name, to);
@@ -2081,24 +2293,33 @@ void GraphEdit::RenameEntry(const QString& variable, int index, const QString& t
     Json& own = *Find(next.graph["variables"], "name", variable);
     own["entries"][size_t(index)] = S(to);
     if (Text(own, "default") == was) own["default"] = S(to);
-    const QString name = QRegularExpression::escape(variable), entry = QRegularExpression::escape(was);
-    const QRegularExpression after("\\b(" + name + "\\s*(?:==|!=)\\s*)" + entry + "\\b"), front("\\b" + entry + "(\\s*(?:==|!=)\\s*" + name + ")\\b");
-    ForGraphs(next.graph, [&](Json& graph) {
+    const QString entry = QRegularExpression::escape(was);
+    ForGraphs(next.graph, [&](Json& graph, const QString& function) {
+        // The inputs of a function that take the same entries are compared with them as well.
+        QStringList names{ variable };
+        for (const Json& input : InputNodes(function)) if (Text(input, "valueType") == "enum" && Text(input, "enum") == variable) names.push_back(Text(input, "name"));
+        const auto readsIt = [&](const Json& node) { return (Text(node, "type") == "Variable" || Text(node, "type") == "Input") && names.contains(Text(node, "name")); };
+        const QString any = "(?:" + names.join('|') + ')';
+        const QRegularExpression after("\\b(" + any + "\\s*(?:==|!=)\\s*)" + entry + "\\b"), front("\\b" + entry + "(\\s*(?:==|!=)\\s*" + any + ")\\b");
         for (Json& node : graph["nodes"])
         {
-            const Json* type = TypeOf(Text(node, "type"));
-            if (type) ForTexts(node, (*type)["fields"], [&](Json& text, const QString&) { text = S(Text(text).replace(after, "\\1" + to).replace(front, to + "\\1")); });
+            const QString kind = Text(node, "type");
+            ForTexts(node, PinsOf(node, function), [&](Json& text, const QString&) { text = S(Text(text).replace(after, "\\1" + to).replace(front, to + "\\1")); });
+            if (kind == "Input" && Text(node, "enum") == variable && Text(node, "default") == was) node["default"] = S(to);
+            if ((kind == "Function" || kind == "Parent") && node.contains("inputs"))
+                for (const Json& input : InputNodes(kind == "Parent" ? function : Text(node, "function")))
+                    if (Text(input, "enum") == variable && Text(node["inputs"], Text(input, "name").toStdString().c_str()) == was) node["inputs"][Text(input, "name").toStdString()] = S(to);
             const auto reads = [&](const char* pin) {
                 if (!node.contains(pin)) return false;
                 const Json* source = node[pin].is_object() ? Find(graph["nodes"], "id", Text(node[pin], "node")) : nullptr;
-                return Text(node, pin) == variable || (source && Text(*source, "type") == "Variable" && Text(*source, "name") == variable);
+                return names.contains(Text(node, pin)) || (source && readsIt(*source));
             };
-            if (Text(node, "type") == "BlendByEnum" && reads("value"))
+            if (kind == "BlendByEnum" && reads("value"))
             {
                 if (Text(node, "others") == was) node["others"] = S(to);
                 if (node.contains("entries")) for (Json& each : node["entries"]) if (Text(each, "value") == was) each["value"] = S(to);
             }
-            if (Text(node, "type") == "Equal" || Text(node, "type") == "NotEqual")
+            if (kind == "Equal" || kind == "NotEqual")
                 for (const auto& [pin, other] : { std::pair("a", "b"), std::pair("b", "a") }) if (reads(pin) && Text(node, other) == was) node[other] = S(to);
         }
     });
@@ -2190,6 +2411,10 @@ void GraphEdit::Paste(const QPointF& at)
     // What has no place here stays away: an input outside of a function, a call to the parent's where nothing is overridden.
     Json nodes = Json::array();
     QStringList inputs = InputsOf(m_view.function);
+    const auto isThere = [&](const Json& node) {
+        const Json* same = Known(Text(node, "name"));
+        return same && inputs.contains(Text(node, "name")) && (*same)["type"] == node["valueType"];
+    };
     for (Json node : g_copied)
     {
         const QString type = Text(node, "type"), name = Text(node, "name");
@@ -2198,9 +2423,12 @@ void GraphEdit::Paste(const QPointF& at)
         if (type == "Input" && !m_view.steps.isEmpty() && !inputs.contains(name)) continue;
         if (type == "Input" && m_view.steps.isEmpty())
         {
-            if (m_view.function.isEmpty() || Overrides(m_view.function)) continue;
+            if (m_view.function.isEmpty()) continue;
+            if (node.contains("valueType") && isThere(node)) { nodes.push_back(std::move(node)); continue; }      // the same value, once more
+            if (Overrides(m_view.function)) continue;
+            const QString of = Text(node, "valueType");
             QString own = name;
-            for (int i = 2; inputs.contains(own); ++i) own = QString("%1 %2").arg(name).arg(i);
+            for (int i = 2; inputs.contains(own) || (!of.isEmpty() && Variable(own)); ++i) own = QString(of.isEmpty() ? "%1 %2" : "%1%2").arg(name).arg(i);
             node["name"] = S(own);
             inputs.push_back(own);
         }

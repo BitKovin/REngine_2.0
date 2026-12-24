@@ -291,6 +291,8 @@ void GraphPanel::Refresh()
     for (const Table& table : m_tables) signature += QString("|%1 %2").arg(table.path).arg(table.count);
     if (const Json* one = !m_items.isEmpty() && m_items.first().kind == Kind::Variable ? One() : nullptr)
         signature += '|' + Text(*one, "type") + Text(*one, "unit") + QString::fromStdString(one->value("entries", Json()).dump());
+    if (const Json* one = m_items.size() == 1 && m_items.first().kind == Kind::Node ? One() : nullptr)
+        if (const QString type = Text(*one, "type"); type == "Input" || type == "Function" || type == "Parent") signature += '|' + QString::fromStdString(m_graph.FieldsOf(m_view, m_items.first()).dump());
     if (m_kind == "Variable") for (const GraphEdit::Place& place : m_graph.Places(m_title)) signature += '|' + place.title + place.detail;
     if (const Json* space = m_view.IsSpace() ? m_graph.SpaceAt(m_view.space) : nullptr) signature += space->contains("y") ? "2" : "1";
     if (m_kind == "Graph" || m_kind == "Child graph")
@@ -421,13 +423,13 @@ void GraphPanel::Collect()
     else
     {
         const Json* known = m_graph.TypeOf(type);
-        const bool value = known && known->value("value", false);
+        const bool value = known && known->value("value", false);          // of a kind that has no name of its own
         m_title = m_graph.TitleOf(*first);
         const QString plain = type == "Parent" ? m_title : known ? Text(*known, "title") : type;
         if (plain != m_title) m_kind = plain;
         if (m_items.size() > 1) m_kind = QString("%1 selected").arg(m_items.size());
         m_canRename = m_items.size() == 1 && !value && type != "Parent" && !(type == "Input" && m_graph.Overrides(m_view.function));
-        m_canMute = !value;
+        m_canMute = !m_graph.GivesValue(*first);
     }
     if (m_fixed) m_canRename = false;
     if (m_fixed && item.kind == Kind::Comment) return;
@@ -528,7 +530,7 @@ QString GraphPanel::ControlOf(const Json& field, const Json* value, const QStrin
     if (type == "names") return "names";
     if (type == "variable" || type == "slot") return "pick";
     if (type == "text") return "line";
-    if (type == "name") return ChoicesOf(path, type).isEmpty() ? "text" : "pick";
+    if (type == "name" && !field.contains("entries")) return ChoicesOf(path, type).isEmpty() ? "text" : "pick";
     if (kind == "rule" && type == "bool") return "line";
 
     const bool text = value && value->is_string();
@@ -557,7 +559,7 @@ QStringList GraphPanel::ChoicesOf(const QString& path, const QString& type) cons
     if (Text(*object, "type") == "BlendByEnum" && (name == "value" || name == "others") && path != "value")
     {
         QStringList names;
-        if (const Json* variable = object->contains("value") ? m_graph.Variable(GraphPaint::Written((*object)["value"])) : nullptr; variable && variable->contains("entries"))
+        if (const Json* variable = object->contains("value") ? m_graph.Known(GraphPaint::Written((*object)["value"])) : nullptr; variable && variable->contains("entries"))
             for (const Json& entry : (*variable)["entries"]) names.push_back(Text(entry));
         if (name == "others" && !names.isEmpty()) names.prepend(QString());
         return names;
@@ -1410,7 +1412,7 @@ void GraphPanel::BuildNow(QVBoxLayout* column)
     const Json* object = One();
     const bool node = object && m_items.size() == 1 && m_items.first().kind == Kind::Node && !m_view.IsFile();
     const Json* type = node ? m_graph.TypeOf(Text(*object, "type")) : nullptr;
-    if (type && type->value("value", false)) return;
+    if (type && m_graph.GivesValue(*object)) return;
 
     if (m_kind == "Graph" || m_kind == "Child graph")
     {

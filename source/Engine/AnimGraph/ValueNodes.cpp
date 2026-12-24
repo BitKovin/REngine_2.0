@@ -104,7 +104,10 @@ const ValueNodeType* FindValueNode(const std::string& type)
 {
 	for (const ValueNodeType& each : ValueNodeTypes())
 		if (each.type == type) return &each;
-	return nullptr;
+
+	// A value that goes into a function. Its text is its name, as if it was typed. It is not in the list: only a function can have it.
+	static const ValueNodeType input = { "Input", "Input", "Functions", "", { { "name", "Name", "name", true, nullptr, "" } }, { { "", "", "any", "{name}" } } };
+	return type == input.type ? &input : nullptr;
 }
 
 void ValueWires::Add(const std::string& prefix, const std::string& id, const json& entry)

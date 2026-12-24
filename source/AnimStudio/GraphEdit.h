@@ -149,7 +149,11 @@ public:
     const Json* ObjectOf(const View& view, const Item& item) const;
     const Json& FieldsOf(const View& view, const Item& item) const;           // what can be set on it
     const Json& PinsOf(const Json& node) const;                               // of a node in the open view: its fields; for a call of a function what goes into it
+    const Json& PinsOf(const Json& node, const QString& function) const;     // the same where another function is meant than the open one
     QStringList InputsOf(const QString& function) const;
+    const Json& ValueInputs() const;                                          // of the open function, written like variables: name, type, entries...
+    const Json* Known(const QString& name) const;                             // what an expression in the open view calls so: a value input, else a variable
+    bool GivesValue(const Json& node) const;                                  // and not a pose
     QString TitleOf(const Json& node) const;
     QStringList SpacesOf(const Json& node) const;                             // of a blend space node: all that it chooses from
     QString AxisOf(const Json& node, const QString& pin, const char* field = "name") const;  // what its "x" or "y" stands for in them
@@ -184,6 +188,7 @@ public:
     void RenameFunction(const QString& name, const QString& to);
     void RemoveFunction(const QString& name);
     void RenameInput(const QString& function, const QString& name, const QString& to);
+    QString FreshInput(const QString& function, const QString& type, const QString& wanted = QString()) const;   // a name for a new one; no type: a pose
     bool KeepsInput(const View& view, const Json& node) const;                // an input that an override has from the parent's function
     QString AddVariable(const QString& type);                                 // its name; it is selected
     void RenameVariable(const QString& name, const QString& to);              // and everything that reads it
@@ -191,6 +196,7 @@ public:
     void MoveVariable(const QString& name, int by);
     void RenameEntry(const QString& variable, int index, const QString& to);  // of an enum
     static bool IsPlainName(const QString& name);                             // expressions can use it
+    bool IsFree(const QString& name, bool variable);                          // for a new variable, or else a value input; says why not
     const Json& Comments(const View& view) const;
     QString AddComment(const QRectF& around);                                 // its id
     void Copy();
@@ -278,6 +284,14 @@ private:
     static Json* Object(State& state, const View& view, const Item& item);
     static Json* Holder(State& state, const View& view);                      // of the comments: a graph, or a machine
     int UsesOf(Json& root, const QString& variable, const QString& to = QString()) const;   // renames them when `to` is something
+    int UsesIn(Json& graph, const QString& function, const QString& name, const QString& to) const;   // in this graph, without those inside of it
+    std::vector<Json> InputNodes(const QString& function) const;
+    QStringList InputNames() const;
+    const Json& Kept(const Json& fields) const;                               // stays where it is, for those who hold on to a field
+    const Json& EntriesOf(const Json& input) const;                           // of the enum that it is
+    void SetInput(State& next, const QString& function, const QString& name, const QString& path, const Json& value);
+    void CallInput(State& next, const QString& function, const QString& name, const QString& to) const;
+    static void ForGraph(Json& graph, const std::function<void(Json&)>& visit);   // and those of its states
     void Apply(State next, const QString& gesture = QString());
     void Went(QList<Step>& from, QList<Step>& to);
     void ReadBeside();                                                        // keeps the files as they are on the disk
@@ -292,6 +306,7 @@ private:
     Json SlotOf(const Json* montage) const;                                   // the node it plays in, as it is in the graph
     void SetOnMontage(Json& montage, const QList<Item>& items, const QString& path, const Json& value) const;
     void ForGraphs(Json& root, const std::function<void(Json&)>& visit) const;
+    void ForGraphs(Json& root, const std::function<void(Json&, const QString& function)>& visit) const;
 
     Workspace& m_workspace;
     QString m_model;                                                          // that runs it
@@ -314,7 +329,9 @@ private:
     mutable QString m_placesAre;
     mutable QList<Place> m_places;                                            // the last ones that were asked for
     mutable Json m_montageFields;
-    mutable QHash<QString, std::shared_ptr<Json>> m_inputPins;                // of calls, by the names of the inputs
+    mutable QHash<QString, std::shared_ptr<Json>> m_kept;                     // the fields of calls and inputs, by what they are
+    mutable QString m_inputsAre;
+    mutable Json m_inputs;                                                    // what ValueInputs() gave
     mutable Json m_variableFields;                                            // what FieldsOf() gave for a variable
     QStringList m_masks, m_bones;                                             // a bone right after the one it hangs on, as a tree
     QHash<QString, int> m_depths;

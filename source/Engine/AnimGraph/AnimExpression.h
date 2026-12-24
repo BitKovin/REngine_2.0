@@ -58,6 +58,13 @@ struct ExpressionMistake
 	int from = 0, length = 0;                  // in the text
 };
 
+// A name that stands for another expression: an input of the function that the text is in.
+struct ExpressionInput
+{
+	ValueType type;
+	int expression = -1;                       // -1 = only its type counts
+};
+
 // Reads the texts of one graph. The lists of names are those the graph can choose from.
 class ExpressionReader
 {
@@ -70,6 +77,8 @@ public:
 	std::function<std::vector<std::string>(ValueKind kind)> names;
 	std::function<std::vector<std::string>()> slots;
 	std::function<std::vector<std::string>()> notifies;
+	std::function<const ExpressionInput*(const std::string& name)> input;     // may be empty. It goes before a variable of the same name
+	std::function<std::vector<std::string>()> inputs;
 
 	// The number of the expression, or -1 with what is wrong. The result is of the type that was asked for.
 	int Read(const std::string& text, const ValueType& type, const ExpressionScope& scope, ExpressionMistake& mistake);

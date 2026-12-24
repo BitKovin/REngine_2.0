@@ -768,10 +768,27 @@ A piece of graph with its own inputs and outputs, poses and values alike: Aim (p
 (pose, recoil). It is used as one node, several times if needed, also from other graph files (8.3). Selected nodes can
 be turned into one. Groups and reroute knots come from rgraph.
 
-**Built (2026-12-23), for poses.** A node `{ "type": "Input", "name": "Pose" }` in the function is a pose that goes in. A call
-has a pin for each: `{ "type": "Function", "function": "Gaze", "inputs": { "Pose": "n_action" } }`. The states of a machine
-in the function can use the same inputs. A call is put in place of the node while loading, so it costs nothing. Values as
-inputs are not there yet: a function reads the variables of the graph.
+**Built: poses (2026-12-23) and values (2026-12-24).** A node `{ "type": "Input", "name": "Pose" }` in the function is a pose
+that goes in. With a type it is a value: bool, int, float, vec2, vec3, enum, clip or blend space. An enum has the entries of
+a variable.
+
+```json
+{ "type": "Input", "name": "yaw", "valueType": "float", "default": 0, "doc": "How far it turns" }
+{ "type": "Input", "name": "held", "valueType": "enum", "enum": "weapon", "default": "Pistol" }
+```
+
+A call has a pin for each. A value is given like in any other pin: written, worked out or wired.
+
+```json
+{ "type": "Function", "function": "Aim", "inputs": { "Pose": "n_action", "yaw": "look * 0.5", "held": { "node": "n_pick" } } }
+```
+
+* In the function a value is read by a wire from its node or by its name, `yaw * 2`, also in rules and in the states of a
+  machine. Both are the same. The name goes before a variable that is called the same; Anim Studio lets no two have one name.
+* What a call does not give has the default. The default is read where the graph is, not where the call is.
+* A call is put in place of the node while loading, so it costs nothing. A value that is worked out is worked out once for a
+  call, however often it is read in there. A function still reads all variables of the graph.
+* The output is one pose. Values as outputs are not there yet.
 
 ### 7.5 Expressions and rules
 
@@ -901,6 +918,7 @@ overrides. A change in the parent reaches all children. The game loads a child l
 	"variables": { "gazeYaw": 15 },
 	"nodes": {
 		"n_gaze": { "fade": 0.1 },
+		"n_aim": { "inputs.yaw": "look * 0.8" },
 		"n_move": { "arrows.Stand+Scared>Crouch.time": 0.15 },
 		"n_move/Stand/n_walk": { "y": "moveForward * 0.9" }
 	},
@@ -912,7 +930,7 @@ overrides. A change in the parent reaches all children. The game loads a child l
 ```
 
 * A function is either values in that of the parent (`Arms`) or a whole one instead of it (`Legs`): an override. It has the
-  form of any function, with the inputs and the output of the parent's: they cannot be renamed or taken out, and one that the
+  form of any function, with the inputs (with their types and defaults) and the output of the parent's: they cannot be renamed or taken out, and one that the
   parent gets later is there as well. A node `{ "type": "Parent", "inputs": { ... } }` in it calls the parent's version, any number
   of times or not at all. That one is always as the parent has it: values that the child had changed in it are gone when it
   overrides the function. A child of this child has the override, can change values in it, or override it again and call it.
@@ -1347,7 +1365,7 @@ back until then. The panel of the graph lists the last notifies that came. `guar
 `AnimStudioTest --only montage`, and `montage` in `preview_test.py`.
 
 **Child graphs** (2026-12-23): as in 8.2. `Engine/AnimStudio/ChildTest.cpp` changes 200 graphs at random and compares what comes
-back from the differences. `-anim_graph_only` has 86 checks.
+back from the differences. `-anim_graph_only` has 87 checks.
 
 In the app a child is made from the panel of its parent ("Child graphs"), the list of graphs or the search. It looks and runs like the
 parent; every value can be changed, nothing can be moved, wired, added or removed, and trying it says whose nodes they are. **Override**, beside the plus over the list on the left, has the functions of the parent that can be made another way. The
@@ -1360,6 +1378,13 @@ dot marks what differs, also on the machine or function it is in. The panel of t
 arrow takes it back. There the parent can be opened, replaced by another, or left ("None": a graph of its own with everything in
 it). A blend space or montage of a parent in another folder gets a file of its own beside the child only when it is changed.
 `guard_alert` is an example. `AnimStudioTest --only child`.
+
+**Values as inputs of functions** (2026-12-24): a wire from a pin onto nothing offers "New input", which has the type and the name
+of the pin, and the inputs there are. "Input" in the list of nodes is a pose until its panel says another type; there are also its
+default and a note. The call has a pin and a row for each value. While typing, inputs are offered and coloured like variables.
+Renaming one renames it in every expression of the function and where it is called; one that is still read by its name cannot be
+deleted. Another type takes away what the calls gave. A child can give other values to a call; in an override the inputs are
+those of the parent's.
 
 **Not there yet:** a montage in several slots at once, the event graph, float curves in the graph (Read and Modify Curve), Foot IK
 and foot locking, "Only when near", linked graphs and layers, clip sets, saving a running character, root motion,
