@@ -18,7 +18,7 @@
 namespace
 {
     constexpr int MostSteps = 300;
-    const QString GraphEnd = ".animgraph.json", SpaceEnd = ".blendspace.json", MontageEnd = ".montage.json";
+    const QString GraphEnd = ".animgraph.json", SpaceEnd = ".blendspace.json", MetaEnd = ".skmm";
     const Json Nothing;
     const Json NoList = Json::array();
 
@@ -57,7 +57,7 @@ namespace
         out += '\n' + QByteArray(depth, '\t') + (value.is_array() ? ']' : '}');
     }
 
-    // Where the parts of a montage are in its file.
+    // Where the parts of a montage are in it.
     const char* ListOf(GraphEdit::Item::Kind kind)
     {
         using Kind = GraphEdit::Item::Kind;
@@ -134,6 +134,19 @@ namespace
         }
     }
 
+    void ForBones(Json& node, const Json& fields, const std::function<void(Json& bone)>& visit)
+    {
+        for (const Json& field : fields)
+        {
+            const QString type = Text(field, "type");
+            const auto found = node.find(field.value("name", std::string()));
+            if (found == node.end()) continue;
+            if (type == "list" && found->is_array()) { for (Json& each : *found) if (each.is_object()) ForBones(each, field["fields"], visit); }
+            else if (type == "struct" && found->is_object()) ForBones(*found, field["fields"], visit);
+            else if (type == "bone" && found->is_string()) visit(*found);
+        }
+    }
+
     // What a value is as long as nobody says it.
     Json StartOf(const QString& type, const Json& entries)
     {
@@ -165,6 +178,32 @@ namespace
         }
         return result + text.mid(at);
     }
+}
+
+namespace
+{
+    // Of a slot or a montage.
+    bool IsName(const QString& name)
+    {
+        static const QRegularExpression fits("^[A-Za-z0-9_][A-Za-z0-9_ -]*$");
+        return fits.match(name).hasMatch();
+    }
+}
+
+GraphEdit::Meta GraphEdit::ReadMeta(const QString& path)
+{
+    Meta meta;
+    const Json file = Json::parse(ReadAll(path).toStdString(), nullptr, false);
+    if (!file.is_object()) return meta;
+    for (const Json& slot : file.value("slots", NoList)) if (slot.is_string() && !meta.slotNames.contains(Text(slot))) meta.slotNames.push_back(Text(slot));
+    for (Json montage : file.value("montages", NoList))
+    {
+        const QString name = Text(montage, "name");
+        if (name.isEmpty() || meta.montages.contains(name)) continue;
+        montage.erase("name");
+        meta.montages.insert(name, std::move(montage));
+    }
+    return meta;
 }
 
 GraphEdit::GraphEdit(Workspace& workspace, QObject* parent) : QObject(parent), m_workspace(workspace)
@@ -246,6 +285,7 @@ void GraphEdit::Close()
     m_path.clear();
     m_state = m_saved = {};
     m_disk.clear();
+    m_read.clear();
     m_undo.clear();
     m_redo.clear();
     m_muted.clear();
@@ -259,14 +299,11 @@ bool GraphEdit::Read(const QString& path, State* into, QString* error) const
     const QByteArray text = ReadAll(path);
     into->graph = Json::parse(text.toStdString(), nullptr, false);
     if (!into->graph.is_object()) { *error = QString("%1 is not valid JSON.").arg(path); return false; }
-    for (const auto& [end, files] : { std::pair(SpaceEnd, &into->spaces), std::pair(MontageEnd, &into->montages) })
+    into->spaces.clear();
+    for (const QFileInfo& file : QFileInfo(path).dir().entryInfoList({ "*" + SpaceEnd }, QDir::Files))
     {
-        files->clear();
-        for (const QFileInfo& file : QFileInfo(path).dir().entryInfoList({ "*" + end }, QDir::Files))
-        {
-            Json each = Json::parse(ReadAll(file.filePath()).toStdString(), nullptr, false);
-            if (each.is_object()) files->insert(file.fileName().chopped(end.size()), std::move(each));
-        }
+        Json each = Json::parse(ReadAll(file.filePath()).toStdString(), nullptr, false);
+        if (each.is_object()) into->spaces.insert(file.fileName().chopped(SpaceEnd.size()), std::move(each));
     }
     const Json file = into->graph;
     return !ChildGraph::IsChild(file) || ReadParent(path, file, into, error);
@@ -288,16 +325,16 @@ bool GraphEdit::ReadParent(const QString& path, const Json& file, State* into, Q
     from->graph = ChildGraph::Load(read(parent), parent.substr(0, parent.find_last_of('/') + 1), read).graph;
     CompleteAll(from->graph);
     for (const std::string& each : whole.files) from->files.push_back(game + QString::fromStdString(each));
+    for (const std::string& each : whole.models) from->models.push_back(QString::fromStdString(each));
     for (const std::string& each : whole.folders)
-        for (const auto& [end, files] : { std::pair(SpaceEnd, &from->spaces), std::pair(MontageEnd, &from->montages) })
-            for (const QFileInfo& beside : QDir(game + QString::fromStdString(each)).entryInfoList({ "*" + end }, QDir::Files))
-            {
-                const QString name = beside.fileName().chopped(end.size());
-                Json content = files->contains(name) ? Json() : Json::parse(ReadAll(beside.filePath()).toStdString(), nullptr, false);
-                if (!content.is_object()) continue;
-                files->insert(name, std::move(content));
-                from->files.push_back(beside.filePath());
-            }
+        for (const QFileInfo& beside : QDir(game + QString::fromStdString(each)).entryInfoList({ "*" + SpaceEnd }, QDir::Files))
+        {
+            const QString name = beside.fileName().chopped(SpaceEnd.size());
+            Json content = from->spaces.contains(name) ? Json() : Json::parse(ReadAll(beside.filePath()).toStdString(), nullptr, false);
+            if (!content.is_object()) continue;
+            from->spaces.insert(name, std::move(content));
+            from->files.push_back(beside.filePath());
+        }
 
     into->parent = Text(file, "parent");
     into->graph = from->graph;
@@ -305,8 +342,7 @@ bool GraphEdit::ReadParent(const QString& path, const Json& file, State* into, Q
     for (const ChildGraph::Lost& each : ChildGraph::Apply(into->graph, file))
         into->lost.push_back({ { "function", each.function }, { "node", each.node }, { "field", each.field }, { "value", each.value }, { "message", each.message } });
     CompleteAll(into->graph);
-    for (const auto& [files, all] : { std::pair(&from->spaces, &into->spaces), std::pair(&from->montages, &into->montages) })
-        for (auto each = files->begin(); each != files->end(); ++each) if (!all->contains(each.key())) all->insert(each.key(), each.value());
+    for (auto each = from->spaces.begin(); each != from->spaces.end(); ++each) if (!into->spaces.contains(each.key())) into->spaces.insert(each.key(), each.value());
     into->from = from;
     return true;
 }
@@ -324,8 +360,7 @@ void GraphEdit::ReadBeside()
 {
     m_disk.clear();
     m_disk.insert(m_path, ReadAll(m_path));
-    for (const auto& [end, files] : { std::pair(SpaceEnd, &m_saved.spaces), std::pair(MontageEnd, &m_saved.montages) })
-        for (const QString& name : files->keys()) m_disk.insert(Folder() + name + end, ReadAll(Folder() + name + end));
+    for (const QString& name : m_saved.spaces.keys()) m_disk.insert(Folder() + name + SpaceEnd, ReadAll(Folder() + name + SpaceEnd));
     if (m_saved.from) for (const QString& file : m_saved.from->files) m_disk.insert(file, ReadAll(file));
     FindChildren();
 }
@@ -347,6 +382,7 @@ bool GraphEdit::Open(const QString& asked)
     if (!Read(path, &state, &error)) { emit Said(error); return false; }
     if (path != m_path) m_set.clear();
     m_path = path;
+    m_read.clear();
     m_state = m_saved = std::move(state);
     ReadBeside();
     m_undo.clear();
@@ -364,6 +400,7 @@ bool GraphEdit::Reload(QString* error)
 {
     State state;
     if (!Read(m_path, &state, error)) return false;
+    m_read.clear();
     m_saved = state;
     ReadBeside();
     m_undo.clear();
@@ -417,35 +454,33 @@ bool GraphEdit::Save(QString* error)
     m_saved.parent = m_state.parent;
     m_saved.from = m_state.from;
     m_saved.lost = m_state.lost;
-    for (const auto& [end, now, saved] : { std::tuple(SpaceEnd, &m_state.spaces, &m_saved.spaces), std::tuple(MontageEnd, &m_state.montages, &m_saved.montages) })
+    // First what is no longer there: a new name may differ from the old one only in capitals.
+    for (const QString& name : m_saved.spaces.keys())
     {
-        // First what is no longer there: a new name may differ from the old one only in capitals.
-        for (const QString& name : saved->keys())
-        {
-            const QString path = Folder() + name + end;
-            if (now->contains(name)) continue;
-            if (QFile::exists(path) && !QFile::moveToTrash(path)) { *error = QString("%1 cannot be deleted").arg(path); return false; }
-            m_disk.remove(path);
-            saved->remove(name);
-        }
-        const QMap<QString, Json> theirs = !m_state.from ? QMap<QString, Json>() : end == SpaceEnd ? m_state.from->spaces : m_state.from->montages;
-        for (auto each = now->begin(); each != now->end(); ++each)
-        {
-            const QString path = Folder() + each.key() + end;
-            const bool same = saved->contains(each.key()) && saved->value(each.key()) == each.value();
-            if (theirs.contains(each.key()) && theirs.value(each.key()) == each.value())
-            {
-                // The one of the parent does: no file of its own.
-                if (!same && QFile::exists(path) && !QFile::moveToTrash(path)) { *error = QString("%1 cannot be deleted").arg(path); return false; }
-                m_disk.insert(path, ReadAll(path));
-                saved->insert(each.key(), each.value());
-                continue;
-            }
-            if (same && QFile::exists(path)) continue;
-            if (!write(path, each.value())) return false;
-            saved->insert(each.key(), each.value());
-        }
+        const QString path = Folder() + name + SpaceEnd;
+        if (m_state.spaces.contains(name)) continue;
+        if (QFile::exists(path) && !QFile::moveToTrash(path)) { *error = QString("%1 cannot be deleted").arg(path); return false; }
+        m_disk.remove(path);
+        m_saved.spaces.remove(name);
     }
+    const QMap<QString, Json> theirs = m_state.from ? m_state.from->spaces : QMap<QString, Json>();
+    for (auto each = m_state.spaces.cbegin(); each != m_state.spaces.cend(); ++each)
+    {
+        const QString path = Folder() + each.key() + SpaceEnd;
+        const bool same = m_saved.spaces.contains(each.key()) && m_saved.spaces.value(each.key()) == each.value();
+        if (theirs.contains(each.key()) && theirs.value(each.key()) == each.value())
+        {
+            // The one of the parent does: no file of its own.
+            if (!same && QFile::exists(path) && !QFile::moveToTrash(path)) { *error = QString("%1 cannot be deleted").arg(path); return false; }
+            m_disk.insert(path, ReadAll(path));
+            m_saved.spaces.insert(each.key(), each.value());
+            continue;
+        }
+        if (same && QFile::exists(path)) continue;
+        if (!write(path, each.value())) return false;
+        m_saved.spaces.insert(each.key(), each.value());
+    }
+    if (!SaveMetas(error)) return false;
     m_gesture.clear();
     emit Changed();
     return true;
@@ -455,6 +490,7 @@ bool GraphEdit::ChangedOnDisk() const
 {
     for (auto file = m_disk.begin(); file != m_disk.end(); ++file)
         if (ReadAll(file.key()) != file.value()) return true;
+    for (const QString& model : m_read.keys()) if (ReadMeta(MetaPath(model)) != MetaOf(m_saved, model)) return true;
     return false;
 }
 
@@ -469,6 +505,7 @@ void GraphEdit::Together(const std::function<void()>& changes)
 void GraphEdit::Apply(State next, const QString& ownGesture)
 {
     const QString gesture = m_together.isEmpty() ? ownGesture : m_together;
+    next.metas.removeIf([this](const std::pair<const QString&, Meta&>& each) { return each.second == Read(each.first); });
     if (next == m_state) return;
     if (next.from)
     {
@@ -506,6 +543,14 @@ void GraphEdit::Redo() { Went(m_redo, m_undo); }
 void GraphEdit::Settle()
 {
     ++m_version;
+    m_montages.clear();
+    m_slots.clear();
+    for (const QString& model : ModelsOf(m_state))
+    {
+        const Meta& meta = MetaOf(m_state, model);
+        for (const QString& slot : meta.slotNames) if (!m_slots.contains(slot)) m_slots.push_back(slot);
+        for (auto each = meta.montages.cbegin(); each != meta.montages.cend(); ++each) if (!m_montages.contains(each.key())) m_montages.insert(each.key(), each.value());
+    }
     FindChanges();
     if (!Exists(m_view)) m_view = {};
     for (int i = int(m_selected.size()) - 1; i >= 0; --i)
@@ -562,17 +607,12 @@ void GraphEdit::DropOverride(const QString& function)
 
 bool GraphEdit::ComesFromParent(const View& file) const
 {
-    if (!IsChild() || !file.IsFile()) return false;
-    const QMap<QString, Json>& theirs = file.IsSpace() ? m_state.from->spaces : m_state.from->montages;
-    return theirs.contains(file.IsSpace() ? file.space : file.montage) && !ReplacesParents(file);
+    return IsChild() && file.IsSpace() && m_state.from->spaces.contains(file.space) && !ReplacesParents(file);
 }
 
 bool GraphEdit::ReplacesParents(const View& file) const
 {
-    if (!IsChild() || !file.IsFile()) return false;
-    const QString name = file.IsSpace() ? file.space : file.montage;
-    const QMap<QString, Json>&theirs = file.IsSpace() ? m_state.from->spaces : m_state.from->montages, &own = file.IsSpace() ? m_state.spaces : m_state.montages;
-    return theirs.contains(name) && own.value(name) != theirs.value(name);
+    return IsChild() && file.IsSpace() && m_state.from->spaces.contains(file.space) && m_state.spaces.value(file.space) != m_state.from->spaces.value(file.space);
 }
 
 bool GraphEdit::IsOwn(const View& view, const Item& item, const QString& path) const
@@ -627,8 +667,7 @@ void GraphEdit::SetParent(const QString& path)
     }
     Json file = FileOf(m_state);
     file["parent"] = S(QFileInfo(path).path() == QFileInfo(m_path).path() ? QFileInfo(path).fileName() : path.mid(Workspace::GameOf(path).size() + 1));
-    for (const auto& [theirs, all] : { std::pair(&m_state.from->spaces, &next.spaces), std::pair(&m_state.from->montages, &next.montages) })
-        for (auto each = theirs->begin(); each != theirs->end(); ++each) if (all->value(each.key()) == each.value()) all->remove(each.key());
+    for (auto each = m_state.from->spaces.begin(); each != m_state.from->spaces.end(); ++each) if (next.spaces.value(each.key()) == each.value()) next.spaces.remove(each.key());
     QString error;
     if (!ReadParent(m_path, file, &next, &error)) { emit Said(error); emit Changed(); return; }
     for (const QString& each : next.from->files) if (!m_disk.contains(each)) m_disk.insert(each, ReadAll(each));
@@ -771,7 +810,6 @@ void GraphEdit::FindChanges()
         if (more) calls(Named(m_state.graph, "graph"), {});
     }
     for (const QString& name : m_state.from->spaces.keys()) if (const View view{ {}, {}, name }; ReplacesParents(view)) m_changes.push_back({ view, {}, QString(), QString(), -1, name, "Blend space" });
-    for (const QString& name : m_state.from->montages.keys()) if (const View view{ {}, {}, {}, name }; ReplacesParents(view)) m_changes.push_back({ view, {}, QString(), QString(), -1, name, "Montage" });
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -902,16 +940,14 @@ QStringList GraphEdit::NamesOf(const QString& type) const
     QStringList names;
     if (type == "clip") for (const Json& clip : m_clips) names.push_back(Text(clip, "name"));
     else if (type == "blendspace" || type == "blend space") names = m_state.spaces.keys();
-    else if (type == "montage") names = m_state.montages.keys();
+    else if (type == "montage") names = m_montages.keys();
     else if (type == "mask") names = m_masks;
     else if (type == "bone") names = m_bones;
-    else if (type == "slot")
+    else if (type == "slot") names = m_slots;
+    else if (type == "cached pose")
     {
-        Json root = m_state.graph;
-        ForGraphs(root, [&names](Json& graph) {
-            for (const Json& node : graph["nodes"])
-                if (Text(node, "type") == "Slot" && !Text(node, "name").isEmpty() && !names.contains(Text(node, "name"))) names.push_back(Text(node, "name"));
-        });
+        for (const View& view : Around(m_view)) if (Json* graph = Graph(const_cast<State&>(m_state), view)) names += CachedIn(*graph);
+        names.removeDuplicates();
     }
     else if (type == "variable") for (const Json& variable : Variables()) names.push_back(Text(variable, "name"));
     else if (type == "state")
@@ -923,9 +959,76 @@ QStringList GraphEdit::NamesOf(const QString& type) const
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// Cached poses and virtual bones
+
+// A state sees what is cached outside of its machine, a function what is cached in itself and in the main graph.
+QList<GraphEdit::View> GraphEdit::Around(const View& view) const
+{
+    QList<View> all;
+    if (view.IsFile()) return all;
+    for (qsizetype steps = view.steps.size() / 2 * 2; steps >= 0; steps -= 2) all.push_back({ view.function, view.steps.mid(0, steps) });
+    if (!view.function.isEmpty()) all.push_back({});
+    return all;
+}
+
+QStringList GraphEdit::CachedIn(Json& graph)
+{
+    QStringList names;
+    for (const Json& node : *NodesOf(graph)) if (Text(node, "type") == "CachePose" && !Text(node, "name").isEmpty()) names.push_back(Text(node, "name"));
+    return names;
+}
+
+GraphEdit::Place GraphEdit::CacheOf(const View& view, const QString& name) const
+{
+    if (!name.isEmpty())
+        for (const View& each : Around(view))
+            if (Json* graph = Graph(const_cast<State&>(m_state), each))
+                for (const Json& node : *NodesOf(*graph))
+                    if (Text(node, "type") == "CachePose" && Text(node, "name") == name) return { each, { Item::Kind::Node, Text(node, "id") } };
+    return {};
+}
+
+void GraphEdit::RenameCached(State& state, const View& view, const QString& name, const QString& to) const
+{
+    const auto rename = [&](Json& graph) { for (Json& node : graph["nodes"]) if (Text(node, "type") == "UseCachedPose" && Text(node, "name") == name) node["name"] = S(to); };
+    if (Json* graph = Graph(state, view)) ForGraph(*graph, rename);
+    if (!view.function.isEmpty() || !view.steps.isEmpty() || !state.graph.contains("functions")) return;
+    for (auto& [function, graph] : state.graph["functions"].items())
+    {
+        const std::function<void(Json&)> inside = [&](Json& each) {
+            if (CachedIn(each).contains(name)) return;                       // one of its own
+            rename(each);
+        };
+        ForGraph(graph, inside);
+    }
+}
+
+void GraphEdit::RenameBone(State& state, const QString& name, const QString& to) const
+{
+    ForGraphs(state.graph, [&](Json& graph) {
+        for (Json& node : graph["nodes"])
+        {
+            if (Text(node, "type") == "MakeVirtualBone" && Text(node, "name") == name) node["name"] = S(to);
+            ForBones(node, PinsOf(node), [&](Json& bone) { if (Text(bone) == name) bone = S(to); });
+        }
+    });
+}
+
+QStringList GraphEdit::UsedSlots() const
+{
+    QStringList names;
+    Json root = m_state.graph;
+    ForGraphs(root, [&names](Json& graph) {
+        for (const Json& node : graph["nodes"])
+            if (Text(node, "type") == "Slot" && !Text(node, "name").isEmpty() && !names.contains(Text(node, "name"))) names.push_back(Text(node, "name"));
+    });
+    return names;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // Where it is
 
-bool GraphEdit::Exists(const View& view) const { return view.IsMontage() ? m_state.montages.contains(view.montage) : view.IsSpace() ? m_state.spaces.contains(view.space) : view.IsMachine() ? MachineAt(view) != nullptr : GraphAt(view) != nullptr; }
+bool GraphEdit::Exists(const View& view) const { return view.IsMontage() ? m_montages.contains(view.montage) : view.IsSpace() ? m_state.spaces.contains(view.space) : view.IsMachine() ? MachineAt(view) != nullptr : GraphAt(view) != nullptr; }
 
 QList<GraphEdit::Place> GraphEdit::Places(const QString& variable) const
 {
@@ -1048,7 +1151,7 @@ QList<GraphEdit::Row> GraphEdit::Tree() const
         Walk(graph, view, 1, rows);
     }
     for (const QString& name : m_state.spaces.keys()) rows.push_back({ name, 0, { {}, {}, name } });
-    for (const QString& name : m_state.montages.keys()) rows.push_back({ name, 0, { {}, {}, {}, name } });
+    for (const QString& name : m_montages.keys()) rows.push_back({ name, 0, { {}, {}, {}, name } });
     return rows;
 }
 
@@ -1088,7 +1191,7 @@ Json* GraphEdit::Graph(State& state, const View& view)
     return graph && graph->is_object() ? graph : nullptr;
 }
 
-Json* GraphEdit::Holder(State& state, const View& view)
+Json* GraphEdit::Holder(State& state, const View& view) const
 {
     if (view.IsFile()) return nullptr;
     if (!view.IsMachine()) return Graph(state, view);
@@ -1097,7 +1200,7 @@ Json* GraphEdit::Holder(State& state, const View& view)
     return Object(state, around, { Item::Kind::Node, id });
 }
 
-Json* GraphEdit::Object(State& state, const View& view, const Item& item)
+Json* GraphEdit::Object(State& state, const View& view, const Item& item) const
 {
     if (item.kind == Item::Kind::Variable) return state.graph.contains("variables") ? Find(state.graph["variables"], "name", item.id) : nullptr;
     if (item.kind == Item::Kind::Comment)
@@ -1115,9 +1218,9 @@ Json* GraphEdit::Object(State& state, const View& view, const Item& item)
     }
     if (view.IsMontage())
     {
-        const auto montage = state.montages.find(view.montage);
-        if (montage == state.montages.end()) return nullptr;
-        if (item.kind == Item::Kind::Output) return &*montage;
+        Json* montage = Montage(state, view.montage);
+        if (!montage) return nullptr;
+        if (item.kind == Item::Kind::Output) return montage;
         const char* key = ListOf(item.kind);
         if (!key || !montage->contains(key)) return nullptr;
         Json& list = (*montage)[key];
@@ -1141,7 +1244,15 @@ Json* GraphEdit::Object(State& state, const View& view, const Item& item)
 
 // Reading goes the same ways as changing. (A graph that is missing in a state is put there on the way; it means the same.)
 const Json* GraphEdit::GraphAt(const View& view) const { return Graph(const_cast<State&>(m_state), view); }
-const Json* GraphEdit::ObjectOf(const View& view, const Item& item) const { return Object(const_cast<State&>(m_state), view, item); }
+const Json* GraphEdit::ObjectOf(const View& view, const Item& item) const
+{
+    if (!view.IsMontage() || item.kind == Item::Kind::Variable) return Object(const_cast<State&>(m_state), view, item);
+    const Json* montage = MontageAt(view.montage);
+    if (!montage || item.kind == Item::Kind::Output) return montage;
+    const char* key = ListOf(item.kind);
+    const auto list = key ? montage->find(key) : montage->end();
+    return list != montage->end() && list->is_array() && item.index >= 0 && item.index < int(list->size()) ? &(*list)[size_t(item.index)] : nullptr;
+}
 const Json* GraphEdit::NodeAt(const View& view, const QString& id) const { return ObjectOf(view, { Item::Kind::Node, id }); }
 const Json* GraphEdit::MachineAt(const View& view) const
 {
@@ -1158,8 +1269,8 @@ const Json* GraphEdit::SpaceAt(const QString& name) const
 
 const Json* GraphEdit::MontageAt(const QString& name) const
 {
-    const auto found = m_state.montages.constFind(name);
-    return found == m_state.montages.constEnd() ? nullptr : &*found;
+    const auto found = m_montages.constFind(name);
+    return found == m_montages.constEnd() ? nullptr : &*found;
 }
 
 const Json& GraphEdit::FieldsOf(const View& view, const Item& item) const
@@ -1246,7 +1357,7 @@ const Json& GraphEdit::FieldsOf(const View& view, const Item& item) const
     if (view.IsMontage())
     {
         static const Json whole = Json::parse(R"([
-            { "name": "slot", "label": "Slot", "group": "Montage", "kind": "setting", "type": "slot", "doc": "The slot of the graph it plays in, unless the game names another one" },
+            { "name": "slot", "label": "Slot", "group": "Montage", "kind": "setting", "type": "slot", "doc": "The slot it plays in, unless the game names another one" },
             { "name": "speed", "label": "Speed", "group": "Montage", "kind": "setting", "type": "float", "unit": "x", "default": 1.0, "range": [0.05, 10], "doc": "Of all of it. Every clip has a rate of its own as well" },
             { "name": "hold", "label": "Hold the end", "group": "Montage", "kind": "setting", "type": "bool", "default": false, "doc": "Stays on its last frame until the game stops it" },
             { "name": "blendIn", "label": "In", "group": "Blend", "kind": "setting", "type": "float", "unit": "s", "default": 0.2, "range": [0, 10], "doc": "How long it takes to cover the graph" },
@@ -1411,9 +1522,9 @@ void GraphEdit::Set(const View& view, const QList<Item>& items, const QString& p
 {
     State next = m_state;
     QString tried;
-    if (view.IsMontage() && next.montages.contains(view.montage))
+    if (Json* montage = view.IsMontage() ? Montage(next, view.montage) : nullptr)
     {
-        SetOnMontage(next.montages[view.montage], items, path, value);
+        SetOnMontage(*montage, items, path, value);
         Apply(std::move(next), gesture);
         return;
     }
@@ -1425,6 +1536,12 @@ void GraphEdit::Set(const View& view, const QList<Item>& items, const QString& p
         {
             SetInput(next, view.function, Text(*object, "name"), path, value);
             continue;
+        }
+        // Whatever uses it goes along.
+        if (const QString kind = Text(*object, "type"), was = Text(*object, "name"); item.kind == Item::Kind::Node && path == "name" && value.is_string() && !Text(value).isEmpty() && !was.isEmpty())
+        {
+            if (kind == "CachePose") RenameCached(next, view, was, Text(value));
+            if (kind == "MakeVirtualBone" && IsVirtual(was)) RenameBone(next, was, Text(value));
         }
         SetAt(*object, path, value);
 
@@ -1557,11 +1674,22 @@ QString GraphEdit::AddNode(const QString& type, const QPointF& at, const Json& f
     if (type == "TurnChain" && !node.contains("bones")) node["bones"] = Json::array();
     if (type == "Slot" && !node.contains("name"))
     {
-        const QStringList used = NamesOf("slot");
-        QString name = "Slot";
-        for (int i = 2; used.contains(name); ++i) name = QString("Slot%1").arg(i);
+        // One that the graph does not have yet, else a new one.
+        const QStringList used = UsedSlots();
+        const auto free = std::find_if(m_slots.begin(), m_slots.end(), [&used](const QString& slot) { return !used.contains(slot); });
+        QString name = free != m_slots.end() ? *free : QString("Slot");
+        for (int i = 2; free == m_slots.end() && (m_slots.contains(name) || used.contains(name)); ++i) name = QString("Slot%1").arg(i);
+        if (free == m_slots.end()) OwnMeta(next, ModelsOf(next).value(0)).slotNames.push_back(name);
         node["name"] = S(name);
     }
+    const auto fresh = [](const QString& name, const auto& taken) {
+        QString own = name;
+        for (int i = 2; taken(own); ++i) own = QString("%1%2").arg(name).arg(i);
+        return own;
+    };
+    if (type == "CachePose" && !node.contains("name")) node["name"] = S(fresh("Pose", [&](const QString& name) { return !CacheOf(m_view, name).item.id.isEmpty(); }));
+    if (type == "UseCachedPose" && !node.contains("name")) if (const QStringList names = NamesOf("cached pose"); !names.isEmpty()) node["name"] = S(names.first());
+    if (type == "MakeVirtualBone" && !node.contains("name")) node["name"] = S(fresh("VirtualBone", [&](const QString& name) { return m_bones.contains(name); }));
     if (type == "Input" && !node.contains("name")) node["name"] = S(FreshInput(m_view.function, Text(node, "valueType")));
     if (type == "Input")
         for (const Json& known : InputNodes(m_view.function))          // one that is there already, put down once more
@@ -1602,7 +1730,7 @@ void GraphEdit::Remove(const QList<Item>& items)
     }
     if (m_view.IsMontage())
     {
-        Json& montage = next.montages[m_view.montage];
+        Json& montage = *Montage(next, m_view.montage);
         QMap<Item::Kind, QList<int>> gone;
         for (const Item& item : items) gone[item.kind].push_back(item.index);
         for (QList<int>& each : gone) std::sort(each.rbegin(), each.rend());
@@ -1739,6 +1867,8 @@ bool GraphEdit::WouldCircle(const QString& from, const QString& to) const
     Json* graph = Graph(const_cast<State&>(m_state), m_view);
     Json* node = graph ? Find((*graph)["nodes"], "id", from) : nullptr;
     bool circle = false;
+    if (node && Text(*node, "type") == "UseCachedPose")
+        if (const Place cache = CacheOf(m_view, Text(*node, "name")); !cache.item.id.isEmpty() && cache.view == m_view) return WouldCircle(cache.item.id, to);
     if (node)
         ForWires(*node, PinsOf(*node), [&](Json& holder, const std::string& key, bool pose) {
             circle = circle || WouldCircle(pose ? Text(holder[key]) : Text(holder[key], "node"), to);
@@ -1927,14 +2057,13 @@ void GraphEdit::RemoveFile(const View& view)
     State next = m_state;
     if (ReplacesParents(view))
     {
-        if (view.IsSpace()) next.spaces[view.space] = m_state.from->spaces[view.space];
-        else next.montages[view.montage] = m_state.from->montages[view.montage];
+        next.spaces[view.space] = m_state.from->spaces[view.space];
         Apply(std::move(next));
         return;
     }
     if (ComesFromParent(view)) { emit Said(QString("It comes from %1").arg(ParentName())); return; }
     if (view.IsSpace()) next.spaces.remove(view.space);
-    else next.montages.remove(view.montage);
+    else if (const QString model = HomeOf(next, view.montage); !model.isEmpty()) OwnMeta(next, model).montages.remove(view.montage);
     if (m_view.IsFile() && m_view.space == view.space && m_view.montage == view.montage) { m_view = {}; m_selected.clear(); }
     Apply(std::move(next));
 }
@@ -1942,30 +2071,211 @@ void GraphEdit::RemoveFile(const View& view)
 // ---------------------------------------------------------------------------------------------------------------------
 // Montages
 
+QStringList GraphEdit::ModelsOf(const State& state) const
+{
+    QStringList models;
+    const auto note = [&models](const QString& model) { if (!model.isEmpty() && !models.contains(model)) models.push_back(model); };
+    if (!IsOpen()) return models;
+    note(Text(state.graph, "model"));
+    if (models.isEmpty()) note(m_model.mid(m_workspace.GameFolder().size() + 1));
+    for (const Json& each : state.graph.value("clipsFrom", NoList)) note(Text(each));
+    if (state.from) for (const QString& each : state.from->models) note(each);
+    return models;
+}
+
+QString GraphEdit::MetaPath(const QString& model) const { return Workspace::GameOf(m_path) + '/' + model + MetaEnd; }
+
+const GraphEdit::Meta& GraphEdit::Read(const QString& model) const
+{
+    const auto found = m_read.constFind(model);
+    return found != m_read.constEnd() ? *found : *m_read.insert(model, ReadMeta(MetaPath(model)));
+}
+
+const GraphEdit::Meta& GraphEdit::MetaOf(const State& state, const QString& model) const
+{
+    const auto found = state.metas.constFind(model);
+    return found != state.metas.constEnd() ? *found : Read(model);
+}
+
+GraphEdit::Meta& GraphEdit::OwnMeta(State& state, const QString& model) const
+{
+    if (!state.metas.contains(model)) state.metas.insert(model, Read(model));
+    return state.metas[model];
+}
+
+QString GraphEdit::HomeOf(const State& state, const QString& montage) const
+{
+    for (const QString& model : ModelsOf(state)) if (MetaOf(state, model).montages.contains(montage)) return model;
+    return QString();
+}
+
+Json* GraphEdit::Montage(State& state, const QString& name) const
+{
+    const QString model = HomeOf(state, name);
+    return model.isEmpty() ? nullptr : &OwnMeta(state, model).montages[name];
+}
+
+QString GraphEdit::ModelOfMontage(const QString& name) const { return QFileInfo(HomeOf(m_state, name)).completeBaseName(); }
+
+// Only what changed is written into the file, and only slots and montages: the rest of it is the model's.
+bool GraphEdit::SaveMetas(QString* error)
+{
+    for (const QString& model : QStringList(m_state.metas.keys() + m_saved.metas.keys()))
+    {
+        const Meta was = MetaOf(m_saved, model), now = MetaOf(m_state, model);
+        if (was == now) continue;
+        const auto change = [&was, &now](Json& root) {
+            if (was.slotNames != now.slotNames)
+            {
+                root["slots"] = Json::array();
+                for (const QString& slot : now.slotNames) root["slots"].push_back(S(slot));
+                if (now.slotNames.isEmpty()) root.erase("slots");
+            }
+            if (was.montages == now.montages) return;
+            Json list = Json::array();
+            for (const Json& each : root.value("montages", NoList))
+                if (const QString name = Text(each, "name"); !was.montages.contains(name) || now.montages.contains(name)) list.push_back(each);
+            for (auto each = now.montages.cbegin(); each != now.montages.cend(); ++each)
+            {
+                if (was.montages.contains(each.key()) && was.montages.value(each.key()) == each.value()) continue;
+                Json entry = each.value();
+                entry["name"] = S(each.key());
+                if (Json* before = Find(list, "name", each.key())) *before = std::move(entry);
+                else list.push_back(std::move(entry));
+            }
+            root["montages"] = std::move(list);
+            if (root["montages"].empty()) root.erase("montages");
+        };
+        const QString path = MetaPath(model);
+        MetaFile own;
+        const bool isOpen = m_workspace.File().Path().compare(path, Qt::CaseInsensitive) == 0;
+        if (!isOpen && !own.Open(path, error)) return false;
+        if (!(isOpen ? m_workspace.File() : own).ChangeFile(change, error)) return false;
+        if (m_state.metas.contains(model)) m_saved.metas[model] = now;
+        else m_saved.metas.remove(model);
+    }
+    return true;
+}
+
 QString GraphEdit::AddMontage(const QString& name, const QString& clip)
 {
     QString fresh = name;
-    for (int i = 2; m_state.montages.contains(fresh); ++i) fresh = QString("%1_%2").arg(name).arg(i);
+    for (int i = 2; m_montages.contains(fresh); ++i) fresh = QString("%1_%2").arg(name).arg(i);
     State next = m_state;
     Json montage = { { "clips", Json::array() } };
     if (!clip.isEmpty()) montage["clips"].push_back({ { "clip", S(clip) } });
-    if (const QStringList known = NamesOf("slot"); !known.isEmpty()) montage["slot"] = S(known.first());
-    next.montages.insert(fresh, montage);
+    const QStringList used = UsedSlots();
+    const auto here = std::find_if(m_slots.begin(), m_slots.end(), [&used](const QString& slot) { return used.contains(slot); });
+    if (!m_slots.isEmpty()) montage["slot"] = S(here != m_slots.end() ? *here : m_slots.first());
+    OwnMeta(next, ModelsOf(next).value(0)).montages.insert(fresh, montage);
     Apply(std::move(next));
     return fresh;
 }
 
 void GraphEdit::RenameMontage(const QString& name, const QString& to)
 {
-    static const QRegularExpression fits("^[A-Za-z0-9_][A-Za-z0-9_ -]*$");    // it is a file as well
-    if (to == name || !m_state.montages.contains(name)) return;
-    if (IsChild() && m_state.from->montages.contains(name)) { emit Said(QString("%1 has a montage of this name, the game plays it by that").arg(ParentName())); emit Changed(); return; }
-    if (!fits.match(to).hasMatch()) { emit Said("a name has letters, digits, _ and -"); emit Changed(); return; }
-    for (const QString& other : m_state.montages.keys())
-        if (other != name && other.compare(to, Qt::CaseInsensitive) == 0) { emit Said(QString("there is a montage \"%1\" already").arg(other)); emit Changed(); return; }
+    if (to == name || !m_montages.contains(name)) return;
+    if (!IsName(to)) { emit Said("a name has letters, digits, _ and -"); emit Changed(); return; }
+    if (m_montages.contains(to)) { emit Said(QString("there is a montage \"%1\" already").arg(to)); emit Changed(); return; }
     State next = m_state;
-    next.montages.insert(to, next.montages.take(name));
+    Meta& meta = OwnMeta(next, HomeOf(next, name));
+    meta.montages.insert(to, meta.montages.take(name));
     if (m_view.montage == name) m_view.montage = to;
+    Apply(std::move(next));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Slots
+
+QString GraphEdit::AddSlot(const QString& name)
+{
+    if (!IsOpen()) return QString();
+    QString fresh = name;
+    for (int i = 2; m_slots.contains(fresh); ++i) fresh = QString("%1%2").arg(name).arg(i);
+    State next = m_state;
+    OwnMeta(next, ModelsOf(next).value(0)).slotNames.push_back(fresh);
+    Apply(std::move(next));
+    return fresh;
+}
+
+int GraphEdit::SlotUses(Json& json, const QString& slot, const QString& to)
+{
+    int uses = 0;
+    if (json.is_string())
+    {
+        const QString text = Text(json);
+        static const QRegularExpression call("\\b(?:Playing|SlotWeight)\\(\\s*([\"'])(.*?)\\1");
+        QString now;
+        qsizetype at = 0;
+        for (auto each = call.globalMatch(text); each.hasNext();)
+        {
+            const QRegularExpressionMatch match = each.next();
+            if (match.captured(2) != slot) continue;
+            ++uses;
+            now += text.mid(at, match.capturedStart(2) - at) + to;
+            at = match.capturedEnd(2);
+        }
+        if (uses && !to.isEmpty()) json = S(now + text.mid(at));
+        return uses;
+    }
+    if (json.is_object() && Text(json, "type") == "Slot" && Text(json, "name") == slot)
+    {
+        ++uses;
+        if (!to.isEmpty()) json["name"] = S(to);
+    }
+    if (json.is_structured()) for (Json& each : json) uses += SlotUses(each, slot, to);
+    return uses;
+}
+
+QStringList GraphEdit::OthersWith(const QString& slot) const
+{
+    QStringList names, home;
+    for (const QString& model : ModelsOf(m_state)) if (MetaOf(m_state, model).slotNames.contains(slot)) home.push_back(model);
+    const QString game = Workspace::GameOf(m_path);
+    for (const File& file : FindFiles())
+    {
+        if (file.path.compare(m_path, Qt::CaseInsensitive) == 0 || Workspace::GameOf(file.path) != game) continue;
+        State other;
+        QString error;
+        if (!Read(file.path, &other, &error)) continue;
+        const QStringList models = ModelsOf(other);
+        if (std::none_of(home.begin(), home.end(), [&models](const QString& model) { return models.contains(model); })) continue;
+        Json own = FileOf(other);                                             // without what is its parent's
+        if (SlotUses(own, slot) > 0) names.push_back(file.name);
+    }
+    return names;
+}
+
+void GraphEdit::RenameSlot(const QString& name, const QString& to)
+{
+    if (to == name || !m_slots.contains(name)) return;
+    if (!IsName(to)) { emit Said("a name has letters, digits, _ and -"); emit Changed(); return; }
+    if (m_slots.contains(to)) { emit Said(QString("there is a slot \"%1\" already").arg(to)); emit Changed(); return; }
+    if (Json theirs = IsChild() ? m_state.from->graph : Json(); SlotUses(theirs, name) > 0) { emit Said(QString("%1 uses it. Open that to rename it").arg(ParentName())); emit Changed(); return; }
+    const QStringList others = OthersWith(name);
+
+    State next = m_state;
+    for (const QString& model : ModelsOf(next))
+    {
+        const Meta was = MetaOf(next, model);
+        if (was.slotNames.contains(name)) OwnMeta(next, model).slotNames.replace(was.slotNames.indexOf(name), to);
+        for (auto each = was.montages.cbegin(); each != was.montages.cend(); ++each) if (Text(each.value(), "slot") == name) OwnMeta(next, model).montages[each.key()]["slot"] = S(to);
+    }
+    SlotUses(next.graph, name, to);
+    Apply(std::move(next));
+    if (!others.isEmpty()) emit Said(QString("\"%1\" is still used in %2").arg(name, others.join(", ")));
+}
+
+void GraphEdit::RemoveSlot(const QString& name)
+{
+    if (!m_slots.contains(name)) return;
+    QStringList users;
+    if (Json graph = m_state.graph; SlotUses(graph, name) > 0) users.push_back("this graph");
+    for (auto each = m_montages.cbegin(); each != m_montages.cend(); ++each) if (Text(each.value(), "slot") == name) users.push_back(each.key());
+    users += OthersWith(name);
+    if (!users.isEmpty()) { emit Said(QString("\"%1\" is still used by %2").arg(name, users.join(", "))); return; }
+    State next = m_state;
+    for (const QString& model : ModelsOf(next)) if (MetaOf(next, model).slotNames.contains(name)) OwnMeta(next, model).slotNames.removeAll(name);
     Apply(std::move(next));
 }
 
@@ -1987,7 +2297,7 @@ void GraphEdit::SetMontage(const Json& montage, const QString& gesture)
 {
     if (!m_view.IsMontage() || m_clips.empty()) return;                       // without the clips nobody knows how long it is
     State next = m_state;
-    next.montages[m_view.montage] = montage;
+    if (Json* own = Montage(next, m_view.montage)) *own = montage;
     Apply(std::move(next), gesture);
 }
 
@@ -2004,7 +2314,7 @@ Json GraphEdit::SlotOf(const Json* montage) const
 {
     Json found;
     if (!montage) return found;
-    const QStringList known = NamesOf("slot");
+    const QStringList known = UsedSlots();
     const QString name = Text(*montage, "slot").isEmpty() && !known.isEmpty() ? known.first() : Text(*montage, "slot");
     Json root = m_state.graph;
     ForGraphs(root, [&](Json& graph) {
@@ -2029,7 +2339,7 @@ QStringList GraphEdit::NotifyNames(Item::Kind kind) const
     QStringList names;
     const char* key = kind == Item::Kind::Event ? "eventName" : "name";
     const auto note = [&names](const QString& name) { if (!name.isEmpty() && !names.contains(name)) names.push_back(name); };
-    for (const Json& montage : m_state.montages) for (const Json& each : MontageData::List(montage, ListOf(kind))) note(Text(each, key));
+    for (const Json& montage : m_montages) for (const Json& each : MontageData::List(montage, ListOf(kind))) note(Text(each, key));
     for (const Json& clip : m_workspace.File().Root().value("animations", NoList)) for (const Json& each : clip.value(ListOf(kind), NoList)) note(Text(each, key));
     names.sort(Qt::CaseInsensitive);
     return names;
@@ -2378,7 +2688,7 @@ void GraphEdit::Paste(const QPointF& at)
     {
         // The first of them comes to the time; clips behind the one that plays there.
         if (!g_copiedOnMontage.is_object() || m_clips.empty()) return;
-        Json& montage = next.montages[m_view.montage];
+        Json& montage = *Montage(next, m_view.montage);
         const MontageData::LengthOf lengths = ClipLengths();
         QList<Item> pasted;
         const QList<MontageData::Piece> pieces = MontageData::Pieces(montage, lengths);
@@ -2434,6 +2744,19 @@ void GraphEdit::Paste(const QPointF& at)
         }
         nodes.push_back(std::move(node));
     }
+
+    // A second one of a cached pose has a name of its own, and what was copied along uses that one.
+    QMap<QString, QString> caches;
+    for (Json& node : nodes)
+    {
+        const QString name = Text(node, "name");
+        if (Text(node, "type") != "CachePose" || CacheOf(m_view, name).item.id.isEmpty()) continue;
+        QString own = name;
+        for (int i = 2; !CacheOf(m_view, own).item.id.isEmpty() || caches.values().contains(own); ++i) own = QString("%1%2").arg(name).arg(i);
+        caches.insert(name, own);
+        node["name"] = S(own);
+    }
+    for (Json& node : nodes) if (Text(node, "type") == "UseCachedPose" && caches.contains(Text(node, "name"))) node["name"] = S(caches.value(Text(node, "name")));
 
     double left = 1e9, top = 1e9;
     for (const Json* list : { &std::as_const(nodes), &std::as_const(g_copiedComments) }) for (const Json& node : *list)
@@ -2576,6 +2899,8 @@ void GraphEdit::Send()
         preview->Call("api", Json::object(), [this](const Json& answer) {
             const Json& api = Named(answer, "api");
             m_nodeTypes = api.value("nodes", Json::array());
+            for (Json& type : m_nodeTypes) if (Text(type, "type") == "Slot") if (Json* name = Find(type["fields"], "name", "name")) (*name)["type"] = "slot", (*name)["label"] = "Slot";   // one of the list
+            for (Json& type : m_nodeTypes) if (Text(type, "type") == "UseCachedPose") if (Json* name = Find(type["fields"], "name", "name")) (*name)["type"] = "cached pose";
             m_functions = api.value("functions", Json::array());
             FindChanges();                                    // now with the names of the values
             emit Changed();
@@ -2604,16 +2929,15 @@ void GraphEdit::Send()
         for (const auto& [name, graph] : Named(m_state.graph, "functions").items()) mute({ QString::fromStdString(name), {}, {} });
     }
 
-    // Those whose files are still there but not wanted any more are null.
-    Json spaces = Json::object(), montages = Json::object();
-    for (const auto& [into, now, saved] : { std::tuple(&spaces, &sent.spaces, &m_saved.spaces), std::tuple(&montages, &sent.montages, &m_saved.montages) })
-    {
-        for (const QString& name : saved->keys()) if (!now->contains(name)) (*into)[S(name)] = nullptr;
-        for (auto each = now->begin(); each != now->end(); ++each) (*into)[S(each.key())] = each.value();
-    }
+    // Those whose files are still there but not wanted any more are null. Of slots and montages the game gets all that there are.
+    Json spaces = Json::object(), montages = Json::object(), slotNames = Json::array();
+    for (const QString& name : m_saved.spaces.keys()) if (!sent.spaces.contains(name)) spaces[S(name)] = nullptr;
+    for (auto each = sent.spaces.cbegin(); each != sent.spaces.cend(); ++each) spaces[S(each.key())] = each.value();
+    for (auto each = m_montages.cbegin(); each != m_montages.cend(); ++each) montages[S(each.key())] = each.value();
+    for (const QString& slot : m_slots) slotNames.push_back(S(slot));
     const QString folder = Folder().mid(m_workspace.GameFolder().size() + 1);
     const QString path = m_path;
-    preview->CallLatest("graph", "graph", { { "content", FileOf(sent) }, { "folder", S(folder) }, { "name", S(Name()) }, { "blendSpaces", spaces }, { "montages", montages }, { "model", S(m_model.mid(m_workspace.GameFolder().size() + 1)) } }, [this, path](const Json& answer) {
+    preview->CallLatest("graph", "graph", { { "content", FileOf(sent) }, { "folder", S(folder) }, { "name", S(Name()) }, { "blendSpaces", spaces }, { "montages", montages }, { "slots", slotNames }, { "model", S(m_model.mid(m_workspace.GameFolder().size() + 1)) } }, [this, path](const Json& answer) {
         if (path != m_path || !m_active) return;
         const bool first = !m_running;
         m_running = answer.value("ok", false);
@@ -2634,6 +2958,8 @@ void GraphEdit::Send()
             m_masks.clear();
             for (const Json& mask : answer.value("masks", NoList)) m_masks.push_back(Text(mask));
             ReadBones(answer.value("bones", NoList), answer.value("parents", NoList));
+            m_virtual.clear();
+            for (const Json& bone : answer.value("virtualBones", NoList)) m_virtual.push_back(Text(bone));
             m_clips = answer.value("clips", Json::array());
             m_additive = answer.value("additive", Json::object());
             m_values = answer.value("variables", Json::object());

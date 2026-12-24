@@ -453,7 +453,9 @@ namespace
             for (const Json& part : state["parts"])
                 if (Text(part, "bone") == "neck_01")
                 {
-                    const double height = part["position"][1].get<double>();
+                    const Json& at = part["position"];
+                    if (!at.is_array() || at.size() < 2 || !at[1].is_number()) { Check(false, "neck", QString::fromStdString(state.dump()).left(1500)); continue; }
+                    const double height = at[1].get<double>();
                     if (last > 0 && height > last + 0.15) ++stoodUp;
                     last = height;
                 }
@@ -1422,6 +1424,118 @@ namespace
         Check(second.Graph().Path() == copy && second.Work().ModelPath() == own, "files_remembered", QString("the next start opens %1 on %2").arg(second.Graph().Name(), second.Work().Name()));
     }
 
+    // The left hand stays on the weapon while an idle is added to the aim: cached poses, a virtual bone and FABRIK.
+    void CheckHold(Driver& d, const QString& folder)
+    {
+        MainWindow& window = d.window;
+        GraphEdit& graph = window.Graph();
+        window.NewGraph(folder + "/hold.animgraph.json");
+        QString cache, make, reach, output;
+        graph.Together([&] {
+            const auto add = [&](const char* type, double x, double y, Json fields) { return graph.AddNode(type, { x, y }, fields); };
+            const QString aim = add("PlayClip", 0, 0, { { "clip", "pistol_aim" } });
+            make = add("MakeVirtualBone", 240, 0, { { "pose", aim.toStdString() }, { "bone", "hand_l" }, { "parent", "hand_r" } });
+            cache = add("CachePose", 520, 0, { { "pose", make.toStdString() } });
+            const QString use = add("UseCachedPose", 0, 220, Json::object());
+            const QString idle = add("EvaluateClip", 0, 330, { { "clip", "walk" }, { "time", 0.35 } }), first = add("EvaluateClip", 0, 460, { { "clip", "idle" } });
+            const QString made = add("MakeAdditive", 240, 330, { { "pose", idle.toStdString() }, { "base", first.toStdString() } });
+            const QString sum = add("ApplyAdditive", 520, 220, { { "base", use.toStdString() }, { "additive", made.toStdString() } });
+            reach = add("Fabrik", 800, 220, { { "pose", sum.toStdString() }, { "tip", "hand_l" }, { "root", "upperarm_l" }, { "targetBone", Text(*graph.NodeAt({}, make), "name").toStdString() } });
+            graph.Connect(reach, QString(), { QString(), QString() });
+            graph.Move({ { Part::Output } }, { 1060, 220 }, QString());
+            graph.Select({});
+        });
+        const auto runs = [&] { return QTest::qWaitFor([&] { return graph.IsRunning() && graph.Mistakes().isEmpty() && graph.NamesOf("bone").contains("VirtualBone"); }, 8000); };
+        const bool running = runs();
+        GraphDriver g{ d, graph, window.GraphPage()->Canvas() };
+        g.Settle();
+        g.canvas->ShowAll();
+        g.Settle();
+        QString wrong;
+        for (const GraphEdit::Mistake& mistake : graph.Mistakes()) wrong += "; " + mistake.message;
+        d.Shot("hold_graph");
+        const auto name = [&](const QString& id) { return Text(*graph.NodeAt({}, id), "name"); };
+        Check(running && name(cache) == "Pose" && name(make) == "VirtualBone" && graph.NamesOf("cached pose") == QStringList{ "Pose" } && graph.IsVirtual("VirtualBone"), "hold_graph", QString("it runs, the new nodes have names: %1, %2%3").arg(name(cache), name(make), wrong));
+
+        // Named in the panel: whatever uses them goes along, and one step takes it back.
+        const auto write = [&](const QString& id, const QString& text) {
+            graph.Select({ { Part::Node, id } });
+            g.Settle();
+            QLineEdit* line = g.InPanel<QLineEdit>("Name");
+            if (!line) return;
+            line->setFocus();
+            line->selectAll();
+            QTest::keyClicks(line, text);
+            QTest::keyClick(line, Qt::Key_Return);
+            QTest::qWait(80);
+        };
+        write(cache, "Aim");
+        write(make, "left_grip");
+        const bool follows = runs() || QTest::qWaitFor([&] { return graph.Mistakes().isEmpty() && graph.NamesOf("bone").contains("left_grip"); }, 5000);
+        const auto uses = [&] { for (const Json& node : graph.Root()["graph"]["nodes"]) if (Text(node, "type") == "UseCachedPose") return Text(node, "name"); return QString(); };
+        const QString used = uses(), target = Text(*graph.NodeAt({}, reach), "targetBone");
+        graph.Undo();
+        const QString before = Text(*graph.NodeAt({}, reach), "targetBone");
+        graph.Redo();
+        g.Settle();
+        d.Shot("hold_virtual");
+        Check(follows && used == "Aim" && target == "left_grip" && before == "VirtualBone", "hold_rename", QString("the pose is used as %1, the hand reaches for %2, after undo for %3").arg(used, target, before));
+
+        // The virtual bone stands below the one it hangs on.
+        graph.Select({ { Part::Node, reach } });
+        g.Settle();
+        d.Shot("hold_fabrik");
+        if (PickButton* pick = g.InPanel<PickButton>("Bone")) QTest::mouseClick(pick, Qt::LeftButton);
+        QTest::qWait(80);
+        const QStringList bones = graph.NamesOf("bone");
+        const bool below = graph.BoneDepth("left_grip") == graph.BoneDepth("hand_r") + 1 && bones.indexOf("left_grip") > bones.indexOf("hand_r");
+        d.ShotPopup("hold_bones");
+        d.ClosePopup();
+
+        for (const double weight : { 0.0, 1.0 })
+        {
+            graph.Set({}, { { Part::Node, reach } }, "weight", weight);
+            QTest::qWait(500);
+            g.Settle();
+            d.Shot(weight > 0.0 ? "hold_on" : "hold_off");
+        }
+        graph.Undo();
+        graph.Undo();
+
+        // A state sees the pose, and goes to where it is cached. No wire goes in a circle through a name.
+        const QString machine = graph.AddNode("StateMachine", { 520, 480 }, Json::object());
+        const GraphEdit::View inside{ QString(), { machine, "State" } };
+        graph.Show(inside);
+        const QString there = graph.AddNode("UseCachedPose", { 0, 0 }, Json::object());
+        graph.Connect(there, QString(), { QString(), QString() });
+        g.Settle();
+        const bool seen = Text(*graph.NodeAt(inside, there), "name") == "Aim" && graph.Mistakes().isEmpty();
+        d.Shot("hold_state");
+        g.canvas->AddMenu(g.canvas->mapToGlobal(QPoint(500, 200)));
+        QTest::qWait(60);
+        const bool offered = g.Rows().contains("Use Aim");
+        d.ShotPopup("hold_menu");
+        d.ClosePopup();
+        graph.Select({ { Part::Node, there } });
+        g.canvas->OpenSelected();
+        const bool went = graph.Shown() == GraphEdit::View() && graph.IsSelected({ Part::Node, cache });
+        const bool circle = graph.Connect(reach, QString(), { cache, "pose" });
+        Check(below && seen && offered && went && !circle, "hold_uses", QString("below the hand %1, in a state %2, in the menu %3, goes to the cache %4, a circle is refused %5").arg(below).arg(seen).arg(offered).arg(went).arg(!circle));
+
+        // One more of it has a name of its own. A wrong name is told.
+        graph.Select({ { Part::Node, cache } });
+        graph.Copy();
+        graph.Paste({ 520, 100 });
+        const QStringList both = graph.NamesOf("cached pose");
+        graph.Undo();
+        for (const Json& node : graph.Root()["graph"]["nodes"])
+            if (Text(node, "type") == "UseCachedPose") { graph.Set({}, { { Part::Node, Text(node, "id") } }, "name", "Amm"); break; }
+        (void)QTest::qWaitFor([&] { return !graph.Mistakes().isEmpty(); }, 5000);
+        const QString says = graph.Mistakes().isEmpty() ? QString() : graph.Mistakes().first().message;
+        graph.Undo();
+        Check(both == QStringList({ "Aim", "Aim2" }) && says.contains("no pose is cached"), "hold_names", QString("a copy: %1; a wrong name: %2").arg(both.join(", "), says));
+    }
+
     // A clip made additive on the Clips screen, and what a graph does with it.
     void CheckAdditive(Driver& d, const QString& folder)
     {
@@ -1542,6 +1656,8 @@ namespace
             graph.Undo();
         }
     }
+
+    void CheckSlots(Driver& d, const QString& folder);
 
     // A montage from nothing: its clips, sections, events and ranges, played in the slot of the graph and alone.
     void CheckMontage(Driver& d, const QString& folder)
@@ -1714,6 +1830,7 @@ namespace
         window.ShowScreen(Workspace::Screen::Clips);
         const Json* clip = d.work.File().Clip("sword_kick");
         Json data = clip ? *clip : Json::object();
+        const Json clipBefore = data;
         data["animationEvents"].push_back({ { "eventName", "kick_starts" }, { "time", 0.2 } });
         d.work.SetClipData("sword_kick", data);
         window.ShowScreen(Workspace::Screen::Graph);
@@ -1724,25 +1841,141 @@ namespace
         }, 5000);
         Check(comes, "montage_clip_event", QString("an event added on the Clips screen comes with the montage: %1").arg(comes ? "yes" : "no"));
 
-        // Saved beside the graph, and read again as it was.
+        // Saved with the model, without what else is not saved there yet, and read again as it was.
         const Json written = montage();
         window.ShowScreen(Workspace::Screen::Graph);
+        const QString path = folder + "/guard.animgraph.json", meta = d.work.File().Path();
+        const auto inFile = [&](const char* key, const QString& of) {
+            const Json file = Json::parse(ReadAll(of).toStdString(), nullptr, false);
+            return file.is_object() && file.contains(key) ? file[key] : Json::array();
+        };
+        const auto stored = [&](const QString& montage) { for (const Json& each : inFile("montages", meta)) if (Text(each, "name") == montage) return each; return Json(); };
+        const Json metaBefore = Json::parse(ReadAll(meta).toStdString(), nullptr, false);
         QString error;
-        const bool saved = graph.Save(&error);
-        const QString path = folder + "/combo.montage.json";
-        const Json file = Json::parse(ReadAll(path).toStdString(), nullptr, false);
-        const bool again = graph.Open(folder + "/guard.animgraph.json") && graph.MontageAt("combo") && *graph.MontageAt("combo") == written;
+        const bool saved = graph.Save(&error) && !graph.IsChanged() && d.work.File().IsChanged() && !d.work.File().ChangedOnDisk();
+        Json expected = written, metaAfter = Json::parse(ReadAll(meta).toStdString(), nullptr, false);
+        expected["name"] = "combo";
+        const bool onlyIt = stored("combo") == expected && stored("sword_combo").is_object() && metaAfter["animations"] == metaBefore["animations"] && metaAfter["hitboxes"] == metaBefore["hitboxes"];
+        const bool again = graph.Open(path) && graph.MontageAt("combo") && *graph.MontageAt("combo") == written;
+        d.work.Undo();
+        const bool kept = d.work.File().Root().dump().find("kick_starts") == std::string::npos && d.work.File().Root()["montages"].size() == 2;
+        d.work.Redo();
+        Check(saved && onlyIt && again && kept, "montage_file", QString("in %1; only it was written: %2; read again the same: %3; undoing on the Clips screen leaves it: %4 %5").arg(QFileInfo(meta).fileName()).arg(onlyIt).arg(again).arg(kept).arg(error));
+
+        // Every graph for the model has it: a child, and one that knows nothing of this one.
+        const bool child = graph.Open(folder + "/guard_alert.animgraph.json") && graph.NamesOf("montage") == QStringList{ "combo", "sword_combo" } && graph.NamesOf("slot") == QStringList{ "Action", "Arms", "Task" };
+        const bool other = window.NewGraph(folder + "/other.animgraph.json") && graph.NamesOf("montage") == QStringList{ "combo", "sword_combo" } && graph.UsedSlots().isEmpty();
+        const bool known2 = QTest::qWaitFor([&] { return graph.IsRunning() && graph.MontageNow("combo"); }, 15000);
+        d.Settle();
+        d.Shot("9_other_graph");
+        Check(child && other && known2 && graph.Mistakes().isEmpty(), "montage_shared", QString("a child graph has it: %1; an empty graph for the model too: %2, and in the game: %3").arg(child).arg(other).arg(known2));
+
+        CheckSlots(d, folder);
+
+        graph.Open(path);
+        (void)QTest::qWaitFor([&] { return graph.IsRunning() && graph.MontageNow("combo"); }, 15000);
         graph.RemoveFile({ {}, {}, {}, "combo" });
-        const bool gone = QTest::qWaitFor([&] { return graph.IsRunning() && !graph.MontageNow("combo"); }, 5000) && !graph.MontageNow("combo") && QFile::exists(path);
+        const bool gone = QTest::qWaitFor([&] { return graph.IsRunning() && !graph.MontageNow("combo"); }, 5000) && !graph.MontageNow("combo") && stored("combo").is_object();
         graph.Undo();
-        Check(saved && file == written && again && gone && graph.MontageAt("combo"), "montage_file", QString("%1; read again the same: %2; deleted, the game does not know it before the file is gone: %3").arg(QFileInfo(path).fileName(), again ? "yes" : "no", gone ? "yes" : "no"));
-        if (qEnvironmentVariableIsSet("ANIM_TEST_BIN"))
-        {
-            // Not every time: it leaves something in the bin of whoever runs this.
-            graph.RemoveFile({ {}, {}, {}, "combo" });
-            Check(graph.Save(&error) && !QFile::exists(path) && !graph.IsChanged(), "montage_deleted", "its file is gone after saving " + error);
-        }
-        d.work.File().SetClip("sword_kick", clip ? *clip : Json::object());
+        const bool undone = graph.MontageAt("combo") && !graph.IsChanged();
+        graph.Redo();
+        Check(gone && undone && graph.Save(&error) && stored("combo").is_null() && stored("sword_combo").is_object() && !graph.IsChanged(), "montage_deleted", QString("the game does not know it before it is saved: %1; undone it is there: %2 %3").arg(gone).arg(undone).arg(error));
+        d.work.File().SetClip("sword_kick", clipBefore);
+    }
+
+    // The list of slots: made, named, changed everywhere at once, and not taken away while something needs them.
+    void CheckSlots(Driver& d, const QString& folder)
+    {
+        MainWindow& window = d.window;
+        GraphEdit& graph = window.Graph();
+        GraphDriver g{ d, graph, window.GraphPage()->Canvas() };
+        const auto runs = [&] { return QTest::qWaitFor([&] { return graph.IsRunning() && !graph.Clips().empty(); }, 15000); };
+        const auto said = [&](auto run) {
+            QString message;
+            const auto heard = QObject::connect(&graph, &GraphEdit::Said, &graph, [&](const QString& text) { message = text; });
+            run();
+            QObject::disconnect(heard);
+            return message;
+        };
+        const auto list = [&]() -> QListWidget* {
+            for (QListWidget* each : window.GraphPage()->findChildren<QListWidget*>()) if (each->isVisible() && !each->findItems("Arms", Qt::MatchExactly).isEmpty() && each->findItems("Pose", Qt::MatchExactly).isEmpty()) return each;
+            return nullptr;
+        };
+        const auto typed = [&](const QString& text) {
+            for (QLineEdit* each : window.GraphPage()->findChildren<QLineEdit*>())
+                if (each->isVisible() && each->text() == "Slot") { each->selectAll(); QTest::keyClicks(each, text); QTest::keyClick(each, Qt::Key_Return); QTest::qWait(100); return true; }
+            return false;
+        };
+
+        // A slot leads to its node; a new one is named where it stands.
+        graph.Open(folder + "/guard.animgraph.json");
+        if (!runs()) { Check(false, "slots", "the graph does not run"); return; }
+        d.Settle();
+        QListWidget* names = list();
+        if (names) QTest::mouseClick(names->viewport(), Qt::LeftButton, {}, names->visualItemRect(names->item(1)).center());
+        QTest::qWait(60);
+        const bool leads = graph.Shown().function == "Arms" && graph.Selected().size() == 1 && Text(*graph.ObjectOf(graph.Shown(), graph.Selected().first()), "name") == "Arms";
+        QTest::mouseClick(d.Button("Add a slot"), Qt::LeftButton);
+        QTest::qWait(60);
+        const bool made = typed("Face") && graph.NamesOf("slot") == QStringList{ "Action", "Arms", "Task", "Face" } && graph.UsedSlots().size() == 3;
+        g.Settle();
+        d.Shot("10_slots");
+        Check(names && leads && made && graph.IsChanged() && graph.Mistakes().isEmpty(), "slots_list", QString("a click shows its node: %1; the slots are %2").arg(leads).arg(graph.NamesOf("slot").join(", ")));
+
+        // A montage may be for a slot that only other graphs have.
+        graph.Show({ {}, {}, {}, "combo" });
+        g.Settle();
+        if (auto* pick = g.InPanel<PickButton>("Slot")) QTest::mouseClick(pick, Qt::LeftButton);
+        QTest::qWait(80);
+        d.ShotPopup("11_slot_of_montage");
+        const QWidget* popup = QApplication::activePopupWidget();
+        if (const auto* entries = popup ? popup->findChild<QListWidget*>() : nullptr; entries && !entries->findItems("Face", Qt::MatchExactly).isEmpty())
+            QTest::mouseClick(entries->viewport(), Qt::LeftButton, {}, entries->visualItemRect(entries->findItems("Face", Qt::MatchExactly).first()).center());
+        QTest::qWait(60);
+        g.Settle();
+        Check(Text(*graph.MontageAt("combo"), "slot") == "Face" && !graph.HasSlot() && graph.IsAlone() && graph.Mistakes().isEmpty(), "slots_montage", QString("played in %1, which this graph has no node for: %2; mistakes: %3").arg(Text(*graph.MontageAt("combo"), "slot")).arg(!graph.HasSlot()).arg(graph.Mistakes().size()));
+
+        // Another name goes everywhere: to the node, the montages and the expressions; and the game goes on.
+        graph.Show({});
+        const Json gazed = *graph.At(*graph.NodeAt({}, "n_gaze"), "weight");
+        graph.RenameSlot("Action", "Body");
+        g.Settle();
+        d.Settle();
+        QTest::qWait(300);
+        graph.PlayMontage("Body", "sword_combo");
+        QTest::qWait(300);
+        const Json slots_ = d.Ask("graphNow").value("slots", Json::object());
+        const bool everywhere = Text(*graph.NodeAt({}, "n_action"), "name") == "Body" && Text(*graph.At(*graph.NodeAt({}, "n_gaze"), "weight")) == "not Playing(\"Body\")" && Text(*graph.MontageAt("sword_combo"), "slot") == "Body" && slots_.contains("Body") && !slots_.contains("Action");
+        const bool clean = graph.Mistakes().isEmpty();
+        graph.Undo();
+        Check(everywhere && clean && *graph.At(*graph.NodeAt({}, "n_gaze"), "weight") == gazed && graph.NamesOf("slot").contains("Action"), "slots_rename", QString("the node, the expression, the montage and the game have it: %1; mistakes: %2").arg(everywhere).arg(!clean));
+
+        // Taken away only when nothing is played there.
+        const QString used = said([&] { graph.RemoveSlot("Action"); }), byMontage = said([&] { graph.RemoveSlot("Face"); });
+        graph.Undo();
+        const QString silent = said([&] { graph.RemoveSlot("Face"); });
+        Check(used.contains("this graph") && used.contains("sword_combo") && byMontage.contains("combo") && silent.isEmpty() && !graph.NamesOf("slot").contains("Face"), "slots_remove", used + "; " + byMontage);
+
+        // In a child the nodes are the parent's; a slot of another graph is not renamed from here.
+        window.NewGraph(folder + "/slots.animgraph.json");
+        (void)runs();
+        graph.AddNode("Slot", {}, { { "name", "Task" } });
+        QString error;
+        graph.Save(&error);
+        graph.Open(folder + "/guard_alert.animgraph.json");
+        const QString inChild = said([&] { graph.RenameSlot("Action", "Body"); });
+        graph.Open(folder + "/guard.animgraph.json");
+        (void)runs();
+        const QString others = said([&] { graph.RenameSlot("Task", "Work"); });
+        graph.Undo();
+        Check(inChild.contains("guard") && others.contains("slots") && !others.contains("guard_alert") && !graph.IsChanged(), "slots_others", inChild + "; " + others);
+
+        // One that no list has is a mistake with a way out.
+        graph.Set({}, { { GraphEdit::Item::Kind::Node, "n_action" } }, "name", "Actoin");
+        const bool told = QTest::qWaitFor([&] { return std::any_of(graph.Mistakes().begin(), graph.Mistakes().end(), [](const GraphEdit::Mistake& each) { return each.message.contains("Did you mean \"Action\""); }); }, 5000);
+        graph.Undo();
+        Check(told, "slots_mistake", "a name that is not in the list is told");
+        g.Settle();
     }
 
     // A child graph: the parent's nodes with values of its own. Its file has only those.
@@ -2565,7 +2798,7 @@ int main(int argc, char** argv)
 
     // The guard's graph, for the copy of the model.
     const QString graphs = source.left(source.indexOf("models/npc/")) + "animations/npc/graph", graphCopy = graphs + QString("_test_%1").arg(QCoreApplication::applicationPid());
-    const bool usesGraphs = wants("graph") || wants("files") || wants("additive") || wants("montage") || wants("child");
+    const bool usesGraphs = wants("graph") || wants("files") || wants("additive") || wants("montage") || wants("child") || wants("hold");
     if (usesGraphs)
     {
         QDir().mkpath(graphCopy);
@@ -2603,6 +2836,7 @@ int main(int argc, char** argv)
             if (wants("clipshots") && !shots.isEmpty()) ShowDrawnClips(d);
             if (wants("files")) CheckGraphFiles(d, graphCopy);
             if (wants("additive")) CheckAdditive(d, graphCopy);
+            if (wants("hold")) CheckHold(d, graphCopy);
             if (wants("montage")) CheckMontage(d, graphCopy);
             if (wants("child")) CheckChild(d, graphCopy);
             if (wants("graph")) CheckGraph(d, graphCopy + "/guard.animgraph.json");

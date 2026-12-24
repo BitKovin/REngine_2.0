@@ -52,6 +52,10 @@ namespace AnimStudio
 				Looks();
 				Reach();
 				Kept();
+				Virtual();
+				Chain();
+				Copies();
+				Cached();
 			}
 
 		private:
@@ -82,9 +86,10 @@ namespace AnimStudio
 				}
 			};
 
-			Shown Show(const json& nodes, const char* output, const json& variables = json::array()) const
+			Shown Show(const json& nodes, const char* output, const json& variables = json::array(), const json& functions = json::object()) const
 			{
 				json small = file;
+				if (functions.empty() == false) small["functions"] = functions;
 				small["graph"] = { { "nodes", nodes }, { "output", output } };
 				if (variables.empty() == false) small["variables"] = variables;
 				Shown shown;
@@ -511,7 +516,165 @@ namespace AnimStudio
 				shown.anim->SavePose("again");
 				const Pose* again = shown.anim->SavedPose("again");
 				const Shown rest = Show(json::array({ Node("a", "RestPose") }), "a");
-				check(shown.graph->mistakes.empty() && rest.graph->mistakes.empty() && rests && first < 0.1f && again && Same(Apart(*again, lying)), "saved_pose", Text("nothing kept: the rest pose %d, that of a ragdoll %.3f degrees off, the one that shows is kept %d", rests, first, again != nullptr));
+				check(shown.graph->mistakes.empty() && rest.graph->mistakes.empty() && rests && first < 0.1f && again && Same(Apart(*again, lying)), "pose_snapshot", Text("nothing kept: the rest pose %d, that of a ragdoll %.3f degrees off, the one that shows is kept %d", rests, first, again != nullptr));
+			}
+
+			// ---- virtual bones and what reaches for them
+
+			// Where one bone is from another.
+			BoneTransform Beside(const Pose& pose, const char* bone, const char* of) const
+			{
+				const BoneTransform there = pose.GetModel(pose.skeleton->FindBone(bone)), from = pose.GetModel(pose.skeleton->FindBone(of));
+				return { glm::inverse(from.rotation) * (there.position - from.position), glm::inverse(from.rotation) * there.rotation };   // in metres: bones have scales
+			}
+
+			static json Virtual(const char* id, const char* pose, const char* name = "hold", const char* bone = "hand_l", const char* parent = "hand_r")
+			{
+				return Node(id, "MakeVirtualBone", { { "pose", pose }, { "name", name }, { "bone", bone }, { "parent", parent } });
+			}
+
+			// The left hand on the pistol while something is added to the aim.
+			void Virtual()
+			{
+				std::string wrong;
+				const Pose aim = Raw("pistol_aim", 0.0f);
+				const BoneTransform held = Beside(aim, "hand_l", "hand_r");
+				float loose = 100.0f, off = 0.0f, turned = 0.0f, moved = 0.0f;
+				bool hidden = true;
+				for (const char* space : { "Local", "Mesh" })
+				{
+					const json nodes = json::array({ Moment("aim", "pistol_aim", 0), Virtual("made", "aim"), Moment("a", "run", 0.3f), Moment("b", "idle", 0), Node("add", "MakeAdditive", { { "pose", "a" }, { "base", "b" }, { "space", space } }),
+						Node("sum", "ApplyAdditive", { { "base", "made" }, { "additive", "add" }, { "weight", 0.5f } }),
+						Node("ik", "TwoBoneIk", { { "pose", "sum" }, { "bone", "hand_l" }, { "space", "Bone" }, { "targetBone", "hold" }, { "end", "AsTarget" } }),
+						Node("fabrik", "Fabrik", { { "pose", "sum" }, { "tip", "hand_l" }, { "root", "upperarm_l" }, { "targetBone", "hold" } }) });
+					Shown sum = Show(nodes, "sum");
+					wrong += sum.Mistakes();
+					const Pose before = sum.Get();
+					loose = std::min(loose, glm::distance(Beside(before, "hand_l", "hand_r").position, held.position));
+					moved = std::max(moved, glm::distance(before.GetModel(skeleton->FindBone("hand_r")).position, aim.GetModel(skeleton->FindBone("hand_r")).position));
+					hidden = hidden && before.ToAnimationPose().boneTransforms.count("hold") == 0;
+					for (const char* solver : { "ik", "fabrik" })
+					{
+						Shown shown = Show(nodes, solver);
+						const BoneTransform now = Beside(shown.Get(), "hand_l", "hand_r");
+						off = std::max(off, glm::distance(now.position, held.position));
+						turned = std::max(turned, DegreesBetween(now.rotation, held.rotation));
+					}
+				}
+				check(wrong.empty() && loose > 0.02f && moved > 0.02f && off < 0.002f && turned < 0.2f && hidden, "virtual_bone",
+					Text("a run is added to the aim, the right hand moves %.1f cm: the left one would be %.1f cm away from its place on the weapon, now %.2f mm and %.3f degrees; the game does not see the bone %d%s", moved * 100, loose * 100, off * 1000, turned, hidden, wrong.c_str()));
+
+				// A clip has it where the bone is in that clip, so a pose without the node blends with one that has it. The other bones stay as they are.
+				Shown clip = Show(json::array({ Moment("a", "run", 0.2f), Virtual("made", "a") }), "a");
+				const float own = Apart(clip.Get(), clip.Get()).metres + glm::distance(clip.Get().GetModel(clip.Get().skeleton->FindBone("hold")).position, Raw("run", 0.2f).GetModel(skeleton->FindBone("hand_l")).position);
+				bool same = Show(json::array({ Moment("a", "run", 0.2f) }), "a").graph->skeleton->virtuals.empty();
+				for (int i = 0; i < skeleton->BoneCount(); ++i) same = same && glm::distance(clip.Get().local[i].position, Raw("run", 0.2f).local[i].position) < 1e-5f;
+
+				const auto told = [&](const json& nodes) { return static_cast<int>(Show(nodes, "x").graph->mistakes.size()); };
+				const int nameless = told(json::array({ Moment("a", "idle", 0), Virtual("x", "a", "") })), taken = told(json::array({ Moment("a", "idle", 0), Virtual("x", "a", "head") })), lost = told(json::array({ Moment("a", "idle", 0), Virtual("x", "a", "hold", "hand_x") }));
+				const int two = told(json::array({ Moment("a", "idle", 0), Virtual("b", "a"), Virtual("x", "b", "hold", "hand_l", "head") })), again = told(json::array({ Moment("a", "idle", 0), Virtual("b", "a"), Virtual("x", "b") }));
+				const int chained = told(json::array({ Moment("a", "idle", 0), Virtual("b", "a", "second", "hand_l", "hold"), Virtual("x", "b") }));
+				check(own < 1e-4f && same && nameless == 1 && taken == 1 && lost == 1 && two == 1 && again == 0 && chained == 0, "virtual_bone_everywhere",
+					Text("in a clip it is %.3f mm from the bone, the bones of the model stay %d; told: no name %d, name of a real bone %d, a missing bone %d, two parents %d; made twice alike %d, one on another %d", own * 1000, same, nameless, taken, lost, two, again, chained));
+			}
+
+			void Chain()
+			{
+				const Pose pose = Raw("idle", 0.0f);
+				const int hand = skeleton->FindBone("hand_l"), root = skeleton->FindBone("spine_01");
+				const auto list = [](glm::vec3 v) { return json{ v.x, v.y, v.z }; };
+				const auto reach = [&](const char* first, glm::vec3 to, json fields = json::object())
+				{
+					fields.update({ { "pose", "a" }, { "tip", "hand_l" }, { "root", first }, { "space", "Character" }, { "target", list(to) } });
+					return Show(json::array({ Moment("a", "idle", 0), Node("x", "Fabrik", fields) }), "x");
+				};
+
+				// A long chain, from the spine to the hand: it gets there, no bone changes its length and nothing above the chain moves.
+				float off = 0.0f, longer = 0.0f, turned = 0.0f;
+				const glm::vec3 from = pose.GetModel(hand).position;
+				for (const glm::vec3 way : { glm::vec3(0.0f, 0.3f, 0.4f), glm::vec3(-0.4f, 0.6f, 0.2f), glm::vec3(0.3f, 0.1f, -0.1f) })
+				{
+					Shown shown = reach("spine_01", from + way, { { "end", "KeepsRotation" } });
+					const Pose& now = shown.Get();
+					off = std::max(off, glm::distance(now.GetModel(hand).position, from + way));
+					turned = std::max(turned, DegreesBetween(now.GetModel(hand).rotation, pose.GetModel(hand).rotation));
+					for (int i = 0; i < skeleton->BoneCount(); ++i) longer = std::max(longer, glm::distance(now.local[i].position, pose.local[i].position));
+					longer = std::max(longer, glm::distance(now.GetModel(root).position, pose.GetModel(root).position));
+				}
+
+				// Too far away: straight. An arm that is straight toward the point bends nevertheless.
+				const glm::vec3 shoulder = pose.GetModel(skeleton->FindBone("upperarm_l")).position;
+				Shown far = reach("upperarm_l", shoulder + glm::vec3(0, 0, 5));
+				const float straight = glm::normalize(far.Get().GetModel(hand).position - shoulder).z;
+				const json arm = { { "pose", "a" }, { "tip", "hand_l" }, { "root", "upperarm_l" }, { "space", "Character" }, { "target", list(shoulder + glm::vec3(0, 0, 5)) } };
+				json near = arm;
+				near["pose"] = "b", near["target"] = list(shoulder + glm::vec3(0, 0, 0.3f));
+				Shown back = Show(json::array({ Moment("a", "idle", 0), Node("b", "Fabrik", arm), Node("x", "Fabrik", near) }), "x");
+				const float bends = glm::distance(back.Get().GetModel(hand).position, shoulder + glm::vec3(0, 0, 0.3f));
+
+				const auto told = [&](const char* tip, const char* first, const char* target) { json fields = { { "pose", "a" }, { "tip", tip }, { "root", first }, { "targetBone", target } }; if (*target == 0) fields.erase("targetBone"); return static_cast<int>(Show(json::array({ Moment("a", "idle", 0), Node("x", "Fabrik", fields) }), "x").graph->mistakes.size()); };
+				const int fine = told("hand_l", "upperarm_l", "hand_r"), above = told("hand_l", "hand_r", "head"), itself = told("hand_l", "spine_01", "hand_r"), none = told("hand_l", "upperarm_l", "");
+				check(off < 0.002f && longer < 1e-4f && turned < 0.1f && straight > 0.999f && bends < 0.002f && fine == 0 && above == 1 && itself == 1 && none == 1, "fabrik",
+					Text("from the spine to the hand it is %.2f mm off and turned by %.3f degrees, bones keep their place (%.4f mm); too far away it is straight %.4f, a straight arm bends %.2f mm; told: root not above %d, target in the chain %d, no target %d, else %d",
+						off * 1000, turned, longer * 1000, straight, bends * 1000, above, itself, none, fine));
+			}
+
+			void Copies()
+			{
+				const Pose pose = Raw("run", 0.1f);
+				const int left = skeleton->FindBone("hand_l"), right = skeleton->FindBone("hand_r");
+				const auto copy = [&](json fields)
+				{
+					fields.update({ { "pose", "a" }, { "from", "hand_r" }, { "bone", "hand_l" } });
+					return Show(json::array({ Moment("a", "run", 0.1f), Node("x", "CopyBone", fields) }), "x");
+				};
+				Shown same = copy(json::object()), turn = copy({ { "position", false } }), own = copy({ { "space", "Parent" } });
+				const float place = glm::distance(same.Get().GetModel(left).position, pose.GetModel(right).position), turned = DegreesBetween(same.Get().GetModel(left).rotation, pose.GetModel(right).rotation);
+				const float stays = glm::distance(turn.Get().GetModel(left).position, pose.GetModel(left).position), alike = DegreesBetween(turn.Get().GetModel(left).rotation, pose.GetModel(right).rotation);
+				const float local = glm::distance(own.Get().local[left].position, pose.local[right].position) + DegreesBetween(own.Get().local[left].rotation, pose.local[right].rotation);
+				check(same.Mistakes().empty() && place < 1e-4f && turned < 0.1f && stays < 1e-4f && alike < 0.1f && local < 0.1f, "copy_bone",
+					Text("the hand is %.3f mm and %.3f degrees from the other one; only turned: its place moves %.3f mm, %.3f degrees off; on its parent as the other one: %.4f%s", place * 1000, turned, stays * 1000, alike, local, same.Mistakes().c_str()));
+			}
+
+			// ---- cached poses
+
+			void Cached()
+			{
+				// The same as wires, from the graph itself, from a state and from a function. It goes on once a frame however many use it.
+				const auto use = [](const char* id, const char* name = "Walk") { return Node(id, "UseCachedPose", { { "name", name } }); };
+				const auto state = [&](const json& nodes, const char* output) { return Node("x", "StateMachine", { { "start", "Only" }, { "states", { { { "name", "Only" }, { "pose", { { "nodes", nodes }, { "output", output } } } } } } }); };
+				const json walk = Node("w", "PlayClip", { { "clip", "walk" } }), cache = Node("c", "CachePose", { { "pose", "w" }, { "name", "Walk" } });
+				const json functions = { { "Inside", { { "nodes", json::array({ use("in") }) }, { "output", "in" } } } };
+				const Pose right = Show(json::array({ walk }), "w").Run(0.4f).Get();
+
+				std::string wrong;
+				float off = 0.0f;
+				const auto compare = [&](Shown shown)
+				{
+					wrong += shown.Mistakes();
+					off = std::max(off, Apart(shown.Run(0.4f).Get(), right).degrees);
+				};
+				compare(Show(json::array({ walk, cache, use("x") }), "x"));
+				compare(Show(json::array({ walk, cache, use("u"), use("v"), Node("x", "Blend", { { "a", "u" }, { "b", "v" }, { "weight", 0.5f } }) }), "x"));
+				compare(Show(json::array({ walk, cache, state(json::array({ use("in") }), "in") }), "x"));
+				compare(Show(json::array({ walk, cache, Node("x", "Function", { { "function", "Inside" } }) }), "x", json::array(), functions));
+				compare(Show(json::array({ walk, cache, state(json::array({ Node("in", "Function", { { "function", "Inside" } }) }), "in") }), "x", json::array(), functions));
+
+				// An additive one stays additive.
+				Shown added = Show(json::array({ Moment("a", "walk", 0.3f), Moment("b", "idle", 0), Node("m", "MakeAdditive", { { "pose", "a" }, { "base", "b" } }), Node("c", "CachePose", { { "pose", "m" }, { "name", "Step" } }), use("s", "Step"), Node("x", "ApplyAdditive", { { "base", "b" }, { "additive", "s" } }) }), "x");
+				off = std::max(off, Apart(added.Get(), Raw("walk", 0.3f)).degrees);
+				wrong += added.Mistakes();
+
+				const auto told = [&](const json& nodes, const char* part)
+				{
+					const Shown shown = Show(nodes, "x");
+					return shown.graph->mistakes.size() == 1 && shown.graph->mistakes[0].message.find(part) != std::string::npos;
+				};
+				const bool typo = told(json::array({ walk, cache, use("x", "Wal") }), "Did you mean"), twice = told(json::array({ walk, cache, Node("d", "CachePose", { { "pose", "w" }, { "name", "Walk" } }), use("x") }), "two poses");
+				const bool circle = told(json::array({ Node("c", "CachePose", { { "pose", "x" }, { "name", "Walk" } }), use("u"), Node("x", "Mirror", { { "pose", "u" } }) }), "made of itself");
+				const bool inside = told(json::array({ walk, Node("s", "StateMachine", { { "start", "Only" }, { "states", { { { "name", "Only" }, { "pose", { { "nodes", json::array({ walk, cache }) }, { "output", "c" } } } } } } }), use("x") }), "another state");
+				check(wrong.empty() && off < 0.1f && typo && twice && circle && inside, "cached_pose",
+					Text("%.3f degrees from the same with wires, in a state and a function too; told: wrong name %d, two of a name %d, a circle %d, one of another state %d%s", off, typo, twice, circle, inside, wrong.c_str()));
 			}
 		};
 	}

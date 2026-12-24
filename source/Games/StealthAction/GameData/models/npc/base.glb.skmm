@@ -425,5 +425,43 @@
                 "z": 25.0
             }
         }
+    ],
+    "montages": [
+        {
+            "blendIn": 0.15,
+            "clips": [
+                {
+                    "clip": "sword_attack_main",
+                    "to": 1.18
+                },
+                {
+                    "clip": "sword_kick"
+                }
+            ],
+            "name": "sword_combo",
+            "ranges": [
+                {
+                    "end": 1.1,
+                    "name": "can_combo",
+                    "start": 0.7
+                }
+            ],
+            "sections": [
+                {
+                    "at": 0.0,
+                    "name": "swing"
+                },
+                {
+                    "at": 1.18,
+                    "name": "kick"
+                }
+            ],
+            "slot": "Action"
+        }
+    ],
+    "slots": [
+        "Action",
+        "Arms",
+        "Task"
     ]
 }

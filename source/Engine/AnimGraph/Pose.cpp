@@ -135,8 +135,13 @@ void AnimSkeleton::UseMeta(const std::string& modelPath, const nlohmann::json& m
 {
 	std::lock_guard lock(SkeletonsLock);
 	KnownSkeleton& entry = KnownSkeletons()[modelPath];
-	const auto clips = [](const nlohmann::json& from) { return from.is_object() ? from.value("animations", nlohmann::json::array()) : nlohmann::json(); };
-	if (clips(entry.meta) == clips(meta)) return;
+	const auto read = [](const nlohmann::json& from)
+	{
+		nlohmann::json parts = from.is_object() ? nlohmann::json::array() : nlohmann::json();
+		if (from.is_object()) for (const char* key : { "animations", "slots", "montages" }) parts.push_back(from.value(key, nlohmann::json::array()));
+		return parts;
+	};
+	if (read(entry.meta) == read(meta)) return;
 	entry.meta = meta;
 	entry.skeleton = nullptr;
 }
@@ -189,6 +194,17 @@ std::shared_ptr<const AnimSkeleton> AnimSkeleton::Of(const std::string& modelPat
 
 	const nlohmann::json meta = entry.meta.is_object() ? entry.meta : nlohmann::json::parse(FileSystemEngine::ReadFile(modelPath + ".skmm"), nullptr, false);
 	if (meta.is_object())
+	{
+		for (const nlohmann::json& slot : meta.value("slots", nlohmann::json::array()))
+			if (slot.is_string() && std::find(skeleton->slots.begin(), skeleton->slots.end(), slot.get<std::string>()) == skeleton->slots.end()) skeleton->slots.push_back(slot.get<std::string>());
+
+		for (const nlohmann::json& montage : meta.value("montages", nlohmann::json::array()))
+		{
+			const std::string name = montage.is_object() && montage.contains("name") && montage["name"].is_string() ? montage["name"].get<std::string>() : std::string();
+			if (name.empty()) { skeleton->mistakes.push_back("a montage in " + modelPath + ".skmm has no name"); continue; }
+			if (skeleton->montages.emplace(name, montage).second == false) skeleton->mistakes.push_back("there are two montages \"" + name + "\" in " + modelPath + ".skmm");
+		}
+
 		for (const nlohmann::json& clip : meta.value("animations", nlohmann::json::array()))
 		{
 			if (clip.is_object() == false) continue;
@@ -216,6 +232,7 @@ std::shared_ptr<const AnimSkeleton> AnimSkeleton::Of(const std::string& modelPat
 				own.base = ClipBase::RestPose;
 			}
 		}
+	}
 	skeleton->FindBases();
 
 	entry.skeleton = skeleton;
@@ -281,10 +298,76 @@ std::shared_ptr<const AnimSkeleton> AnimSkeleton::Of(const std::string& modelPat
 			if (clip.fit == fit && clip.baseClip >= 0)
 				clip.baseClip = static_cast<int>(std::find_if(whole->clips.begin(), whole->clips.end(), [&](const AnimClip& each) { return each.fit == fit && each.there == clip.baseClip; }) - whole->clips.begin());
 		whole->mistakes.insert(whole->mistakes.end(), other.mistakes.begin(), other.mistakes.end());
+
+		for (const std::string& slot : other.slots)
+			if (std::find(whole->slots.begin(), whole->slots.end(), slot) == whole->slots.end()) whole->slots.push_back(slot);
+		whole->montages.insert(other.montages.begin(), other.montages.end());   // what is there already stays
 	}
 	whole->FindBases();
 	known[parts] = whole;
 	return whole;
+}
+
+std::shared_ptr<const AnimSkeleton> AnimSkeleton::With(const std::shared_ptr<const AnimSkeleton>& skeleton, const std::vector<VirtualBone>& bones)
+{
+	if (skeleton == nullptr || bones.empty()) return skeleton;
+
+	// All graphs that make the same ones share them.
+	static std::mutex mutex;
+	static std::map<std::pair<std::shared_ptr<const AnimSkeleton>, std::vector<VirtualBone>>, std::weak_ptr<const AnimSkeleton>> known;
+	std::lock_guard lock(mutex);
+	if (const auto found = known.find({ skeleton, bones }); found != known.end())
+		if (auto whole = found->second.lock()) return whole;
+	std::erase_if(known, [](const auto& entry) { return entry.second.expired(); });
+
+	// One may hang on another one, whichever of them comes first.
+	auto whole = std::make_shared<AnimSkeleton>(*skeleton);
+	std::vector<VirtualBone> left = bones;
+	for (bool added = true; added;)
+	{
+		added = false;
+		for (auto each = left.begin(); each != left.end();)
+		{
+			const int parent = whole->FindBone(each->parent), place = whole->FindBone(each->bone);
+			if (parent < 0 || place < 0) { ++each; continue; }
+			if (each->name.empty() == false && whole->FindBone(each->name) < 0)
+			{
+				whole->names.push_back(each->name);
+				whole->keys.push_back(each->name);
+				whole->parents.push_back(parent);
+				whole->inModel.push_back(-1);
+				whole->rest.push_back(BoneTransform());
+				whole->virtuals.push_back(*each);
+				whole->startAt.push_back(place);
+				added = true;
+			}
+			each = left.erase(each);
+		}
+	}
+	if (whole->virtuals.empty()) return skeleton;
+
+	Pose rest = whole->RestPose();
+	whole->PlaceVirtuals(rest);
+	whole->rest.assign(rest.local.begin(), rest.local.end());
+	whole->FindBases();
+	known[{ skeleton, bones }] = whole;
+	return whole;
+}
+
+void AnimSkeleton::PlaceVirtuals(Pose& pose) const
+{
+	for (int i = 0; i < static_cast<int>(startAt.size()); ++i)
+		pose.SetModel(RealCount() + i, pose.GetModel(startAt[i]));
+}
+
+Pose AnimSkeleton::Taken(const Pose& other) const
+{
+	if (other.skeleton.get() == this) return other;
+	Pose pose = other.kind == PoseKind::Whole ? RestPose() : NoDifference(other.kind);
+	if (other.skeleton == nullptr || other.skeleton->RealCount() != RealCount()) return pose;
+	std::copy(other.local.begin(), other.local.begin() + RealCount(), pose.local.begin());
+	if (pose.kind == PoseKind::Whole) PlaceVirtuals(pose);
+	return pose;
 }
 
 int AnimSkeleton::FindBone(const std::string& name) const
@@ -335,8 +418,9 @@ Pose AnimSkeleton::Play(int clip, float time, bool loop) const
 Pose AnimSkeleton::From(const AnimationPose& from) const
 {
 	Pose pose = RestPose();
-	for (size_t i = 0; i < keys.size(); ++i)
+	for (int i = 0; i < RealCount(); ++i)
 		if (const auto bone = from.boneTransforms.find(keys[i]); bone != from.boneTransforms.end()) pose.local[i] = BoneTransform::FromMatrix(bone->second);
+	PlaceVirtuals(pose);
 	return pose;
 }
 
@@ -362,7 +446,7 @@ Pose AnimSkeleton::Sample(int clip, float time, bool loop) const
 	}
 
 	Pose pose(*this);
-	for (size_t i = 0; i < pose.local.size(); ++i)
+	for (int i = 0; i < RealCount(); ++i)
 	{
 		BoneTransform& bone = pose.local[i];
 		bone = rest[i];
@@ -390,6 +474,7 @@ Pose AnimSkeleton::Sample(int clip, float time, bool loop) const
 		}
 	}
 
+	PlaceVirtuals(pose);
 	return pose;
 }
 
@@ -470,7 +555,7 @@ AnimationPose Pose::ToAnimationPose() const
 	AnimationPose pose;
 	pose.boneTreeRoot = skeleton->tree;
 	pose.boneTransforms.reserve(local.size());
-	for (size_t i = 0; i < local.size(); ++i)
+	for (int i = 0; i < skeleton->RealCount(); ++i)
 		pose.boneTransforms[skeleton->keys[i]] = local[i].ToMatrix();
 	return pose;
 }
@@ -560,6 +645,7 @@ Pose Anim::MakeAdditive(Pose pose, const Pose& base, PoseKind space)
 		bone.position -= from.position;
 		for (int axis = 0; axis < 3; ++axis) bone.scale[axis] = std::abs(from.scale[axis]) > 1e-6f ? bone.scale[axis] / from.scale[axis] : 1.0f;
 	}
+	for (size_t i = pose.skeleton->RealCount(); i < count; ++i) pose.local[i] = BoneTransform();
 	pose.kind = space;
 	return pose;
 }
@@ -571,7 +657,7 @@ Pose Anim::ApplyAdditive(Pose pose, const Pose& additive, float weight, const st
 
 	const bool mesh = additive.kind == PoseKind::Mesh;
 	thread_local std::vector<glm::quat> before, after;        // toward the character
-	const size_t count = pose.local.size();
+	const size_t count = pose.skeleton->RealCount();          // the virtual ones stay on their parents
 	before.resize(count);
 	after.resize(count);
 
@@ -636,7 +722,7 @@ Pose Anim::Mirror(const Pose& pose, const std::vector<int>& others, const std::v
 	}
 
 	Pose mirrored(pose);
-	for (size_t i = 0; i < count; ++i)
+	for (size_t i = 0; i < static_cast<size_t>(skeleton.RealCount()); ++i)
 	{
 		const int parent = skeleton.parents[i], other = others[i], otherParent = skeleton.parents[other];
 		if (i < keep.size() && keep[i])
@@ -655,6 +741,7 @@ Pose Anim::Mirror(const Pose& pose, const std::vector<int>& others, const std::v
 		mirrored.local[i].position = skeleton.rest[i].position + (parent < 0 ? moved : glm::inverse(result[parent]) * moved);
 		mirrored.local[i].scale = pose.local[other].scale;
 	}
+	skeleton.PlaceVirtuals(mirrored);
 	return mirrored;
 }
 

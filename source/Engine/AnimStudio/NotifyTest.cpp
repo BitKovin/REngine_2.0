@@ -1,9 +1,12 @@
 #include "GraphTest.h"
 
+#include <filesystem>
+#include <fstream>
 #include <functional>
 
 #include "../AnimGraph/AnimInstance.h"
 #include "../FileSystem/FileSystem.h"
+#include "../SkeletalMesh.hpp"
 #include "GraphTestTools.h"
 
 using nlohmann::json;
@@ -54,6 +57,8 @@ namespace AnimStudio
 				Listeners();
 
 				AnimSkeleton::UseMeta(model, before);
+				Shared();
+				OldEditor();
 			}
 
 		private:
@@ -466,6 +471,45 @@ namespace AnimStudio
 				auto rule = Show(json::array({ Node("c", "PlayClip", { { "clip", "walk" }, { "loop", "Fired(\"foot_x\")" } }) }), "c");
 				if (rule->graph->mistakes.size() != 1 || rule->graph->mistakes[0].message.find("Did you mean \"foot_") == std::string::npos) wrong += "; a rule that waits for a notify nobody sends is not told";
 				check(wrong.empty(), "montage_mistakes", Text("%d mistakes in montages and one in a rule are explained, and it still runs%s", static_cast<int>(std::size(cases)), wrong.c_str()));
+			}
+
+			// Slots and montages are the model's: any graph on it has them, and one on another model that takes clips from it.
+			void Shared()
+			{
+				const std::string other = "GameData/models/npc/mobster.glb";
+				const json others = json::parse(FileSystemEngine::ReadFile(other + ".skmm"), nullptr, false);
+				const json graph = { { "nodes", json::array({ Node("under", "RestPose"), Node("slot", "Slot", { { "pose", "under" }, { "name", "Action" } }) }) }, { "output", "slot" } };
+				const auto read = [&](const json& of) { return AnimGraphAsset::Read(of, "GameData/animations/", "small"); };
+				const auto length = [](const AnimGraphAsset& of) { const int number = of.FindMontage("sword_combo"); return number >= 0 ? of.montages[number]->length : -1.0f; };
+
+				const auto same = read({ { "model", model }, { "graph", graph } }), takes = read({ { "model", other }, { "clipsFrom", json::array({ model }) }, { "graph", graph } }), none = read({ { "model", other }, { "graph", graph } });
+				json own = others;
+				own["slots"] = { "Face", "Action" };
+				own["montages"] = json::array({ { { "name", "sword_combo" }, { "slot", "Action" }, { "clips", json::array({ { { "clip", "walk" } } }) } } });
+				AnimSkeleton::UseMeta(other, own);
+				const auto nearest = read({ { "model", other }, { "clipsFrom", json::array({ model }) }, { "graph", graph } });
+				AnimSkeleton::UseMeta(other, others);
+
+				const bool shared = same && takes && same->mistakes.empty() && takes->mistakes.empty() && length(*same) > 1.0f && std::abs(length(*takes) - length(*same)) < 0.001f && takes->definedSlots == same->definedSlots;
+				const bool told = none && none->montages.empty() && none->mistakes.size() == 1 && none->mistakes[0].message.find("no slot \"Action\"") != std::string::npos;
+				const bool first = nearest && nearest->mistakes.empty() && length(*nearest) > 0.0f && length(*nearest) < length(*same) && nearest->definedSlots == std::vector<std::string>{ "Face", "Action", "Arms", "Task" };
+				check(shared && told && first, "montage_shared", Text("two graphs on two models have sword_combo of the one that keeps it: %d; without it a slot is a mistake: %d; the nearest model counts, and the slots of both are there: %d", shared, told, first));
+			}
+
+			// The old editor writes the whole file from what it knows.
+			void OldEditor()
+			{
+				const std::string copy = "SaveData/anim_graph_test";
+				std::ofstream(copy + ".skmm", std::ios::binary) << before.dump(4);
+				SkeletalMesh mesh(nullptr);
+				mesh.LoadFromFile(model);
+				mesh.filePath = copy;
+				mesh.SaveMetaToFile();
+				const json after = json::parse(std::ifstream(copy + ".skmm", std::ios::binary), nullptr, false);
+				std::error_code ignored;
+				std::filesystem::remove(copy + ".skmm", ignored);
+				const bool kept = after.is_object() && before.contains("slots") && after.value("slots", json()) == before["slots"] && after.value("montages", json()) == before["montages"] && after["hitboxes"].size() == before["hitboxes"].size();
+				check(kept, "montage_old_editor", Text("saving in the old editor keeps slots and montages: %d", kept));
 			}
 
 			// A listener may do whatever a game does there.

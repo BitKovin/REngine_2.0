@@ -116,13 +116,17 @@ bool Workspace::Open(const QString& path, QString* error)
     m_changing = false;
     ForgetTest();
 
-    const QString game = QFileInfo(folder).fileName();
-    const QString exe = QDir::cleanPath(QString("%1/../../../Build/%2/windows/bin/%2.exe").arg(folder, game));
+    const QString exe = GameProgram();
     PreviewProcess* running = Preview();
     m_host.Run(exe, folder);
     if (running && running == Preview()) Prepare(running);   // the same game: it only gets another model
     emit Changed();
     return true;
+}
+
+QString Workspace::GameProgram() const
+{
+    return m_folder.isEmpty() ? QString() : QDir::cleanPath(QString("%1/../../../Build/%2/windows/bin/%2.exe").arg(m_folder, QFileInfo(m_folder).fileName()));
 }
 
 bool Workspace::Save(QString* error)

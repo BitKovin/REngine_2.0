@@ -6,6 +6,7 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <utility>
 
 #include "../FileSystem/FileSystem.h"
 #include "../Logger.hpp"
@@ -172,11 +173,52 @@ namespace
 			return {};
 		}
 
+		// The nodes that cache a pose, by its name: of the graph that is read, and of those around it. A state sees what is cached
+		// outside of the machine, a function what is cached in itself and in the main graph.
+		std::vector<std::map<std::string, int>> cached;
+		size_t ownCached = 0;                          // the first graph of the function that is read
+
+		void Cache(const std::string& name, const AnimNode::Place& place)
+		{
+			if (name.empty()) return;                  // the node says so itself
+			for (size_t i = ownCached; i < cached.size(); ++i)
+				if (cached[i].count(name)) return MistakeAt(place.id, "name", "two poses are cached as \"" + name + "\"");
+			cached.back()[name] = place.number;
+		}
+
+		static bool Caches(const json& in, const std::string& name)
+		{
+			if (in.is_object() && TextOf(in, "type") == "CachePose" && TextOf(in, "name") == name) return true;
+			return in.is_structured() && std::any_of(in.begin(), in.end(), [&name](const json& each) { return Caches(each, name); });
+		}
+
+		int ReadCached(const std::string& name, const std::string& id)
+		{
+			std::vector<std::string> names;
+			for (size_t i = cached.size(); i-- > 0;)
+			{
+				if (i < ownCached && i > 0) continue;
+				if (const auto found = cached[i].find(name); found != cached[i].end()) return found->second;
+				for (const auto& [each, number] : cached[i]) names.push_back(each);
+			}
+			const bool isElsewhere = (file.contains("graph") && Caches(file["graph"], name)) || (file.contains("functions") && Caches(file["functions"], name));
+			MistakeAt(id, "name", name.empty() ? "it is not chosen which pose" : isElsewhere ? "\"" + name + "\" is cached inside of another state or function: that cannot be seen from here" : "no pose is cached as \"" + name + "\"" + DidYouMean(name, names));
+			return -1;
+		}
+
 		// The number of the node that gives the pose of a graph, -1 = none.
 		int ReadGraph(const json& graph, const std::string& prefix)
 		{
+			cached.emplace_back();
+			const int result = ReadNodes(graph, prefix);
+			cached.pop_back();
+			return result;
+		}
+
+		int ReadNodes(const json& graph, const std::string& prefix)
+		{
 			std::map<std::string, int> numbers;            // by the id in this graph
-			std::map<std::string, const json*> stands;     // for a pose from elsewhere: calls of functions, and what goes into this one
+			std::map<std::string, const json*> stands;     // for a pose from elsewhere: calls of functions, what goes into this one, cached poses
 			std::vector<std::pair<AnimNode*, const json*>> found;
 
 			// The nodes are pointed at until the end of this: no copy.
@@ -191,7 +233,7 @@ namespace
 					continue;
 				}
 				const bool isValue = type == "Input" && open.empty() == false && scopes[open.back().scope].values.count(TextOf(entry, "name"));
-				if (type == "Function" || type == "Parent" || (type == "Input" && isValue == false))
+				if (type == "Function" || type == "Parent" || type == "UseCachedPose" || (type == "Input" && isValue == false))
 				{
 					stands[id] = &entry;
 					continue;
@@ -221,6 +263,7 @@ namespace
 				scopeOf.push_back(open.empty() ? -1 : open.back().scope);
 				found.push_back({ node.get(), &entry });
 				if (type == "Slot" && TextOf(entry, "name").empty() == false) load.Slot(TextOf(entry, "name"));
+				if (type == "CachePose") Cache(TextOf(entry, "name"), node->place);
 				asset.nodes.push_back(std::move(node));
 			}
 
@@ -299,6 +342,7 @@ namespace
 		{
 			const std::string type = TextOf(entry, "type"), id = prefix + own;
 			if (type == "Function") return ReadFunction(TextOf(entry, "function"), prefix, id, given, written);
+			if (type == "UseCachedPose") return ReadCached(TextOf(entry, "name"), id);
 			if (type == "Input")
 			{
 				const std::string name = TextOf(entry, "name");
@@ -356,7 +400,9 @@ namespace
 				else MistakeAt(id, "inputs." + input, "\"" + name + "\" has no input \"" + input + "\"" + DidYouMean(input, ChildGraph::InputsOf(function)));
 			}
 			open.push_back(std::move(body));
+			const size_t before = std::exchange(ownCached, cached.size());
 			const int result = ReadGraph(function, id + "/");
+			ownCached = before;
 			open.pop_back();
 			return result;
 		}
@@ -558,9 +604,11 @@ namespace
 			AnimNode& node = *asset.nodes[number];
 			ForLinks(node, [&](PoseLink& below, const std::string& path)
 			{
-				if (std::find(above.begin(), above.end(), below.target) != above.end())
+				if (const auto begins = std::find(above.begin(), above.end(), below.target); begins != above.end())
 				{
-					MistakeAt(node.place.id, path, "the wire goes in a circle");
+					const CachePoseNode* cache = nullptr;
+					for (auto each = begins; each != above.end() && cache == nullptr; ++each) cache = dynamic_cast<const CachePoseNode*>(asset.nodes[*each].get());
+					MistakeAt(node.place.id, path, cache ? "the cached pose \"" + cache->name + "\" would be made of itself" : "the wire goes in a circle");
 					below.target = -1;
 				}
 				else CutCircles(below, path);
@@ -691,6 +739,17 @@ namespace
 			masks.push_back(std::move(mask));
 		}
 		return masks;
+	}
+
+	// Those of all Make Virtual Bone nodes: the poses have them from the start.
+	void FindVirtualBones(const json& in, std::vector<VirtualBone>& found)
+	{
+		if (in.is_object() && TextOf(in, "type") == "MakeVirtualBone")
+		{
+			const VirtualBone bone{ TextOf(in, "name"), TextOf(in, "parent"), TextOf(in, "bone") };
+			if (std::find(found.begin(), found.end(), bone) == found.end()) found.push_back(bone);
+		}
+		else if (in.is_structured()) for (const json& each : in) FindVirtualBones(each, found);
 	}
 
 	void ReadVariables(const json& file, AnimGraphAsset& graph)
@@ -880,7 +939,7 @@ json AnimGraphAsset::Whole(const json& file, const std::string& folder, std::str
 		lost.push_back(node + each.field + ": " + each.message);
 	}
 	whole.graph["parents"] = { { "folders", whole.folders }, { "models", whole.models }, { "lost", lost } };
-	for (const char* key : { "blendSpaces", "montages" })
+	for (const char* key : { "blendSpaces", "montages", "slots" })
 		if (file.contains(key)) whole.graph[key] = file[key];
 	return whole.graph;
 }
@@ -936,6 +995,10 @@ std::shared_ptr<const AnimGraphAsset> AnimGraphAsset::Read(const json& given, co
 			mistake("clipsFrom", "\"" + from + "\" has none of the bones of " + model);
 	}
 
+	std::vector<VirtualBone> virtuals;
+	for (const char* part : { "graph", "functions" }) if (file.contains(part)) FindVirtualBones(file[part], virtuals);
+	graph->skeleton = AnimSkeleton::With(graph->skeleton, virtuals);
+
 	for (const std::string& message : graph->skeleton->mistakes) mistake("", message);
 	for (const json& lost : parents.value("lost", json::array())) mistake("changes", lost.get<std::string>());
 
@@ -950,10 +1013,10 @@ std::shared_ptr<const AnimGraphAsset> AnimGraphAsset::Read(const json& given, co
 		for (const std::string& message : wrong) mistake("skeleton", message);
 	}
 
-	// All blend spaces and montages of the folder can be used. The editor hands over those that are not saved yet.
+	// All blend spaces of the folder can be used. The editor hands over those that are not saved yet.
 	// A child has those of its parent as well; one of its own with the same name counts instead.
-	const auto forFiles = [&](const std::string& end, const char* key, const std::function<void(const json&, const std::string&)>& read)
 	{
+		const std::string end = ".blendspace.json";
 		std::map<std::string, std::string> names;                 // with the folder
 		for (const std::string& in : folders)
 			for (std::string path : FileSystemEngine::GetFilesInPath(in))
@@ -962,26 +1025,38 @@ std::shared_ptr<const AnimGraphAsset> AnimGraphAsset::Read(const json& given, co
 				if (slash != std::string::npos) path = path.substr(slash + 1);
 				if (path.size() > end.size() && path.compare(path.size() - end.size(), end.size(), end) == 0) names.insert({ path.substr(0, path.size() - end.size()), in });
 			}
-		const json given = file.value(key, json::object());
+		const json given = file.value("blendSpaces", json::object());
 		for (const auto& [each, content] : given.items()) names.insert({ each, folder });
 
 		for (const auto& [each, in] : names)
 		{
 			const json content = given.contains(each) ? given[each] : ReadJson(in + each + end);
-			if (content.is_object()) read(content, each);
-			else if (given.contains(each) == false || content.is_null() == false) mistake("", each + end + " is not valid JSON");   // null: deleted in the editor
+			if (content.is_object() == false)
+			{
+				if (given.contains(each) == false || content.is_null() == false) mistake("", each + end + " is not valid JSON");   // null: deleted in the editor
+				continue;
+			}
+			graph->blendSpaces.push_back(BlendSpace::Read(content, each, *graph->skeleton));
+			for (const std::string& message : graph->blendSpaces.back()->mistakes) mistake("blendSpaces", "blend space \"" + each + "\": " + message);
 		}
-	};
-	forFiles(".blendspace.json", "blendSpaces", [&](const json& content, const std::string& space)
+	}
+
+	// Slots and montages come with the models, the nearest first. The editor hands over all that there are.
+	graph->definedSlots = graph->skeleton->slots;
+	if (file.contains("slots"))
 	{
-		graph->blendSpaces.push_back(BlendSpace::Read(content, space, *graph->skeleton));
-		for (const std::string& message : graph->blendSpaces.back()->mistakes) mistake("blendSpaces", "blend space \"" + space + "\": " + message);
-	});
-	forFiles(".montage.json", "montages", [&](const json& content, const std::string& montage)
+		graph->definedSlots.clear();
+		for (const json& slot : file["slots"]) if (slot.is_string()) graph->definedSlots.push_back(slot.get<std::string>());
+	}
+	const std::map<std::string, json> montages = file.contains("montages") ? file["montages"].get<std::map<std::string, json>>() : graph->skeleton->montages;
+	for (const auto& [montage, content] : montages)
 	{
 		graph->montages.push_back(AnimMontage::Read(content, montage, *graph->skeleton));
-		for (const AnimMontage::Mistake& each : graph->montages.back()->mistakes) mistake("montages", "montage \"" + montage + "\": " + each.message);
-	});
+		const AnimMontage& read = *graph->montages.back();
+		for (const AnimMontage::Mistake& each : read.mistakes) mistake("montages", "montage \"" + montage + "\": " + each.message);
+		if (read.slot.empty() == false && std::find(graph->definedSlots.begin(), graph->definedSlots.end(), read.slot) == graph->definedSlots.end())
+			mistake("montages", "montage \"" + montage + "\": " + graph->NoSlot(read.slot));
+	}
 
 	ReadVariables(file, *graph);
 	Builder(*graph, file).Build();
@@ -1012,6 +1087,11 @@ int AnimGraphAsset::FindBlendSpace(const std::string& space) const
 	for (size_t i = 0; i < blendSpaces.size(); ++i)
 		if (blendSpaces[i]->name == space) return static_cast<int>(i);
 	return -1;
+}
+
+std::string AnimGraphAsset::NoSlot(const std::string& slot) const
+{
+	return "the animation metadata has no slot \"" + slot + "\"" + DidYouMean(slot, definedSlots);
 }
 
 int AnimGraphAsset::FindMontage(std::string_view montage) const

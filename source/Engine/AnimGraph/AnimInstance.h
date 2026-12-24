@@ -132,7 +132,7 @@ public:
 	const std::vector<AnimNotify>& Came() const { return came; }                                          // the same for who would rather look: all of the last Update
 	bool InRange(std::string_view range) const { return notifies.IsOpen(range); }
 
-	// ---- a pose that is kept for the Saved Pose node: how a body lies when it stands up again
+	// ---- a pose that is kept for the Pose Snapshot node: how a body lies when it stands up again
 	void SavePose(const std::string& name);                             // the one that shows now
 	void SavePose(const std::string& name, const AnimationPose& pose);  // that of a ragdoll
 	const Pose* SavedPose(const std::string& name) const;               // null = nothing was kept

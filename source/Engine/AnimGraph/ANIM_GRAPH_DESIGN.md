@@ -132,7 +132,7 @@ The user has read these and not commented on them. They may still change.
 | `AnimationPose` is a hash map of bone name to `mat4`; every blend splits and rebuilds matrices | The graph has its own flat `Pose` (section 10) and converts at the edges |
 | Clips already store flat tracks per bone (`EvaluatableClip`, `BoneTrack`), skeletons are flat and parent-first (`FlatSkeleton`) | The graph samples these directly |
 | Clip events (`AnimationEvent`: name, time, three strings) live in the model's `.skmm` | They are the graph's notifies. No new place for them |
-| Tasks play clips by name (`TaskPoint::PlayTaskAnimation`), melee and stuns by `NpcBase::PlayActionAnimation` | Playing a plain clip without a montage file must stay one line (`PlayClip`) |
+| Tasks play clips by name (`TaskPoint::PlayTaskAnimation`), melee and stuns by `NpcBase::PlayActionAnimation` | Playing a plain clip without making a montage must stay one line (`PlayClip`) |
 | `npc/base.glb`: 21 bones; left and right bones have axes turned by exactly 180 degrees | Copying left to right gives broken poses. Mirroring goes through the bind pose (6.7) |
 | Mirrored `walk_r` equals `walk_l` within 1.7 degrees on average, but half a cycle later. The same holds for `run_r` / `run_l` (4.0) | Mirrored clips must swap left and right foot contacts, or a blend space blends opposite feet |
 | `crouch_l` is not a mirrored `crouch_r` (67 degrees apart) | Mirroring is chosen per clip, never assumed |
@@ -352,7 +352,7 @@ runs.
 `Update` takes the mesh's place of this frame as a parameter, so it cannot be forgotten. After moving a character by
 force, call `anim.Teleported()`: the next pose then starts fresh instead of easing over from the old place.
 
-`SavePose("ragdoll", pose)` keeps a pose for the Saved Pose node, `SavePose("before")` the one that shows now.
+`SavePose("ragdoll", pose)` keeps a pose for the Pose Snapshot node, `SavePose("before")` the one that shows now.
 
 Montages and notifies are in 5.3 and 5.4. Still to come: `Trigger("dodge")` (6.3).
 
@@ -361,7 +361,7 @@ Montages and notifies are in 5.3 and 5.4. Still to come: `Trigger("dodge")` (6.3
 ```cpp
 MontageHandle parry = anim.Play("parry", { .speed = 1.2f });
 anim.Play("heavy_attack", { .section = "release", .mirrored = true });
-anim.PlayClip("sit_down", { .slot = "Task", .blendIn = 0.3f });      // a plain clip, no montage file needed
+anim.PlayClip("sit_down", { .slot = "Task", .blendIn = 0.3f });      // a plain clip, no montage needed
 
 if (parry.IsPlaying()) wait = parry.RemainingTime();
 parry.JumpTo("end");
@@ -419,7 +419,13 @@ A broken node gives the bind pose or passes its input through; the game keeps ru
 ### 6.1 Blend trees
 
 Nodes wired into nodes. One output may feed several inputs; it is updated once (with the largest weight asked for) and
-evaluated once. This replaces Unreal's "save cached pose" and "use cached pose" pair.
+evaluated once.
+
+**Cached poses**, as in Unreal, for where a wire does not reach: **Cache Pose** gives the pose that goes through it a name,
+**Use Cached Pose** has it by that name. What is cached in the main graph can be used in all its states and functions; what is
+cached in a function or a state, there and in the states inside of it. The loader puts the node that caches the pose in the place
+of each use, so a cached pose is the same as an output with several wires: updated once, evaluated once, additive when the pose
+is. A name that is not there, two of one name and a pose made of itself are mistakes.
 
 **What plays:**
 
@@ -429,7 +435,7 @@ evaluated once. This replaces Unreal's "save cached pose" and "use cached pose" 
 | Evaluate Clip | shows one moment of a clip; the time is a value, in seconds, frames or as a share of the length: a door handle, a wound-up arm, the base of an additive pose |
 | Random Clips | a list of clips with chances and loop counts, never the same twice in a row unless allowed: idle variety |
 | Blend Space, Evaluate Blend Space | 6.4; the second shows one moment of it |
-| Saved Pose | a pose the game has kept with `anim.SavePose("ragdoll", pose)`: standing up starts from how the body lies |
+| Pose Snapshot | a pose the game has kept with `anim.SavePose("ragdoll", pose)`: standing up starts from how the body lies |
 | Rest Pose | the model as it was made; also as a base for Make Additive |
 
 **What blends:** Blend By Bool, By Int (its poses count from 0) and By Enum (switches, 6.2), Blend (two poses by a weight),
@@ -606,6 +612,12 @@ and `Action` (attacks, stuns).
 Playing the clip that already plays in the slot starts it again (a second shot). A slot in the graph has a clip and a
 play button in its panel, to try shots and blows without the game.
 
+**Slots and montages belong to the model**, in its `.skmm`, not to a graph (user, 2026-12-24): every graph made for the model has the
+same ones. A graph also has those of the models it takes clips from; the nearest model that has the name counts, as with clips. The
+list of slots says what names there are; a Slot node and a montage pick one of it, any other name is a mistake. A graph does
+not need a node for every slot. A montage for a slot that a graph has no node for just cannot play there, and `OnMontageEnd` says
+`NotStarted`.
+
 A montage can be paused, and can stay on its last frame until it is stopped (a held pose). The graph can ask how far a
 slot is blended in (`SlotWeight("Action")`), for example to let go of the weapon meanwhile.
 
@@ -641,11 +653,32 @@ together since the last call; the owner moves the character with it, as games do
 | Look At | turns a chain of bones toward a point, each with its share (today's gaze: `spine_03` 0.2, `neck_01` 0.3, `head` 0.5) |
 | Turn Chain | the same by yaw and pitch instead of a point |
 | Two Bone IK | puts a hand or foot on a target |
-| Modify Bone | moves, turns or scales one bone: adds to it or replaces it, in the space of the character, the parent or the world. With Read Bone (7.2) it copies one bone to another |
+| Modify Bone | moves, turns or scales one bone: adds to it or replaces it, in the space of the character, the parent or the world |
+| Make Virtual Bone | adds a bone that starts where one is and moves with another one |
+| Copy Bone | puts a bone where another one is, or lays it on its parent like the other one: position, rotation and scale each by choice |
+| FABRIK | bends a chain of any length so that its tip reaches a bone or a point |
 | Foot IK | puts the feet on slopes and stairs |
 
 **Built:** Look At, Turn Chain, Two Bone IK (with a target counted from the character, the world or another bone, and an
-elbow or knee that bends as it is or toward a point) and Modify Bone. Foot IK and "Only when near" are not.
+elbow or knee that bends as it is or toward a point), Modify Bone, Make Virtual Bone, Copy Bone and FABRIK. Foot IK and "Only when
+near" are not.
+
+**Virtual bones**, as in Unreal, keep how one bone lies relative to another. The left hand on the weapon in the right one:
+
+```
+Play Clip pistol_aim -> Make Virtual Bone "left_grip"  -> Apply Additive (breathing)  -> FABRIK or Two Bone IK
+                        starts at hand_l, moves with       moves both hands, each         hand_l to left_grip
+                        hand_r                             its own way
+```
+
+- They stand behind the bones of the model in the skeleton that the poses of this graph have. So blends, masks, smoothing and
+  layers carry them like any bone, every node that takes a bone takes them, and a mask that covers `hand_r` covers what hangs on it.
+  The model, the game and other graphs do not see them.
+- Every clip has them already, put where the first bone is in that clip. A pose without the node, a reload in a slot say, blends
+  with one that has it, and the hand then goes to where that clip has it. The node puts it there anew: behind Modify Bone or a blend.
+- An additive pose does not move them against the bone they hang on.
+- After Mirror they are placed anew, like by a clip.
+- The same one can be made in several places, with the same "moves with". It can hang on another virtual bone.
 
 Every node here has a Weight, and "Only when near": beyond a distance to the camera it fades out and costs nothing.
 
@@ -851,7 +884,7 @@ Held, Ready, Aimed, Sword), `blocking`, `aimYaw`, `aimPitch`, `gazeYaw`, `gazePi
 | layer starts at `clavicle_r` or `spine_01` | mask pin: `weapon == Held ? right_arm : upper` |
 | `taskAnimation`, `actionAnimation` with their blending | slots Task and Action |
 | `ApplyGaze` on three bones, off during an action | Turn Chain with shares 0.2, 0.3, 0.5, Weight: `not Playing("Action")` |
-| getting up: a second animation mixed by hand in `NpcBase` | Saved Pose and a clip in the slot Action |
+| getting up: a second animation mixed by hand in `NpcBase` | Pose Snapshot and a clip in the slot Action |
 | nothing | Foot IK with foot locking |
 
 That is three states, one function and seven nodes in the main line. The aim's shares per axis (0.75 and 0.3 in the
@@ -866,19 +899,21 @@ hand on a rifle), curves, Random Clips.
 
 Readable JSON with sorted keys, so that changes can be reviewed. Editor positions are in the same file.
 
+**A graph is always a file of its own** (user, 2026-12-24). It is never part of a mesh or of its `.skmm`; it only names the model it was
+made for. What several graphs share goes to the model: clips, their events, slots and montages.
+
 | File | Contents |
 |---|---|
 | `*.animgraph.json` | nodes, wires, states, variables, settings; or a child graph |
 | `*.blendspace.json` | `x` and, with two axes, `y`: name, unit, min, max, smooth, wrap; `points`: clip, `at`, rate; `past`: Hold or Faster, `fastest`; `steps` |
-| `*.montage.json` | `clips`: clip, from, to, rate; `sections`: name, at, next (left out: the one that follows, `null`: ends); `animationEvents`, `ranges` as in the `.skmm`; `slot`, `blendIn`, `blendOut`, `change`, `speed`, `hold` |
 | `*.clipset.json` | role to clip |
 | `*.skeleton.json` | what belongs to a skeleton: mirror table, masks |
 | `*.reaction.json` | body reaction settings of a character (11.3) |
-| `*.skmm` (exists) | hitboxes, cloth and clip events as today; new per clip: event ranges, float curves, foot contacts, `additive` |
+| `*.skmm` (exists) | hitboxes, cloth and clip events as today; new per clip: event ranges, float curves, foot contacts, `additive`; new for the model: `slots`, a list of names, and `montages`: `name`, `slot`, `clips` (clip, from, to, rate), `sections` (name, at, next; left out: the one that follows, `null`: ends), `animationEvents` and `ranges` as those of a clip, `blendIn`, `blendOut`, `change`, `speed`, `hold` |
 
 The new parts of a `.skmm` are optional, so the 41 existing files load unchanged and all games keep working. Whoever
-writes the file keeps fields it does not know. Today's `SaveMetaToFile` would drop them; only the old editor calls it,
-and it goes away together with that editor.
+writes the file keeps fields it does not know. Today's `SaveMetaToFile` drops them, except for slots and montages; only the old
+editor calls it, and it goes away together with that editor.
 
 An additive clip has `"additive": { "space": "Mesh", "base": "OtherFrame", "clip": "pistol_aim", "time": 0.2 }`. The space is
 `Local` or `Mesh`; the base is `OwnFrame`, `OtherFrame`, `OtherClip` (in step) or `RestPose`.
@@ -943,7 +978,8 @@ overrides. A change in the parent reaches all children. The game loads a child l
 * A value equal to the parent's is no difference and is not written.
 * A change that fits nothing in the parent any more is a mistake with its name. The rest works, and the change stays in the
   file until it is taken out.
-* Masks, blend spaces and montages of the parent's folder can be used. A file of the same name beside the child comes first.
+* Masks and blend spaces of the parent's folder can be used. A file of the same name beside the child comes first.
+* Slots and montages come with the parent's model. There are none of the child alone.
 
 `ChildGraph.h/.cpp` puts both together and finds the differences. It knows only JSON, and the game and the app both use it.
 
@@ -1349,23 +1385,29 @@ undo, typed values, mistakes, arrows, the blend space, saving, and a graph from 
 clips, and the details panel of appendix E for the nodes that exist. The panel is made from what the engine says about
 its nodes (`anim api`): a new C++ node has its place in the menu and its panel without any work in the app.
 
+The game a file belongs to is the folder it is in (`source/Games/<game>/GameData`); its name stands beside that of the file at the top,
+and its build runs the preview.
+
 **Added after the guard** (2026-12-23): additive clips and poses in both spaces, Make and Apply Additive, Evaluate Clip, Evaluate
-Blend Space, Random Clips, Rest Pose, Saved Pose, Blend, Blend Multi, Blend By Int, Mirror, Look At, Two Bone IK, Modify Bone;
+Blend Space, Random Clips, Rest Pose, Pose Snapshot, Blend, Blend Multi, Blend By Int, Mirror, Look At, Two Bone IK, Modify Bone;
 graphs as files of their own. `-anim_selftest -anim_graph_only` has 66 checks now (`Engine/AnimStudio/PoseTest.cpp` has those of the
 additive poses, compared with the engine's own math in both spaces).
 
 **Montages and notifies** (2026-12-23): as in 5.3, 5.4 and 6.6. `Engine/AnimStudio/NotifyTest.cpp` plays the same stretch in frames of
 5 ms to 3 s and compares what was told: nothing is lost, nothing comes twice, the order is the same. `-anim_graph_only` has 77 checks.
 
-In the app a montage is a file beside the graph, like a blend space, with undo. It opens as a timeline below the picture: sections,
+In the app the montages of the model stand in the list of the graph, and its slots in a list of their own below the variables:
+the plus adds one, a click shows its node, a slot without a node in this graph says so. Another name for a slot goes to its nodes,
+its montages and the expressions of the open graph, and other graphs that still use the old one are named; a slot is only deleted
+when nothing uses it. Both can be undone with the graph and are written with it, into the `.skmm` and without touching anything else
+there. New ones go to the model the graph was made for; the panel of a montage says which model has it. A montage opens as a timeline below the picture: sections,
 clips, events, ranges, and the events that come from the clips. What lies on a clip moves with it when it is cut, sped up, moved
 or removed. A clip that is not found leaves everything in its place and is marked. The picture shows the montage in the graph, in its slot, or
-alone. Renaming a montage renames its file; deleting one moves the file to the recycle bin when the graph is saved, undo brings it
-back until then. The panel of the graph lists the last notifies that came. `guard` has `sword_combo` as an example.
+alone. The panel of the graph lists the last notifies that came. `guard` has `sword_combo` as an example.
 `AnimStudioTest --only montage`, and `montage` in `preview_test.py`.
 
 **Child graphs** (2026-12-23): as in 8.2. `Engine/AnimStudio/ChildTest.cpp` changes 200 graphs at random and compares what comes
-back from the differences. `-anim_graph_only` has 87 checks.
+back from the differences. `-anim_graph_only` has 89 checks.
 
 In the app a child is made from the panel of its parent ("Child graphs"), the list of graphs or the search. It looks and runs like the
 parent; every value can be changed, nothing can be moved, wired, added or removed, and trying it says whose nodes they are. **Override**, beside the plus over the list on the left, has the functions of the parent that can be made another way. The
@@ -1376,7 +1418,7 @@ The menu in the list or the list of changes takes an override back. Without a pa
 of its own, "Arms base". A yellow
 dot marks what differs, also on the machine or function it is in. The panel of the graph lists all changes: a click goes there, the
 arrow takes it back. There the parent can be opened, replaced by another, or left ("None": a graph of its own with everything in
-it). A blend space or montage of a parent in another folder gets a file of its own beside the child only when it is changed.
+it). A blend space of a parent in another folder gets a file of its own beside the child only when it is changed.
 `guard_alert` is an example. `AnimStudioTest --only child`.
 
 **Values as inputs of functions** (2026-12-24): a wire from a pin onto nothing offers "New input", which has the type and the name
@@ -1400,7 +1442,7 @@ node, masks painted on the body, watching a running game. The game does not use 
 | Motion matching | It is a node with a `ClipPlayer`, a `PoseSmoother`, a database file and a path as inputs; a stub of it fit the API without changes. It needs the poses of the last frames, which are recorded only when a node asks for them |
 | Retargeting | Clips are bound to the skeleton by name in one place, at loading |
 | Orientation, stride and slope warping, steering | Orientation warping is the first to come after this version: it turns the hips toward the movement, for characters that move faster than their sideways and diagonal clips (6.4). It is a `BoneControlNode` with the movement as a pin. Root motion passes through one place in `Update` |
-| Chains with many bones: FABRIK, CCD, Spline IK | Each is a `BoneControlNode` |
+| Chains with many bones: CCD, Spline IK (FABRIK is there) | Each is a `BoneControlNode` |
 | Swinging parts: springs, tails, small ropes | A `BoneControlNode` with `ANIM_STATE`. Cloth exists already |
 | Own graphs for a transition's blend | A transition has a blend kind; "graph" would be a third |
 | Morph targets | They would be driven by float curves |
@@ -1789,7 +1831,7 @@ Compared with the node lists of 4.25 and 5.8 on 2026-12-23. **Bold** was missing
 | Blend Space Graph | **Blend Space with pose inputs as points** |
 | Aim Offset, Rotation Offset Blend Space | blend space of additive clips |
 | Aim Offset LookAt | the same with **Angles To** |
-| Pose Snapshot | **Saved Pose** |
+| Pose Snapshot | Pose Snapshot |
 | Local and Mesh Space Ref Pose | **Rest Pose** |
 | Montage: sections, slots, slot groups, blend times, branching points | montages, slots, notifies. A slot is its own group |
 | Montage pause, no automatic blend out, position by gameplay | **Pause, stay on the last frame**, `FollowClock` |
@@ -1836,7 +1878,7 @@ Compared with the node lists of 4.25 and 5.8 on 2026-12-23. **Bold** was missing
 | Get Curve Value, Modify Curve | Read Curve and `Curve()`, **Modify Curve** |
 | Calculate Direction | **Direction** |
 | FInterp, Spring Interp, Perlin noise | Smooth, Spring, **Noise** |
-| Save and Use Cached Pose | an output with several wires |
+| Save and Use Cached Pose | Cache Pose and Use Cached Pose; within one graph also an output with several wires |
 | Local to Component and back | not needed, there is one pose type |
 | Linked Anim Graph, Linked Anim Layer, layer interface | Linked Graph, Layer |
 | Child blueprint, template blueprint, asset override | child graph, clip set |
@@ -1848,13 +1890,16 @@ Compared with the node lists of 4.25 and 5.8 on 2026-12-23. **Bold** was missing
 | Unreal | Here |
 |---|---|
 | Transform (Modify) Bone | Modify Bone |
-| Copy Bone, Observe Bone, Bone Driven Controller | Read Bone, math, Modify Bone |
+| Copy Bone | Copy Bone |
+| Virtual bones of the skeleton | Make Virtual Bone, in the graph |
+| Observe Bone, Bone Driven Controller | Read Bone, math, Modify Bone |
 | Rotation Multiplier, Twist Corrective, Apply Limits | Read Bone, math (Clamp), Modify Bone |
 | Look At, Two Bone IK | Look At, Turn Chain, Two Bone IK |
-| Hand IK Retargeting | Read Bone, Two Bone IK |
+| Hand IK Retargeting | Make Virtual Bone, Two Bone IK |
 | Leg IK, Foot Placement | Foot IK with foot locking |
 | LOD threshold | **"Only when near"** |
-| FABRIK, CCD IK, Spline IK | later |
+| FABRIK | FABRIK |
+| CCD IK, Spline IK | later |
 | Spring Controller, Trail, AnimDynamics, Rigid Body, Constraint | later; cloth and the ragdoll exist outside the graph |
 | Orientation, Stride and Slope Warping, Steering, Offset Root Bone | later, orientation first |
 | Physical animation, Rigid Body With Control | body reaction, a layer after the graph (1.2) |
@@ -2105,7 +2150,40 @@ The groups Blend, Weight and Events are the same everywhere and listed once:
 | Curves | - | list: curve, how, value | - | each value can be a pin |
 | Weight | Weight | 1.00 | *panel* | how much of it counts |
 
-**Saved Pose**
+**Cache Pose**, **Use Cached Pose**
+
+| Group | Row | Value | Pin | For |
+|---|---|---|---|---|
+| Pose | Name, Pose | Aim | - | what it is called; Use Cached Pose has a list of those it can see |
+
+**Make Virtual Bone**
+
+| Group | Row | Value | Pin | For |
+|---|---|---|---|---|
+| Virtual bone | Name | left_grip | - | what other nodes call it |
+| Virtual bone | Starts at | hand_l | - | where it is put |
+| Virtual bone | Moves with | hand_r | - | what it hangs on from then on |
+
+**Copy Bone**, with Weight
+
+| Group | Row | Value | Pin | For |
+|---|---|---|---|---|
+| Copy | From, To | hand_r, hand_l | - | the bone that is copied and the one that changes |
+| Copy | Counted from | **Character** / Parent | - | the same place, or the same lie on its own parent |
+| Copy | Position, Rotation, Scale | on, on, off | - | what is copied |
+
+**FABRIK**, with Weight
+
+| Group | Row | Value | Pin | For |
+|---|---|---|---|---|
+| Chain | Tip, Root | hand_l, upperarm_l | - | the last and the first bone of the chain |
+| Chain | Tip rotation | Keeps rotation / Follows limb / **As target** | - | how the tip points in the end |
+| Target | Counted from | Character / World / **Bone** | - | |
+| Target | Bone | left_grip | - | what it reaches for |
+| Target | Offset, Rotation | 0, 0, 0 | *panel* | from the target |
+| Solver | Precision, Most steps | 0.001 m, 20 | - | when it stops |
+
+**Pose Snapshot**
 
 | Group | Row | Value | Pin | For |
 |---|---|---|---|---|

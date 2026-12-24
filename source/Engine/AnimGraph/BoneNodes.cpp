@@ -158,6 +158,158 @@ void TwoBoneIkNode::Describe(nlohmann::json& now) const
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// Virtual bones, Copy Bone
+
+void MakeVirtualBoneNode::Bind(AnimLoader& load)
+{
+	const AnimSkeleton& skeleton = load.Skeleton();
+	made.name.clear();
+	if (bone.name.empty()) load.Mistake("bone", "it needs the bone that it is put on");
+	if (parent.name.empty()) load.Mistake("parent", "it needs the bone that it moves with");
+	if (name.empty()) return load.Mistake("name", "the virtual bone has no name");
+
+	const int number = skeleton.FindBone(name), first = skeleton.RealCount();
+	if (number >= 0 && number < first) return load.Mistake("name", "the model already has a bone \"" + name + "\"");
+	if (number < 0) return;    // one of its bones is missing, which is told there
+	const VirtualBone& known = skeleton.virtuals[number - first];
+	if (known.parent != parent.name) return load.Mistake("parent", "\"" + name + "\" is made in another place too and moves with \"" + known.parent + "\" there");
+	made.name = name;
+}
+
+Pose MakeVirtualBoneNode::Evaluate(const AnimFrame& frame)
+{
+	Pose changed = pose.Evaluate(frame);
+	const int number = made.In(changed), at = bone.In(changed);
+	if (number >= 0 && at >= 0) changed.SetModel(number, changed.GetModel(at));
+	return changed;
+}
+
+void CopyBoneNode::Bind(AnimLoader& load)
+{
+	if (from.name.empty()) load.Mistake("from", "it needs the bone that is copied");
+	if (bone.name.empty()) load.Mistake("bone", "it needs the bone that changes");
+}
+
+void CopyBoneNode::Solve(Pose& changed, const AnimFrame& frame)
+{
+	const int source = from.In(changed), number = bone.In(changed);
+	if (source < 0 || number < 0) return;
+
+	const bool inCharacter = space == CopySpace::Character;
+	const BoneTransform other = inCharacter ? changed.GetModel(source) : changed.local[source];
+	BoneTransform own = inCharacter ? changed.GetModel(number) : changed.local[number];
+	if (position) own.position = other.position;
+	if (rotation) own.rotation = other.rotation;
+	if (scale) own.scale = other.scale;
+	if (inCharacter) changed.SetModel(number, own);
+	else changed.local[number] = own;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// FABRIK: the joints are first pulled to the target from the tip on, then back to where the chain begins, until both fit.
+
+void FabrikNode::Bind(AnimLoader& load)
+{
+	const AnimSkeleton& skeleton = load.Skeleton();
+	if (tip.name.empty()) load.Mistake("tip", "it needs the bone that gets to the target");
+	if (root.name.empty()) load.Mistake("root", "it needs the bone that the chain begins with");
+	const int first = skeleton.FindBone(root.name), last = skeleton.FindBone(tip.name);
+	if (first >= 0 && last >= 0 && skeleton.StepsBetween(last, first) < 1) load.Mistake("root", "\"" + root.name + "\" is not above \"" + tip.name + "\"");
+	if (space != LimbTarget::Bone) return;
+
+	const int other = skeleton.FindBone(targetBone.name);
+	if (targetBone.name.empty()) load.Mistake("targetBone", "it needs the bone that the tip reaches for");
+	else if (other >= 0 && first >= 0 && skeleton.StepsBetween(other, first) >= 1) load.Mistake("targetBone", "\"" + targetBone.name + "\" moves with the chain itself");
+}
+
+void FabrikNode::Solve(Pose& changed, const AnimFrame& frame)
+{
+	const std::vector<int>& parents = changed.skeleton->parents;
+	const int first = root.In(changed), last = tip.In(changed);
+	if (first < 0 || last < 0 || changed.skeleton->StepsBetween(last, first) < 1) return;
+
+	BoneTransform of;
+	if (space == LimbTarget::World) of = WorldToCharacter(frame);
+	else if (space == LimbTarget::Bone)
+	{
+		const int other = targetBone.In(changed);
+		if (other < 0) return;
+		of = changed.GetModel(other);
+	}
+	const glm::vec3 to = PointIn(of, target);
+	const glm::quat tipBefore = changed.GetModel(last).rotation;
+
+	thread_local std::vector<int> chain;
+	thread_local std::vector<glm::vec3> joints;
+	thread_local std::vector<float> lengths;         // from a joint to the next one
+	chain.clear();
+	joints.clear();
+	lengths.clear();
+	for (int i = last; i != first; i = parents[i]) chain.push_back(i);
+	chain.push_back(first);
+	std::reverse(chain.begin(), chain.end());
+	float whole = 0.0f;
+	for (const int number : chain)
+	{
+		joints.push_back(changed.GetModel(number).position);
+		if (joints.size() > 1) whole += lengths.emplace_back(glm::distance(joints[joints.size() - 2], joints.back()));
+	}
+	const size_t end = joints.size() - 1;
+	if (whole < 1e-5f) return;
+
+	const auto toward = [](const glm::vec3& from, const glm::vec3& at, float length)
+	{
+		const glm::vec3 way = at - from;
+		const float now = glm::length(way);
+		return now > 1e-6f ? from + way * (length / now) : from + glm::vec3(0.0f, length, 0.0f);
+	};
+
+	const glm::vec3 begin = joints[0];
+	const float asked = glm::distance(begin, to);
+	missing = std::max(0.0f, asked - whole);
+	if (asked >= whole)
+		for (size_t i = 0; i < end; ++i) joints[i + 1] = toward(joints[i], to, lengths[i]);
+	else
+	{
+		// A chain that is straight toward the target would never bend.
+		const glm::vec3 along = asked > 1e-5f ? (to - begin) / asked : glm::normalize(joints[end] - begin + glm::vec3(0.0f, 1e-5f, 0.0f));
+		float bent = 0.0f;
+		for (size_t i = 1; i <= end; ++i) bent = std::max(bent, glm::length((joints[i] - begin) - along * glm::dot(joints[i] - begin, along)));
+		if (bent < whole * 1e-3f)
+		{
+			const glm::vec3 side = glm::normalize(glm::cross(along, std::abs(along.y) < 0.9f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0)));
+			for (size_t i = 1; i < end; ++i) joints[i] += side * (whole * 0.02f);
+		}
+
+		for (int step = 0; step < std::clamp(steps, 1, 200) && glm::distance(joints[end], to) > std::max(precision, 1e-5f); ++step)
+		{
+			joints[end] = to;
+			for (size_t i = end; i-- > 0;) joints[i] = toward(joints[i + 1], joints[i], lengths[i]);
+			joints[0] = begin;
+			for (size_t i = 0; i < end; ++i) joints[i + 1] = toward(joints[i], joints[i + 1], lengths[i]);
+		}
+	}
+
+	for (size_t i = 0; i < end; ++i)
+	{
+		BoneTransform bone = changed.GetModel(chain[i]);
+		bone.rotation = glm::normalize(Between(changed.GetModel(chain[i + 1]).position - bone.position, joints[i + 1] - bone.position) * bone.rotation);
+		changed.SetModel(chain[i], bone);
+	}
+
+	if (this->end == LimbEnd::FollowsLimb) return;
+	BoneTransform hand = changed.GetModel(last);
+	hand.rotation = this->end == LimbEnd::KeepsRotation ? tipBefore : glm::normalize(of.rotation * Anim::Turn(rotation.x, rotation.y, rotation.z));
+	changed.SetModel(last, hand);
+}
+
+void FabrikNode::Describe(nlohmann::json& now) const
+{
+	BoneControlNode::Describe(now);
+	now["Out of reach"] = Rounded(missing);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // Mirror
 
 void MirrorNode::Update(const AnimUpdate& u)

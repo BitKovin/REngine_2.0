@@ -65,7 +65,7 @@ namespace AnimStudio
 			content = json::parse(FileSystemEngine::ReadFile(path), nullptr, false);
 		}
 		if (content.is_object() == false) throw std::runtime_error(name + " is missing or not valid JSON");
-		for (const char* key : { "blendSpaces", "montages" })
+		for (const char* key : { "blendSpaces", "montages", "slots" })
 			if (in.contains(key)) content[key] = in.at(key);
 		std::string problem;
 		content = AnimGraphAsset::Whole(content, folder, problem);
@@ -90,6 +90,8 @@ namespace AnimStudio
 		out["slots"] = next->slots;
 		out["bones"] = next->skeleton->names;
 		out["parents"] = next->skeleton->parents;
+		out["virtualBones"] = json::array();
+		for (const VirtualBone& bone : next->skeleton->virtuals) out["virtualBones"].push_back(bone.name);
 		out["model"] = next->skeleton->model;
 		out["rival"] = RivalOf(*next) != nullptr;
 
@@ -191,6 +193,7 @@ namespace AnimStudio
 		json own = content;
 		for (const char* key : { "variables", "functions", "ground" }) own.erase(key);
 		own["blendSpaces"] = json::object();
+		own["slots"] = json::array({ "Alone" });
 		own["graph"] = json::parse(R"({ "output": "slot", "nodes": [ { "id": "rest", "type": "RestPose" }, { "id": "slot", "type": "Slot", "name": "Alone", "pose": "rest" } ] })");
 		const std::shared_ptr<const AnimGraphAsset> next = AnimGraphAsset::Read(own, graph->folder, graph->name, graph->skeleton->model);
 		if (alone == nullptr) alone = std::make_unique<AnimInstance>();

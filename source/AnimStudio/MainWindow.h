@@ -6,6 +6,8 @@
 #include <QElapsedTimer>
 #include <QWidget>
 
+class QLabel;
+
 class BodyScreen;
 class ClipsScreen;
 class GraphScreen;
@@ -82,6 +84,7 @@ private:
     IconButton *m_back = nullptr, *m_forward = nullptr;
     PickButton* m_file = nullptr;
     QWidget* m_unsaved = nullptr;
+    QLabel* m_game = nullptr;                               // that the file belongs to
     IconButton* m_mistakes = nullptr;
     IconButton* m_undo = nullptr;
     IconButton* m_redo = nullptr;

@@ -20,8 +20,11 @@
 class PreviewProcess;
 class Workspace;
 
-// The open anim graph: its file and the blend spaces and montages beside it, with undo; what the game knows of nodes; and the preview,
-// where the open model runs it. The graph is a document of its own: it stays open while the model is changed.
+// The open anim graph: its file and the blend spaces beside it, the slots and montages of its models, with undo; what the game knows
+// of nodes; and the preview, where the open model runs it. The graph is a document of its own: it stays open while the model is changed.
+//
+// Slots and montages are in the .skmm of a model, so that all graphs for it have the same ones. New ones go to the model that the
+// graph was made for; the others stay where they are.
 //
 // A child graph (AnimGraph/ChildGraph.h) is held as a whole, with what comes from its parent, so everything here reads it like any
 // other. Its values can be changed; its nodes and wires are the parent's, but for functions that it overrides. Only what differs
@@ -111,7 +114,7 @@ public:
     bool IsOwn(const View& view, const Item& item, const QString& path) const;       // this value
     void Reset(const View& view, const QList<Item>& items, const QString& path);     // as in the parent; in any other graph the default
     void Reset(const Own& own);
-    bool ComesFromParent(const View& file) const;                             // a blend space or montage from the parent's folder
+    bool ComesFromParent(const View& file) const;                             // a blend space from the parent's folder
     bool ReplacesParents(const View& file) const;                             // the child has one of its own instead
     void SetParent(const QString& path);                                      // empty: a graph of its own, with all that is in it now
 
@@ -124,7 +127,11 @@ public:
     const Json& Clips() const { return m_clips; }                             // name, length, from which other model
     static QString ClipDetail(const Json& clip);                              // for lists: its length, and where it is from
     int BoneDepth(const QString& bone) const { return m_depths.value(bone); } // in the skeleton's tree; NamesOf("bone") has it in order
-    QStringList NamesOf(const QString& type) const;                           // clip, blendspace, mask, slot, bone, state
+    QStringList NamesOf(const QString& type) const;                           // clip, blendspace, mask, slot, bone, state, cached pose
+    QList<View> Around(const View& view) const;                               // the graphs whose cached poses can be used in one: itself first
+    Place CacheOf(const View& view, const QString& name) const;               // the node that caches a pose, for one that uses it there
+    bool IsVirtual(const QString& bone) const { return m_virtual.contains(bone); }   // made by a node of the graph
+    QStringList UsedSlots() const;                                            // those that the graph has a node for
     QString TypeOfText(const QString& expression) const;                      // of a single variable; else empty
 
     // --- where it is
@@ -181,9 +188,13 @@ public:
     QString AddSpace(const QString& name);
     bool IsNewSpace(const QString& name) const { return !m_saved.spaces.contains(name); }
     void RenameSpace(const QString& name, const QString& to);                 // only one that has no file yet
-    void RemoveFile(const View& view);                                        // a blend space or a montage. Its file goes to the bin when the graph is saved
+    void RemoveFile(const View& view);                                        // a blend space, its file goes to the bin when the graph is saved; or a montage
     QString AddMontage(const QString& name, const QString& clip = QString());
     void RenameMontage(const QString& name, const QString& to);               // the game plays it by its name
+    QString ModelOfMontage(const QString& name) const;                        // that has it in its file: "base"
+    QString AddSlot(const QString& name = "Slot");
+    void RenameSlot(const QString& name, const QString& to);                  // and what is played in it, and the nodes and expressions of this graph
+    void RemoveSlot(const QString& name);                                     // only when nothing uses it
     QString AddFunction(const QString& name);
     void RenameFunction(const QString& name, const QString& to);
     void RemoveFunction(const QString& name);
@@ -260,15 +271,22 @@ signals:
     void Said(const QString& message);
 
 private:
+    struct Meta                                                               // what a .skmm has for graphs
+    {
+        QStringList slotNames;
+        QMap<QString, Json> montages;
+        bool operator==(const Meta&) const = default;
+    };
     struct State
     {
         Json graph;
-        QMap<QString, Json> spaces, montages;                                 // with those from the folders of the parents
+        QMap<QString, Json> spaces;                                           // with those from the folders of the parents
+        QMap<QString, Meta> metas;                                            // by model, only those that are not as they were read
         QString parent;                                                       // as the file names it
         std::shared_ptr<const State> from;                                    // what comes from there
         Json lost = Json::array();                                            // changes that fit nothing in it
-        QStringList files;                                                    // of `from`: where it was read
-        bool operator==(const State& other) const { return graph == other.graph && spaces == other.spaces && montages == other.montages && from == other.from && lost == other.lost; }
+        QStringList files, models;                                            // of `from`: where it was read, and what its parents were made for
+        bool operator==(const State& other) const { return graph == other.graph && spaces == other.spaces && metas == other.metas && from == other.from && lost == other.lost; }
         bool operator!=(const State& other) const { return !(*this == other); }
     };
     struct Step { State state; View view; };
@@ -281,8 +299,19 @@ private:
     void FindChildren();
     QString Folder() const;
     static Json* Graph(State& state, const View& view);
-    static Json* Object(State& state, const View& view, const Item& item);
-    static Json* Holder(State& state, const View& view);                      // of the comments: a graph, or a machine
+    Json* Object(State& state, const View& view, const Item& item) const;
+    QStringList ModelsOf(const State& state) const;                           // as the game names them, the nearest first
+    static Meta ReadMeta(const QString& path);
+    const Meta& Read(const QString& model) const;                             // its .skmm as it was when the graph was opened
+    const Meta& MetaOf(const State& state, const QString& model) const;
+    Meta& OwnMeta(State& state, const QString& model) const;                  // to be changed
+    QString HomeOf(const State& state, const QString& montage) const;         // the model that has it; empty: none has
+    Json* Montage(State& state, const QString& name) const;                   // to be changed
+    QString MetaPath(const QString& model) const;
+    bool SaveMetas(QString* error);
+    static int SlotUses(Json& json, const QString& slot, const QString& to = QString());   // anywhere in it; renames them when `to` is something
+    QStringList OthersWith(const QString& slot) const;                        // graphs that use it from the same model
+    Json* Holder(State& state, const View& view) const;                      // of the comments: a graph, or a machine
     int UsesOf(Json& root, const QString& variable, const QString& to = QString()) const;   // renames them when `to` is something
     int UsesIn(Json& graph, const QString& function, const QString& name, const QString& to) const;   // in this graph, without those inside of it
     std::vector<Json> InputNodes(const QString& function) const;
@@ -305,6 +334,9 @@ private:
     void Walk(const Json& graph, const View& view, int depth, QList<Row>& rows) const;
     Json SlotOf(const Json* montage) const;                                   // the node it plays in, as it is in the graph
     void SetOnMontage(Json& montage, const QList<Item>& items, const QString& path, const Json& value) const;
+    static QStringList CachedIn(Json& graph);                                 // the names its Cache Pose nodes give
+    void RenameCached(State& state, const View& view, const QString& name, const QString& to) const;     // for all that can use it
+    void RenameBone(State& state, const QString& name, const QString& to) const;                         // a virtual one
     void ForGraphs(Json& root, const std::function<void(Json&)>& visit) const;
     void ForGraphs(Json& root, const std::function<void(Json&, const QString& function)>& visit) const;
 
@@ -314,6 +346,9 @@ private:
     QString m_path;
     State m_state, m_saved;
     QMap<QString, QByteArray> m_disk;                                         // the files as they were read or written
+    mutable QMap<QString, Meta> m_read;
+    QMap<QString, Json> m_montages;                                           // of all its models; the nearest counts
+    QStringList m_slots;
     QList<Step> m_undo, m_redo;
     QString m_gesture, m_together;
 
@@ -333,7 +368,7 @@ private:
     mutable QString m_inputsAre;
     mutable Json m_inputs;                                                    // what ValueInputs() gave
     mutable Json m_variableFields;                                            // what FieldsOf() gave for a variable
-    QStringList m_masks, m_bones;                                             // a bone right after the one it hangs on, as a tree
+    QStringList m_masks, m_virtual, m_bones;                                             // a bone right after the one it hangs on, as a tree
     QHash<QString, int> m_depths;
     Json m_montagesNow = Json::array(), m_notifies = Json::array();
     QString m_watched;                                                        // the montage the preview plays

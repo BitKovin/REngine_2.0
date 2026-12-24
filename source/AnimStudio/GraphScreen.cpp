@@ -250,15 +250,19 @@ QWidget* GraphScreen::MakeSide()
     parts->addSpacing(10);
     parts->addWidget(EdgeLine(false));
     parts->addSpacing(8);
-    auto* heading = new QHBoxLayout;
-    heading->setContentsMargins(10, 0, 8, 2);
-    auto* variables = new QLabel("Variables");
-    variables->setStyleSheet("color:" + Theme::Faint.name());
-    variables->setFixedHeight(26);
-    m_addVariable = new IconButton("plus", "Add a variable. Code sets it by its name", 24, 15);
-    heading->addWidget(variables, 1);
-    heading->addWidget(m_addVariable);
-    parts->addLayout(heading);
+    const auto heading = [parts](const char* title, const char* adds) {
+        auto* line = new QHBoxLayout;
+        line->setContentsMargins(10, 0, 8, 2);
+        auto* label = new QLabel(title);
+        label->setStyleSheet("color:" + Theme::Faint.name());
+        label->setFixedHeight(26);
+        auto* add = new IconButton("plus", adds, 24, 15);
+        line->addWidget(label, 1);
+        line->addWidget(add);
+        parts->addLayout(line);
+        return add;
+    };
+    m_addVariable = heading("Variables", "Add a variable. Code sets it by its name");
     m_scroll = new QScrollArea;
     m_scroll->setFrameShape(QFrame::NoFrame);
     m_scroll->setWidgetResizable(true);
@@ -266,6 +270,18 @@ QWidget* GraphScreen::MakeSide()
     m_scroll->setStyleSheet("QScrollArea { background:transparent; }");
     m_scroll->viewport()->setAutoFillBackground(false);
     parts->addWidget(m_scroll, 1);
+
+    // They are the model's: every graph for it has the same ones.
+    parts->addSpacing(8);
+    parts->addWidget(EdgeLine(false));
+    parts->addSpacing(8);
+    m_addSlot = heading("Slots", "Add a slot, where montages play. All graphs for the model have it");
+    m_slots = Dress(new QListWidget);
+    m_slots->setContextMenuPolicy(Qt::CustomContextMenu);
+    auto* slotLine = new QHBoxLayout;
+    slotLine->setContentsMargins(0, 0, 8, 0);
+    slotLine->addWidget(m_slots);
+    parts->addLayout(slotLine);
     column->addWidget(m_parts, 1);
 
     m_clips = new QWidget;
@@ -328,6 +344,26 @@ QWidget* GraphScreen::MakeSide()
             FillTree();
         }, Qt::QueuedConnection);
     });
+
+    // A slot shows its node, when this graph has one.
+    connect(m_slots, &QListWidget::itemPressed, this, [this](QListWidgetItem* item) {
+        if (QApplication::mouseButtons() == Qt::RightButton) return;
+        for (const GraphEdit::Place& place : m_graph.Places())
+            if (const Json* node = place.item.kind == GraphEdit::Item::Kind::Node ? m_graph.NodeAt(place.view, place.item.id) : nullptr; node && Text(*node, "type") == "Slot" && Text(*node, "name") == item->text())
+            {
+                m_graph.Go(place);
+                return;
+            }
+    });
+    connect(m_slots, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) { NameSlot(item->text()); });
+    connect(m_slots, &QListWidget::customContextMenuRequested, this, &GraphScreen::SlotMenu);
+    connect(m_slots, &QListWidget::itemChanged, this, [this](QListWidgetItem* item) {
+        const QString was = item->data(RowPainter::Index).toString(), to = item->text().trimmed();
+        m_slotsAre.clear();
+        QMetaObject::invokeMethod(this, [this, was, to] { m_graph.RenameSlot(was, to); FillSlots(); }, Qt::QueuedConnection);
+    });
+    connect(m_addSlot, &QAbstractButton::clicked, this, [this] { NameSlot(m_graph.AddSlot()); });
+    connect(m_panel, &GraphPanel::SlotAdded, this, &GraphScreen::NameSlot);
     return side;
 }
 
@@ -481,6 +517,7 @@ void GraphScreen::Refresh()
 
     FillTree();
     FillVariables();
+    FillSlots();
     FillClips();
 }
 
@@ -640,6 +677,32 @@ void GraphScreen::FillVariables()
     for (const Shown& each : m_variables) each.refresh();
 }
 
+void GraphScreen::FillSlots()
+{
+    const QStringList names = m_graph.NamesOf("slot"), used = m_graph.UsedSlots();
+    const QString are = names.join('\n') + '|' + used.join('\n');
+    const QSignalBlocker quiet(m_slots);
+    if (are != m_slotsAre)
+    {
+        m_slotsAre = are;
+        m_slots->clear();
+        for (const QString& name : names)
+        {
+            auto* item = new QListWidgetItem(name, m_slots);
+            item->setData(RowPainter::Index, name);
+            if (!used.contains(name)) item->setData(RowPainter::Detail, "no node"), item->setToolTip("Nothing can play in it in this graph");
+        }
+        m_slots->setFixedHeight(qMin(int(names.size()), 6) * m_slots->sizeHintForRow(0) + 2);
+        m_slots->setVisible(!names.isEmpty());
+    }
+
+    const Json* node = m_graph.Selected().size() == 1 ? m_graph.ObjectOf(m_graph.Shown(), m_graph.Selected().first()) : nullptr;
+    const int current = node && Text(*node, "type") == "Slot" ? int(names.indexOf(Text(*node, "name"))) : -1;
+    if (current == m_slots->currentRow()) return;
+    m_slots->setCurrentRow(current);
+    if (current < 0) m_slots->clearSelection();
+}
+
 void GraphScreen::FillClips()
 {
     const QStringList words = m_search->text().toLower().split(' ', Qt::SkipEmptyParts);
@@ -744,6 +807,31 @@ void GraphScreen::VariableMenu(const QString& name, const QPoint& globalPoint)
     menu.addSeparator();
     menu.addAction("Delete", this, [this, name] { m_graph.RemoveVariable(name); });
     menu.exec(globalPoint);
+}
+
+// Its name is ready to be typed.
+void GraphScreen::NameSlot(const QString& name)
+{
+    FillSlots();
+    const int row = int(m_graph.NamesOf("slot").indexOf(name));
+    if (row < 0) return;
+    const QSignalBlocker quiet(m_slots);
+    m_slots->item(row)->setFlags(m_slots->item(row)->flags() | Qt::ItemIsEditable);
+    m_slots->scrollToItem(m_slots->item(row));
+    m_slots->editItem(m_slots->item(row));
+}
+
+void GraphScreen::SlotMenu(const QPoint& at)
+{
+    const QListWidgetItem* item = m_slots->itemAt(at);
+    if (!item) return;
+    const QString name = item->text();
+    QMenu menu;
+    if (m_graph.Shown().IsPose() && !m_graph.IsFixed(m_graph.Shown()) && !m_graph.UsedSlots().contains(name))
+        menu.addAction("Add to the graph", this, [this, name] { m_graph.AddNode("Slot", m_canvas->Middle(), { { "name", name.toStdString() } }); });
+    menu.addAction("Rename", this, [this, name] { NameSlot(name); });
+    menu.addAction("Delete", this, [this, name] { m_graph.RemoveSlot(name); });
+    menu.exec(m_slots->viewport()->mapToGlobal(at));
 }
 
 // The models of the game that the graph is in. The one it was made for is named, whichever runs it.

@@ -240,7 +240,7 @@ void GraphFields::PickBone(QWidget* at, const GraphEdit& graph, const QString& c
     QList<ListEntry> entries;
     for (const QString& bone : graph.NamesOf("bone"))
     {
-        ListEntry entry{ bone, QString(), [take, bone] { take(bone); } };
+        ListEntry entry{ bone, graph.IsVirtual(bone) ? "virtual" : QString(), [take, bone] { take(bone); } };
         entry.depth = graph.BoneDepth(bone);
         entries.push_back(entry);
     }

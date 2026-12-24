@@ -85,6 +85,20 @@ bool MetaFile::Save(QString* error)
     return true;
 }
 
+bool MetaFile::ChangeFile(const std::function<void(Json&)>& change, QString* error)
+{
+    MetaFile there;
+    if (!there.Open(m_path, error)) return false;
+    const bool known = there.m_disk == m_disk;                 // else somebody else has changed it, and that is still to be told
+    change(there.m_root);
+    if (!there.Save(error)) return false;
+    if (known) m_disk = there.m_disk;
+    change(m_root);
+    change(m_saved);
+    for (QList<Json>* steps : { &m_undo, &m_redo }) for (Json& each : *steps) change(each);
+    return true;
+}
+
 bool MetaFile::ChangedOnDisk() const
 {
     return !m_path.isEmpty() && ReadAll(m_path) != m_disk;

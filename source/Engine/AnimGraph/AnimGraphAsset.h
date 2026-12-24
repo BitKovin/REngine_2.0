@@ -72,10 +72,11 @@ public:
 
 	std::vector<std::unique_ptr<AnimNode>> nodes;
 	PoseLink output;
-	std::vector<std::string> slots;
+	std::vector<std::string> slots;                              // those it has a node for
+	std::vector<std::string> definedSlots;                       // all in the metadata of its models
 	std::vector<AnimMask> masks;
 	std::vector<std::shared_ptr<const BlendSpace>> blendSpaces;
-	std::vector<std::shared_ptr<const AnimMontage>> montages;    // of the folder: what the game can play in the slots
+	std::vector<std::shared_ptr<const AnimMontage>> montages;    // of its models: what the game can play in the slots
 	AnimExpressions expressions;
 
 	std::map<std::string, int> calls;   // by the id of a Function node: the node that gives its pose
@@ -86,6 +87,7 @@ public:
 	int FindBlendSpace(const std::string& name) const;
 	int FindMontage(std::string_view name) const;
 	std::vector<std::string> MontageNames() const;
+	std::string NoSlot(const std::string& slot) const;        // what is said about a name that is not defined
 	std::vector<std::string> NotifyNames() const;             // that its clips, montages and states can send
 	std::vector<std::string> NamesOf(ValueKind kind) const;   // of masks, blend spaces, clips
 	const std::string& NameOf(ValueKind kind, int index) const;

@@ -10,12 +10,14 @@
 #include "Pose.h"
 
 // Clips one after the other on a timeline, cut into sections that can loop, be jumped to and be played in any order. The game
-// plays it in a slot of the graph by its name. *.montage.json, beside the graph:
+// plays it in a slot of the graph by its name. Montages and the names of slots belong to the model, in its .skmm: every graph
+// that runs on it or takes clips from it has them.
 //
-//   { "slot": "Action", "blendIn": 0.1, "blendOut": 0.25,
+//   "slots": [ "Action", "Arms" ],
+//   "montages": [ { "name": "sword_combo", "slot": "Action", "blendIn": 0.1, "blendOut": 0.25,
 //     "clips": [ { "clip": "sword_draw" }, { "clip": "sword_attack_main", "from": 0.2, "to": 1.1, "rate": 1.2 } ],
 //     "sections": [ { "name": "draw", "at": 0 }, { "name": "hold", "at": 0.6, "next": "hold" }, { "name": "release", "at": 1.0, "next": null } ],
-//     "animationEvents": [ { "eventName": "whoosh", "time": 1.2 } ], "ranges": [ { "name": "damage", "start": 1.3, "end": 1.5 } ] }
+//     "animationEvents": [ { "eventName": "whoosh", "time": 1.2 } ], "ranges": [ { "name": "damage", "start": 1.3, "end": 1.5 } ] } ]
 //
 // Every clip begins where the one before it ends. A section reaches up to the next one; without "next" it goes on with that,
 // null ends the montage. The events of the clips come as well, beside those of the montage.

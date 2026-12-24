@@ -42,6 +42,7 @@ bool AnimInstance::Use(std::shared_ptr<const AnimGraphAsset> next)
 	variables = std::move(kept);
 
 	graph = std::move(next);
+	if (sameModel) for (auto& [name, kept] : saved) kept = graph->skeleton->Taken(kept);
 	nodes.clear();
 	for (const auto& original : graph->nodes)
 	{

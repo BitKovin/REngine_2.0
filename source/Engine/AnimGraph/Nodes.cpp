@@ -191,7 +191,12 @@ void RandomClipsNode::Describe(nlohmann::json& now) const
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Saved Pose
+// Cached poses, and those the game has kept
+
+void CachePoseNode::Bind(AnimLoader& load)
+{
+	if (name.empty()) load.Mistake("name", "the pose has no name");
+}
 
 void SavedPoseNode::Bind(AnimLoader& load)
 {
@@ -534,7 +539,11 @@ void LayeredBlendNode::Describe(nlohmann::json& now) const
 void SlotNode::Bind(AnimLoader& load)
 {
 	if (name.empty()) load.Mistake("name", "the slot has no name");
-	else slot = load.Slot(name);
+	else
+	{
+		slot = load.Slot(name);
+		if (std::find(load.graph.definedSlots.begin(), load.graph.definedSlots.end(), name) == load.graph.definedSlots.end()) load.Mistake("name", load.graph.NoSlot(name));
+	}
 }
 
 void SlotNode::Update(const AnimUpdate& u)

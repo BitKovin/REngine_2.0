@@ -17,7 +17,7 @@ QColor GraphPaint::Of(const QString& type)
 
 QColor GraphPaint::HeadOf(const Json& type)
 {
-    static const QHash<QString, QColor> colors = { { "Clips", QColor(0x2f, 0x5a, 0x86) }, { "Blends", QColor(0x5c, 0x4a, 0x80) }, { "Bones", QColor(0x7c, 0x58, 0x28) }, { "Additive", QColor(0x92, 0x4c, 0x22) } };
+    static const QHash<QString, QColor> colors = { { "Clips", QColor(0x2f, 0x5a, 0x86) }, { "Blends", QColor(0x5c, 0x4a, 0x80) }, { "Bones", QColor(0x7c, 0x58, 0x28) }, { "Additive", QColor(0x92, 0x4c, 0x22) }, { "Cached Poses", QColor(0x4a, 0x5d, 0x78) } };
     if (Text(type, "type") == "StateMachine") return QColor(0x25, 0x6a, 0x5e);
     if (Text(type, "type") == "Slot") return QColor(0x5c, 0x4a, 0x80);
     return colors.value(Text(type, "category"), QColor(0x5a, 0x7e, 0x54));

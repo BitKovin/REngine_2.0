@@ -411,7 +411,8 @@ namespace AnimStudio
 					Text("a new override moves like its parent: %.2f degrees apart; more behind the call %.2f, a child of it with more in front %.2f, as a graph of its own %.2f (clean %d); an input that the parent got is there %d%s", asBefore.degrees, first.degrees, second.degrees, apart.degrees, clean, more, wrong.c_str()));
 			}
 
-			// Blend spaces, montages and masks come from the folder of the parent. Its own ones count instead.
+			// Blend spaces and masks come from the folder of the parent, slots and montages with its model. What the editor
+			// hands over counts instead.
 			void OtherFolder()
 			{
 				const json child = { { "parent", folder + name } };
@@ -421,8 +422,8 @@ namespace AnimStudio
 				const auto other = AnimGraphAsset::Read(own, "GameData/animations/", "far");
 				const bool loads = graph && other && graph->mistakes.empty();
 				const float length = loads ? graph->montages[graph->FindMontage("sword_combo")]->length : 0.0f, shorter = loads ? other->montages[other->FindMontage("sword_combo")]->length : 0.0f;
-				check(loads && graph->FindMask("upper") >= 0 && graph->FindBlendSpace("walk_run") >= 0 && length > 1.0f && shorter > 0.0f && std::abs(shorter - length) > 0.1f, "child_folder",
-					Text("from another folder it finds the masks, blend spaces and montages of its parent; sword_combo %.2f s, with one of its own %.2f s", length, shorter));
+				check(loads && graph->FindMask("upper") >= 0 && graph->FindBlendSpace("walk_run") >= 0 && graph->definedSlots.size() == 3 && length > 1.0f && shorter > 0.0f && std::abs(shorter - length) > 0.1f, "child_folder",
+					Text("from another folder it finds the masks and blend spaces of its parent, and the slots and montages of the model; sword_combo %.2f s, handed over %.2f s", length, shorter));
 			}
 
 			void Lost()

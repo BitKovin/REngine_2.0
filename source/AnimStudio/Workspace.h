@@ -35,6 +35,7 @@ public:
     MetaFile& File() { return m_file; }
     const MetaFile& File() const { return m_file; }
     QString ModelPath() const { return m_model; }
+    QString GameProgram() const;                                              // that runs the preview
     QString GameFolder() const { return m_folder; }
     QString Name() const;
     void Undo();

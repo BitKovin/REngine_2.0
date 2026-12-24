@@ -25,6 +25,7 @@ public:
 signals:
     void GraphAsked(const QString& path);                   // to be opened: the parent, a child
     void ChildAsked();                                      // a new child of this graph
+    void SlotAdded(const QString& name);                    // its name is still to be given
 
 private:
     // One value of the selected thing, and how it is set.

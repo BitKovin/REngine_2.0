@@ -74,14 +74,14 @@ namespace
     // The lists of what can be added: what goes together stands together, under a heading.
     void InSections(QList<ListEntry>& entries)
     {
-        static const QStringList order = { "Clips", "Blends", "Additive", "Bones", "Functions", "Inputs", "Variables", "Values", "Math", "Compare", "Logic" };
+        static const QStringList order = { "Clips", "Blends", "Cached Poses", "Additive", "Bones", "Functions", "Inputs", "Variables", "Values", "Math", "Compare", "Logic" };
         const auto place = [](const ListEntry& entry) { const int at = int(order.indexOf(entry.detail)); return at < 0 ? int(order.size()) : at; };
         // Nodes by name. Math and what follows keeps its own order: + before -, < before >.
         std::stable_sort(entries.begin(), entries.end(), [&](const ListEntry& a, const ListEntry& b)
         {
             if (place(a) != place(b)) return place(a) < place(b);
             if (a.detail != b.detail) return a.detail < b.detail;
-            return place(a) < 4 && a.text.compare(b.text, Qt::CaseInsensitive) < 0;
+            return place(a) < 5 && a.text.compare(b.text, Qt::CaseInsensitive) < 0;
         });
         for (ListEntry& entry : entries) entry.group = entry.detail;
     }
@@ -171,8 +171,10 @@ QString GraphCanvas::SubOf(const Json& node) const
 {
     const QString type = Text(node, "type");
     if (type == "Slot") return Text(node, "name");
-    if (type == "SavedPose") return Text(node, "name");
+    if (type == "SavedPose" || type == "CachePose" || type == "UseCachedPose" || type == "MakeVirtualBone") return Text(node, "name");
     if (type == "ModifyBone" || type == "TwoBoneIk") return Text(node, "bone");
+    if (type == "Fabrik") return Text(node, "tip").isEmpty() || Text(node, "targetBone").isEmpty() ? Text(node, "tip") : Text(node, "tip") + " to " + Text(node, "targetBone");
+    if (type == "CopyBone") return Text(node, "from").isEmpty() || Text(node, "bone").isEmpty() ? QString() : Text(node, "from") + " to " + Text(node, "bone");
     if (const QString space = m_graph.AdditiveOf(m_graph.EngineId(m_view, Text(node, "id"))); !space.isEmpty()) return "Additive, " + space.toLower();
     if (type == "StateMachine")
     {
@@ -1615,6 +1617,7 @@ void GraphCanvas::EndWire(const QPoint& globalPoint)
         if (m_graph.Overrides(m_view.function) && takes("Parent", m_view.function)) add("Parent: " + m_view.function, "Functions", "Parent", Json::object());
         for (const auto& [name, graph] : Named(m_graph.Root(), "functions").items())
             if (const QString function = QString::fromStdString(name); function != m_view.function && takes("Function", function)) add(function, "Functions", "Function", { { "function", name } });
+        if (!pin.out) for (const QString& name : m_graph.NamesOf("cached pose")) add("Use " + name, "Cached Poses", "UseCachedPose", { { "name", name.toStdString() } });
         if (!pin.out) for (const Offer& offer : InputOffers("pose")) add(offer.title, offer.group, "Input", offer.fields);
     }
     InSections(entries);
@@ -1666,6 +1669,8 @@ QList<ListEntry> GraphCanvas::Offers(const QPointF& at)
                 entry.words = Text(type, "doc");
                 entries.push_back(entry);
             }
+        if (!value)
+            for (const QString& name : m_graph.NamesOf("cached pose")) entries.push_back({ "Use " + name, "Cached Poses", [this, at, name] { m_graph.AddNode("UseCachedPose", at, { { "name", name.toStdString() } }); } });
         if (!value && m_graph.Overrides(m_view.function))
             entries.push_back({ "Parent: " + m_view.function, "Functions", [this, at] { m_graph.AddNode("Parent", at); } });
         if (!value)
@@ -1728,6 +1733,11 @@ void GraphCanvas::Menu(const QPoint& globalPoint, const QPointF& at)
         if (!m_graph.IsSelected(item)) m_graph.Select({ item });
         const Json* node = m_graph.NodeAt(m_view, item.id);
         const QString type = node ? Text(*node, "type") : QString();
+        if (type == "UseCachedPose" && !m_graph.CacheOf(m_view, Text(*node, "name")).item.id.isEmpty())
+        {
+            menu.addAction("Go to where it is cached", this, &GraphCanvas::OpenSelected);
+            menu.addSeparator();
+        }
         if (type == "StateMachine" || type == "Function" || type == "Parent" || type == "BlendSpace" || type == "PlayClip")
         {
             menu.addAction(type == "Parent" ? "Open in " + m_graph.ParentName() : QString("Open"), this, &GraphCanvas::OpenSelected);
@@ -1811,6 +1821,10 @@ void GraphCanvas::OpenSelected()
     }
     else if (type == "StateMachine") { inside.steps.push_back(item.id); m_graph.Show(inside); }
     else if (type == "Function") m_graph.Show({ Text(*node, "function"), {}, {} });
+    else if (type == "UseCachedPose")
+    {
+        if (const GraphEdit::Place cache = m_graph.CacheOf(m_view, Text(*node, "name")); !cache.item.id.isEmpty()) m_graph.Go(cache);
+    }
     else if (type == "Parent") emit GraphAsked(m_graph.ParentPath(), QString(m_view.function));      // a copy: the view changes on the way
     else if (type == "BlendSpace")
     {

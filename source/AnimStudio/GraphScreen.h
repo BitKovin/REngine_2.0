@@ -62,6 +62,9 @@ private:
     void AddPart();
     void AddVariable();
     void VariableMenu(const QString& name, const QPoint& globalPoint);
+    void FillSlots();
+    void SlotMenu(const QPoint& at);
+    void NameSlot(const QString& name);
     void PickModel();
 
     Workspace& m_workspace;
@@ -78,13 +81,13 @@ private:
     QVBoxLayout* m_picture;
 
     Segment* m_segment;
-    IconButton *m_add, *m_addVariable;
+    IconButton *m_add, *m_addVariable, *m_addSlot;
     PickButton* m_override;                                 // in a child: what it can have another way than its parent
     QWidget *m_parts, *m_clips;                             // the two pages on the left
-    QListWidget *m_tree, *m_clipList;
+    QListWidget *m_tree, *m_slots, *m_clipList;
     QLineEdit* m_search;
     QScrollArea* m_scroll;
-    QString m_treeIs, m_variablesAre, m_clipsAre;           // what they were made of, to leave them alone when it is the same
+    QString m_treeIs, m_variablesAre, m_slotsAre, m_clipsAre;           // what they were made of, to leave them alone when it is the same
     QList<GraphEdit::Row> m_rows;
     QList<Shown> m_variables;
 

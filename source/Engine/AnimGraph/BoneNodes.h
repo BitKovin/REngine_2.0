@@ -70,6 +70,67 @@ private:
 	float missing = 0.0f;    // metres it could not reach
 };
 
+// A bone the model does not have, as in Unreal: it is put where a bone is now, and from here on it goes along with another one.
+// Every clip has it already, placed the same way (VirtualBone in Pose.h).
+struct MakeVirtualBoneNode : AnimNode
+{
+	ANIM_NODE(MakeVirtualBoneNode, "Make Virtual Bone", "Bones", "A new bone where one is now, that moves with another: where the left hand holds the weapon in the right one");
+
+	ANIM_POSE_IN(pose, "The pose", Whole{});
+	ANIM_SETTING(std::string, name, "What other nodes call it", Group{ "Virtual bone" });
+	ANIM_SETTING(BoneRef, bone, "It is put where this bone is: the left hand", Label{ "Starts at" }, Group{ "Virtual bone" });
+	ANIM_SETTING(BoneRef, parent, "It moves with this bone from here on: the right hand", Label{ "Moves with" }, Group{ "Virtual bone" });
+
+	void Bind(AnimLoader& load) override;
+	void Update(const AnimUpdate& u) override { pose.Update(u); }
+	Pose Evaluate(const AnimFrame& frame) override;
+	float TimeLeft() const override { return pose.TimeLeft(); }
+
+private:
+
+	BoneRef made;
+};
+
+ANIM_ENUM(CopySpace, Character, Parent);
+
+struct CopyBoneNode : BoneControlNode
+{
+	ANIM_NODE(CopyBoneNode, "Copy Bone", "Bones", "Puts a bone where another one is, a virtual one too");
+
+	ANIM_SETTING(BoneRef, from, "The bone that is copied", Label{ "From" }, Group{ "Copy" });
+	ANIM_SETTING(BoneRef, bone, "The bone that changes", Label{ "To" }, Group{ "Copy" });
+	ANIM_SETTING(CopySpace, space, "Character: it gets to the same place. Parent: it lies on its parent as the other one on its own", Label{ "Counted from" }, Group{ "Copy" }) = CopySpace::Character;
+	ANIM_SETTING(bool, position, "Copy the position", Group{ "Copy" }) = true;
+	ANIM_SETTING(bool, rotation, "Copy the rotation", Group{ "Copy" }) = true;
+	ANIM_SETTING(bool, scale, "Copy the scale", Group{ "Copy" }) = false;
+
+	void Bind(AnimLoader& load) override;
+	void Solve(Pose& changed, const AnimFrame& frame) override;
+};
+
+struct FabrikNode : BoneControlNode
+{
+	ANIM_NODE(FabrikNode, "FABRIK", "Bones", "Bends a chain of any length so that its tip reaches a bone or a point: an arm to a virtual bone");
+
+	ANIM_SETTING(BoneRef, tip, "The last bone, that gets to the target: the hand", Group{ "Chain" });
+	ANIM_SETTING(BoneRef, root, "The first bone that turns: the upper arm. All between the two bend", Group{ "Chain" });
+	ANIM_SETTING(LimbEnd, end, "As target: the tip turns like the target. Keeps rotation: it points where it did. Follows limb: it turns with the chain", Label{ "Tip rotation" }, Group{ "Chain" }) = LimbEnd::AsTarget;
+	ANIM_SETTING(LimbTarget, space, "What the point is counted from. Bone: from a bone, a virtual one too", Label{ "Counted from" }, Group{ "Target" }) = LimbTarget::Bone;
+	ANIM_SETTING(BoneRef, targetBone, "The bone it reaches for", Label{ "Bone" }, Group{ "Target" }, ShowIf{ "space", "Bone" });
+	ANIM_PIN(glm::vec3, target, "The point, from the bone when there is one", Label{ "Offset" }, Group{ "Target" }, InPanel{}) = glm::vec3(0.0f);
+	ANIM_PIN(glm::vec3, rotation, "Yaw, pitch, roll of the tip, from the target", Group{ "Target" }, Unit{ "deg" }, InPanel{}, ShowIf{ "end", "AsTarget" }) = glm::vec3(0.0f);
+	ANIM_SETTING(float, precision, "It is near enough then", Group{ "Solver" }, Unit{ "m" }) = 0.001f;
+	ANIM_SETTING(int, steps, "It stops after this many tries", Label{ "Most steps" }, Group{ "Solver" }) = 20;
+
+	void Bind(AnimLoader& load) override;
+	void Solve(Pose& changed, const AnimFrame& frame) override;
+	void Describe(nlohmann::json& now) const override;
+
+private:
+
+	float missing = 0.0f;    // metres it could not reach
+};
+
 struct KeptBone
 {
 	ANIM_STRUCT(KeptBone);

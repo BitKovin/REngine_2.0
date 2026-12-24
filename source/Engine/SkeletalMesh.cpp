@@ -1270,6 +1270,16 @@ void SkeletalMesh::SaveMetaToFile()
 	string metaFilePath = filePath + ".skmm";
 
 	json jsonData = json(metaData);
+
+	// Slots and montages are edited in Anim Studio; the mesh does not have them, so they stay as the file has them.
+	{
+		std::ifstream before(metaFilePath, std::ios::in | std::ios::binary);
+		const json old = before ? json::parse(before, nullptr, false) : json();
+		if (old.is_object())
+			for (const char* key : { "slots", "montages" })
+				if (old.contains(key)) jsonData[key] = old[key];
+	}
+
 	string content = jsonData.dump(4);
 
 	try {

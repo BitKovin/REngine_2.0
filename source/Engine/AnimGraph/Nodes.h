@@ -104,9 +104,34 @@ struct RestPoseNode : AnimNode
 	Pose Evaluate(const AnimFrame& frame) override { return frame.skeleton->RestPose(); }
 };
 
+// Gives a pose a name, so that it can be used in other places without a wire: in states and in functions. It is worked out once
+// a frame, however many use it.
+struct CachePoseNode : AnimNode
+{
+	ANIM_NODE(CachePoseNode, "Cache Pose", "Cached Poses", "Gives the pose a name. Use Cached Pose has it anywhere, in states and functions too");
+
+	ANIM_POSE_IN(pose, "The pose");
+	ANIM_SETTING(std::string, name, "What Use Cached Pose calls it", Group{ "Pose" });
+
+	void Bind(AnimLoader& load) override;
+	void Update(const AnimUpdate& u) override { pose.Update(u); }
+	Pose Evaluate(const AnimFrame& frame) override { return pose.Evaluate(frame); }
+	float TimeLeft() const override { return pose.TimeLeft(); }
+};
+
+// Never in a graph that runs: the loader takes the node that caches the pose instead.
+struct UseCachedPoseNode : AnimNode
+{
+	ANIM_NODE(UseCachedPoseNode, "Use Cached Pose", "Cached Poses", "A pose that Cache Pose has given a name");
+
+	ANIM_SETTING(std::string, name, "The name it was given in Cache Pose", Label{ "Pose" }, Group{ "Pose" });
+
+	Pose Evaluate(const AnimFrame& frame) override { return frame.skeleton->RestPose(); }
+};
+
 struct SavedPoseNode : AnimNode
 {
-	ANIM_NODE(SavedPoseNode, "Saved Pose", "Clips", "A pose the game has kept with SavePose: how a body lies when it stands up again");
+	ANIM_NODE(SavedPoseNode, "Pose Snapshot", "Cached Poses", "A pose the game has kept with SavePose: how a body lies when it stands up again");
 
 	ANIM_SETTING(std::string, name, "What the game calls it in SavePose", Group{ "Pose" });
 

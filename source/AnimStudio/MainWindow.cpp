@@ -149,6 +149,9 @@ QWidget* MainWindow::MakeTop()
     left->addSpacing(4);
     left->addWidget(m_file);
     left->addWidget(m_unsaved);
+    m_game = new QLabel;
+    m_game->setStyleSheet("color:" + Theme::Faint.name());
+    left->addWidget(m_game);
     left->addStretch();
     line->addLayout(left, 0, 0);
 
@@ -215,6 +218,11 @@ void MainWindow::Refresh()
     m_file->setToolTip(QDir::toNativeSeparators(path));
     const bool changed = IsGraph() ? m_graph.IsChanged() : file.IsChanged();
     m_unsaved->setVisible(changed);
+
+    // The folder a file is in says which game it is for, and that game runs the preview.
+    const QString game = QFileInfo(m_workspace.GameFolder()).fileName();
+    m_game->setText(game);
+    m_game->setToolTip(QString("This file is in the GameData of %1, so the preview runs %1:\n%2").arg(game, QDir::toNativeSeparators(m_workspace.GameProgram())));
     setWindowTitle(name.isEmpty() ? "Anim Studio" : QString("%1%2 - Anim Studio").arg(QFileInfo(path).fileName().section(".json", 0, 0), changed ? "*" : ""));
 
     const auto mistakes = IsGraph() ? m_graph.Mistakes().size() : m_workspace.Mistakes().size();
@@ -429,7 +437,7 @@ void MainWindow::AskNewGraph(bool child)
     const QString folder = QFileInfo(m_graph.IsOpen() ? m_graph.Path() : m_workspace.ModelPath()).path(), end = ".animgraph.json";
     QString path = folder + '/' + name + end;
     for (int i = 2; QFileInfo::exists(path); ++i) path = folder + '/' + name + QString::number(i) + end;
-    path = QFileDialog::getSaveFileName(this, child ? "New child of " + m_graph.Name() : "New graph for " + m_workspace.Name(), path, "Graphs (*.animgraph.json)");
+    path = QFileDialog::getSaveFileName(this, child ? "New child of " + m_graph.Name() : QString("New graph for %1 of %2").arg(m_workspace.Name(), QFileInfo(m_workspace.GameFolder()).fileName()), path, "Graphs (*.animgraph.json)");
     if (path.isEmpty()) return;
     if (!path.endsWith(end)) path = path.section(".json", 0, 0).section(".animgraph", 0, 0) + end;
     NewGraph(path, parent);

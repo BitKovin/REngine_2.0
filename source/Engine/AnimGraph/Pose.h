@@ -1,5 +1,6 @@
 #pragma once
 
+#include <compare>
 #include <map>
 #include <memory>
 #include <string>
@@ -71,6 +72,14 @@ struct AnimClip
 	std::vector<BoneTransform> basePose;             // the frame it is compared with; empty = `baseClip` is played along
 };
 
+// A bone the model does not have. It hangs on `parent`, and every clip places it where `bone` is: what moves the bones after
+// that no longer changes how it lies on its parent. Make Virtual Bone places it anew. An additive pose does not move it.
+struct VirtualBone
+{
+	std::string name, parent, bone;
+	auto operator<=>(const VirtualBone&) const = default;
+};
+
 // The bones of a model and the clips for it, by number. All characters with the same ones share it; it never changes.
 class AnimSkeleton : public std::enable_shared_from_this<AnimSkeleton>
 {
@@ -83,15 +92,22 @@ public:
 	// after its file as well: "idle_mobster". That longer name always works.
 	static std::shared_ptr<const AnimSkeleton> Of(const std::string& modelPath, const std::vector<std::string>& clipsFrom);
 
+	// With virtual bones behind those of the model. One that hangs on a bone that is not there is left out, and so is a second one
+	// of the same name.
+	static std::shared_ptr<const AnimSkeleton> With(const std::shared_ptr<const AnimSkeleton>& skeleton, const std::vector<VirtualBone>& bones);
+
 	std::string model;
 	std::vector<std::string> names;
 	std::vector<int> parents;           // -1 = no parent
 	std::vector<int> inModel;           // the number of the bone in the model, which may have a second one of the same name
 	std::vector<BoneTransform> rest;    // the model as it was made
+	std::vector<VirtualBone> virtuals;  // the last ones of `names`
 	std::vector<AnimClip> clips;        // its own sorted by name, then those of the other models
 	roj::BoneNode* tree = nullptr;      // for AnimationPose
 	std::map<std::string, std::vector<FootContact>> contacts;   // by clip, those set by hand in the .skmm
-	std::vector<std::string> mistakes;  // in what the .skmm says about the clips
+	std::vector<std::string> slots;     // that montages can be played in, from the .skmm; those of the other models as well
+	std::map<std::string, nlohmann::json> montages;             // by name, from there too; see Montage.h. The nearest model counts
+	std::vector<std::string> mistakes;  // in what the .skmm says
 
 	// What the .skmm would say, before it is saved. The next Of() has it; graphs that are loaded keep what they have.
 	static void UseMeta(const std::string& modelPath, const nlohmann::json& meta);
@@ -99,6 +115,9 @@ public:
 	int FindBone(const std::string& name) const;   // -1 = there is none
 	int FindClip(std::string_view name) const;
 	int BoneCount() const { return static_cast<int>(names.size()); }
+	int RealCount() const { return static_cast<int>(names.size() - virtuals.size()); }   // the bones of the model
+	void PlaceVirtuals(Pose& pose) const;          // where a clip has them
+	Pose Taken(const Pose& other) const;           // a pose of the same model that has other virtual bones
 	int StepsBetween(int bone, int above) const;   // down the tree: 0 = the same bone, -1 = `bone` does not hang on `above`
 
 	Pose RestPose() const;
@@ -110,6 +129,7 @@ public:
 private:
 
 	std::vector<hashed_string> keys;
+	std::vector<int> startAt;                              // of every virtual bone, the number of its `bone`
 	std::map<std::string, int, std::less<>> clipNumbers;   // by every name it can be called
 	void FindBases();                                      // of the additive clips
 	friend struct Pose;

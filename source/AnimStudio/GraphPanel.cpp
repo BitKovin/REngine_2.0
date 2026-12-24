@@ -353,7 +353,7 @@ void GraphPanel::Collect()
     if (m_items.isEmpty() || m_items.first().kind == Kind::Output)
     {
         m_items.clear();
-        if (m_view.IsMontage()) { m_title = m_view.montage; m_kind = "Montage"; m_canRename = !m_graph.ComesFromParent(m_view) && !m_graph.ReplacesParents(m_view); }
+        if (m_view.IsMontage()) { m_title = m_view.montage; m_kind = "Montage of " + m_graph.ModelOfMontage(m_title); m_canRename = true; }
         else if (m_view.IsSpace()) { m_items = {}; m_title = m_view.space; m_kind = "Blend space"; }
         else if (m_view.IsMachine()) m_items = { { Kind::Node, m_view.steps.takeLast() } };
         else if (!m_view.steps.isEmpty()) m_items = { { Kind::State, m_view.steps.takeLast() } };
@@ -528,7 +528,7 @@ QString GraphPanel::ControlOf(const Json& field, const Json* value, const QStrin
     if (kind == "pin" && (type == "vec2" || type == "vec3") && !m_written.contains(path) && (!value || value->is_array())) return "numbers";
     if (type == "bone") return "bone";
     if (type == "names") return "names";
-    if (type == "variable" || type == "slot") return "pick";
+    if (type == "variable" || type == "slot" || type == "cached pose") return "pick";
     if (type == "text") return "line";
     if (type == "name" && !field.contains("entries")) return ChoicesOf(path, type).isEmpty() ? "text" : "pick";
     if (kind == "rule" && type == "bool") return "line";
@@ -545,7 +545,7 @@ QString GraphPanel::ControlOf(const Json& field, const Json* value, const QStrin
 
 QStringList GraphPanel::ChoicesOf(const QString& path, const QString& type) const
 {
-    if (type == "variable" || type == "slot" || type == "mask" || type == "blend space") return m_graph.NamesOf(type);
+    if (type == "variable" || type == "slot" || type == "cached pose" || type == "mask" || type == "blend space") return m_graph.NamesOf(type);
     const Json* object = One();
     const QString name = path.section('.', -1);
     if (!object || m_items.isEmpty()) return {};
@@ -1361,6 +1361,19 @@ QWidget* GraphPanel::MakeControl(int index)
             GraphFields::PickName(pick, words, Spaced(now), [take, words, entries](const QString& picked) { take(entries.value(int(words.indexOf(picked)))); }, other);
         }
         else if (!entries.isEmpty()) GraphFields::PickName(pick, entries, now, take, other);
+        else if (type == "slot")
+        {
+            QList<ListEntry> all;
+            const auto add = [this, take](const QString& name, bool named) {
+                QString added;
+                m_graph.Together([&] { added = m_graph.AddSlot(name); take(added); });
+                if (!named) emit SlotAdded(added);
+            };
+            for (const QString& name : m_graph.NamesOf("slot")) all.push_back({ name, QString(), [take, name] { take(name); } });
+            if (!now.isEmpty() && !m_graph.NamesOf("slot").contains(now)) all.push_back({ QString("Add \"%1\"").arg(now), QString(), [add, now] { add(now, true); } });
+            all.push_back({ "New slot", QString(), [add] { add("Slot", false); } });
+            ListPopup::Open(pick, all, all.size() > 10, qMax(200, pick->width()), ListPopup::Side::Below, true, now);
+        }
         else
         {
             QStringList names = ChoicesOf(path, type);
