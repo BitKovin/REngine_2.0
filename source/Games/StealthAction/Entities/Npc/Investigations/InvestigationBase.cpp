@@ -208,7 +208,7 @@ void InvestigationBase::Deserialize(nlohmann::json& data)
 
 std::string InvestigationBase::GetDebugText() const
 {
-	static const char* names[] = { "target seen", "attacked", "NPC in trouble", "weapon fire", "body", "explosion", "loud noise", "noise", "look at", "none" };
+	static const char* names[] = { "target seen", "attacked", "NPC in trouble", "weapon fire", "body", "explosion", "loud noise", "noise", "trespasser", "look at", "none" };
 
 	return std::string("Investigation: ") + names[(int)reason] + (orientTimer > 0.0f ? ", turns" : owner->report_to_guard ? ", reports it to a guard" : ", walks");
 }

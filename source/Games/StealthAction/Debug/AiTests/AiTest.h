@@ -50,9 +50,9 @@ namespace AiTest
 		float speed = 0.0f;       // horizontal metres per second, measured from the position change
 		float yaw = 0.0f;
 		float detection = 0.0f;   // the awareness value the HUD shows for the player
-		bool attacking = false;   // target_attack
-		bool following = false;   // target_follow
-		bool sees = false;        // target_sees
+		bool attacking = false;   // IsInCombat
+		bool following = false;   // IsDealingWithTarget
+		bool sees = false;        // SeesTarget
 		float distanceToPlayer = 0.0f;
 		bool perceives = false;   // the player is in its observer's sight results this step
 		bool hears = false;       // a sound the player made reached its observer this step

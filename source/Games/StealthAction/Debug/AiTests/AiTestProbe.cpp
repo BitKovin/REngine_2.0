@@ -27,6 +27,7 @@ namespace AiTest
 			case InvestigationReason::Explosion: return "Explosion";
 			case InvestigationReason::LoudNoise: return "LoudNoise";
 			case InvestigationReason::Noise: return "Noise";
+			case InvestigationReason::Trespasser: return "Trespasser";
 			case InvestigationReason::LookAt: return "LookAt";
 			default: return "?";
 			}
@@ -113,8 +114,8 @@ namespace AiTest
 				snapshot.investigation = InvestigationName(npc->currentInvestigation->reason);
 			snapshot.doingJob = npc->DoingTask;
 
-			snapshot.attacking = npc->WantsToAttackTarget();
-			snapshot.following = npc->IsFollowingTarget();
+			snapshot.attacking = npc->IsInCombat();
+			snapshot.following = npc->IsDealingWithTarget();
 			snapshot.sees = npc->SeesTarget();
 
 			snapshots.push_back(snapshot);

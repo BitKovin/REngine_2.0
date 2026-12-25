@@ -9,13 +9,19 @@ void CivilianCombat::Enter()
 
 void CivilianCombat::Update(float deltaTime)
 {
+	if (owner->IsInCombat() && owner->SeesTarget())
+	{
+		owner->currentInvestigation = nullptr; // this is more important, he does not come back to it
+		owner->report_to_guard = false;
+	}
+
 	if (RunToGuard())
 	{
 		unseenTime = 0.0f;
 		return;
 	}
 
-	owner->FindFleeTarget(owner->target_lastSeenPosition, 20.0f);
+	owner->FindFleeTarget(owner->currentTarget.lastSeenPosition, 20.0f);
 	owner->WalkTo(owner->flee_target, 1.0f);
 
 	if (owner->KnowsTargetLocation())
@@ -36,8 +42,8 @@ bool CivilianCombat::RunToGuard()
 
 	NpcBase* guard = owner->GetClosestGuard();
 
-	// The guard hears of the target as soon as he is near enough (NpcBase::UpdateTargetFollow shares it with everybody around).
-	if (guard && guard->IsDealingWith(owner->target_id))
+	// The guard hears of the target as soon as he is near enough (NpcBase::ShareTargetKnowlage).
+	if (guard && guard->IsDealingWith(owner->currentTarget.id))
 	{
 		guardTold = true;
 		return false;

@@ -45,7 +45,7 @@ AwarenessMarker NpcAwarenessMarkers::Read(const NpcBase& npc, const std::string&
 	marker.red = value >= RedFrom;
 
 	// Nothing to show: no detection, or the player is already fully detected (or fought).
-	if (value <= 0.01f || value >= 1.0f || npc.WantsToAttackTarget())
+	if (value <= 0.01f || value >= 1.0f || npc.IsInCombat())
 	{
 		tracks.erase(npc.Id);
 		return marker;
@@ -76,7 +76,7 @@ bool NpcStatusBanner::InCombat(const std::string& playerId)
 	for (LevelObject* object : Level::Current->LevelObjects)
 	{
 		const NpcBase* npc = dynamic_cast<const NpcBase*>(object);
-		if (npc != nullptr && npc->ShowsAwareness() && npc->WantsToAttackTarget() && npc->GetTargetId() == playerId)
+		if (npc != nullptr && npc->ShowsAwareness() && npc->IsInCombat() && npc->currentTarget.id == playerId)
 			return true;
 	}
 

@@ -13,7 +13,9 @@ public:
 	virtual ~NpcState() = default;
 
 	virtual void Enter() {} // he starts with it or comes back to it
-	virtual void Update(float deltaTime) = 0;
+	virtual void Exit() {} // he does something else now
+	virtual void Update(float deltaTime) = 0; // AsyncUpdate: other NPCs may only be read
+	virtual void LateUpdate() {} // here other NPCs can be changed
 
 	virtual nlohmann::json Serialize() { return nlohmann::json::object(); }
 	virtual void Deserialize(nlohmann::json& data) {}

@@ -28,9 +28,7 @@ void AlertedInvestigationBase::Walk(float deltaTime)
 
 	if (NpcBase* guard = owner->GetClosestGuard())
 	{
-		if (owner->WalkTo(guard->Position, 2.0f))
-			ReachedTarget();
-
+		reachedGuard = owner->WalkTo(guard->Position, 2.0f);
 		return;
 	}
 
@@ -42,29 +40,16 @@ void AlertedInvestigationBase::Walk(float deltaTime)
 	WalkAndWait(owner->flee_target, 1.0f, deltaTime);
 }
 
-void AlertedInvestigationBase::Finish()
+// The guard takes over the investigation, for the civilian it is over.
+void AlertedInvestigationBase::LateUpdate()
 {
-	if (owner->npcType != NpcType::Guard && owner->found_guard)
+	if (reachedGuard == false || IsFinished()) return;
+
+	reachedGuard = false;
+
+	if (NpcBase* guard = owner->GetClosestGuard())
 	{
-		auto guardRef = dynamic_cast<NpcBase*>(Level::Current->FindEntityWithId(owner->closestGuard));
-
-		if (owner->currentInvestigation != nullptr)
-		{
-			if (guardRef)
-			{
-				guardRef->TryStartInvestigation(
-					owner->currentInvestigation->reason,
-					owner->currentInvestigation->target,
-					owner->Id, true);
-
-				owner->report_to_guard = false;
-			}
-		}
-		else
-		{
-			owner->ShareTargetKnowlageWith(guardRef);
-		}
+		guard->TryStartInvestigation(reason, target, owner->Id, true);
+		Finish();
 	}
-
-	InvestigationBase::Finish();
 }

@@ -171,6 +171,7 @@ same as func_group but isn't part of visibility
         <string key="targetname" name="Name" />
         <target key="target" name="Start Task" />
         <string key="squad" name="Squad">NPCs with the same squad name know each other.</string>
+        <boolean key="noticeTrespass" name="Notice Trespassing" value="1">Whether it minds a stranger where he may not be: it asks him to leave and tells a guard when he stays. Off: trespassing is nothing to it.</boolean>
         <string key="classname" name="Classname" value="npc_civilian">A townsperson: panics and runs from danger, tells a guard what it saw.</string>
         <angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Full rotation: Pitch Yaw Roll in degrees.</angles>
         <integer key="spawnflags" name="Spawnflags" value="0">Bitmask of spawning flags.</integer>

@@ -11,7 +11,6 @@
 
 #include "Ai/TaskPoint.h"
 
-#include "../Player/Weapons/Projectiles/Bullet.h"
 #include "../Player/Player.hpp"
 
 #include "../Enviroment/Door.h"
@@ -20,8 +19,6 @@
 #include <EngineMain.h>
 
 #include <RandomHelper.h>
-
-#include <limits>
 
 #include <LevelTraversalSystem.h>
 #include "../NpcSimulationManager.h"
@@ -36,9 +33,11 @@
 #include "Investigations/WeaponFireInvestigation.h"
 #include "Investigations/LookAtInvestigation.h"
 #include "Investigations/AttackedInvestigation.h"
+#include "Investigations/TrespasserInvestigation.h"
 
-#include "States/GuardCombat.h"
-#include "States/CivilianCombat.h"
+#include "Combat/Arresting.h"
+#include "Combat/CombatRanged.h"
+#include "Combat/CivilianCombat.h"
 
 #include <tracy/tracy/Tracy.hpp>
 
@@ -49,8 +48,9 @@ float NpcBase::GetDetectionSpeed(Crime crime) const
 {
 	switch (crime) {
 	case Crime::WeaponFire:
-	case Crime::NearBody:
 		return 5.0f;
+	case Crime::NearBody:
+		return 2.5f;
 	case Crime::WeaponFireAttack:
 		return 3.0f; 
 	case Crime::WeaponFireSound:
@@ -87,6 +87,8 @@ std::shared_ptr<InvestigationBase> NpcBase::CreateInvestigationFromReason(Invest
 		return make_shared<LoudNoiseInvestigation>(this);
 	case InvestigationReason::Noise:
 		return make_shared<NoiseInvestigation>(this);
+	case InvestigationReason::Trespasser:
+		return make_shared<TrespasserInvestigation>(this);
 	default:
 		break;
 	case InvestigationReason::None:
@@ -119,7 +121,6 @@ NpcBase::NpcBase()
 	Tags.push_back("npc");
 	Tags.push_back(fractionTag);
 
-	// knownTargets empty by default, neutralTags already has "player"
 }
 
 NpcBase::~NpcBase()
@@ -146,6 +147,7 @@ void NpcBase::FromData(EntityData data)
 	Entity::FromData(data);
 
 	defaultTask = data.GetPropertyString("target");
+	noticeTrespass = data.GetPropertyBool("noticeTrespass", noticeTrespass);
 
 }
 
@@ -166,11 +168,8 @@ void NpcBase::Start()
 	SetupSoundPlayer(VoiceSoundPlayer);
 
 
-	if (npcType == NpcType::Guard)
-		combat = make_shared<GuardCombat>(this);
-	else
-		combat = make_shared<CivilianCombat>(this);
-
+	arresting = make_shared<Arresting>(this);
+	combat = CreateCombat();
 	job = make_shared<NpcJob>(this);
 
 	observationTarget = AiPerceptionSystem::CreateTarget(Position, Id, {});
@@ -281,9 +280,9 @@ void NpcBase::ApplyPointDamage(float Damage, vec3 Point, vec3 Direction, string 
 	std::string causerId = DamageCauser ? DamageCauser->Id : "";
 	
 
-	if (target_follow && target_id == causerId)
+	if (IsDealingWithTarget() && currentTarget.id == causerId)
 	{
-		TryCommitCrime(Crime::WeaponFireAttack, causerId, Point);
+		TryCommitCrime(Crime::WeaponFireAttack, causerId);
 	}
 
 	TryStartInvestigation(InvestigationReason::Attacked, DamageCauser ? DamageCauser->Position : Point + Direction * 1.0f, causerId);
@@ -340,7 +339,13 @@ void NpcBase::OnDamage(float Damage, Entity* DamageCauser, Entity* Weapon)
 
 bool NpcBase::isStunned()
 {
-	return returningFromRagdoll || stunnedRagdoll;
+	return returningFromRagdoll || stunnedRagdoll || stunDelay.Wait();
+}
+
+void NpcBase::Stun()
+{
+	PlayActionAnimation("stun", false, 0.2f, 1.2f);
+	stunDelay.AddDelay(GetActionAnimationRemainingTime());
 }
 
 void NpcBase::StartStunnedRagdoll()
@@ -534,10 +539,14 @@ void NpcBase::PlayPhrace(std::string name)
 
 	if (name.empty()) return;
 
-	const string eventPath = vo_base_event_path + name;
+	lastPhrace = name;
+
+	auto phrase = FmodEventInstance::Create(vo_base_event_path + name);
+
+	if (phrase == nullptr) return; // unvoiced
 
 	VoiceSoundPlayer->Stop();
-	VoiceSoundPlayer->SetSound(FmodEventInstance::Create(eventPath));
+	VoiceSoundPlayer->SetSound(phrase);
 	VoiceSoundPlayer->Play();
 
 	globalPhraceDelay.AddDelay(1.0f);
@@ -584,9 +593,11 @@ void NpcBase::AsyncUpdate()
 			UpdateObserver();
 		}
 
+		UpdateSpeed();
+
 		{
-			ZoneScopedN("UpdateTargetFollow");
-			UpdateTargetFollow();
+			ZoneScopedN("FindWhoToTell");
+			FindWhoToTell();
 		}
 
 		{
@@ -594,10 +605,7 @@ void NpcBase::AsyncUpdate()
 			UpdateState();
 		}
 
-		{
-			ZoneScopedN("UpdateTargetAttack");
-			UpdateTargetAttack();
-		}
+		UpdateSpineRotation();
 
 		{
 			ZoneScopedN("UpdateScheduledTask");
@@ -646,14 +654,17 @@ void NpcBase::AsyncUpdate()
 
 	vec3 curMove = MathHelper::XZ(controller->GetVelocity());
 
-	float distanceToTarget = length(target_lastSeenPosition - Position);
+	Entity* targetRef = GetTarget();
 
-	bool lockAtTarget =
-		((target_attack && target_sees && target_attackInRange && npcType == NpcType::Guard)
-			|| (target_follow && target_sees && length(curMove) < 1) || (target_follow && distanceToTarget < 2.5f));
+	bool lockAtTarget = false;
 
-	if(DoingTask)
-		lockAtTarget = false;
+	if (targetRef && DoingTask == false && IsDealingWithTarget())
+	{
+		const bool standsStill = SeesTarget() && length(curMove) < 1;
+		const bool isNextToTarget = distance(currentTarget.lastSeenPosition, Position) < 2.5f;
+
+		lockAtTarget = combat->AimsAtTarget() || standsStill || isNextToTarget;
+	}
 
 	if (isStunned() || mesh->InRagdoll)
 	{
@@ -672,11 +683,9 @@ void NpcBase::AsyncUpdate()
 
 		controller->SetVelocity(vec3(0, controller->GetVelocity().y, 0));
 
-		if (lockAtTarget && IsRotationAllowedDuringRootMotion())
+		if (lockAtTarget && combat->IsSwinging())
 		{
 			ZoneScopedN("RootMotion LockAtTarget");
-
-			auto targetRef = Level::Current->FindEntityWithId(target_id);
 
 			desiredLookVector = targetRef->Position - Position;
 
@@ -780,8 +789,6 @@ void NpcBase::AsyncUpdate()
 		{
 			ZoneScopedN("LockAtTarget");
 
-			auto targetRef = Level::Current->FindEntityWithId(target_id);
-
 			desiredLookVector = targetRef->Position - Position;
 
 			movingDirection = MathHelper::Interp(
@@ -817,6 +824,8 @@ void NpcBase::AsyncUpdate()
 			controller->SetVelocity(move);
 		}
 	}
+
+	UpdateHeadTurn();
 
 	{
 		ZoneScopedN("UpdateAnimations");
@@ -901,32 +910,24 @@ void NpcBase::UpdateWeaponMesh()
 
 
 }
+
 void NpcBase::LateUpdate()
 {
 	UpdateObservationTarget();
 
-	for (auto npc : shareKnowlageWith)
+	if (dead)
 	{
-		ShareTargetKnowlageWithFinal(npc);
-	}
-	shareKnowlageWith = std::vector<NpcBase*>();
-	knowlageSharedThisFrame = 0;
-
-
-	if (!pendingTargetLostSpreads.empty())
-	{
-		for (auto& spreadData : pendingTargetLostSpreads)
-		{
-			StopTargetFollowFinal(
-				spreadData.targetId,
-				spreadData.lastSeenTime,
-				spreadData.position
-			);
-		}
+		npcsToTell.clear();
 		pendingTargetLostSpreads.clear();
+		return;
 	}
 
+	if (state)
+		state->LateUpdate();
 
+	ShareTargetKnowlage();
+	SpreadTargetLost();
+	UpdatePublicTargets();
 }
 
 void NpcBase::UpdateDoorUpdate()
@@ -974,10 +975,25 @@ void NpcBase::UpdateDoorUpdate()
 
 }
 
+std::shared_ptr<CombatBase> NpcBase::CreateCombat()
+{
+	if (npcType == NpcType::Guard)
+		return make_shared<CombatRanged>(this);
+
+	return make_shared<CivilianCombat>(this);
+}
+
+std::shared_ptr<CombatBase> NpcBase::SelectCombat() const
+{
+	if (npcType == NpcType::Guard && IsInCombat() == false) return arresting; // the warning comes first
+
+	return combat;
+}
+
 std::shared_ptr<NpcState> NpcBase::SelectState()
 {
 	if (taskState.CanBeCanceled == false) return job; // he has to stand up first
-	if (target_follow) return combat;
+	if (IsDealingWithTarget()) return SelectCombat();
 	if (currentInvestigation) return currentInvestigation;
 
 	return job;
@@ -986,12 +1002,19 @@ std::shared_ptr<NpcState> NpcBase::SelectState()
 void NpcBase::UpdateState()
 {
 
-	if (isStunned()) return;
+	if (isStunned())
+	{
+		combat->StopFight();
+		return;
+	}
 
 	std::shared_ptr<NpcState> newState = SelectState();
 
 	if (newState != state)
 	{
+		if (state)
+			state->Exit();
+
 		StopMovement();
 
 		state = newState;
@@ -1008,10 +1031,39 @@ void NpcBase::UpdateObserver()
 {
 
 	if (!observer) return;
-	std::unique_lock lock(targetsMutex);
-	observer->searchForTriggeredNpc = !target_follow && !target_attack && npcType == NpcType::Guard;
 
-	observer->vision.rangeScale = target_attack ? 1.6f : 1.0f; // sees further in a fight
+	UpdateEyes();
+
+	for (auto& [id, target] : knownTargets)
+	{
+		target.sees = false;
+		target.isFocused = false;
+	}
+
+	for (const std::shared_ptr<ObservationTarget>& seen : observer->visibleTargets)
+	{
+		if (seen->ownerId == Id) continue;
+
+		if (seen->HasTag("dead"))
+			SeeBody(seen);
+		else if (IsNeutral(seen) || IsHostile(seen))
+			SeeTarget(seen);
+		else if (seen->HasTag("in_trouble"))
+			TryStartInvestigation(InvestigationReason::NpcInTrouble, seen->position, seen->ownerId);
+	}
+
+	for (auto& [id, target] : knownTargets)
+	{
+		UpdateKnownTarget(target);
+	}
+
+	currentTarget = SelectTarget();
+}
+
+void NpcBase::UpdateEyes()
+{
+
+	observer->vision.rangeScale = currentTarget.threat == TargetThreat::Attack ? 1.6f : 1.0f; // sees further in a fight
 
 	if (distance(Camera::finalizedPosition, Position) < 40)
 	{
@@ -1031,392 +1083,221 @@ void NpcBase::UpdateObserver()
 		observer->position = Position + vec3(0, 0.65, 0);
 	}
 
-
-
-	// Reset per-target sees
-	for (auto& p : knownTargets)
-	{
-		p.second.sees = false;
-	}
-
-	bool anyCrimeObserved = false;
-
-	// Process each visible target
-	for (std::shared_ptr<ObservationTarget> target : observer->visibleTargets)
-	{
-		if (target->ownerId == Id) continue;
-
-
-		// ensure we have entry if it's relevant (neutral or hostile) or we already remembered it
-		bool neutral = IsNeutral(target);
-		bool hostile = IsHostile(target);
-
-		if (neutral || hostile || knownTargets.count(target->ownerId))
-		{
-
-			auto& info = knownTargets[target->ownerId];
-			info.id = target->ownerId;
-
-			
-			info.sees = true;
-			
-
-			info.lastSeenPosition = target->position;
-			info.lastSeenTime = Time::GameTime;
-		}
-
-		// skip targets we don't react to
-		if (!neutral && !hostile && target->HasTag("body") == false)
-			continue;
-
-		Crime min_crime = Crime::None;
-		std::string observed_offender = target->ownerId;
-		vec3 observed_pos = target->position;
-
-		// Hostile tags force high priority reaction
-		if (hostile)
-		{
-			min_crime = Crime::Group_Attack;
-
-			auto& info = knownTargets[target->ownerId];
-			info.attack = true;
-			info.underArrestExpire = -1;
-		}
-
-		if (target->HasTag("dead"))
-		{
-			if (knownTargets.count(target->ownerId))
-			{
-
-				auto& info = knownTargets[target->ownerId];
-
-				knownTargets.erase(target->ownerId);
-				continue;
-
-
-			}
-		}
-
-
-		// Same detection logic as before, applied per target
-		if (target->HasTag("violentCrime"))
-		{
-			if (min_crime > Crime::WeaponFire)
-			{
-				min_crime = Crime::WeaponFire;
-			}
-		}
-
-		if (target->HasTag("illegal_weapon"))
-		{
-			if (min_crime > Crime::WeaponHolding)
-			{
-				min_crime = Crime::WeaponHolding;
-			}
-		}
-
-		if (target->HasTag("trespassing") && target->HasTag("player"))
-		{
-			if (min_crime > Crime::Trespassing)
-			{
-				min_crime = Crime::Trespassing;
-			}
-		}
-
-		//if weapon fire investigation, check for player proximity
-		if (currentInvestigation && currentInvestigation->reason == InvestigationReason::WeaponFire && target->ownerId == currentInvestigation->causer && distance(target->position, currentInvestigation->TargetLocation) < 6)
-		{
-			if (min_crime > Crime::WeaponFireSound)
-			{
-				min_crime = Crime::WeaponFireSound;
-			}
-		}
-
-		//if attacked investigation, check for player proximity
-		if (currentInvestigation && currentInvestigation->reason == InvestigationReason::Attacked && target->ownerId == currentInvestigation->causer && distance(target->position, currentInvestigation->TargetLocation) < 10)
-		{
-			if (min_crime > Crime::WeaponFireAttack)
-			{
-				min_crime = Crime::WeaponFireAttack;
-			}
-		}
-
-		// Body handling - check for near suspects (applied per relevant other visible targets)
-		if (target->HasTag("body"))
-		{
-			bool near_player = false;
-
-			for (std::shared_ptr<ObservationTarget> target2 : observer->visibleTargets)
-			{
-				if (target2->npc == false)
-				{
-					if (IsNeutral(target2)) //neutrals can be blamed for any dead person
-					{
-						if (distance(target->position, target2->position) < 8)
-						{
-
-							auto& suspectInfo = knownTargets[target2->ownerId];
-							float speed = IsNeutral(target2) ? GetDetectionSpeed(Crime::NearBody) : 10000.0f;
-							suspectInfo.detection_progress = std::min(1.0f, suspectInfo.detection_progress + speed * Time::DeltaTimeF);
-							if (suspectInfo.detection_progress >= 1.0f)
-							{
-								TryCommitCrime(Crime::NearBody, target2->ownerId, target2->position);
-							}
-							near_player = true;
-							anyCrimeObserved = true;
-						}
-					}
-				}
-			}
-
-			if (!near_player)
-			{
-				TryStartInvestigation(InvestigationReason::Body, target->position, target->ownerId);
-			}
-		}
-
-		if (target->HasTag("in_trouble") && IsHostile(target) == false && knownTargets.count(target->ownerId) == 0)
-		{
-			TryStartInvestigation(InvestigationReason::NpcInTrouble, target->position, target->ownerId);
-		}
-
-		auto& targetInfo = knownTargets[target->ownerId];
-		targetInfo.lastMinCrime = min_crime;
-
-		// commit detection buildup per-target
-		if (min_crime != Crime::None)
-		{
-
-			auto& info = knownTargets[target->ownerId];
-
-			info.lastTimeSpotedCrime = Time::GameTime;
-
-			float speed = (neutral ? GetDetectionSpeed(min_crime) : 10000.0f);
-			info.detection_progress = std::min(1.0f, info.detection_progress + speed * Time::DeltaTimeF);
-			if (info.detection_progress >= 1.0f)
-			{
-
-				info.seesAndDetected = true;
-
-				if (TryCommitCrime(min_crime, target->ownerId, target->position))
-				{
-					info.detection_progress = 1.0f;
-				}
-				else
-				{
-					// fallback behavior: if underArrest but not following, set follow
-					if (info.underArrest && !info.follow)
-					{
-						info.follow = true;
-						if (!info.stopUpdateLastSeenPositionDelay.Wait())
-						{
-							PlayPhrace("target_found");
-						}
-					}
-				}
-			}
-			anyCrimeObserved = true;
-		}
-	}
-
-	// Per-target passive increases / decreases and forgetting
-	for (auto it = knownTargets.begin(); it != knownTargets.end(); )
-	{
-		auto& info = it->second;
-
-		if (info.stopUpdateLastSeenPositionDelay.Wait() && info.sees == false)
-		{
-
-			Entity* ent = Level::Current->FindEntityWithId(info.id);
-
-			if (ent)
-			{
-				info.lastSeenPosition = ent->Position;
-			}
-
-		}
-
-		// Passive increase: sees + underArrest but not following
-		if (info.sees && info.underArrest && !info.follow)
-		{
-			float passive_speed = 0.65f;
-
-			if(currentInvestigation && currentInvestigation->reason == InvestigationReason::TargetSeen)
-				passive_speed = 1.0f;
-
-			info.detection_progress = std::min(1.0f, info.detection_progress + passive_speed * Time::DeltaTimeF);
-			if (info.detection_progress >= 1.0f)
-			{
-				info.seesAndDetected = true;
-				info.follow = true;
-				PlayPhrace("target_found");
-			}
-		}
-		else if(
-			info.sees == false  
-			|| (info.underArrest == false && info.lastMinCrime == Crime::None) //when we can forget a crime
-			)
-		{
-			// decrease detection when appropriate
-			bool shouldDecrease;
-
-			if (!info.underArrest)
-			{
-
-				if (info.sees)
-				{
-					shouldDecrease = !info.follow || (info.lastMinCrime == Crime::None); //if not following or sees
-				}
-				else
-				{
-					shouldDecrease = !info.follow || (info.lastMinCrime == Crime::None && pathFollow.reachedTarget == true); //if not following or sees
-				}
-
-				
-			}
-			else
-			{
-				shouldDecrease = !info.follow && !info.sees;
-			}
-
-			if (shouldDecrease)
-			{
-				info.detection_progress -= 0.5f * Time::DeltaTimeF;
-				info.detection_progress = std::max(0.0f, info.detection_progress);
-
-				if (info.detection_progress <= 0.0f)
-				{
-					info.seesAndDetected = false;
-				}
-
-				if (info.follow && info.detection_progress <= 0.01f)
-				{
-					StopTargetFollow(info.id);
-				}
-			}
-
-			if (info.detection_progress <= 0.0f || !info.sees)
-			{
-				info.seesAndDetected = false;
-			}
-
-		}
-
-		// if currently seeing and fully detected, add a short delay for lastSeen updates
-		if (info.sees && info.detection_progress >= 1.0f)
-		{
-			info.stopUpdateLastSeenPositionDelay.AddDelay(1.0f);
-			info.seesAndDetected = true;
-		}
-
-		// Forget unseen entries
-		if (Time::GameTime - info.lastSeenTime > forgetTime)
-		{
-			it = knownTargets.erase(it);
-		}
-		else
-		{
-			++it;
-		}
-	}
-
-	// Select primary target and copy to old single-target fields (keeps downstream code unchanged)
-	SelectPrimaryAndCopy();
 }
 
-void NpcBase::SelectPrimaryAndCopy()
+// Whoever stands next to a body is blamed for it. When nobody does, he goes and looks at it.
+void NpcBase::SeeBody(const std::shared_ptr<ObservationTarget>& body)
 {
-	
+	knownTargets.erase(body->ownerId); // nothing to do about him any more
 
-	std::string bestId = "";
-	Crime bestCrime = Crime::None;
-	float bestDist = std::numeric_limits<float>::max();
-	int bestPriority = -1; // Higher = more important
+	if (IsHostile(body)) return;
+	if (body->HasTag("body") == false) return; // somebody has looked at it already
 
+	bool suspectNearby = false;
 
-	// Find the best target based on priority
-	for (const auto& pair : knownTargets)
+	for (const std::shared_ptr<ObservationTarget>& seen : observer->visibleTargets)
 	{
-		const auto& info = pair.second;
+		if (seen->npc || IsNeutral(seen) == false) continue;
+		if (distance(body->position, seen->position) > 8) continue;
 
-		if (info.id == target_id && target_follow)
+		suspectNearby = true;
+
+		TargetInfo& suspect = GetKnownTarget(seen->ownerId);
+
+		RaiseDetection(suspect, GetDetectionSpeed(Crime::NearBody));
+
+		if (suspect.detection_progress >= 1.0f)
+			TryCommitCrime(Crime::NearBody, seen->ownerId);
+	}
+
+	if (suspectNearby == false)
+		TryStartInvestigation(InvestigationReason::Body, body->position, body->ownerId);
+}
+
+void NpcBase::SeeTarget(const std::shared_ptr<ObservationTarget>& seen)
+{
+	TargetInfo& target = GetKnownTarget(seen->ownerId);
+
+	target.sees = true;
+	target.lastSeenPosition = seen->position;
+	target.lastSeenTime = Time::GameTime;
+	target.isActivelyTrespassing = seen->HasTag("trespassing");
+
+	const float focusSpeed = GetFocusSpeed(seen);
+	target.isFocused = focusSpeed > 0.0f;
+
+	if (target.isFocused)
+		target.focus_progress = std::min(0.7f, target.focus_progress + focusSpeed * Time::DeltaTimeF);
+
+	if (IsHostile(seen))
+		target.threat = TargetThreat::Attack;
+
+	const Crime crime = GetSeenCrime(seen);
+	target.lastMinCrime = crime;
+
+	if (crime == Crime::None) return;
+
+	RaiseDetection(target, IsNeutral(seen) ? GetDetectionSpeed(crime) : 10000.0f); // an enemy is recognised at once
+
+	if (target.detection_progress >= 1.0f)
+		TryCommitCrime(crime, seen->ownerId);
+}
+
+// The worst thing the target is doing right now.
+Crime NpcBase::GetSeenCrime(const std::shared_ptr<ObservationTarget>& seen) const
+{
+	Crime crime = Crime::None;
+
+	if (seen->HasTag("trespassing") && noticeTrespass) crime = std::min(crime, Crime::Trespassing);
+	if (seen->HasTag("illegal_weapon")) crime = std::min(crime, Crime::WeaponHolding);
+	if (IsHostile(seen)) crime = std::min(crime, Crime::Group_Attack);
+	if (seen->HasTag("violentCrime")) crime = std::min(crime, Crime::WeaponFire);
+
+	// He is looking for the one who fired or hit him, and finds him near the place.
+	if (currentInvestigation && currentInvestigation->causer == seen->ownerId)
+	{
+		const float distanceToPlace = distance(seen->position, currentInvestigation->TargetLocation);
+
+		if (currentInvestigation->reason == InvestigationReason::WeaponFire && distanceToPlace < 6)
+			crime = std::min(crime, Crime::WeaponFireSound);
+
+		if (currentInvestigation->reason == InvestigationReason::Attacked && distanceToPlace < 10)
+			crime = std::min(crime, Crime::WeaponFireAttack);
+	}
+
+	return crime;
+}
+
+float NpcBase::GetFocusSpeed(const std::shared_ptr<ObservationTarget>& seen) const
+{
+	if (seen->HasTag("suspicious") && distance(Position, seen->position) < 10) // crouches near him
+		return 0.35f; // 2 seconds to 0.7
+
+	return 0.0f;
+}
+
+void NpcBase::RaiseDetection(TargetInfo& target, float speed)
+{
+	target.detection_progress = std::max(target.detection_progress, target.focus_progress); // he was watching him already
+	target.detection_progress = std::min(1.0f, target.detection_progress + speed * Time::DeltaTimeF);
+}
+
+// What changes with time, for everybody he remembers.
+void NpcBase::UpdateKnownTarget(TargetInfo& target)
+{
+	if (target.isFocused == false)
+		target.focus_progress = std::max(0.0f, target.focus_progress - 0.5f * Time::DeltaTimeF);
+
+	const bool wanted = target.threat != TargetThreat::None;
+
+	if (target.sees && wanted && target.detection_progress < 1.0f)
+	{
+		// Somebody who got away before. He recognises him faster while he is searching for him.
+		const bool searching = currentInvestigation && currentInvestigation->reason == InvestigationReason::TargetSeen;
+
+		RaiseDetection(target, searching ? 1.0f : 0.65f);
+
+		if (target.detection_progress >= 1.0f)
+			PlayPhrace("target_found");
+	}
+	else if (IsDealingWith(target) == false)
+	{
+		const bool seesCrime = target.sees && target.lastMinCrime != Crime::None;
+
+		if (seesCrime == false)
+			target.detection_progress = std::max(0.0f, target.detection_progress - 0.5f * Time::DeltaTimeF);
+
+		if (target.detection_progress <= 0.0f)
+			target.currentCrime = Crime::None;
+	}
+
+	if (target.sees && target.detection_progress >= 1.0f)
+		target.stopUpdateLastSeenPositionDelay.AddDelay(1.0f);
+
+	if (target.stopUpdateLastSeenPositionDelay.Wait())
+	{
+		if (Entity* targetRef = Level::Current->FindEntityWithId(target.id))
+			target.lastSeenPosition = targetRef->Position;
+	}
+
+	if (IsDealingWith(target) && Time::GameTime - target.lastSeenTime > 30)
+		StopTargetFollow(target.id, target.lastSeenTime);
+}
+
+bool NpcBase::IsDealingWith(const TargetInfo& target) const
+{
+	if (target.detection_progress < 1.0f) return false; // has not recognised him, or gave up
+	if (target.threat != TargetThreat::None) return true;
+
+	return target.isActivelyTrespassing && npcType == NpcType::Guard;
+}
+
+// He turns his head to him before he does anything about him.
+bool NpcBase::IsWorthALook(const TargetInfo& target) const
+{
+	if (target.sees == false) return false;
+	if (target.isFocused) return true;
+
+	const bool didSomething = target.lastMinCrime != Crime::None || target.threat != TargetThreat::None;
+
+	return didSomething && target.detection_progress > 0.5f;
+}
+
+// Higher is more important, 0 is not worth his attention.
+int NpcBase::GetTargetPriority(const TargetInfo& target) const
+{
+	if (IsDealingWith(target))
+	{
+		if (target.threat == TargetThreat::Attack) return 5;
+		if (target.threat == TargetThreat::Arrest) return 4;
+		return 3; // trespasser
+	}
+
+	if (target.threat != TargetThreat::None) return 2; // got away, but he remembers him
+
+	return IsWorthALook(target) ? 1 : 0;
+}
+
+TargetInfo NpcBase::SelectTarget() const
+{
+	const TargetInfo* best = nullptr;
+	int bestPriority = 0;
+	float bestDistance = 0.0f;
+
+	for (const auto& [id, target] : knownTargets)
+	{
+		const int priority = GetTargetPriority(target);
+
+		if (priority == 0) continue;
+		if (Level::Current->FindEntityWithId(id) == nullptr) continue; // not in this level
+
+		const float distanceToTarget = distance(Position, target.lastSeenPosition);
+
+		bool better = best == nullptr || priority > bestPriority;
+
+		if (best && priority == bestPriority) // the worse crime, then the nearer one
 		{
-			if (Time::GameTime - info.lastSeenTime > 30)
-			{
-				StopTargetFollow(info.id);
-			}
+			better = target.currentCrime < best->currentCrime
+				|| (target.currentCrime == best->currentCrime && distanceToTarget < bestDistance);
 		}
 
-
-		// Calculate priority score (higher = more important)
-		int priority = 0;
-
-		if (info.attack) {
-			priority = 3; // Highest: actively attacking
-		}
-		else if (info.underArrest && info.follow) {
-			priority = 2; // High: arresting and following
-		}
-		else if (info.follow) {
-			priority = 1; // Medium: following but not arresting
-		}
-		else if (info.underArrest) {
-			priority = 0; // Low: knows about crime but not following
-		}
-		else {
-			continue; // Skip targets we're not actively dealing with
-		}
-
-		float dist = distance(Position, info.lastSeenPosition);
-
-		// Priority comparison: higher priority wins
-		if (priority > bestPriority ||
-			(priority == bestPriority && info.currentCrime < bestCrime) ||
-			(priority == bestPriority && info.currentCrime == bestCrime && dist < bestDist) ||
-			bestId.empty())
+		if (better)
 		{
+			best = &target;
 			bestPriority = priority;
-			bestCrime = info.currentCrime;
-			bestId = pair.first;
-			bestDist = dist;
+			bestDistance = distanceToTarget;
 		}
 	}
-	
 
+	return best ? *best : TargetInfo();
+}
 
-	if (bestId.empty())
-	{
-		// clear primary
-		target_id = "";
-		target_follow = false;
-		target_lastSeenPosition = vec3();
-		target_stopUpdateLastSeenPositionDelay = Delay();
-		target_lastSeenTime = -1;
-		target_sees = false;
-		target_underArrest = false;
-		target_attack = false;
-		target_underArrestExpire = 5.0f;
+TargetInfo& NpcBase::GetKnownTarget(const std::string& id)
+{
+	TargetInfo& target = knownTargets[id];
+	target.id = id;
 
-		currentCrime = Crime::None;
-		detection_progress = 0.0f;
-	}
-	else
-	{
-		const auto& info = knownTargets[bestId];
-		target_id = bestId;
-		target_follow = info.follow;
-		target_lastSeenPosition = info.lastSeenPosition;
-		target_stopUpdateLastSeenPositionDelay = info.stopUpdateLastSeenPositionDelay;
-		target_lastSeenTime = info.lastSeenTime;
-		target_sees = info.seesAndDetected;
-		target_underArrest = info.underArrest;
-		target_attack = info.attack;
-		target_underArrestExpire = info.underArrestExpire;
-
-		currentCrime = info.currentCrime;
-		detection_progress = info.detection_progress;
-	}
-	
+	return target;
 }
 
 bool NpcBase::IsNeutral(const std::shared_ptr<ObservationTarget>& target) const
@@ -1470,8 +1351,7 @@ void NpcBase::UpdateObservationTarget()
 
 	observationTarget->tags.clear();
 
-	observationTarget->active = true; // needToInvestigateBody || (target_attack && target_follow);
-	observationTarget->isTriggeredNpc = false;
+	observationTarget->active = true;
 
 	if (dead)
 	{
@@ -1504,13 +1384,11 @@ void NpcBase::UpdateObservationTarget()
 			observationTarget->tags = { "civilian" };
 		}
 
-		if (target_underArrest && target_follow || needHelpStunned)
+		if ((IsDealingWithTarget() && currentTarget.threat != TargetThreat::None) || needHelpStunned)
 		{
 
 			observationTarget->tags.insert("in_trouble");
 
-			//observationTarget->active = true;
-			//observationTarget->isTriggeredNpc = true;
 		}
 		else
 		{
@@ -1532,94 +1410,35 @@ void NpcBase::UpdateObservationTarget()
 }
 
 
-void NpcBase::UpdateTargetFollow()
+void NpcBase::UpdateSpeed()
 {
+	speed = (IsDealingWithTarget() || (currentInvestigation && currentInvestigation->Alerted())) ? 5 : 2;
 
-
-
-
-
-	speed = ((target_follow) || (currentInvestigation && currentInvestigation->Alerted())) ? 5 : 2;
-
-	if (npcType == NpcType::Guard && target_sees && target_attackInRange && target_attack)
+	if (combat->AimsAtTarget())
 	{
 		speed = 2;
 	}
+}
 
+// Before he does something about a target he only looks at it.
+void NpcBase::UpdateHeadTurn()
+{
+	vec3 desiredRotation = vec3();
 
-	if (target_follow == false) return;
-
-	if (target_underArrest && observer)
+	if (IsDealingWithTarget() == false && IsWorthALook(currentTarget))
 	{
+		const vec3 localVector = MathHelper::RotateVector(currentTarget.lastSeenPosition - observer->position, mesh->Rotation * -1.0f);
 
-		if (observer->id % 7 == EngineMain::MainInstance->frame % 7)
-		{
-			auto observers = AiPerceptionSystem::GetObserversInRadius(observer->position, npcType == NpcType::Guard ? 13 : 6);
+		desiredRotation = MathHelper::FindLookAtRotation(vec3(), localVector);
 
-			for (auto ob : observers)
-			{
-				NpcBase* npcRef = dynamic_cast<NpcBase*>(ob->ownerPtr);
-
-				if (npcRef == nullptr)
-					npcRef = dynamic_cast<NpcBase*>(Level::Current->FindEntityWithId(ob->owner));
-
-				if (npcRef)
-				{
-					ShareTargetKnowlageWith(npcRef);
-				}
-
-			}
-		}
-
-	}
-	else if(target_attack == false && currentCrime == Crime::Trespassing)
-	{
-
+		if (glm::isnan(desiredRotation.x) || glm::isnan(desiredRotation.y))
+			desiredRotation = vec3();
 	}
 
-	auto targetRef = Level::Current->FindEntityWithId(target_id);
+	const float turnSpeed = currentTarget.detection_progress > 0.5f ? 5.0f : 2.0f; // slower when he only keeps an eye on him
 
-
-	target_attackInRange = distance(targetRef->Position, Position) < attackRange;
-
-	if (target_attack && target_sees)
-	{
-		currentInvestigation = nullptr;
-		report_to_guard = false;
-	}
-
-
-	if (target_underArrest && target_follow && target_sees && target_attack == false)
-	{
-		std::unique_lock lock(targetsMutex);
-
-		auto& info = knownTargets[target_id];
-
-		if (distance2(targetRef->Position, Position) < 15)
-		{
-			float decrease_rate = 0.5f;
-			info.underArrestExpire -= decrease_rate * Time::DeltaTimeF;
-		}
-
-		if (target_underArrestExpire < 0)
-		{
-
-			info.attack = true;
-
-			PlayPhrace("arrest_final");
-		}
-	}
-
-
-	if (target_stopUpdateLastSeenPositionDelay.Wait())
-	{
-		auto targetRef = Level::Current->FindEntityWithId(target_id);
-
-		target_lastSeenPosition = targetRef->Position;
-		target_lastSeenTime = Time::GameTime;
-
-	}
-
+	animator->gazePitch = mix(animator->gazePitch, glm::clamp(desiredRotation.x, -30.0f, 30.0f), Time::DeltaTimeF * turnSpeed);
+	animator->gazeYaw = mix(animator->gazeYaw, glm::clamp(desiredRotation.y, -70.0f, 70.0f), Time::DeltaTimeF * turnSpeed);
 }
 
 bool NpcBase::IsPlayingRootMotionAnimation()
@@ -1627,20 +1446,15 @@ bool NpcBase::IsPlayingRootMotionAnimation()
 	return false;
 }
 
-bool NpcBase::IsRotationAllowedDuringRootMotion()
+// He bends towards the target he deals with, and aims at it.
+void NpcBase::UpdateSpineRotation()
 {
-	return false;
-}
-
-void NpcBase::UpdateTargetAttack()
-{
-
 	vec3 desiredSpineRotation = vec3();
 
-	if (target_follow)
-	{
-		auto targetRef = Level::Current->FindEntityWithId(target_id);
+	Entity* targetRef = GetTarget();
 
+	if (IsDealingWithTarget() && targetRef)
+	{
 		vec3 lookAtTargetVector = normalize(targetRef->Position - Position);
 
 		vec3 localVector = MathHelper::RotateVector(lookAtTargetVector, mesh->Rotation * -1.0f);
@@ -1651,104 +1465,18 @@ void NpcBase::UpdateTargetAttack()
 		{
 			desiredSpineRotation = spineRotation;
 		}
-
 	}
 
 	spineRotation = mix(spineRotation, desiredSpineRotation, Time::DeltaTimeF * 10);
+
 	if (glm::isnan(spineRotation.x) || glm::isnan(spineRotation.y) || glm::isnan(spineRotation.z))
 	{
 		spineRotation = vec3();
 	}
-
-
-
-	if (target_attack && target_follow && target_sees)
-	{
-		if (attackPositionUpdateDelay.Wait() == false)
-		{
-
-			attackPosition = FindAttackLocation();
-
-			attackPositionUpdateDelay.AddDelay(1.5f + RandomHelper::RandomFloat() * 2);
-		}
-	}
-
-
-	if (target_follow == false || target_sees == false || target_attack == false || target_attackInRange == false || isStunned() || DoingTask)
-	{
-		attackDelay.AddDelay(0.8f);
-		return;
-	}
-
-	if (attackDelay.Wait()) return;
-
-	if (length(controller->GetVelocity()) > 2.2f)
-	{
-
-		attackDelay.AddDelay(0.25f + RandomHelper::RandomFloat() * 0.1f);
-
-		return;
-	}
-
-	vec3 targetLocation = Level::Current->FindEntityWithId(target_id)->Position;
-
-	if (CheckAttackLOS(Position, targetLocation) == false)
-	{
-		attackDelay.AddDelay(0.15f + RandomHelper::RandomFloat() * 0.1f);
-		return;
-	}
-
-	animator->weapon_pendingAttack = true;
-	attackDelay.AddDelay(0.5f + RandomHelper::RandomFloat() * 0.1f);
-
-	auto targetRef = Level::Current->FindEntityWithId(target_id);
-
-	vec3 predictedTargetPosition = targetRef->Position;
-
-	const float bulletSpeed = 50;
-
-	if (targetRef)
-	{
-
-		Player* playerRef = dynamic_cast<Player*>(targetRef);
-
-
-
-		if (playerRef)
-		{
-			predictedTargetPosition = playerRef->controller.GetSmoothPosition() - (vec3(0,1.0f,0) * playerRef->controller.height * 0.5f) + vec3(0, 1.0f, 0) * playerRef->controller.GetCameraHeight() - vec3(0,0.6f,0);
-
-			predictedTargetPosition += playerRef->controller.GetVelocity() * distance(Position, targetRef->Position) / bulletSpeed;
-		}
-		else
-		{
-			if (targetRef->LeadBody)
-			{
-				predictedTargetPosition += FromPhysics(targetRef->LeadBody->GetLinearVelocity()) * distance(Position, targetRef->Position) / bulletSpeed;
-			}
-		}
-
-		
-	}
-
-	vec3 bulletRotation = MathHelper::FindLookAtRotation(vec3(), predictedTargetPosition - Position);
-
-	Bullet* bullet = (Bullet*)Spawn("bullet");
-	bullet->LoadAssets();
-	bullet->Position = weaponMesh->Position;
-	bullet->Rotation = bulletRotation;
-	bullet->Speed = bulletSpeed;
-	bullet->OwnerTag = fractionTag;
-	bullet->Damage = 5;
-	bullet->owner = this;
-	bullet->Start();
-
 }
 
 void NpcBase::GetAwareness(std::vector<AwarenessReading>& out) const
 {
-	std::lock_guard<std::recursive_mutex> lock(targetsMutex);
-
 	for (const auto& entry : knownTargets)
 	{
 		if (entry.second.detection_progress <= 0.0f) continue;
@@ -1767,335 +1495,6 @@ NpcSimulationState* NpcBase::GetSimulationStateRef()
 
 }
 
-bool NpcBase::CheckAttackLOS(vec3 location, vec3 targetLocation)
-{
-
-
-	if (distance(location, targetLocation) < 1.5f) return true;
-
-	vec3 attackDir = normalize(targetLocation - location) * 1.0f;
-
-	vec3 attackPos = location + vec3(0, 0.6f, 0) + attackDir;
-
-	auto hit = Physics::SphereTrace(attackPos, targetLocation + vec3(0, 0.65, 0), 0.1f, BodyType::GroupHitTest, {}, {this});
-
-	if (hit.hasHit && hit.entity->Id != target_id)
-	{
-
-		return false;
-
-	}
-
-	return true;
-}
-
-bool NpcBase::CheckAttackLocation(vec3 location, vec3 targetLocation)
-{
-
-	if (distance(location, targetLocation) > attackDesiredRange)
-	{
-		return false;
-	}
-
-	if (CheckAttackLOS(location, targetLocation))
-		return true;
-
-
-
-	return true;
-}
-
-vec3 NpcBase::FindAttackLocation()
-{
-	// (unchanged - uses target_id primary)
-	// Detection parameters
-	const float tooCloseThreshold = 2.0f;
-
-	// Candidate generation parameters
-	const int maxIterations = 100;
-	const int normalTargetCandidates = 20;
-	const int tooCloseTargetCandidates = 30;
-	const float preferredMaxMove = 5.0f;
-	const float absoluteMaxMove = 8.0f;
-
-	// Ring multipliers
-	struct Ring {
-		float minMult;
-		float maxMult;
-	};
-	const std::vector<Ring> rings = {
-		{0.85f, 1.15f}, // Primary: optimal range
-		{0.65f, 0.85f}, // Secondary: closer
-		{0.40f, 0.65f}  // Tertiary: evasive close
-	};
-
-	// Normal mode angle biases (probabilities cumulative)
-	const float normalLeftFlankProb = 0.35f;
-	const float normalRightFlankProb = 0.35f;
-	const float normalBackProb = 0.20f;
-	const float normalFrontProb = 0.10f; // Remaining
-	const float normalLeftFlankAngleBase = -90.0f;
-	const float normalLeftFlankAngleVar = 80.0f;
-	const float normalRightFlankAngleBase = 90.0f;
-	const float normalRightFlankAngleVar = 80.0f;
-	const float normalBackAngleBase = 180.0f;
-	const float normalBackAngleVar = 120.0f;
-	const float normalFrontAngleBase = 0.0f;
-	const float normalFrontAngleVar = 40.0f;
-
-	// Too close mode angle biases (probabilities cumulative)
-	const float tooCloseDirectAwayProb = 0.60f;
-	const float tooCloseLeftFlankProb = 0.20f;
-	const float tooCloseRightFlankProb = 0.20f; // Remaining
-	const float tooCloseDirectAwayAngleBase = 0.0f;
-	const float tooCloseDirectAwayAngleVar = 20.0f;
-	const float tooCloseLeftFlankAngleBase = 60.0f;
-	const float tooCloseLeftFlankAngleVar = 60.0f;
-	const float tooCloseRightFlankAngleBase = -60.0f;
-	const float tooCloseRightFlankAngleVar = 60.0f;
-
-	// Path checking parameters
-	const float segmentDivisor = 2.5f;
-	const int maxSegments = 10;
-
-	// Fallback parameters
-	const float fallbackDist = 4.0f;
-	const float fallbackDistMult = 0.8f;
-
-	// Scoring parameters - common
-	const float distSigma = 0.15f;
-	const float randomScoreMult = 0.25f;
-	const float moveScoreWeight = 1.8f;
-	const float circleScoreWeight = 1.1f;
-
-	// Scoring parameters - normal
-	const float normalMovePeak = 0.3f;
-	const float normalMoveSigma = 0.25f;
-	const float normalFlankWeight = 3.2f;
-	const float normalDistWeight = 2.1f;
-
-	// Scoring parameters - too close
-	const float tooCloseMovePeak = 0.7f;
-	const float tooCloseMoveSigma = 0.35f;
-	const float tooCloseFlankWeight = 1.8f;
-	const float tooCloseDistWeight = 3.2f;
-
-	// Clustering penalty parameters
-	const float clusterSigma = 2.0f;
-	const float clusterWeight = 2.5f;
-
-	// Scatter parameters to break perfect circle
-	const float scatterRadiusMult = 0.15f;
-
-	const vec3& currentPos = Position;
-	auto targetEntity = Level::Current->FindEntityWithId(target_id);
-	const vec3& targetPos = targetEntity->Position;
-	const vec3& targetRot = targetEntity->Rotation;
-	vec3 targetForward = MathHelper::GetForwardVector(targetRot);
-	targetForward.y = 0.0f;
-	targetForward = MathHelper::Normalized(targetForward);
-	vec3 targetRight = MathHelper::Normalized(glm::cross(targetForward, vec3(0.0f, 1.0f, 0.0f)));
-
-	float currentDistXZ = glm::length(MathHelper::XZ(currentPos - targetPos));
-	bool isTooClose = currentDistXZ < tooCloseThreshold;
-
-	vec3 referenceForward = targetForward;
-	vec3 referenceRight = targetRight;
-
-	int targetCandidatesLocal = normalTargetCandidates;
-	if (isTooClose) {
-		referenceForward = MathHelper::Normalized(MathHelper::XZ(currentPos - targetPos));
-		referenceRight = MathHelper::Normalized(glm::cross(referenceForward, vec3(0.0f, 1.0f, 0.0f)));
-		targetCandidatesLocal = tooCloseTargetCandidates;
-	}
-
-	// Collect positions of other NPCs targeting the same target
-	std::vector<vec3> otherNpcPositions;
-
-	for (auto ob : AiPerceptionSystem::GetObserversInRadius(Position, 30))
-	{
-		otherNpcPositions.push_back(ob->position - vec3(0, 1.3f, 0));
-
-	}
-
-	std::vector<vec3> candidates;
-
-	int iter = 0;
-	const float desired = attackDesiredRange;
-
-	bool relaxedMoveConstraint = false;
-	for (const auto& ring : rings) {
-		while (candidates.size() < static_cast<size_t>(targetCandidatesLocal) && iter < maxIterations) {
-			++iter;
-
-			// Biased relative angle generation (target-relative flanking or evade)
-			float r = RandomHelper::RandomFloat();
-			float relAngleDeg;
-			if (isTooClose) {
-				// Evade: 60% direct away, 20% left flank away, 20% right flank away
-				if (r < tooCloseDirectAwayProb) {
-					relAngleDeg = tooCloseDirectAwayAngleBase + (RandomHelper::RandomFloat() - 0.5f) * tooCloseDirectAwayAngleVar;
-				}
-				else if (r < tooCloseDirectAwayProb + tooCloseLeftFlankProb) {
-					relAngleDeg = tooCloseLeftFlankAngleBase + (RandomHelper::RandomFloat() - 0.5f) * tooCloseLeftFlankAngleVar;
-				}
-				else {
-					relAngleDeg = tooCloseRightFlankAngleBase + (RandomHelper::RandomFloat() - 0.5f) * tooCloseRightFlankAngleVar;
-				}
-			}
-			else {
-				if (r < normalLeftFlankProb) { // 35% left flank
-					relAngleDeg = normalLeftFlankAngleBase + (RandomHelper::RandomFloat() - 0.5f) * normalLeftFlankAngleVar;
-				}
-				else if (r < normalLeftFlankProb + normalRightFlankProb) { // 35% right flank
-					relAngleDeg = normalRightFlankAngleBase + (RandomHelper::RandomFloat() - 0.5f) * normalRightFlankAngleVar;
-				}
-				else if (r < normalLeftFlankProb + normalRightFlankProb + normalBackProb) { // 20% back
-					relAngleDeg = normalBackAngleBase + (RandomHelper::RandomFloat() - 0.5f) * normalBackAngleVar;
-				}
-				else { // 10% front
-					relAngleDeg = normalFrontAngleBase + (RandomHelper::RandomFloat() - 0.5f) * normalFrontAngleVar;
-				}
-			}
-
-			float relAngleRad = MathHelper::ToRadians(relAngleDeg);
-			vec3 dirToPos = MathHelper::Normalized(
-				std::cos(relAngleRad) * referenceForward +
-				std::sin(relAngleRad) * referenceRight
-			);
-
-			float distMult = ring.minMult + RandomHelper::RandomFloat() * (ring.maxMult - ring.minMult);
-			float dist = desired * distMult;
-			dist = std::min(dist, desired); // Ensure <= desiredRange for CheckAttackLocation
-			vec3 newPos = targetPos + dirToPos * dist;
-
-			// Add scatter to break perfect circle
-			float scatterRadius = desired * scatterRadiusMult;
-			vec3 scatter = RandomHelper::RandomPosition(scatterRadius);
-			scatter.y = 0.0f;
-			newPos += scatter;
-			if (glm::length(MathHelper::XZ(newPos - targetPos)) > desired) continue;
-
-			// Check movement distance constraint (prefer close, relax if needed)
-			float moveDist = glm::distance(newPos, currentPos);
-			float maxMove = relaxedMoveConstraint ? absoluteMaxMove : preferredMaxMove;
-			if (moveDist > maxMove) continue;
-
-			// Direct path check
-			auto pathHit = Physics::CylinderTrace(currentPos, newPos, 0.5f, 0.8f, BodyType::World | BodyType::MainBody);
-			if (pathHit.hasHit) continue;
-
-			// Intermediate LOS checks on subdivided path
-			bool pathLOSClear = true;
-			vec3 diff = newPos - currentPos;
-			float pathLen = glm::length(diff);
-			int segments = 1 + static_cast<int>(pathLen / segmentDivisor);
-			segments = std::min(maxSegments, segments);
-			for (int s = 1; s < segments; ++s) {
-				float t = static_cast<float>(s) / static_cast<float>(segments);
-				vec3 midPos = currentPos + diff * t;
-				if (!CheckAttackLocation(midPos, targetPos)) {
-					pathLOSClear = false;
-					break;
-				}
-			}
-			if (!pathLOSClear) continue;
-
-			// Final LOS check
-			if (!CheckAttackLocation(newPos, targetPos)) continue;
-
-			candidates.push_back(newPos);
-		}
-
-		// If not enough candidates after a ring, relax move constraint for subsequent rings
-		if (candidates.size() < static_cast<size_t>(targetCandidatesLocal / 2)) {
-			relaxedMoveConstraint = true;
-		}
-		if (candidates.size() >= static_cast<size_t>(targetCandidatesLocal / 2)) break;
-	}
-
-	// Ultimate fallback
-	if (candidates.empty()) {
-		if (isTooClose) {
-			// Perpendicular escape when too close
-			vec3 radialDir = MathHelper::Normalized(MathHelper::XZ(currentPos - targetPos));
-			vec3 perpRight = MathHelper::Normalized(glm::cross(radialDir, vec3(0.0f, 1.0f, 0.0f)));
-			vec3 fallbackDirs[2] = { perpRight, -perpRight };
-			float fallbackDistLocal = std::min(fallbackDist, desired * fallbackDistMult);
-			for (int i = 0; i < 2; ++i) {
-				vec3 fallbackPos = currentPos + fallbackDirs[i] * fallbackDistLocal;
-				auto h = Physics::CylinderTrace(currentPos, fallbackPos, 0.5f, 0.8f, BodyType::World | BodyType::MainBody);
-				if (!h.hasHit && CheckAttackLocation(fallbackPos, targetPos)) {
-					return fallbackPos;
-				}
-			}
-			return currentPos; // Stay if no escape
-		}
-		else {
-			return targetPos;
-		}
-	}
-
-	// Advanced scoring system
-	vec3 bestPos = candidates[0];
-	float bestScore = -std::numeric_limits<float>::max();
-
-	vec3 currRelDir = MathHelper::Normalized(MathHelper::XZ(currentPos - targetPos));
-
-	float movePeak = isTooClose ? tooCloseMovePeak : normalMovePeak;
-	float moveSigma = isTooClose ? tooCloseMoveSigma : normalMoveSigma;
-	float flankWeight = isTooClose ? tooCloseFlankWeight : normalFlankWeight;
-	float distWeight = isTooClose ? tooCloseDistWeight : normalDistWeight;
-
-	for (const vec3& cand : candidates) {
-		vec3 toTarget = MathHelper::XZ(cand - targetPos);
-		float cDist = glm::length(toTarget);
-		vec3 attackDir = (cDist > 0.001f) ? toTarget / cDist : vec3(0.0f, 0.0f, 1.0f);
-
-		// Tactical alignment score: flank vs target or away alignment (higher when aligned/opposite)
-		float tacticalScore = -glm::dot(attackDir, referenceForward);
-
-		// Distance score: Gaussian peak at desired range
-		float distDiff = (cDist - desired) / desired;
-		float distScore = std::exp(-distDiff * distDiff / (2.0f * distSigma * distSigma));
-
-		// Movement score: Gaussian favoring appropriate movement distance
-		float moveDistScore = glm::distance(cand, currentPos);
-		float moveNorm = moveDistScore / desired;
-		float moveScore = std::exp(-(moveNorm - movePeak) * (moveNorm - movePeak) / (2.0f * moveSigma * moveSigma));
-
-		// Circling score: prefer tangential movement
-		vec3 moveDir = MathHelper::Normalized(MathHelper::XZ(cand - currentPos));
-		float circleScore = 1.0f - std::abs(glm::dot(moveDir, currRelDir));
-
-		// Randomness for unpredictability
-		float randScore = RandomHelper::RandomFloat() * randomScoreMult;
-
-		// Clustering penalty: penalize proximity to other NPCs' current positions
-		float clusterPenalty = 0.0f;
-		for (const vec3& otherPos : otherNpcPositions) {
-			float d = glm::distance(cand, otherPos);
-			if (d < 0.001f) continue;
-			clusterPenalty += std::exp(-(d * d) / (2.0f * clusterSigma * clusterSigma));
-		}
-
-		// Weighted total score
-		float score = tacticalScore * flankWeight +
-			distScore * distWeight +
-			moveScore * moveScoreWeight +
-			circleScore * circleScoreWeight +
-			randScore -
-			clusterPenalty * clusterWeight;
-
-		if (score > bestScore) {
-			bestScore = score;
-			bestPos = cand;
-		}
-	}
-
-	return bestPos;
-}
-
 void NpcBase::UpdateAnimations(bool forceFullUpdate)
 {
 
@@ -2104,9 +1503,9 @@ void NpcBase::UpdateAnimations(bool forceFullUpdate)
 
 	if (npcType == NpcType::Guard)
 	{
-		animator->weapon_holds = target_underArrest;
-		animator->weapon_ready = target_follow && target_underArrest;
-		animator->weapon_aims = target_attack && animator->weapon_ready && target_attackInRange && target_sees;
+		animator->weapon_holds = currentTarget.threat != TargetThreat::None;
+		animator->weapon_ready = IsDealingWithTarget() && currentTarget.threat != TargetThreat::None;
+		animator->weapon_aims = combat->AimsAtTarget();
 
 		if (mesh->InRagdoll || returningFromRagdoll || stunnedRagdoll)
 		{
@@ -2120,7 +1519,7 @@ void NpcBase::UpdateAnimations(bool forceFullUpdate)
 	}
 	else
 	{
-		animator->scared = (target_follow && target_attack) || (report_to_guard && currentInvestigation && currentInvestigation->reason <= InvestigationReason::WeaponFire) || (report_to_guard && found_guard == false);
+		animator->scared = IsInCombat() || (report_to_guard && currentInvestigation && currentInvestigation->reason <= InvestigationReason::WeaponFire) || (report_to_guard && found_guard == false);
 	}
 
 	if (EngineMain::MainInstance->SimulatingGameTicks)
@@ -2184,60 +1583,109 @@ void NpcBase::LoadAssets()
 
 }
 
-void NpcBase::ShareTargetKnowlageWith(NpcBase* anotherNpc)
+// AsyncUpdate: looks for NPCs nearby who don't know yet what he knows. Only reads, they are told in ShareTargetKnowlage.
+void NpcBase::FindWhoToTell()
 {
-	if (anotherNpc->fractionTag != fractionTag &&
-		friendlyTags.count(anotherNpc->fractionTag) == 0) return;
+	if (knownTargets.empty()) return;
+	if (observer->id % 7 != EngineMain::MainInstance->frame % 7) return;
 
-	// Snapshot both maps separately, never holding two locks at once
-	std::unordered_map<std::string, TargetInfo> mySnapshot;
+	for (auto& ob : AiPerceptionSystem::GetObserversInRadius(observer->position, npcType == NpcType::Guard ? 13 : 6))
 	{
-		std::unique_lock lock(targetsMutex);
-		mySnapshot = knownTargets;
-	}
+		NpcBase* npc = dynamic_cast<NpcBase*>(ob->ownerPtr);
 
-	std::unordered_map<std::string, TargetInfo> otherSnapshot;
-	{
-		std::unique_lock lock(anotherNpc->targetsMutex);
-		otherSnapshot = anotherNpc->knownTargets; //crash here
-	}
+		if (npc == nullptr || npc == this || npc->fractionTag != fractionTag) continue;
 
-	// All logic below runs on snapshots, no locks held at all
-	for (const auto& pair : mySnapshot)
-	{
-		const std::string& tId = pair.first;
-		const auto& myInfo = pair.second;
+		if (HasNewsFor(*npc) == false) continue;
 
-		bool hasChanges = false;
-
-		if (auto it = otherSnapshot.find(tId); it != otherSnapshot.end())
-		{
-			const auto& otherInfo = it->second;
-
-			if (myInfo.underArrest && !otherInfo.underArrest) hasChanges = true;
-			if (myInfo.currentCrime < otherInfo.currentCrime) hasChanges = true;
-			if (myInfo.underArrestExpire < otherInfo.underArrestExpire - 0.2f) hasChanges = true;
-			if (myInfo.attack && !otherInfo.attack) hasChanges = true;
-			if (myInfo.lastSeenTime > otherInfo.lastSeenTime + 0.2f) hasChanges = true;
-			if (myInfo.follow && myInfo.underArrest && !otherInfo.follow
-				&& (Time::GameTime - myInfo.lastSeenTime < 25.0f)) hasChanges = true;
-			if (myInfo.sees && !otherInfo.sees) hasChanges = true;
-			if (myInfo.detection_progress >= 1 && otherInfo.detection_progress < 1
-				&& myInfo.lastSeenTime > otherInfo.lastSeenTime + 0.2f) hasChanges = true;
-		}
-		else
-		{
-			if (myInfo.follow || myInfo.underArrest || myInfo.attack) hasChanges = true;
-		}
-
-		if (!hasChanges) continue;
-
-		if (distance(Position, anotherNpc->Position) > 2)
-			if (Physics::LineTrace(Position, anotherNpc->Position, BodyType::WorldOpaque).hasHit)
+		if (distance(Position, npc->Position) > 2)
+			if (Physics::LineTrace(Position, npc->Position, BodyType::WorldOpaque).hasHit)
 				continue;
 
-		shareKnowlageWith.push_back(anotherNpc);
-		knowlageSharedThisFrame++;
+		npcsToTell.push_back(npc);
+	}
+}
+
+bool NpcBase::HasNewsFor(const NpcBase& npc) const
+{
+	for (const auto& [id, target] : knownTargets)
+	{
+		TargetInfo known; // what the other one knows; nothing when it's not in his publicTargets
+
+		if (auto it = npc.publicTargets.find(id); it != npc.publicTargets.end())
+			known = it->second;
+
+		if (known.LearnFrom(target, IsDealingWith(target))) return true;
+	}
+
+	return false;
+}
+
+void NpcBase::ShareTargetKnowlage()
+{
+	for (NpcBase* npc : npcsToTell)
+	{
+		npc->LearnFrom(*this);
+	}
+
+	npcsToTell.clear();
+}
+
+void NpcBase::LearnFrom(const NpcBase& teller)
+{
+	for (const auto& [id, target] : teller.knownTargets)
+	{
+		GetKnownTarget(id).LearnFrom(target, teller.IsDealingWith(target));
+	}
+}
+
+bool TargetInfo::LearnFrom(const TargetInfo& told, bool tellerDealsWithTarget)
+{
+	bool learned = false;
+
+	const bool recognised = detection_progress >= 1.0f;
+	const bool toldToHelp = tellerDealsWithTarget && told.threat != TargetThreat::None; // who gave up does not send others
+
+	// Whoever saw him last knows better where he is and if he is still trespassing.
+	if (told.lastSeenTime > lastSeenTime + 0.2f)
+	{
+		if (recognised || toldToHelp || told.isActivelyTrespassing != isActivelyTrespassing)
+		{
+			lastSeenPosition = told.lastSeenPosition;
+			lastSeenTime = told.lastSeenTime;
+			isActivelyTrespassing = told.isActivelyTrespassing;
+			learned = true;
+		}
+	}
+
+	if (toldToHelp)
+	{
+		const bool startsToHelp = recognised == false && Time::GameTime - told.lastSeenTime < 25.0f; // later he only remembers him
+		const bool worseCrime = recognised && told.currentCrime < currentCrime;
+
+		if (startsToHelp || worseCrime || told.threat > threat || told.warningTime < warningTime - 0.2f)
+		{
+			if (startsToHelp)
+				detection_progress = 1.0f;
+
+			threat = std::max(threat, told.threat);
+			currentCrime = std::min(currentCrime, told.currentCrime);
+			warningTime = std::min(warningTime, told.warningTime);
+			learned = true;
+		}
+	}
+
+	return learned;
+}
+
+// What other NPCs can read about him in the next AsyncUpdate.
+void NpcBase::UpdatePublicTargets()
+{
+	publicTargets.clear();
+
+	for (const auto& [id, target] : knownTargets)
+	{
+		if (target.threat != TargetThreat::None || target.isActivelyTrespassing)
+			publicTargets[id] = target;
 	}
 }
 
@@ -2253,115 +1701,36 @@ void NpcBase::UpdateTargetLocation(std::string target, vec3 location)
 
 }
 
-void NpcBase::ShareTargetKnowlageWithFinal(NpcBase* anotherNpc)
+void NpcBase::TryCommitCrime(Crime crime, const std::string& offender)
 {
+	TargetInfo& target = GetKnownTarget(offender);
 
-	for (const auto& pair : knownTargets)
-	{
-		const std::string& tId = pair.first;
-		const auto& myInfo = pair.second;
+	if (crime >= target.currentCrime) return;
 
-		if (anotherNpc->knownTargets.count(tId) == 0)
-		{
-			anotherNpc->knownTargets[tId] = TargetInfo();
-			anotherNpc->knownTargets[tId].id = tId;
-		}
+	const TargetThreat oldThreat = target.threat;
 
-		auto& otherInfo = anotherNpc->knownTargets[tId];  // creates if missing
-
-		if (myInfo.follow && myInfo.underArrest && !otherInfo.follow
-			&& (Time::GameTime - myInfo.lastSeenTime < 25.0f))
-		{
-			otherInfo.follow = true;
-		}
-
-		if (myInfo.underArrest)
-		{
-			otherInfo.underArrest = true;
-		}
-
-		if (myInfo.underArrestExpire < otherInfo.underArrestExpire)
-		{
-			otherInfo.underArrestExpire = myInfo.underArrestExpire;
-		}
-
-		if (myInfo.attack)
-		{
-			otherInfo.attack = true;
-			otherInfo.underArrestExpire = -1.0f;
-			otherInfo.follow = true;
-			otherInfo.underArrest = true;
-			otherInfo.lastSeenPosition = myInfo.lastSeenPosition;
-			otherInfo.lastSeenTime = myInfo.lastSeenTime - 0.15f;
-		}
-
-		if (myInfo.detection_progress >= 1 && otherInfo.detection_progress < 1 && myInfo.lastSeenTime > otherInfo.lastSeenTime + 0.2f)
-		{
-			otherInfo.detection_progress = 1;
-		}
-
-		if (myInfo.lastSeenTime > otherInfo.lastSeenTime)
-		{
-			otherInfo.lastSeenPosition = myInfo.lastSeenPosition;
-			otherInfo.lastSeenTime = myInfo.lastSeenTime - 0.15f;
-			//otherInfo.stopUpdateLastSeenPositionDelay.AddDelay(0.5);
-		}
-
-		if (myInfo.currentCrime < otherInfo.currentCrime)
-		{
-			otherInfo.currentCrime = myInfo.currentCrime;
-		}
-
-
-	}
-}
-
-bool NpcBase::TryCommitCrime(Crime crime, std::string offender, vec3 pos)
-{
-	std::unique_lock lock(targetsMutex);
-	// Ensure we have memory for this offender
-	auto& info = knownTargets[offender];
-	info.id = offender;
-
-	if (crime >= info.currentCrime) return false;
-
-	bool wasUnderArrest = info.underArrest;
-	bool wasAttack = info.attack;
-
-
-	info.currentCrime = crime;
-
-	info.stopUpdateLastSeenPositionDelay.AddDelay(0.5f);
+	target.currentCrime = crime;
+	target.stopUpdateLastSeenPositionDelay.AddDelay(0.5f);
 
 	if (crime < Crime::Group_Attack)
 	{
-		info.underArrest = true;
-		info.attack = true;
-		info.underArrestExpire = -1.0f;
+		target.threat = TargetThreat::Attack;
 	}
-
-	if (crime < Crime::Group_Arrest)
+	else if (crime < Crime::Group_Arrest)
 	{
-		info.underArrest = true;
-		info.follow = true;
+		target.threat = std::max(target.threat, TargetThreat::Arrest);
 	}
 
-	if (crime < Crime::Group_Follow && npcType == NpcType::Guard)
+	if (crime == Crime::Trespassing && npcType != NpcType::Guard) // a guard deals with him in Arresting
 	{
-
-		if (crime == Crime::Trespassing)
-		{
-			PlayPhrace("shots_fired");
-		}
-
-		info.follow = true;
+		TryStartInvestigation(InvestigationReason::Trespasser, target.lastSeenPosition, offender);
 	}
 
-	if (info.attack && !wasAttack)
+	if (target.threat == TargetThreat::Attack && oldThreat != TargetThreat::Attack)
 	{
 		PlayPhrace("arrest_final");
 	}
-	else if (info.underArrest && !wasUnderArrest)
+	else if (target.threat == TargetThreat::Arrest && oldThreat == TargetThreat::None)
 	{
 		if (crime == Crime::WeaponHolding || crime == Crime::WeaponFireSound)
 		{
@@ -2373,139 +1742,68 @@ bool NpcBase::TryCommitCrime(Crime crime, std::string offender, vec3 pos)
 		}
 	}
 
-	// Ensure primary copies are updated if this offender became primary
-	SelectPrimaryAndCopy();
-
-	return true;
+	currentTarget = SelectTarget();
 }
 
-void NpcBase::StopTargetFollow()
+// He stops dealing with a target but still remembers what it is wanted for.
+void NpcBase::StopDealingWith(const std::string& id)
 {
-	StopTargetFollow(target_id);
+	auto known = knownTargets.find(id);
+
+	if (known != knownTargets.end())
+	{
+		TargetInfo& target = known->second;
+
+		target.detection_progress = 0.0f;
+		target.sees = false;
+		target.currentCrime = Crime::None;
+	}
+
+	currentTarget = SelectTarget();
 }
 
-void NpcBase::StopTargetFollow(const std::string id)
+void NpcBase::StopTargetFollow(const std::string& id, float lastSeenTime)
 {
-	if (id.empty()) return;
+	const TargetInfo target = GetKnownTarget(id);
 
-	bool shouldSpread = false;
-	float originatorLastSeenTime = 0.0f;
+	if (target.threat != TargetThreat::None)
+		pendingTargetLostSpreads.push_back({ target.id, lastSeenTime });
 
-	// Only modify OUR OWN data - thread safe for this NPC
-	if (knownTargets.count(id))
-	{
-		std::unique_lock lock(targetsMutex);
-		auto& info = knownTargets[id];
-
-		// Capture data needed for spreading BEFORE we modify
-		if (info.underArrest && info.follow)
-		{
-			shouldSpread = true;
-			originatorLastSeenTime = info.lastSeenTime;
-		}
-
-		info.follow = false;
-		info.sees = false;
-		info.lastSeenPosition = vec3();
-		info.currentCrime = Crime::None;
-		info.detection_progress = 0;
-		pathFollow.reachedTarget = false;
-		pathFollow.FoundTarget = true;
-		pathFollow.acceptanceRadius = 1;
-	}
-	else
-	{
-		// fallback to previous behaviour
-		if (target_underArrest)
-		{
-			shouldSpread = true;
-			PlayPhrace("target_lost");
-		}
-		target_follow = false;
-		target_sees = false;
-		target_lastSeenPosition = vec3();
-		pathFollow.reachedTarget = false;
-		pathFollow.FoundTarget = true;
-		currentCrime = Crime::None;
-	}
-
-	// If primary was this id, clear primary copies
-	if (target_id == id)
-	{
-		target_id = "";
-		target_follow = false;
-		target_sees = false;
-		target_underArrest = false;
-		currentCrime = Crime::None;
-		detection_progress = 0.0f;
-	}
-
-	// Queue spreading to be executed in synchronized context (e.g., main thread)
-	if (shouldSpread)
-	{
-		pendingTargetLostSpreads.push_back({ id, originatorLastSeenTime, Position });
-	}
+	StopDealingWith(target.id);
 }
 
 void NpcBase::TargetLost()
 {
+	const TargetInfo target = currentTarget;
 
-	auto targetId = target_id;
-	vec3 location = target_lastSeenPosition;
+	StopDealingWith(target.id);
 
-	if (knownTargets.count(targetId))
-	{
-		std::unique_lock lock(targetsMutex);
-		auto& info = knownTargets[targetId];
-
-		info.follow = false;
-		info.sees = false;
-		info.lastSeenPosition = vec3();
-		info.currentCrime = Crime::None;
-		info.detection_progress = 0;
-		pathFollow.reachedTarget = false;
-		pathFollow.FoundTarget = true;
-		pathFollow.acceptanceRadius = 1;
-	}
-
-	target_follow = false;
-	target_sees = false;
-
-	TryStartInvestigation(InvestigationReason::TargetSeen, location, targetId);
-
+	TryStartInvestigation(InvestigationReason::TargetSeen, target.lastSeenPosition, target.id);
 }
 
-void NpcBase::StopTargetFollowFinal(const std::string& id, float originatorLastSeenTime, const vec3& originatorPosition)
+// LateUpdate: colleagues next to him who have not seen the target any later than he did give up too, and tell the ones next to them.
+void NpcBase::SpreadTargetLost()
 {
-	// Called from main thread or synchronized context - safe to modify other NPCs
-	PlayPhrace("target_lost");
-
-	auto observers = AiPerceptionSystem::GetObserversInRadius(originatorPosition, 5);
-
-	std::unordered_set<NpcBase*> visited;
-	visited.insert(this);
-
-	for (auto& ob : observers)
+	for (const TargetLostSpreadData& lost : pendingTargetLostSpreads)
 	{
-		NpcBase* npc = dynamic_cast<NpcBase*>(ob->ownerPtr);
-		if (npc == nullptr) continue;
-		if (visited.count(npc) > 0) continue;
+		PlayPhrace("target_lost");
 
-		if (npc->fractionTag != fractionTag &&
-			friendlyTags.count(npc->fractionTag) == 0) continue;
-
-		if (npc->knownTargets.count(id) == 0) continue;
-		if (npc->knownTargets[id].follow == false) continue;
-
-		if (npc->knownTargets[id].lastSeenTime < originatorLastSeenTime + 1.0f)
+		for (auto& ob : AiPerceptionSystem::GetObserversInRadius(Position, 5))
 		{
-			visited.insert(npc);
-			npc->StopTargetFollow(id);
+			NpcBase* npc = dynamic_cast<NpcBase*>(ob->ownerPtr);
 
-			// Recursively spread from this NPC's position
-			npc->StopTargetFollowFinal(id, originatorLastSeenTime, npc->Position);
+			if (npc == nullptr || npc == this || npc->fractionTag != fractionTag) continue;
+
+			auto known = npc->knownTargets.find(lost.targetId);
+
+			if (known == npc->knownTargets.end() || npc->IsDealingWith(known->second) == false) continue;
+
+			if (known->second.lastSeenTime < lost.lastSeenTime + 1.0f)
+				npc->StopTargetFollow(lost.targetId, lost.lastSeenTime);
 		}
 	}
+
+	pendingTargetLostSpreads.clear();
 }
 
 void NpcBase::Serialize(json& target)
@@ -2547,18 +1845,6 @@ void NpcBase::Serialize(json& target)
 
 	SERIALIZE_FIELD(target, taskState);
 
-	// serialize primary copies (for compatibility)
-	SERIALIZE_FIELD(target, target_follow);
-	SERIALIZE_FIELD(target, target_id);
-	SERIALIZE_FIELD(target, target_lastSeenPosition);
-	SERIALIZE_FIELD(target, target_lastSeenTime);
-	SERIALIZE_FIELD(target, target_stopUpdateLastSeenPositionDelay);
-	SERIALIZE_FIELD(target, target_sees);
-	SERIALIZE_FIELD(target, target_underArrest);
-	SERIALIZE_FIELD(target, target_attack);
-	SERIALIZE_FIELD(target, target_underArrestExpire);
-	SERIALIZE_FIELD(target, target_attackInRange);
-
 	SERIALIZE_FIELD(target, report_to_guard);
 	SERIALIZE_FIELD(target, found_guard);
 	SERIALIZE_FIELD(target, closestGuard);
@@ -2580,27 +1866,23 @@ void NpcBase::Serialize(json& target)
 
 	SERIALIZE_FIELD(target, needToInvestigateBody);
 
-	SERIALIZE_FIELD(target, currentCrime);
+	SERIALIZE_FIELD(target, noticeTrespass);
 
 	SERIALIZE_FIELD(target, flee_target);
 
 	if (combat)
 	{
+		json arrestingData = arresting->Serialize();
+		SERIALIZE_FIELD(target, arrestingData);
+
 		json combatData = combat->Serialize();
 		SERIALIZE_FIELD(target, combatData);
 	}
-
-	// primary detection progress (compat)
-	SERIALIZE_FIELD(target, detection_progress);
 
 	SERIALIZE_FIELD(target, needHelpStunned);
 	SERIALIZE_FIELD(target, stunnedRagdoll);
 	SERIALIZE_FIELD(target, stunnedRagdollDelay);
 	SERIALIZE_FIELD(target, returningFromRagdoll);
-
-	SERIALIZE_FIELD(target, attackDelay);
-	SERIALIZE_FIELD(target, attackPositionUpdateDelay);
-	SERIALIZE_FIELD(target, attackPosition);
 
 	SERIALIZE_FIELD(target, movementLockDelay);
 
@@ -2629,11 +1911,12 @@ void NpcBase::Serialize(json& target)
 	}
 	target["knownTargets"] = ktJson;
 
+	const std::string currentTargetId = currentTarget.id;
+	SERIALIZE_FIELD(target, currentTargetId);
+
 	std::string currentMap = Level::Current->mapName;
 
 	SERIALIZE_FIELD(target, currentMap);
-
-	// Optional: save tag lists and forgetTime if modified by design (left default if unchanged)
 }
 
 void NpcBase::Deserialize(json& source)
@@ -2665,18 +1948,6 @@ void NpcBase::Deserialize(json& source)
 
 	DESERIALIZE_FIELD(source, taskState);
 
-	// primary copies
-	DESERIALIZE_FIELD(source, target_follow);
-	DESERIALIZE_FIELD(source, target_id);
-	DESERIALIZE_FIELD(source, target_lastSeenPosition);
-	DESERIALIZE_FIELD(source, target_lastSeenTime);
-	DESERIALIZE_FIELD(source, target_stopUpdateLastSeenPositionDelay);
-	DESERIALIZE_FIELD(source, target_sees);
-	DESERIALIZE_FIELD(source, target_underArrest);
-	DESERIALIZE_FIELD(source, target_attack);
-	DESERIALIZE_FIELD(source, target_underArrestExpire);
-	DESERIALIZE_FIELD(source, target_attackInRange);
-
 	DESERIALIZE_FIELD(source, report_to_guard);
 	DESERIALIZE_FIELD(source, found_guard);
 	DESERIALIZE_FIELD(source, closestGuard);
@@ -2686,7 +1957,7 @@ void NpcBase::Deserialize(json& source)
 	InvestigationReason investigationReason = InvestigationReason::None;
 	DESERIALIZE_FIELD(source, investigationReason);
 
-	if (investigationReason != InvestigationReason::None)
+	if (investigationReason != InvestigationReason::None && source.contains("investigationData"))
 	{
 		nlohmann::json investigationData;
 		DESERIALIZE_FIELD(source, investigationData);
@@ -2698,11 +1969,15 @@ void NpcBase::Deserialize(json& source)
 
 	DESERIALIZE_FIELD(source, needToInvestigateBody);
 
+	DESERIALIZE_FIELD(source, noticeTrespass);
+
 	DESERIALIZE_FIELD(source, movementLockDelay);
 
-	DESERIALIZE_FIELD(source, currentCrime);
-
 	DESERIALIZE_FIELD(source, flee_target);
+
+	json arrestingData = json::object();
+	DESERIALIZE_FIELD(source, arrestingData);
+	arresting->Deserialize(arrestingData);
 
 	json combatData = json::object();
 	DESERIALIZE_FIELD(source, combatData);
@@ -2721,6 +1996,12 @@ void NpcBase::Deserialize(json& source)
 			knownTargets[it.key()] = info;
 		}
 	}
+
+	// Not SelectTarget: the target itself may not be loaded yet.
+	std::string currentTargetId;
+	DESERIALIZE_FIELD(source, currentTargetId);
+
+	currentTarget = knownTargets.contains(currentTargetId) ? knownTargets[currentTargetId] : TargetInfo();
 
 	if(HasTag("npc") == false)
 		Tags.push_back("npc");
@@ -2768,16 +2049,10 @@ void NpcBase::Deserialize(json& source)
 	//mesh->Update(0);
 	//mesh->PullRootMotion();
 
-	DESERIALIZE_FIELD(source, detection_progress);
-
 	DESERIALIZE_FIELD(source, needHelpStunned);
 	DESERIALIZE_FIELD(source, stunnedRagdoll);
 	DESERIALIZE_FIELD(source, stunnedRagdollDelay);
 	DESERIALIZE_FIELD(source, returningFromRagdoll);
-
-	DESERIALIZE_FIELD(source, attackDelay);
-	DESERIALIZE_FIELD(source, attackPositionUpdateDelay);
-	DESERIALIZE_FIELD(source, attackPosition);
 
 	AnimationState taskAnimationState;
 	DESERIALIZE_FIELD(source, taskAnimationState);
@@ -2791,9 +2066,6 @@ void NpcBase::Deserialize(json& source)
 
 	DESERIALIZE_FIELD(source, SimulationId);
 
-	// Ensure primary is consistent with knownTargets
-	SelectPrimaryAndCopy();
-
 	std::string currentMap = "";
 
 	DESERIALIZE_FIELD(source, currentMap);
@@ -2805,9 +2077,7 @@ void NpcBase::Deserialize(json& source)
 		DesiredTask = "";
 		DoingTask = true;
 		DoingTaskOld = true;
-		target_id = "";
-		target_attack = false;
-		target_follow = false;
+		currentTarget = TargetInfo();
 		animator->taskAnimation->StopAnimation();
 
 		UpdateObserver();
@@ -3000,7 +2270,7 @@ void NpcBase::UpdateTask()
 		if (actualDoingTask)
 		{
 
-			if (target_follow || currentInvestigation != nullptr || taskState.TaskName != DesiredTask)
+			if (IsDealingWithTarget() || currentInvestigation != nullptr || taskState.TaskName != DesiredTask)
 			{
 				taskPoint->NpcTryInterrupt(this);
 			}
@@ -3039,7 +2309,7 @@ void NpcBase::UpdateDebugUI()
 
 	ImGui::Text("detection:");
 	ImGui::SameLine();
-	ImGui::ProgressBar(detection_progress);
+	ImGui::ProgressBar(currentTarget.detection_progress);
 
 	ImGui::DragFloat("activeragdoll strength", &mesh->RagdollPoseFollowStrength, 0.1f);
 	ImGui::Checkbox("update ragdoll pose", &mesh->UpdateRagdollPose);
@@ -3056,33 +2326,15 @@ void NpcBase::UpdateDebugUI()
 
 		ImGui::DragFloat("Health", &Health);
 
-		ImGui::Checkbox("Follow", &target_follow);
+		static const char* threatNames[] = { "none", "arrest", "attack" };
 
-		ImGui::InputText(
-			"Target ID",
-			&target_id
-		);
+		ImGui::Text("target: %s", currentTarget.id.c_str());
+		ImGui::Text("deals with it: %d, sees it: %d, aims at it: %d", IsDealingWithTarget(), currentTarget.sees, combat->AimsAtTarget());
+		ImGui::Text("threat: %s, warning time: %.1f", threatNames[(int)currentTarget.threat], currentTarget.warningTime);
+		ImGui::Text("trespassing: %d, focused: %d (%.2f)", currentTarget.isActivelyTrespassing, currentTarget.isFocused, currentTarget.focus_progress);
+		ImGui::Text("last seen: %.1f s ago", Time::GameTime - currentTarget.lastSeenTime);
 
-		ImGui::InputFloat3(
-			"Last Seen Position",
-			&target_lastSeenPosition.x
-		);
-
-		ImGui::InputFloat(
-			"Last Seen Time",
-			&target_lastSeenTime
-		);
-
-		ImGui::Checkbox("Sees Target", &target_sees);
-		ImGui::Checkbox("Under Arrest", &target_underArrest);
-		ImGui::Checkbox("Attack", &target_attack);
-
-		ImGui::InputFloat(
-			"Under Arrest Expire",
-			&target_underArrestExpire
-		);
-
-		ImGui::Checkbox("Attack In Range", &target_attackInRange);
+		ImGui::Text("last phrase: %s", lastPhrace.c_str());
 
 		ImGui::LabelText("task", taskState.TaskName.c_str());
 
@@ -3158,11 +2410,9 @@ void NpcBase::FindFleeTarget(const vec3& from, float fleeDistance)
 
 bool NpcBase::IsDealingWith(const std::string& id) const
 {
-	std::lock_guard<std::recursive_mutex> lock(targetsMutex);
+	auto it = publicTargets.find(id);
 
-	auto it = knownTargets.find(id);
-
-	return it != knownTargets.end() && it->second.follow;
+	return it != publicTargets.end() && IsDealingWith(it->second);
 }
 
 bool NpcBase::InvestigationCanBeReTriggered(InvestigationReason reason, string causer)
@@ -3188,6 +2438,7 @@ bool NpcBase::InvestigationCanBeReTriggered(InvestigationReason reason, string c
 	case InvestigationReason::Explosion:
 	case InvestigationReason::LoudNoise:
 	case InvestigationReason::Noise:
+	case InvestigationReason::Trespasser:
 		return false;
 		break;
 
@@ -3208,25 +2459,19 @@ void NpcBase::TryStartInvestigation(InvestigationReason reason, vec3 target, str
 {
 
 	if (dead) return;
-	if (target_follow && target_attack) return; // in combat
+	if (IsInCombat()) return;
 
-	if (target_follow && reason == InvestigationReason::WeaponFire && causer == target_id)
+	if (IsDealingWithTarget())
 	{
-		target_stopUpdateLastSeenPositionDelay.AddDelay(0.5f);
-		
-		auto& targetInfo = knownTargets[target_id];
-		targetInfo.lastSeenPosition = target;
+		if (reason == InvestigationReason::WeaponFire && causer == currentTarget.id) // now he knows where his target is
+		{
+			TargetInfo& targetInfo = GetKnownTarget(causer);
+			targetInfo.stopUpdateLastSeenPositionDelay.AddDelay(0.5f);
+			targetInfo.lastSeenPosition = target;
+		}
 
-	}
-
-	if (target_follow && target_underArrest == false && reason > InvestigationReason::Body)
-	{
-		return;
-	}
-
-	if (target_follow && target_underArrest)
-	{
-		return;
+		if (currentTarget.threat != TargetThreat::None) return;
+		if (reason > InvestigationReason::Body) return; // following a trespasser is more important
 	}
 
 	if (npcType == NpcType::Guard == false && reason == InvestigationReason::NpcInTrouble) return;

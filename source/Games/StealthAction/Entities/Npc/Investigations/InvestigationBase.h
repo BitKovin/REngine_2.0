@@ -15,6 +15,7 @@ enum class InvestigationReason
 	Explosion,
 	LoudNoise,
 	Noise,
+	Trespasser,
 	LookAt,
 	None
 };
