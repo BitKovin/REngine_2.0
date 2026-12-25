@@ -6,9 +6,6 @@
 #include <AiPerception/Observer.h>
 
 #include "../../Entities/Npc/NpcBase.h"
-#include "../../Entities/Npc/Combat/CombatCoordinator.h"
-
-#include <Time.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -16,14 +13,33 @@
 
 namespace AiTest
 {
+	namespace
+	{
+		const char* InvestigationName(InvestigationReason reason)
+		{
+			switch (reason)
+			{
+			case InvestigationReason::TargetSeen: return "TargetSeen";
+			case InvestigationReason::Attacked: return "Attacked";
+			case InvestigationReason::NpcInTrouble: return "NpcInTrouble";
+			case InvestigationReason::WeaponFire: return "WeaponFire";
+			case InvestigationReason::Body: return "Body";
+			case InvestigationReason::Explosion: return "Explosion";
+			case InvestigationReason::LoudNoise: return "LoudNoise";
+			case InvestigationReason::Noise: return "Noise";
+			case InvestigationReason::LookAt: return "LookAt";
+			default: return "?";
+			}
+		}
+	}
+
 	void Probe::Begin(const std::string& scenario)
 	{
 		latest.clear();
-		perceivedAt.clear();
 		lastPositions.clear();
 		lastTime = 0.0;
 		lastRow = -1.0;
-		csv = "time,name,class,alive,x,y,z,speed,yaw,distance,detection,attacking,sees,perceives,hears,role,skill,alert,mode\n";
+		csv = "time,name,class,alive,x,y,z,speed,yaw,distance,detection,attacking,following,sees,perceives,hears,investigation,job\n";
 	}
 
 	const Snapshot* Probe::Find(const std::string& name) const
@@ -33,12 +49,6 @@ namespace AiTest
 			if (snapshot.name == name) return &snapshot;
 		}
 		return nullptr;
-	}
-
-	double Probe::PerceivedAt(const std::string& subject) const
-	{
-		const auto found = perceivedAt.find(subject);
-		return found == perceivedAt.end() ? -1.0 : found->second;
 	}
 
 	void Probe::Sample(double time, const Puppet& puppet, const World& world)
@@ -97,29 +107,15 @@ namespace AiTest
 					if (sound.causerId == playerId) snapshot.hears = true;
 				}
 				perceived |= snapshot.perceives || snapshot.hears;
-
-				// What each NPC senses of everybody (sight, sounds): the knowledge watch of the NPC subjects reads it.
-				for (const SightResult& result : npc->observer->sightResults)
-				{
-					if (result.target != nullptr)
-						perceivedAt[result.target->ownerId] = Time::GameTime;
-				}
-				for (const HeardSound& sound : npc->observer->heardSounds)
-					perceivedAt[sound.causerId] = Time::GameTime;
 			}
 
-			snapshot.skill = npc->CurrentSkillId();
-			snapshot.mode = npc->CurrentSkillDescription(Time::GameTime);
-			for (char& c : snapshot.mode)
-				if (c == ',' || c == '\n') c = ';';
-			snapshot.alert = static_cast<int>(npc->GetMind().alert);
-			snapshot.sees = npc->GetMind().Sees(playerId);
-			snapshot.attacking = snapshot.skill == std::string("fight");
+			if (npc->currentInvestigation)
+				snapshot.investigation = InvestigationName(npc->currentInvestigation->reason);
+			snapshot.doingJob = npc->DoingTask;
 
-			NpcOrder order;
-			std::string subject;
-			if (CombatCoordinator::FindOrder(npc->Id, SituationKind::Combat, order, subject))
-				snapshot.role = NpcRoleName(order.role);
+			snapshot.attacking = npc->WantsToAttackTarget();
+			snapshot.following = npc->IsFollowingTarget();
+			snapshot.sees = npc->SeesTarget();
 
 			snapshots.push_back(snapshot);
 		}
@@ -134,13 +130,13 @@ namespace AiTest
 		if (time - lastRow < 0.25) return;
 		lastRow = time;
 
-		char row[768];
+		char row[512];
 		for (const Snapshot& s : snapshots)
 		{
-			snprintf(row, sizeof(row), "%.2f,%s,%s,%d,%.2f,%.2f,%.2f,%.2f,%.0f,%.2f,%.2f,%d,%d,%d,%d,%s,%s,%d,%s\n",
+			snprintf(row, sizeof(row), "%.2f,%s,%s,%d,%.2f,%.2f,%.2f,%.2f,%.0f,%.2f,%.2f,%d,%d,%d,%d,%d,%s,%d\n",
 				time, s.name.c_str(), s.className.c_str(), s.alive ? 1 : 0, s.position.x, s.position.y, s.position.z, s.speed,
-				s.yaw, s.distanceToPlayer, s.detection, s.attacking ? 1 : 0, s.sees ? 1 : 0, s.perceives ? 1 : 0, s.hears ? 1 : 0,
-				s.role.c_str(), s.skill.c_str(), s.alert, s.mode.c_str());
+				s.yaw, s.distanceToPlayer, s.detection, s.attacking ? 1 : 0, s.following ? 1 : 0, s.sees ? 1 : 0, s.perceives ? 1 : 0, s.hears ? 1 : 0,
+				s.investigation.c_str(), s.doingJob ? 1 : 0);
 			csv += row;
 		}
 	}

@@ -15,7 +15,6 @@
 #include <Helpers/StringHelper.h>
 #include <Logger.hpp>
 #include "Debug/AiTests/AiTest.h"
-#include "Debug/AiTests/PerfCrowd.h"
 #include "Debug/AnimSelfTest.h"
 #include <AnimStudio/PreviewSession.h>
 
@@ -171,7 +170,6 @@ public:
 
 #ifndef DISTRIBUTION
         AiTest::InitFromArguments(); // -ai_test: automated AI scenarios (Debug/AiTests)
-        AiTest::InitPerfCrowdFromArguments(); // -perf_crowd: the crowd benchmark (Debug/AiTests/PerfCrowd.h)
         InitAnimSelfTestFromArguments();  // -anim_selftest: the checks of the animation tools (AnimStudio/SelfTest.h)
         AnimStudio::InitPreviewFromArguments();  // -anim_preview: the preview of the animation tools
 #endif

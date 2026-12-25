@@ -67,7 +67,6 @@ private:
 	UiElem* use = nullptr;
 	UiElem* useBar = nullptr;
 	UiElem* status = nullptr;
-	UiElem* statusBar = nullptr;
 	UiElem* bodyBase = nullptr;
 	UiElem* bodyBlood = nullptr;
 	UiElem* bodyRed = nullptr;
@@ -120,8 +119,7 @@ private:
 	int lastUseVisible = -1;
 	float lastUseProgress = -1.0f;
 	int lastHidden = -1;
-	int lastStatusPhase = -2;
-	float lastStatusTimer = -1.0f;
+	int lastStatusCombat = -1;
 
 	static inline PlayerHudView* latest = nullptr;
 

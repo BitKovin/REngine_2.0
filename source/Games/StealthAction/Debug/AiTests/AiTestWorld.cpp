@@ -10,9 +10,7 @@
 #include <Navigation/NavGrid.h>
 #include <Navigation/Navigation.hpp>
 
-#include "../../Entities/Npc/AreaZone.h"
 #include "../../Entities/Npc/NpcBase.h"
-#include "../../Entities/Npc/Detection/NpcSounds.h"
 #include "../../Entities/Player/Player.hpp"
 
 #include <algorithm>
@@ -179,13 +177,15 @@ namespace AiTest
 		if (player == nullptr) return;
 
 		player->violanceCrimeActiveDelay.AddDelay(ViolenceSeconds);
-		Emit(NpcSoundType::Gunshot);
-	}
 
-	void Puppet::Emit(NpcSoundType type, float loudness)
-	{
-		if (player == nullptr) return;
-		NpcSounds::Emit(type, player->Position, player->Id, loudness, false);
+		// The same as WeaponFirearm::NotifyNpcs, with its default radius.
+		constexpr float radius = 20.0f;
+		AiPerceptionSystem::EmitSoundAt(player->Position, radius, (int)InvestigationReason::WeaponFire, player->Id);
+		for (auto observer : AiPerceptionSystem::GetObserversInRadius(player->Position, radius))
+		{
+			if (NpcBase* npc = dynamic_cast<NpcBase*>(Level::Current->FindEntityWithId(observer->owner)))
+				npc->TryStartInvestigation(InvestigationReason::Noise, player->Position, player->Id);
+		}
 	}
 
 	// The crouch the player's key toggles, and the movement keys of a walking or running player.
@@ -209,15 +209,12 @@ namespace AiTest
 	{
 		if (player == nullptr) return;
 
-		// The puppet cannot die: the tests are about what the NPCs do, not about the player's health. What the NPCs did to it
-		// is counted before it is given back.
-		damageTaken += std::max(0.0f, 100.0f - player->Health);
+		// The puppet cannot die: the tests are about what the NPCs do, not about the player's health.
 		player->Health = 100.0f;
 
 		if (parked)
 		{
 			player->Teleport(parkPosition);
-			player->controller.SetVelocity(glm::vec3(0.0f));
 			return;
 		}
 
@@ -332,36 +329,6 @@ namespace AiTest
 		entity->Start();
 
 		return entity;
-	}
-
-	AreaZone* World::SpawnZone(const std::string& name, const glm::vec3& floorCentre, const glm::vec3& size, const std::string& type, const std::string& allow,
-		const std::string& access, const std::string& factions)
-	{
-		if (Level::Current == nullptr) return nullptr;
-
-		AreaZone* zone = dynamic_cast<AreaZone*>(LevelObjectFactory::instance().create("area_zone"));
-		if (zone == nullptr) return nullptr;
-
-		EntityData data;
-		data.Classname = "area_zone";
-		data.Properties["type"] = type;
-		data.Properties["allow"] = allow;
-		data.Properties["access"] = access;
-		data.Properties["factions"] = factions;
-		zone->FromData(data);
-		zone->Name = name;
-
-		// The volume a brush of the map would give it (a sensor), standing on the floor.
-		const glm::vec3 centre = floorCentre + glm::vec3(0.0f, size.y * 0.5f - 0.3f, 0.0f);
-		zone->LeadBody = Physics::CreateBodyFromShape(zone, centre, Physics::CreateBoxShape(size), 300, JPH::EMotionType::Kinematic,
-			zone->DefaultBrushGroup, zone->DefaultBrushCollisionMask);
-
-		Level::Current->AddEntity(zone);
-		zone->Position = centre;
-		zone->LoadAssetsIfNeeded();
-		zone->Start();
-
-		return zone;
 	}
 
 	NpcBase* World::SpawnNpc(const std::string& className, const std::string& name, const glm::vec3& position, float yawDegrees,

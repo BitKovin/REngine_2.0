@@ -431,7 +431,6 @@ private:
 	Delay slideBoostCooldown;          // 2-second cooldown between slide boosts
 
 	bool  wasOnGround = false;
-	float stepDistance = 0.0f; // distance walked since the last footstep noise
 	float airVerticalVelocity = 0.0f;  // vy captured while airborne, consumed on landing
 
 	// Slide tuning constants

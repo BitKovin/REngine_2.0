@@ -83,7 +83,6 @@ PlayerHudView::PlayerHudView()
 	use = FindElem("use");
 	useBar = FindElem("useBar");
 	status = FindElem("status");
-	statusBar = FindElem("statusBar");
 	bodyBase = FindElem("bodyBase");
 	bodyBlood = FindElem("bodyBlood");
 	bodyRed = FindElem("bodyRed");
@@ -525,34 +524,19 @@ void PlayerHudView::RefreshUse(Player* player)
 	}
 }
 
-// The hunt for this player: a banner and the timer of the phase (the same reading the tests probe).
+// The banner while an NPC fights this player.
 void PlayerHudView::RefreshStatus(Player* player)
 {
-	const StatusBanner banner = NpcStatusBanner::Read(player->Id, Time::GameTime);
+	const int inCombat = NpcStatusBanner::InCombat(player->Id) ? 1 : 0;
+	if (inCombat == lastStatusCombat) return;
+	lastStatusCombat = inCombat;
 
-	const int phase = banner.visible ? static_cast<int>(banner.phase) : -1;
-	if (phase != lastStatusPhase)
+	if (inCombat)
+		SetVar("statusText", Localisation::GetString("PLAYER_HUD_STATUS_COMBAT"));
+
+	if (status != nullptr)
 	{
-		lastStatusPhase = phase;
-
-		if (status != nullptr)
-			status->SetAttribute("visible", banner.visible ? "true" : "false");
-
-		if (banner.visible)
-		{
-			SetVar("statusText", Localisation::GetString(banner.key));
-
-			if (status != nullptr)
-				status->SetClass("combat", banner.phase == TargetPhase::Combat);
-		}
-	}
-
-	const float timer = std::round(banner.timer * 100.0f) / 100.0f;
-	if (banner.visible && timer != lastStatusTimer && statusBar != nullptr)
-	{
-		char value[16];
-		std::snprintf(value, sizeof(value), "%.2f", timer);
-		statusBar->SetAttribute("value", value);
-		lastStatusTimer = timer;
+		status->SetClass("combat", inCombat != 0);
+		status->SetAttribute("visible", inCombat ? "true" : "false");
 	}
 }

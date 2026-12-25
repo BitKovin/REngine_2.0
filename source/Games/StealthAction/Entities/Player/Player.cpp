@@ -5,7 +5,6 @@
 #include <EngineMain.h>
 
 #include <AiPerception/AiPerceptionSystem.h>
-#include "../Npc/Detection/NpcSounds.h"
 
 #include "Weapons/WeaponFirearm.h"
 
@@ -289,9 +288,6 @@ void Player::UpdateStateGroundAir(vec2 input)
 	{
 		float fallSpeed = -airVerticalVelocity;
 		float slopeSlant = glm::length(vec2(groundNormal.x, groundNormal.z));
-
-		if (fallSpeed > 3.0f)
-			NpcSounds::Emit(NpcSoundType::Landing, Position - vec3(0.0f, controller.height * 0.5f, 0.0f), Id, 0.0f, true);
 
 		if (fallSpeed > 1.0f && slopeSlant > 0.01f)
 		{
@@ -2317,6 +2313,10 @@ void Player::UpdateWeapon()
 	if (carryingBody)
 		observationTarget->tags.insert("carrying_body");
 
+	// Here with the other tags: set in LateUpdate it was cleared by the next Update before any NPC could read it.
+	if (CurrentMaxRestrictionLevel > CurrentClearance)
+		observationTarget->tags.insert("trespassing");
+
 	auto firearm = dynamic_cast<WeaponFirearm*>(currentWeapon);
 
 	if (firearm != nullptr)
@@ -3197,11 +3197,6 @@ void Player::LateUpdate()
 		}
 
 
-	if (CurrentMaxRestrictionLevel > CurrentClearance)
-	{
-		observationTarget->tags.insert("trespassing");
-	}
-
 	Hud.Update();
 
 	if (playerLight)
@@ -3323,7 +3318,6 @@ void Player::UpdateAiPresence()
 	const float halfHeight = controller.height * 0.5f;
 	const float speed = glm::length(MathHelper::XZ(controller.GetVelocity()));
 
-	const bool onGround = OnGround();
 	const bool sliding = IsSliding();
 	const bool crouched = controller.isCrouched && !sliding;
 	const bool moving = speed > 0.5f;
@@ -3342,23 +3336,6 @@ void Player::UpdateAiPresence()
 		observationTarget->motion = TargetMotion::Run;
 	else
 		observationTarget->motion = moving ? TargetMotion::Walk : TargetMotion::Still;
-
-	// Footsteps: running makes noise, walking and crouching do not (§5.4). One step per stride.
-	if (running && onGround && !dead)
-	{
-		stepDistance += speed * Time::DeltaTimeF;
-
-		const float stride = 1.8f;
-		if (stepDistance >= stride)
-		{
-			stepDistance = std::fmod(stepDistance, stride);
-			NpcSounds::Emit(NpcSoundType::Footstep, center - vec3(0.0f, halfHeight, 0.0f), Id, 0.0f, true);
-		}
-	}
-	else
-	{
-		stepDistance = 0.0f;
-	}
 }
 
 bool Player::InThirdPerson()

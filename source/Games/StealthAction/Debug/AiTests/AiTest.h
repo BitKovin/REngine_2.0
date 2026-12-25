@@ -5,8 +5,7 @@
 //
 //   StealthAction.exe -headless -no_map -ai_test [filter ...] [-ai_runs N]
 //
-// A filter is a scenario name, a tier ("sense", "stealth", "social", "bodies", "combat", "civilians", "factions", "powers", "infighting", "tasks")
-// or "all" (the default).
+// A filter is a scenario name, a tier ("npc") or "all" (the default).
 // The results go to SaveData/ai_tests/: summary.log, result.json and one trace_<scenario>.csv per scenario.
 // run_ai_tests.ps1 (next to this file) is the wrapper that also sets the process exit code.
 
@@ -17,15 +16,12 @@
 #include <functional>
 #include <map>
 #include <memory>
-#include <set>
 #include <string>
 #include <vector>
 
-class AreaZone;
 class Entity;
 class NpcBase;
 class Player;
-enum class NpcSoundType : int;
 
 namespace AiTest
 {
@@ -54,15 +50,14 @@ namespace AiTest
 		float speed = 0.0f;       // horizontal metres per second, measured from the position change
 		float yaw = 0.0f;
 		float detection = 0.0f;   // the awareness value the HUD shows for the player
-		bool attacking = false;   // the fight skill runs
-		bool sees = false;        // the Mind has the player in view
-		std::string role;         // role in the combat situation ("" outside one)
+		bool attacking = false;   // target_attack
+		bool following = false;   // target_follow
+		bool sees = false;        // target_sees
 		float distanceToPlayer = 0.0f;
 		bool perceives = false;   // the player is in its observer's sight results this step
 		bool hears = false;       // a sound the player made reached its observer this step
-		std::string skill;        // the running skill ("" when none)
-		std::string mode;         // what that skill says it is doing (its debug text, commas made semicolons)
-		int alert = -1;           // NpcAlert as a number
+		std::string investigation; // the investigation it is on ("" without one)
+		bool doingJob = false;    // it is at its job (DoingTask)
 	};
 
 	// What the player carries (a real weapon of the Player entity, so the guards' view of the target is the real one).
@@ -74,7 +69,7 @@ namespace AiTest
 	};
 
 	// Scripted player: the real Player entity, walked along a navigation path through its real character controller
-	// (the inputs of a player who walks, runs or crouches), so the footsteps, the observation target and the NPCs'
+	// (the inputs of a player who walks, runs or crouches), so the footsteps, the observation target and the combat AI's
 	// view of the target are the real ones. Only placing it (TeleportTo, Park) and the gun's noise (Shoot) are scripted.
 	class Puppet
 	{
@@ -104,10 +99,6 @@ namespace AiTest
 
 		// A shot makes him a violent criminal for a few seconds.
 		void Shoot();                                    // a gunshot at the puppet's position
-		void Emit(NpcSoundType type, float loudness = 0.0f);
-
-		// Health the NPCs have taken off the puppet since it was bound (it is refilled every step).
-		float DamageTaken() const { return damageTaken; }
 
 		// What went wrong with the last move ("" when nothing); reading it clears it.
 		std::string TakeProblem();
@@ -128,7 +119,6 @@ namespace AiTest
 		size_t waypoint = 0;
 		float stillSeconds = 0.0f;
 		std::string problem;
-		float damageTaken = 0.0f;
 
 		void Release();
 		void ApplyPosture(bool forward);
@@ -144,16 +134,10 @@ namespace AiTest
 		// Removes every NPC the map came with (a clean room), returns how many.
 		int RemoveNpcs();
 
-		// A new entity of the class `className` ("npc_guard", "nav_point"...) standing at `position`, looking along `yawDegrees`,
-		// as if the map had it with these keyvalues ("target", "squad", "waitTime"...). `Entity::Name` is set to `name`.
+		// A new entity of the class `className` ("npc", "nav_point"...) standing at `position`, looking along `yawDegrees`,
+		// as if the map had it with these keyvalues ("target", "profile", "waitTime"...). `Entity::Name` is set to `name`.
 		Entity* SpawnEntity(const std::string& className, const std::string& name, const glm::vec3& position, float yawDegrees,
 			const std::map<std::string, std::string>& properties = {});
-
-		// A zone (class "area_zone") that fills a box `size` metres across and high with its floor centre at `floorCentre`, as a brush of a map
-		// would: `type` is "public", "restricted" or "hostile", `allow` the crimes that are no crime in it, `factions` its owners, a named zone
-		// is an area of its own.
-		AreaZone* SpawnZone(const std::string& name, const glm::vec3& floorCentre, const glm::vec3& size, const std::string& type,
-			const std::string& allow = "", const std::string& access = "", const std::string& factions = "");
 
 		// An NPC: SpawnEntity for the NPC classes.
 		NpcBase* SpawnNpc(const std::string& className, const std::string& name, const glm::vec3& position, float yawDegrees,
@@ -198,24 +182,13 @@ namespace AiTest
 		// This step: did any NPC see the puppet or hear a sound it made?
 		bool PuppetPerceived() const { return perceived; }
 
-		// The game time any NPC last sensed this subject (saw it, smelled it, heard a sound it made), -1 when none did.
-		double PerceivedAt(const std::string& subject) const;
-
 	private:
 		bool perceived = false;
-		std::map<std::string, double> perceivedAt;
 		std::vector<Snapshot> latest;
 		std::vector<std::pair<std::string, glm::vec3>> lastPositions;
 		double lastTime = 0.0;
 		double lastRow = -1.0;
 		std::string csv;
-	};
-
-	// One NPC's walk that faces off its way (check 5 of CheckNpcBodies): when the wait began, and how far off its way the body was at the last step.
-	struct WalkOff
-	{
-		double since = 0.0;
-		float error = 0.0f;
 	};
 
 	// What a scenario gets. All the stepping happens through here.
@@ -260,16 +233,13 @@ namespace AiTest
 		int Failures() const { return failures; }
 
 		// Used by the runner.
-		void Reset(const char* name, int newSeed, bool watchKnowledge);
+		void Reset(const char* name, int newSeed);
 		const std::string& Log() const { return log; }
 		const std::vector<std::pair<std::string, double>>& Metrics() const { return metrics; }
 
-		// The scenario asked to stop early (a setup problem it cannot continue from): the run records it as a failure with the
-		// reason, ends the scenario there and goes on with the next one.
+		// The scenario asked to stop early (a setup problem it cannot continue from).
+		bool aborted = false;
 		void Abort(const char* format, ...);
-
-		// Used by the runner after every scenario, however it ended.
-		void Settle();
 
 	private:
 		double now = 0.0;
@@ -277,24 +247,6 @@ namespace AiTest
 		double lastPerceivedGame = -1.0;
 		int failures = 0;
 
-		// The invariant of the watched scenarios: no knowledge without perception (see CheckNpcKnowledge).
-		bool watchKnowledge = false;
-		void CheckNpcKnowledge();
-		int npcLeaks = 0;
-
-		// The invariants of every scenario about how the bodies face (NPC_AI_DESIGN.md 9.2, 25.19): a running NPC faces where it runs, a walking one
-		// faces the way it goes with the gun down and keeps its head ahead, no body turns faster than its turn rate, no shot leaves with
-		// the body or the head turned away from the aim point, and a gun that is up has the head on its aim point.
-		void CheckNpcBodies();
-		int bodyFailures = 0;
-		std::map<std::string, float> reportedShotFacing;
-		std::map<std::string, float> reportedShotGaze;   // the same for the head (check 8)
-		std::map<std::string, double> runningOffSince;   // NPC id -> when its run began to face away from its way
-		std::map<std::string, WalkOff> walkOff;          // NPC id -> when its walk began to face off its way, and how far off it was at the last step
-		std::map<std::string, double> headOffSince;      // NPC id -> when its head began to look off the way the body goes
-		std::map<std::string, float> lastYaw;            // NPC id -> the yaw its mesh had at the last step (the snap-turn check)
-		std::map<std::string, glm::vec3> lastPlace;      // NPC id -> where its mesh stood at the last step (a load puts a body back)
-		std::set<std::string> snapTurnReported;          // the NPCs the snap-turn check has already said something about
 		void ReportPuppetProblem();
 		std::string log;
 		std::vector<std::pair<std::string, double>> metrics;
@@ -308,10 +260,6 @@ namespace AiTest
 		const char* tier = "";
 		const char* map = "GameData/maps/aitest.bsp";
 		ScenarioFn run = nullptr;
-		bool watchKnowledge = false;   // check "no knowledge without perception" on every step
-		bool watchHostile = false;     // the watch fights strangers on sight: a hostile zone of the watch over the test area. For the
-		                               // scenarios about what guards do once they fight the player (or see him for what he is), not about
-		                               // how a fight starts (a watch guard is neutral to a stranger who commits no crime)
 		float timeLimit = 180.0f;      // simulated seconds before the runner gives up
 	};
 

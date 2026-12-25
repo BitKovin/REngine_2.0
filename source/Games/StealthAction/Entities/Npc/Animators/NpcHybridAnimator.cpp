@@ -2,10 +2,9 @@
 
 void NpcHybridAnimator::LoadAssets()
 {
-	// Locomotion, pistol, taskAnimation and actionAnimation come from the base;
-	// the sword block layer is added on top.
-	NpcAnimatorBase::LoadAssets();
-	blockAnimation = AddAnimation("GameData/models/npc/base.glb", "sword_block", false);
+	// Inherits everything: locomotion, pistol, taskAnimation, actionAnimation
+	// (base), blockAnimation (melee).  Nothing extra is needed.
+	NpcMeleeAnimator::LoadAssets();
 }
 
 void NpcHybridAnimator::Update()
