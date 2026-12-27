@@ -35,7 +35,7 @@ namespace
 	}
 }
 
-bool GetUp::Begin(std::vector<BodyPart>& parts, const std::unordered_map<hashed_string, glm::mat4>& animated)
+bool GetUp::Begin(std::vector<ReactionPart>& parts, const std::unordered_map<hashed_string, glm::mat4>& animated)
 {
 	const Body* pelvis = mesh->FindHitboxByName(rig.pelvis.str());
 	const Body* chest = mesh->FindHitboxByName(rig.spineUpper.str());
@@ -48,7 +48,7 @@ bool GetUp::Begin(std::vector<BodyPart>& parts, const std::unordered_map<hashed_
 	if (glm::length(FromPhysics(pelvis->GetPosition()) - wanted) > tuning.getUpStartWithin)
 		return false;
 
-	for (BodyPart& part : parts)
+	for (ReactionPart& part : parts)
 	{
 		part.lowStrength = 1.0f;
 		part.powered = mesh->IsHitboxActive(part.bone);
@@ -71,7 +71,7 @@ bool GetUp::Begin(std::vector<BodyPart>& parts, const std::unordered_map<hashed_
 	return true;
 }
 
-void GetUp::Update(float dt, float timeLeft, std::vector<BodyPart>& parts, AnimationPose& pose)
+void GetUp::Update(float dt, float timeLeft, std::vector<ReactionPart>& parts, AnimationPose& pose)
 {
 	if (dt <= 0.0f)
 	{
@@ -111,7 +111,7 @@ void GetUp::Update(float dt, float timeLeft, std::vector<BodyPart>& parts, Anima
 	behind = 0.0f;
 	for (size_t i = 0; i < parts.size(); ++i)
 	{
-		BodyPart& part = parts[i];
+		ReactionPart& part = parts[i];
 		part.sinceHit += dt;
 		if (!part.powered)
 			continue;
@@ -141,9 +141,9 @@ void GetUp::Update(float dt, float timeLeft, std::vector<BodyPart>& parts, Anima
 	ReadPose(parts, pose, glm::smoothstep(0.0f, tuning.getUpHandOver, timeLeft) * glm::smoothstep(0.0f, 1.0f, held));
 }
 
-void GetUp::Follow(const std::vector<BodyPart>& parts, size_t index, const Target& target, float dt, float strength)
+void GetUp::Follow(const std::vector<ReactionPart>& parts, size_t index, const Target& target, float dt, float strength)
 {
-	const BodyPart& part = parts[index];
+	const ReactionPart& part = parts[index];
 	Body* body = mesh->FindHitboxByName(part.bone.str());
 	const float own = part.Strength(tuning);
 	const float effort = strength * own;
@@ -177,7 +177,7 @@ void GetUp::Follow(const std::vector<BodyPart>& parts, size_t index, const Targe
 	}
 }
 
-void GetUp::ReadPose(const std::vector<BodyPart>& parts, AnimationPose& pose, float share)
+void GetUp::ReadPose(const std::vector<ReactionPart>& parts, AnimationPose& pose, float share)
 {
 	if (share <= 0.0f)
 		return;
@@ -187,7 +187,7 @@ void GetUp::ReadPose(const std::vector<BodyPart>& parts, AnimationPose& pose, fl
 	const auto placeOf = [&](const hashed_string& bone) { return glm::vec3(toModel * glm::vec4(FromPhysics(mesh->FindHitboxByName(bone.str())->GetPosition()), 1.0f)); };
 
 	rotations.clear();
-	for (const BodyPart& part : parts)
+	for (const ReactionPart& part : parts)
 	{
 		if (part.powered)
 			rotations[part.bone] = toModelTurn * FromPhysics(mesh->FindHitboxByName(part.bone.str())->GetRotation());
@@ -231,13 +231,13 @@ glm::vec3 GetUp::Velocity() const
 	return chest != nullptr ? FromPhysics(chest->GetLinearVelocity()) : glm::vec3(0.0f);
 }
 
-void GetUp::End(std::vector<BodyPart>& parts)
+void GetUp::End(std::vector<ReactionPart>& parts)
 {
 	if (!active)
 		return;
 
 	active = false;
-	for (BodyPart& part : parts)
+	for (ReactionPart& part : parts)
 	{
 		if (!part.powered)
 			continue;
@@ -249,14 +249,14 @@ void GetUp::End(std::vector<BodyPart>& parts)
 	}
 }
 
-void GetUp::Leave(std::vector<BodyPart>& parts)
+void GetUp::Leave(std::vector<ReactionPart>& parts)
 {
 	held = 1.0f;
 	if (!active)
 		return;
 
 	active = false;
-	for (BodyPart& part : parts)
+	for (ReactionPart& part : parts)
 	{
 		part.powered = false;
 		part.sinceHit = 1000.0f;

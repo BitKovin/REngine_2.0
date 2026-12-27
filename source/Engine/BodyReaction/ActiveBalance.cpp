@@ -156,9 +156,9 @@ bool ActiveBalance::CanStand(const AnimationPose& pose)
 	return crouched || PositionOf(model, rig.pelvis).y > restPelvisHeight * tuning.lowestHips;
 }
 
-float ActiveBalance::Tension(const std::vector<BodyPart>& parts, const hashed_string& bone) const
+float ActiveBalance::Tension(const std::vector<ReactionPart>& parts, const hashed_string& bone) const
 {
-	for (const BodyPart& part : parts)
+	for (const ReactionPart& part : parts)
 	{
 		if (part.bone == bone)
 			return part.Strength(tuning);
@@ -166,12 +166,12 @@ float ActiveBalance::Tension(const std::vector<BodyPart>& parts, const hashed_st
 	return 1.0f;
 }
 
-void ActiveBalance::End(const std::vector<BodyPart>& parts)
+void ActiveBalance::End(const std::vector<ReactionPart>& parts)
 {
 	// A ragdoll has its own damping.
 	if (active && !mesh->InRagdoll)
 	{
-		for (const BodyPart& part : parts)
+		for (const ReactionPart& part : parts)
 		{
 			if (Body* body = mesh->FindHitboxByName(part.bone.str()))
 				Physics::SetAngularDamping(body, Physics::HitBoxAngularDamping);
@@ -181,7 +181,7 @@ void ActiveBalance::End(const std::vector<BodyPart>& parts)
 	staggers = false;
 }
 
-bool ActiveBalance::Begin(std::vector<BodyPart>& parts, const glm::vec3& push)
+bool ActiveBalance::Begin(std::vector<ReactionPart>& parts, const glm::vec3& push)
 {
 	for (const hashed_string* bone : { &rig.pelvis, &rig.spineUpper, &rig.thighL, &rig.calfL, &rig.footL, &rig.thighR, &rig.calfR, &rig.footR })
 	{
@@ -189,7 +189,7 @@ bool ActiveBalance::Begin(std::vector<BodyPart>& parts, const glm::vec3& push)
 			return false;
 	}
 
-	for (BodyPart& part : parts)
+	for (ReactionPart& part : parts)
 	{
 		if (!mesh->IsHitboxActive(part.bone))
 			continue;
@@ -252,18 +252,18 @@ bool ActiveBalance::Begin(std::vector<BodyPart>& parts, const glm::vec3& push)
 	return true;
 }
 
-void ActiveBalance::Throw(const std::vector<BodyPart>& parts, const glm::vec3& push)
+void ActiveBalance::Throw(const std::vector<ReactionPart>& parts, const glm::vec3& push)
 {
 	// A push lands on the chest: the hips and the head follow through the joints.
 	float mass = 0.0f, thrown = 0.0f;
-	const auto share = [&](const BodyPart& part)
+	const auto share = [&](const ReactionPart& part)
 	{
 		if (part.bone == rig.pelvis) return tuning.pushOnHips;
 		if (part.bone == rig.neck || part.bone == rig.head) return 0.8f;
 		return 1.25f;
 	};
 
-	for (const BodyPart& part : parts)
+	for (const ReactionPart& part : parts)
 	{
 		if (part.leg || !part.powered) continue;
 		const float own = Physics::BodyMass(mesh->FindHitboxByName(part.bone.str()));
@@ -273,7 +273,7 @@ void ActiveBalance::Throw(const std::vector<BodyPart>& parts, const glm::vec3& p
 	if (thrown <= 0.0f)
 		return;
 
-	for (const BodyPart& part : parts)
+	for (const ReactionPart& part : parts)
 	{
 		if (!part.leg && part.powered)
 			ChangeVelocity(mesh->FindHitboxByName(part.bone.str()), push * (share(part) * mass / thrown));
@@ -592,7 +592,7 @@ void ActiveBalance::MoveFeet(float dt)
 	sinceLanding += dt;
 }
 
-void ActiveBalance::HoldUp(float dt, const std::vector<BodyPart>& parts, const glm::vec3& walk, float strength)
+void ActiveBalance::HoldUp(float dt, const std::vector<ReactionPart>& parts, const glm::vec3& walk, float strength)
 {
 	const bool standing = (feet[0].planted || feet[1].planted) && !noGround;
 	const glm::vec3 hips = FromPhysics(pelvis->GetPosition());
@@ -656,7 +656,7 @@ void ActiveBalance::HoldUp(float dt, const std::vector<BodyPart>& parts, const g
 			* (1.0f - tuning.kneeBend * alarm - tuning.weakKneeBend * (1.0f - strength) - tuning.hitKneeGive * give - tuning.legHurtSink * onHurt);
 
 		float vertical = 0.0f;
-		for (const BodyPart& part : parts)
+		for (const ReactionPart& part : parts)
 		{
 			if (!part.leg && part.powered)
 			{
@@ -669,7 +669,7 @@ void ActiveBalance::HoldUp(float dt, const std::vector<BodyPart>& parts, const g
 		const float up = glm::clamp(lifted, 0.0f, tuning.legForce * glm::mix(0.5f, 1.0f, strength) * carried * Gravity * dt);
 
 		// Partly on the whole body at once, partly on the hips alone: what sits on them lags behind and swings.
-		for (const BodyPart& part : parts)
+		for (const ReactionPart& part : parts)
 		{
 			if (part.leg || !part.powered) continue;
 			Body* body = mesh->FindHitboxByName(part.bone.str());
@@ -818,7 +818,7 @@ void ActiveBalance::ReachOut(float dt, AnimationPose& pose, const ShotReaction& 
 
 // A trunk that is thrown about does not take the hands and the head with it: the arms reach, from the shoulders as they are,
 // for where the hands should be, and the neck turns the head back. A hand on a wound goes with the body.
-void ActiveBalance::HoldInPlace(const std::vector<BodyPart>& parts, const AnimationPose& pose, ShotReaction& shot)
+void ActiveBalance::HoldInPlace(const std::vector<ReactionPart>& parts, const AnimationPose& pose, ShotReaction& shot)
 {
 	const glm::mat4 toModel = glm::inverse(mesh->GetWorldMatrix());
 	const glm::quat toModelTurn = glm::inverse(meshRotation);
@@ -853,7 +853,7 @@ void ActiveBalance::HoldInPlace(const std::vector<BodyPart>& parts, const Animat
 	AnimationPose::GetModelSpaceTransforms(mesh->GetRootNode(), heldPose, heldModel);
 }
 
-void ActiveBalance::DriveMuscles(const std::vector<BodyPart>& parts, const AnimationPose& pose, float strength)
+void ActiveBalance::DriveMuscles(const std::vector<ReactionPart>& parts, const AnimationPose& pose, float strength)
 {
 	// The legs: from the hips as they are to the feet as they are put.
 	const glm::mat4 toModel = glm::inverse(mesh->GetWorldMatrix());
@@ -871,7 +871,7 @@ void ActiveBalance::DriveMuscles(const std::vector<BodyPart>& parts, const Anima
 	}
 	AnimationPose::GetModelSpaceTransforms(mesh->GetRootNode(), legPose, legModel);
 
-	for (const BodyPart& part : parts)
+	for (const ReactionPart& part : parts)
 	{
 		if (!part.powered || part.parent < 0) continue;
 
@@ -890,14 +890,14 @@ void ActiveBalance::DriveMuscles(const std::vector<BodyPart>& parts, const Anima
 	}
 }
 
-void ActiveBalance::ReadPose(const std::vector<BodyPart>& parts, AnimationPose& pose)
+void ActiveBalance::ReadPose(const std::vector<ReactionPart>& parts, AnimationPose& pose)
 {
 	const glm::mat4 toModel = glm::inverse(mesh->GetWorldMatrix());
 	const glm::quat toModelTurn = glm::inverse(meshRotation);
 
 	rotations.clear();
 	glm::mat4 hips(1.0f);
-	for (const BodyPart& part : parts)
+	for (const ReactionPart& part : parts)
 	{
 		if (!part.powered) continue;
 		const Body* body = mesh->FindHitboxByName(part.bone.str());
@@ -935,7 +935,7 @@ void ActiveBalance::ReadPose(const std::vector<BodyPart>& parts, AnimationPose& 
 		AnimationPose::LerpInPlace(pose, simulated, Smooth(blend));
 }
 
-ActiveBalance::Result ActiveBalance::Update(float dt, std::vector<BodyPart>& parts, AnimationPose& pose,
+ActiveBalance::Result ActiveBalance::Update(float dt, std::vector<ReactionPart>& parts, AnimationPose& pose,
 	const glm::vec3& wantedWalk, float strength, ShotReaction& shot)
 {
 	AnimationPose::GetModelSpaceTransforms(mesh->GetRootNode(), pose, model);
@@ -954,7 +954,7 @@ ActiveBalance::Result ActiveBalance::Update(float dt, std::vector<BodyPart>& par
 
 	upperMass = 0.0f;
 	centre = velocity = glm::vec3(0.0f);
-	for (BodyPart& part : parts)
+	for (ReactionPart& part : parts)
 	{
 		if (!part.powered) continue;
 		const Body* body = mesh->IsHitboxActive(part.bone) ? mesh->FindHitboxByName(part.bone.str()) : nullptr;
@@ -1042,7 +1042,7 @@ ActiveBalance::Result ActiveBalance::Update(float dt, std::vector<BodyPart>& par
 		stance = stance && glm::distance(Flat(StanceSpot(i)), Flat(feet[i].position)) < tuning.stanceError * 1.3f;
 	bool strong = true;   // again, after a hit
 	bool catches = false;
-	for (const BodyPart& part : parts)
+	for (const ReactionPart& part : parts)
 		strong = strong && (!part.powered || part.Strength(tuning) > 0.95f);
 	for (const Foot& foot : feet)
 		catches = catches || !foot.planted && !foot.light;

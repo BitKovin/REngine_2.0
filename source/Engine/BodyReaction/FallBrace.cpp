@@ -34,7 +34,7 @@ Body* FallBrace::Find(const hashed_string& bone) const
 	return mesh->IsHitboxActive(bone) ? mesh->FindHitboxByName(bone.str()) : nullptr;
 }
 
-void FallBrace::Begin(const std::vector<BodyPart>& parts)
+void FallBrace::Begin(const std::vector<ReactionPart>& parts)
 {
 	active = true;
 	time = 0.0f;
@@ -50,20 +50,20 @@ void FallBrace::Begin(const std::vector<BodyPart>& parts)
 	}
 }
 
-void FallBrace::End(const std::vector<BodyPart>& parts)
+void FallBrace::End(const std::vector<ReactionPart>& parts)
 {
 	if (!active)
 		return;
 
 	active = false;
-	for (const BodyPart& part : parts)
+	for (const ReactionPart& part : parts)
 	{
 		if (part.parent >= 0)
 			mesh->SetHitboxMotor(part.bone, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), 0.0f);
 	}
 }
 
-void FallBrace::Update(float dt, const std::vector<BodyPart>& parts)
+void FallBrace::Update(float dt, const std::vector<ReactionPart>& parts)
 {
 	if (!active)
 		return;
@@ -107,16 +107,16 @@ void FallBrace::Update(float dt, const std::vector<BodyPart>& parts)
 	HoldHead(parts, effort);
 }
 
-void FallBrace::Drive(const std::vector<BodyPart>& parts, const hashed_string& bone, const glm::quat& target, float effort)
+void FallBrace::Drive(const std::vector<ReactionPart>& parts, const hashed_string& bone, const glm::quat& target, float effort)
 {
-	for (const BodyPart& part : parts)
+	for (const ReactionPart& part : parts)
 	{
 		if (part.bone == bone && part.parent >= 0)
 			mesh->SetHitboxMotor(bone, target, part.torque * tuning.braceEffort * effort, 6.0f);
 	}
 }
 
-void FallBrace::Reach(const std::vector<BodyPart>& parts, float effort)
+void FallBrace::Reach(const std::vector<ReactionPart>& parts, float effort)
 {
 	const glm::vec3 front = chest * ModelForward;
 	for (int i = 0; i < 2; ++i)
@@ -146,7 +146,7 @@ void FallBrace::Reach(const std::vector<BodyPart>& parts, float effort)
 	}
 }
 
-void FallBrace::HoldHead(const std::vector<BodyPart>& parts, float effort)
+void FallBrace::HoldHead(const std::vector<ReactionPart>& parts, float effort)
 {
 	// Back from the ground in front of the face, chin on the chest when it goes over backwards.
 	const auto bend = [&](float share) { return glm::angleAxis(-faceDown * tuning.braceHeadAngle * share, -ModelRight); };

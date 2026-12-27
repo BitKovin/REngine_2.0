@@ -44,7 +44,7 @@ void ReactiveBody::LoadAssets()
 	parts.clear();
 	for (const HitboxData& data : mesh->metaData.hitboxes)
 	{
-		BodyPart part;
+		ReactionPart part;
 		part.bone = data.boneName;
 		part.leg = part.bone == rig.thighL || part.bone == rig.calfL || part.bone == rig.footL
 			|| part.bone == rig.thighR || part.bone == rig.calfR || part.bone == rig.footR;
@@ -232,7 +232,7 @@ bool ReactiveBody::Update(const AnimationPose& animatedPose, float dt, Animation
 			return false;
 		// Whatever the body does, the gun is kept on what it aims at, unless that arm itself is hit.
 		float arm = 1.0f;
-		for (const BodyPart& part : parts)
+		for (const ReactionPart& part : parts)
 		{
 			if (RegionOf(rig, part.bone) == RegionOf(rig, rig.weaponHand))
 				arm = std::min(arm, part.Strength(tuning));
@@ -348,7 +348,7 @@ void ReactiveBody::TakeWhileGettingUp(const glm::vec3* fall, float fallSpeed)
 	for (const glm::vec3& push : pushes)
 	{
 		getUp.Shake(glm::length(MathHelper::XZ(push)) * rig.bodyMass * tuning.getUpPushCounts);
-		for (const BodyPart& part : parts)
+		for (const ReactionPart& part : parts)
 		{
 			if (!part.powered) continue;
 			Body* body = mesh->FindHitboxByName(part.bone.str());
@@ -455,7 +455,7 @@ bool ReactiveBody::UpdateSimulated(float dt, AnimationPose& pose)
 void ReactiveBody::FinishSimulated()
 {
 	active.End(parts);
-	for (BodyPart& part : parts)
+	for (ReactionPart& part : parts)
 	{
 		if (!part.powered)
 			continue;
@@ -651,7 +651,7 @@ void ReactiveBody::RequestFall(FallKind kind, const glm::vec3& direction, float 
 
 void ReactiveBody::StopReacting()
 {
-	for (BodyPart& part : parts)
+	for (ReactionPart& part : parts)
 		part.powered = false;
 
 	active.End(parts);
@@ -723,7 +723,7 @@ void ReactiveBody::OnStoodUp()
 
 void ReactiveBody::Reset()
 {
-	for (const BodyPart& part : parts)
+	for (const ReactionPart& part : parts)
 	{
 		if (part.powered)
 			mesh->SetHitboxMode(part.bone, HitboxMode::Kinematic);

@@ -23,8 +23,8 @@ public:
 	void LoadAssets(const std::unordered_map<hashed_string, glm::mat4>& restModel);   // model space rest pose
 
 	// Every part turns simulated and is thrown with `velocity`. False: a part it cannot stand without is missing.
-	bool Begin(std::vector<BodyPart>& parts, const glm::vec3& velocity);
-	void Throw(const std::vector<BodyPart>& parts, const glm::vec3& velocity);   // m/s, the upper parts more than the hips
+	bool Begin(std::vector<ReactionPart>& parts, const glm::vec3& velocity);
+	void Throw(const std::vector<ReactionPart>& parts, const glm::vec3& velocity);   // m/s, the upper parts more than the hips
 	void KickFoot(int foot, const glm::vec3& impulse);                           // a hit on a leg knocks its foot loose
 	void HurtLeg(int foot, float amount, float limp);                            // 0..1: it gives way, is weak for a moment, and limps for `limp` s
 	float Limps() const { return std::max(LegHurt(0), LegHurt(1)); }             // 0..1, how badly the worse leg is hurt
@@ -33,14 +33,14 @@ public:
 	// `pose`: the animation, taken as the posture to hold; replaced by the simulated body.
 	// `walk`: the velocity the owner itself still wants to go with. `strength` 0..1.
 	// An arm that holds a wound (`shot`) does not balance.
-	Result Update(float dt, std::vector<BodyPart>& parts, AnimationPose& pose, const glm::vec3& walk, float strength, ShotReaction& shot);
+	Result Update(float dt, std::vector<ReactionPart>& parts, AnimationPose& pose, const glm::vec3& walk, float strength, ShotReaction& shot);
 
 	// The animation stands on its legs: it can be simulated without falling at once. Somebody who sits cannot.
 	bool CanStand(const AnimationPose& pose);
 	bool crouched = false;                                     // owner, every frame: the hips are meant to be low
 
 	bool Active() const { return active; }
-	void End(const std::vector<BodyPart>& parts);
+	void End(const std::vector<ReactionPart>& parts);
 	// It is off its feet and steps to catch itself: more than being shaken where it stands or walks.
 	bool Staggers() const { return staggers; }
 	bool pushed = false;                                                         // owner: what it fights is a push, not bullets
@@ -100,14 +100,14 @@ private:
 	void MoveFeet(float dt);
 	// `leaning`: where it puts its weight. Otherwise everything it could stand on if it had to.
 	void SupportPoints(std::vector<glm::vec2>& points, int only = -1, bool leaning = false) const;
-	void HoldUp(float dt, const std::vector<BodyPart>& parts, const glm::vec3& walk, float strength);
+	void HoldUp(float dt, const std::vector<ReactionPart>& parts, const glm::vec3& walk, float strength);
 	void RollFeet();                                           // a leg that is too short lifts its foot over the edge of the sole
 	void HoldFeet(float dt);
 	void ReachOut(float dt, AnimationPose& pose, const ShotReaction& shot);
-	void HoldInPlace(const std::vector<BodyPart>& parts, const AnimationPose& pose, ShotReaction& shot);
-	void DriveMuscles(const std::vector<BodyPart>& parts, const AnimationPose& pose, float strength);
-	float Tension(const std::vector<BodyPart>& parts, const hashed_string& bone) const;   // 0..1, its strength after a hit
-	void ReadPose(const std::vector<BodyPart>& parts, AnimationPose& pose);
+	void HoldInPlace(const std::vector<ReactionPart>& parts, const AnimationPose& pose, ShotReaction& shot);
+	void DriveMuscles(const std::vector<ReactionPart>& parts, const AnimationPose& pose, float strength);
+	float Tension(const std::vector<ReactionPart>& parts, const hashed_string& bone) const;   // 0..1, its strength after a hit
+	void ReadPose(const std::vector<ReactionPart>& parts, AnimationPose& pose);
 
 	SkeletalMesh* mesh;
 	const BodyReactionRig& rig;

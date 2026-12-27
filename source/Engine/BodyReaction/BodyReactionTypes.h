@@ -224,7 +224,7 @@ struct BodyReactionTuning
 };
 
 // One hitbox of the mesh and how it is powered.
-struct BodyPart
+struct ReactionPart
 {
 	hashed_string bone;
 	int parent = -1;              // the part of the parent hitbox

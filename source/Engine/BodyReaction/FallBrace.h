@@ -17,9 +17,9 @@ public:
 
 	void LoadAssets(const std::unordered_map<hashed_string, glm::mat4>& restModel);   // model space rest pose
 
-	void Begin(const std::vector<BodyPart>& parts);   // the mesh has just become a ragdoll
-	void Update(float dt, const std::vector<BodyPart>& parts);
-	void End(const std::vector<BodyPart>& parts);     // limp at once
+	void Begin(const std::vector<ReactionPart>& parts);   // the mesh has just become a ragdoll
+	void Update(float dt, const std::vector<ReactionPart>& parts);
+	void End(const std::vector<ReactionPart>& parts);     // limp at once
 
 	bool Active() const { return active; }
 
@@ -27,9 +27,9 @@ private:
 	glm::quat Rest(const hashed_string& bone) const;
 	glm::vec3 RestPosition(const hashed_string& bone) const;
 	Body* Find(const hashed_string& bone) const;      // null: gone, a severed part
-	void Reach(const std::vector<BodyPart>& parts, float effort);
-	void HoldHead(const std::vector<BodyPart>& parts, float effort);
-	void Drive(const std::vector<BodyPart>& parts, const hashed_string& bone, const glm::quat& target, float effort);
+	void Reach(const std::vector<ReactionPart>& parts, float effort);
+	void HoldHead(const std::vector<ReactionPart>& parts, float effort);
+	void Drive(const std::vector<ReactionPart>& parts, const hashed_string& bone, const glm::quat& target, float effort);
 
 	SkeletalMesh* mesh;
 	const BodyReactionRig& rig;

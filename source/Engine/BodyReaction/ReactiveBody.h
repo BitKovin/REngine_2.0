@@ -122,7 +122,7 @@ private:
 	glm::quat aim = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
 
 	// Powered bodies.
-	std::vector<BodyPart> parts;
+	std::vector<ReactionPart> parts;
 
 	// Stumble.
 	ActiveBalance active;

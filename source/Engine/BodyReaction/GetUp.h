@@ -20,14 +20,14 @@ public:
 
 	// `pose`: what the animation wants now, replaced by what the body does. `timeLeft`: s until it stands; by then the two are
 	// the same. Starts by itself on the first call.
-	void Update(float dt, float timeLeft, std::vector<BodyPart>& parts, AnimationPose& pose);
+	void Update(float dt, float timeLeft, std::vector<ReactionPart>& parts, AnimationPose& pose);
 	void Shake(float impulse) { shock += impulse; }           // N*s: a hit or a push takes strength from the whole body
 	bool GivesOut() const { return shock > tuning.getUpGivesOut; }   // it cannot go on, and has to lie down again
 	float Pace() const { return pace; }                       // 0..1, how fast the animation may go on
 	glm::vec3 Velocity() const;                               // m/s, of the trunk
 
-	void End(std::vector<BodyPart>& parts);                   // it stands: the parts follow the animation again
-	void Leave(std::vector<BodyPart>& parts);                 // it becomes a ragdoll, which takes the parts as they are
+	void End(std::vector<ReactionPart>& parts);                   // it stands: the parts follow the animation again
+	void Leave(std::vector<ReactionPart>& parts);                 // it becomes a ragdoll, which takes the parts as they are
 
 private:
 	struct Target
@@ -36,9 +36,9 @@ private:
 		glm::quat rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
 	};
 
-	bool Begin(std::vector<BodyPart>& parts, const std::unordered_map<hashed_string, glm::mat4>& model);
-	void Follow(const std::vector<BodyPart>& parts, size_t index, const Target& target, float dt, float strength);
-	void ReadPose(const std::vector<BodyPart>& parts, AnimationPose& pose, float share);
+	bool Begin(std::vector<ReactionPart>& parts, const std::unordered_map<hashed_string, glm::mat4>& model);
+	void Follow(const std::vector<ReactionPart>& parts, size_t index, const Target& target, float dt, float strength);
+	void ReadPose(const std::vector<ReactionPart>& parts, AnimationPose& pose, float share);
 
 	SkeletalMesh* mesh;
 	const BodyReactionRig& rig;
