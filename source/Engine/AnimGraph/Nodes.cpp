@@ -551,15 +551,24 @@ void SlotNode::Update(const AnimUpdate& u)
 	change.Update(u.deltaTime);
 	old.time += u.deltaTime * old.pace;
 
+	skeleton = u.character->Graph()->skeleton.get();
+	const bool wasShown = updated + 1 == u.number;
+	updated = u.number;
+	lastStretch = false;
+
 	if (slot >= 0)
 	{
 		AnimInstance::SlotPlay& play = u.character->Slot(slot);
 		play.mirroredAbove = u.mirrored;
 		const unsigned wanted = play.over ? 0 : play.id;
+		const bool moved = play.movedIn == u.number;
 
 		if (wanted != shown)
 		{
 			old = now;
+			oldAt = now.time;
+			oldMontage = shown != 0;
+			lastStretch = wasShown && shown != 0 && play.over && play.id == shown && moved;   // it came to its end
 			change.Start(shown ? 1 : 0, wanted ? play.settings.blendIn : play.settings.blendOut, blend, *u.character);
 			cutSmoother = PoseSmoother();
 			cuts = play.cuts;
@@ -569,13 +578,45 @@ void SlotNode::Update(const AnimUpdate& u)
 		{
 			if (cuts != play.cuts) cutSmoother.Start(play.montage->change);
 			cuts = play.cuts;
-			now = { play.clip, play.clipTime, play.pace, play.loops, play.settings.mirrored };
+			const AnimMontage::Piece* piece = play.piece >= 0 ? &play.montage->pieces[play.piece] : nullptr;
+			now = { play.clip, play.clipTime, play.pace, play.loops, play.settings.mirrored, piece ? piece->from : 0.0f, piece ? piece->to : 0.0f, play.MovesRoot(), moved ? play.moved : RootMotion() };
 		}
+
+		if (wasShown == false) old.moves = false;   // where it was is long ago
+
+		if (lastStretch)
+		{
+			// The rest of the way, as far as the montage says.
+			old.motion = old.moves ? play.moved : RootMotion();
+			oldAt = play.clipTime;
+		}
+		else if (change.RootGoesOver()) MoveOld(u.deltaTime);
+
+		if ((shown != 0 && now.moves) || (oldMontage && old.moves && (change.RootGoesOver() || lastStretch))) u.character->RootMoves();
 	}
 
-	skeleton = u.character->Graph()->skeleton.get();
 	const bool adds = (shown && IsAdditive(now)) || (change.From() == 1 && IsAdditive(old));
 	if (shown == 0 || input == SlotInput::RunsOn || change.From() == 0 || adds) pose.Update(adds ? u : u.Heard(1.0f - Weight()));
+}
+
+void SlotNode::MoveOld(float deltaTime)
+{
+	old.motion = {};
+	if (old.moves == false || old.clip < 0) return;
+
+	float to = oldAt + deltaTime * old.pace;
+	const float length = skeleton->clips[old.clip].length;
+	if (old.loops && length > 0.0f && (to > length || to < 0.0f))
+	{
+		const bool back = to < 0.0f;
+		old.motion = skeleton->RootMoved(old.clip, oldAt, back ? 0.0f : length);
+		oldAt = back ? length : 0.0f;
+		to = std::clamp(back ? to + length : to - length, 0.0f, length);
+	}
+	else to = std::clamp(to, std::min(oldAt, old.from), std::max(oldAt, old.to));
+
+	old.motion = old.motion * skeleton->RootMoved(old.clip, oldAt, to);
+	oldAt = to;
 }
 
 bool SlotNode::IsAdditive(const Played& played) const { return played.clip >= 0 && skeleton && skeleton->clips[played.clip].kind != PoseKind::Whole; }
@@ -594,12 +635,19 @@ Pose SlotNode::Evaluate(const AnimFrame& frame)
 			own = Anim::Mirror(own, others, {});
 		}
 		if (isNow) own = cutSmoother.Apply(std::move(own), frame);
-		return own.kind == PoseKind::Whole ? own : Anim::ApplyAdditive(below, own);
+		if (own.kind != PoseKind::Whole) return Anim::ApplyAdditive(below, own);   // the root motion stays that of the input
+		own.rootMotion = MotionOf(each);
+		return own;
 	};
 
 	Pose result = shown ? played(now, true) : below;
 	const Pose fading = change.From() == 1 ? played(old, false) : change.From() == 0 ? below : Pose();
-	return change.Apply(std::move(result), fading, frame);
+
+	// A montage that goes on its way out says itself how it moves, also when its pose only eases out.
+	const RootMotion going = MotionOf(old);
+	result = change.Apply(std::move(result), fading, frame, oldMontage && IsAdditive(old) == false ? &going : nullptr);
+	if (lastStretch && IsAdditive(old) == false) result.rootMotion = going;   // its last frame counts in full
+	return result;
 }
 
 float SlotNode::Weight() const

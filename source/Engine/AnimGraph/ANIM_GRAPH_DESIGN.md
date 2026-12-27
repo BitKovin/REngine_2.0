@@ -116,7 +116,7 @@ The user has read these and not commented on them. They may still change.
 * The NPC writes the animation variables, as it does today. The graph does not read its owner.
 * Graphs are made in files only. There is no C++ graph builder.
 * Nodes that touch bones are written in C++, never in rscript.
-* Root motion comes from montages only, unless the graph's setting says otherwise.
+* Root motion comes from montages only (6.8).
 * Body reaction stays a layer after the graph, not a node in it.
 
 ---
@@ -247,9 +247,8 @@ nothing. The node can change what it passes on:
 |---|---|
 | `u.Weighted(w)` | shown with this share. At zero the branch is skipped |
 | `u.Mirrored()` | clips swap left and right: foot contacts, notifies, root motion |
-| `u.NoRootMotion()` | clips below do not move the character (upper-body layers, additive references) |
 
-A node author never handles root motion, notifies or mirroring directly. The clip players do, from what `u` says.
+A node author never handles notifies or mirroring directly, nor root motion (6.8). The clip players do, from what `u` says.
 
 **`Evaluate` brings the pose back up.** `AnimFrame` is all a node may know about the world:
 
@@ -642,9 +641,34 @@ has renames for notifies, and `keepInParent`: bones that keep their place in the
 
 ### 6.8 Root motion
 
-Read from the clip's root track in `Update`, so it also works off screen. `anim.PullRootMotion()` returns what came
-together since the last call; the owner moves the character with it, as games do today. The graph's setting: `Off`,
-`Montages` (default) or `Everything`.
+**Built.** Only montages move the character (and clips played with `PlayClip`, which are montages of one clip). What the
+bone `root` does in their clips is taken out of the pose and goes along with it as `Pose::rootMotion`, the way of one frame.
+No clip that the graph plays has that bone away from its place, montage or not, so a walk with a moving root plays in place.
+
+```cpp
+anim.Update(deltaTime, mesh->GetWorldMatrix());
+const MathHelper::Transform moved = anim.PullRootMotion();   // all since the last call, in the world
+Position += moved.Position;
+Rotation += moved.Rotation;
+```
+
+**The rule of every blend: the motion is mixed by the share the root bone is mixed by.**
+
+| Where | What comes out |
+|---|---|
+| Blend, Blend Multi, blend spaces | by the weights |
+| Layered Blend | by how much of `root` a layer covers: an upper body layer changes nothing, a layer with no branches and no mask takes all of it |
+| Apply Additive, additive montages | that of the pose they are added to |
+| Mirror, `mirrored` | left and right swapped |
+| Slot | a montage covers the input, so it replaces its motion by its weight, also with none of its own. One after another in a slot: from the one to the other. A slot behind a slot covers the one before |
+| State machine, Blend By ... | from the old input to the new one over the blend time. With Inertia too, where the pose is not mixed: the old motion's pace gives way to the new one |
+
+A montage that blends out goes on moving while it fades, so it counts by its weight: the end of its way is about half
+taken when the blend out covers it. `"rootMotion": false` in a montage, or `PlaySettings::rootMotion`, keeps it in place.
+`JumpTo`, a cut from one clip to the next and `Teleported` move nothing; `FollowClock` moves by how far the time went.
+
+The way is worked out in `Update`; how much of it shows is known only from the blends of the pose. So while the root moves,
+`Update` evaluates the pose also off screen. A character without such a montage costs nothing more.
 
 ### 6.9 Bone control
 
@@ -1498,7 +1522,7 @@ class LayerNode : public AnimNode
 	void Update(const AnimUpdate& u) override
 	{
 		base.Update(u);
-		layer.Update(u.Weighted(weight).NoRootMotion());
+		layer.Update(u.Weighted(weight));
 	}
 	Pose Evaluate(const AnimFrame& frame) override
 	{
@@ -1527,7 +1551,7 @@ class MakeAdditiveNode : public AnimNode
 	ANIM_POSE_IN(pose, "The pose");
 	ANIM_POSE_IN(reference, "What it is compared with");
 
-	void Update(const AnimUpdate& u) override { pose.Update(u); reference.Update(u.NoRootMotion()); }
+	void Update(const AnimUpdate& u) override { pose.Update(u); reference.Update(u); }
 	Pose Evaluate(const AnimFrame& frame) override { return Anim::MakeAdditive(pose.Evaluate(frame), reference.Evaluate(frame)); }
 };
 
@@ -1540,7 +1564,7 @@ class ApplyAdditiveNode : public AnimNode
 	ANIM_PIN(float, weight, "0 = nothing, 1 = all") = 1.0f;
 	ANIM_SETTING(BoneMask, mask, "Bones it touches");
 
-	void Update(const AnimUpdate& u) override { base.Update(u); additive.Update(u.Weighted(weight).NoRootMotion()); }
+	void Update(const AnimUpdate& u) override { base.Update(u); additive.Update(u.Weighted(weight)); }
 	Pose Evaluate(const AnimFrame& frame) override
 	{
 		if (weight <= 0.0f) return base.Evaluate(frame);
@@ -1925,7 +1949,6 @@ The groups Blend, Weight and Events are the same everywhere and listed once:
 | Weight | Fade | 0.20 s | - | how fast the weight follows |
 | Weight | Only within | not set | - | fades out farther from the camera and then costs nothing |
 | Events | From weight | 0.50 | - | sends its events only when it is shown at least this much |
-| Events | Root motion | on | - | may move the character, if the graph allows it at all |
 
 **Play Clip**, with Events
 
@@ -2019,7 +2042,6 @@ The groups Blend, Weight and Events are the same everywhere and listed once:
 | Clips without a montage | Blend in | 0.10 s | - | for PlayClip without own values |
 | Clips without a montage | Blend out | 0.30 s | - | the same |
 | Clips without a montage | Kind | **Inertia** / Cross-fade | - | the same |
-| Clips without a montage | Root motion | on | - | may move the character |
 | Try | Clip | pistol_fire, play | - | plays it here, without the game |
 
 **Turn Chain**, with Weight = `not Playing("Action")`
@@ -2282,7 +2304,6 @@ The groups Blend, Weight and Events are the same everywhere and listed once:
 | Graph | Parent | only of a child graph | - | another one, or None: a graph of its own; button to open it |
 | | Changes | - | - | of a child graph: what differs from the parent; click goes there, arrow takes it back |
 | | Child graphs | - | - | those that have this one as their parent; plus makes one |
-| Graph | Root motion | Off / **Slots** / All | - | what may move the character |
 
 Math nodes without a table (Clamp, Map Range, Lerp and the like) have only their pins, and the panel shows those. A
 function node shows its inputs, with a name, a type and a start value for each when the function itself is open.

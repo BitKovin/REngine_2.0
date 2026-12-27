@@ -402,7 +402,8 @@ struct BlendStyle
 };
 
 // Does the change. The node calls Start() when it shows something else, asks which input is still needed, and hands over
-// the poses of both.
+// the poses of both. Root motion goes over from the old to the new one over the same time, also where the pose does not mix
+// them: `old` is that of what goes, when the node knows better than the pose that fades.
 class PoseSwitch
 {
 public:
@@ -412,7 +413,8 @@ public:
 
 	int From() const { return from; }             // the input that is still fading out, -1 = none
 	float Share() const;                          // how much of the new one shows, 0 to 1
-	Pose Apply(Pose shown, const Pose& fading, const AnimFrame& frame);
+	bool RootGoesOver() const { return rootTime < seconds; }   // the root motion is still on its way from the old one
+	Pose Apply(Pose shown, const Pose& fading, const AnimFrame& frame, const RootMotion* old = nullptr);
 
 private:
 
@@ -423,6 +425,9 @@ private:
 	std::vector<float> speeds;
 	float seconds = 0.0f, time = 0.0f;
 	Pose last, held;
+
+	float rootTime = 0.0f;                  // like `time`, but it goes on where the pose starts anew: off screen too
+	RootMotion pace, heldPace;              // of the root, a second: that shown last, and at the last Start()
 };
 
 // A clip went on this frame, `to` past its end when it goes round. Its events come when `least` of it shows. Every node that

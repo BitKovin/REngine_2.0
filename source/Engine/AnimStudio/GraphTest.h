@@ -17,6 +17,9 @@ namespace AnimStudio
 	// Graphs that change a few things of another one (ChildTest.cpp).
 	void RunChildTest(const std::string& graphPath, const CheckFunction& check);
 
+	// Root motion of montages through slots, blends and switches, with clips made for it.
+	void RunRootMotionTest(const std::string& graphPath, const CheckFunction& check);
+
 	// Notifies and montages (NotifyTest.cpp).
 	void RunNotifyTest(const std::string& graphPath, const CheckFunction& check);
 }

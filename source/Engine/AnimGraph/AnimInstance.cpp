@@ -113,6 +113,8 @@ bool AnimInstance::Use(std::shared_ptr<const AnimGraphAsset> next)
 	valueFrames.assign(graph->expressions.all.size(), 0);
 	restarted = true;
 	pose = Pose();
+	rootMoved = {};
+	rootGoesOn = false;
 	return true;
 }
 
@@ -134,8 +136,27 @@ void AnimInstance::Update(float delta, const glm::mat4& place)
 	u.number = number;
 	u.deltaTime = deltaTime;
 	u.character = this;
+	rootMoves = false;
 	output.Update(u);
+
+	// How much of the root motion shows is known only with the pose: every blend on the way has its share of it.
+	if (rootMoves || rootGoesOn)
+	{
+		const RootMotion moved = GetPose().rootMotion;
+		rootMoved = rootMoved * moved;
+		rootGoesOn = moved.IsNone() == false;
+	}
 	Deliver();
+}
+
+MathHelper::Transform AnimInstance::PullRootMotion()
+{
+	const RootMotion moved = std::exchange(rootMoved, {});
+	MathHelper::Transform result;
+	result.Position = glm::mat3(world) * moved.move;
+	result.RotationQuaternion = moved.turn;
+	result.Rotation = MathHelper::ToYawPitchRoll(moved.turn);
+	return result;
 }
 
 const Pose& AnimInstance::GetPose()
@@ -160,7 +181,8 @@ const Pose& AnimInstance::GetPose()
 
 void AnimInstance::SavePose(const std::string& name)
 {
-	saved[name] = GetPose();
+	Pose& kept = saved[name] = GetPose();
+	kept.rootMotion = {};   // it is how the body lies, not a motion
 }
 
 void AnimInstance::SavePose(const std::string& name, const AnimationPose& from)
@@ -560,11 +582,14 @@ void AnimInstance::Advance(SlotPlay& play)
 	const AnimMontage& montage = *play.montage;
 	const AnimNotifies::Player player{ &play, &montage.marks, 1.0f, play.mirroredAbove != play.settings.mirrored };
 	bool begins = std::exchange(play.begins, false);
+	play.moved = {};
+	play.movedIn = number;
 
 	if (play.follows)
 	{
 		const float to = std::clamp(play.clock, 0.0f, montage.length);
 		if (to >= play.time) notifies.Went(player, { play.time, to, begins, true, 0.0f, 0.0f, deltaTime > 0.0f ? (to - play.time) / deltaTime : 1.0f });
+		Travel(play, play.time, to);
 		play.time = to;
 		play.section = montage.SectionAt(to);
 		notifies.IsAt(player, to, deltaTime);
@@ -592,6 +617,7 @@ void AnimInstance::Advance(SlotPlay& play)
 			const float at = back ? play.time - shown : play.time + shown;
 			const float leaves = notifies.Went(player, { play.time, at, begins, true, 0.0f, after, pace });
 			notifies.Went(player, { at, edge, false, true, 0.0f, leaves, 1e9f });
+			Travel(play, play.time, at);
 			play.time = at;
 			Show(play);
 			End(play, MontageEndReason::Finished, leaves);
@@ -601,6 +627,7 @@ void AnimInstance::Advance(SlotPlay& play)
 		const bool follows = next >= 0 && (back ? montage.sections[next].end == section.start : montage.sections[next].start == section.end) && next != play.section;
 		const float to = reaches ? edge : back ? play.time - left : play.time + left;
 		after = notifies.Went(player, { play.time, to, begins, reaches == false || next < 0 || follows || back || edge >= montage.length, reaches && next == play.section && section.start <= 0.0f && section.end >= montage.length ? montage.length : 0.0f, after, std::max(0.001f, pace) });
+		Travel(play, play.time, to);
 		play.time = to;
 		if (reaches == false || next < 0) break;
 
@@ -617,6 +644,23 @@ void AnimInstance::Advance(SlotPlay& play)
 
 	notifies.IsAt(player, play.time, deltaTime);
 	Show(play);
+}
+
+// Clip by clip, as the way goes: from one to the next is a cut, which moves nothing. Neither does a jump, which is no way.
+void AnimInstance::Travel(SlotPlay& play, float from, float to) const
+{
+	if (play.MovesRoot() == false || from == to) return;
+
+	const AnimMontage& montage = *play.montage;
+	const int count = static_cast<int>(montage.pieces.size());
+	for (int k = 0; k < count; ++k)
+	{
+		const int i = to < from ? count - 1 - k : k;
+		const AnimMontage::Piece& piece = montage.pieces[i];
+		if (piece.clip < 0) continue;
+		const float a = std::clamp(from, piece.start, piece.end), b = std::clamp(to, piece.start, piece.end);
+		if (a != b) play.moved = play.moved * graph->skeleton->RootMoved(piece.clip, montage.TimeIn(i, a), montage.TimeIn(i, b));
+	}
 }
 
 void AnimInstance::Stop(std::string_view name, float blendOut)

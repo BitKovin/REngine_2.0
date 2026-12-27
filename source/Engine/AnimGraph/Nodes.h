@@ -413,8 +413,15 @@ private:
 		int clip = -1;
 		float time = 0.0f, pace = 1.0f;
 		bool loops = false, mirrored = false;
+		float from = 0.0f, to = 0.0f;        // what the montage takes of the clip
+		bool moves = false;                  // the character, by its root
+		RootMotion motion;                   // in this frame, not mirrored
 	};
 	Played now, old;
+	float oldAt = 0.0f;                   // the clip time up to which the root of `old` has been taken
+	bool oldMontage = false;              // what is on its way out was a montage, not the input
+	bool lastStretch = false;             // of a montage that ended in this frame
+	unsigned updated = 0;                 // the frame of the last Update
 	unsigned cuts = 0;                    // of the montage that is shown: the motion eases over each
 	PoseSmoother cutSmoother;
 	const AnimSkeleton* skeleton = nullptr;
@@ -422,6 +429,8 @@ private:
 	std::vector<int> others;
 
 	bool IsAdditive(const Played& played) const;
+	void MoveOld(float deltaTime);        // its root goes on while it fades
+	static RootMotion MotionOf(const Played& played) { return played.mirrored ? played.motion.Mirrored() : played.motion; }
 };
 
 // ---------------------------------------------------------------------------------------------------------------------

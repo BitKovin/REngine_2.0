@@ -9,6 +9,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "../MathHelper.hpp"
 #include "AnimGraphAsset.h"
 #include "Montage.h"
 #include "Notifies.h"
@@ -27,6 +28,12 @@
 //   anim.OnNotify("footstep_l", [this](const AnimNotify&) { Step(); });      // once, at the start
 //   MontageHandle parry = anim.Play("parry", { .speed = 1.2f });             // when it happens
 //
+// Montages move the character with what the bone "root" does in them: the pose never has that bone away from its place.
+//
+//   const MathHelper::Transform moved = anim.PullRootMotion();     // after Update
+//   Position += moved.Position;
+//   Rotation += moved.Rotation;
+//
 // An instance touches only itself and the graph, which never changes: many can be updated at the same time.
 
 struct PlaySettings
@@ -40,6 +47,7 @@ struct PlaySettings
 	bool loop = false;         // from the end back to the start
 	bool hold = false;         // stays on its last frame until it is stopped
 	bool mirrored = false;
+	bool rootMotion = true;    // false: it does not move the character, whatever its clips and the montage say
 };
 
 class AnimInstance;
@@ -105,7 +113,12 @@ public:
 
 	void Update(float deltaTime, const glm::mat4& world = glm::mat4(1.0f));   // every frame, also off screen
 	const Pose& GetPose();                                                    // only when the pose is shown
-	void Teleported() { restarted = true; }                                   // nothing eases in from before
+	void Teleported() { restarted = true; rootMoved = {}; rootGoesOn = false; }   // nothing eases in from before
+
+	// How montages have moved the character since the last call: Position in the world, as the character stood at the last
+	// Update, and Rotation in degrees. Also off screen: while the root moves, Update works the pose out to know how much of
+	// it shows.
+	MathHelper::Transform PullRootMotion();
 
 	// ---- the variables of the graph. A name it does not have, or a value of another type, is logged once and changes nothing.
 	template<class T> void Set(std::string_view variable, const T& value);
@@ -138,6 +151,7 @@ public:
 	const Pose* SavedPose(const std::string& name) const;               // null = nothing was kept
 
 	// ---- for nodes
+	void RootMoves() { rootMoves = true; }            // in this Update: the pose has to be worked out for its root motion
 	const AnimValue& Value(int expression) const;     // of this frame
 	bool IsTrue(int expression) const { return expression >= 0 && Value(expression).AsBool(); }
 
@@ -160,7 +174,11 @@ public:
 		bool loops = false;                  // the clip goes round without a seam
 		unsigned cuts = 0;                   // how often it went on somewhere else
 
+		RootMotion moved;                    // by the root on the way of the last Update, not mirrored
+		unsigned movedIn = 0;                // the frame that was
+
 		float Speed() const { return montage->speed * settings.speed; }
+		bool MovesRoot() const { return montage->movesRoot && settings.rootMotion; }
 	};
 	SlotPlay& Slot(int slot) { return slots[slot]; }
 	const SlotPlay& Slot(int slot) const { return slots[slot]; }
@@ -207,6 +225,10 @@ private:
 	glm::mat4 world = glm::mat4(1.0f);
 	Pose pose;
 
+	RootMotion rootMoved;                    // not pulled yet
+	bool rootMoves = false;                  // a slot says so
+	bool rootGoesOn = false;                 // the last pose still moved: what eases out does so without a slot saying it
+
 	AnimValue WorkOut(const AnimExpression& expression) const;
 	void SetValue(std::string_view variable, ValueKind kind, const AnimValue& value);
 	void SetName(std::string_view variable, std::string_view name);                    // of an enum's entry, a clip, a blend space
@@ -220,6 +242,7 @@ private:
 	MontageHandle Start(std::shared_ptr<const AnimMontage> montage, const std::string& name, const PlaySettings& settings, const std::string& problem);
 	void End(SlotPlay& play, MontageEndReason reason, float after = 0.0f);
 	void Advance(SlotPlay& play);
+	void Travel(SlotPlay& play, float from, float to) const;   // adds what the root does between two times of the timeline
 	void Show(SlotPlay& play);
 	int NextSection(const SlotPlay& play) const;
 	void Deliver();

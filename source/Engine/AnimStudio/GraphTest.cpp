@@ -887,6 +887,7 @@ namespace AnimStudio
 		Test(graphPath, check).Run();
 		RunPoseTest(graphPath, check);
 		RunNotifyTest(graphPath, check);
+		RunRootMotionTest(graphPath, check);
 		RunChildTest(graphPath, check);
 	}
 }

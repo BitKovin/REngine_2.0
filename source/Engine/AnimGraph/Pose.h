@@ -31,6 +31,22 @@ struct BoneTransform
 struct Pose;
 class AnimSkeleton;
 
+// How far the character moves and turns in a frame, counted from where it stands and faces before: what the bone "root"
+// does in a montage. It goes along with a pose instead of that bone, which stays where the model was made with it, and
+// whatever mixes the root bones of two poses mixes their motion by the same share.
+struct RootMotion
+{
+	glm::vec3 move = glm::vec3(0.0f);                      // relative to the character
+	glm::quat turn = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+
+	RootMotion operator*(const RootMotion& then) const;    // this one, and then the other
+	RootMotion Times(float by) const;                      // the same pace for so many times as long
+	RootMotion Mirrored() const;
+	bool IsNone() const;
+
+	static RootMotion Mix(const RootMotion& a, const RootMotion& b, float weight);   // 0 = a, 1 = b
+};
+
 // A whole pose, or an additive one: only how far a pose is from another. In Local its turns are counted from the parent
 // bone, in Mesh from the character: what is added then points the same way whatever the pose below does. The space goes
 // along with the pose, so whoever adds it cannot take the wrong one.
@@ -102,6 +118,7 @@ public:
 	std::vector<int> inModel;           // the number of the bone in the model, which may have a second one of the same name
 	std::vector<BoneTransform> rest;    // the model as it was made
 	std::vector<VirtualBone> virtuals;  // the last ones of `names`
+	int rootBone = -1;                  // "root", whose motion a montage gives to the character; -1 = there is none
 	std::vector<AnimClip> clips;        // its own sorted by name, then those of the other models
 	roj::BoneNode* tree = nullptr;      // for AnimationPose
 	std::map<std::string, std::vector<FootContact>> contacts;   // by clip, those set by hand in the .skmm
@@ -123,8 +140,11 @@ public:
 	Pose RestPose() const;
 	Pose NoDifference(PoseKind kind) const;               // an additive pose that changes nothing
 	Pose Sample(int clip, float time, bool loop) const;   // as it was made: the same bones as SkeletalMesh::PlayAnimation shows
-	Pose Play(int clip, float time, bool loop) const;     // as a graph gets it: an additive clip gives an additive pose
+	Pose Play(int clip, float time, bool loop) const;     // as a graph gets it: the root stays at rest, and an additive clip gives an additive pose
 	Pose From(const AnimationPose& pose) const;           // bones it lacks are at rest
+
+	RootMotion RootMoved(int clip, float from, float to) const;   // between two times of a clip; backwards when `to` is earlier
+	bool MovesRoot(int clip) const;
 
 private:
 
@@ -132,6 +152,8 @@ private:
 	std::vector<int> startAt;                              // of every virtual bone, the number of its `bone`
 	std::map<std::string, int, std::less<>> clipNumbers;   // by every name it can be called
 	void FindBases();                                      // of the additive clips
+	BoneTransform SampleBone(const AnimClip& clip, int bone, float time, float length, bool loop) const;   // in ticks of the clip
+	void LockRoot(Pose& pose) const;
 	friend struct Pose;
 };
 
@@ -142,6 +164,7 @@ struct Pose
 	std::shared_ptr<const AnimSkeleton> skeleton;
 	std::vector<BoneTransform> local;    // of an additive pose: how far each bone moves and turns, and how many times larger it gets
 	PoseKind kind = PoseKind::Whole;
+	RootMotion rootMotion;               // of this frame; an additive pose has none
 
 	Pose() = default;
 	explicit Pose(const AnimSkeleton& of);   // the bones are not set yet

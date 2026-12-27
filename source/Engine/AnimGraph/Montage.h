@@ -19,6 +19,9 @@
 //     "sections": [ { "name": "draw", "at": 0 }, { "name": "hold", "at": 0.6, "next": "hold" }, { "name": "release", "at": 1.0, "next": null } ],
 //     "animationEvents": [ { "eventName": "whoosh", "time": 1.2 } ], "ranges": [ { "name": "damage", "start": 1.3, "end": 1.5 } ] } ]
 //
+// What the bone "root" does in its clips moves the character (AnimInstance::PullRootMotion); "rootMotion": false keeps it
+// in place. An additive montage does not move it.
+//
 // Every clip begins where the one before it ends. A section reaches up to the next one; without "next" it goes on with that,
 // null ends the montage. The events of the clips come as well, beside those of the montage.
 class AnimMontage
@@ -51,6 +54,8 @@ public:
 	float change = 0.1f;                   // how long the motion takes over a cut: from one clip to the next, and to another section
 	bool hold = false;                     // stays on the last frame until it is stopped
 	bool isClip = false;                   // made of one clip by PlayClip
+	bool rootMotion = true;                // the file says
+	bool movesRoot = false;                // and one of its clips has a root that moves
 	PoseKind kind = PoseKind::Whole;
 
 	struct Mistake { std::string where, message; };    // "clips.0.clip"

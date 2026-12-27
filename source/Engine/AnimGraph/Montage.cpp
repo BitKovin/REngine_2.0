@@ -41,6 +41,7 @@ std::shared_ptr<const AnimMontage> AnimMontage::Read(const json& file, const std
 	montage->speed = NumberOf(file, "speed", 1.0f);
 	montage->change = std::max(0.0f, NumberOf(file, "change", montage->change));
 	montage->hold = file.contains("hold") && file["hold"].is_boolean() && file["hold"].get<bool>();
+	montage->rootMotion = file.contains("rootMotion") == false || file["rootMotion"] != false;
 
 	const auto mistake = [&montage](const std::string& where, const std::string& message) { montage->mistakes.push_back({ where, message }); };
 
@@ -132,6 +133,7 @@ void AnimMontage::PutTogether(const AnimSkeleton& skeleton)
 		piece.start = length;
 		if (piece.clip < 0) { piece.end = length; continue; }
 		piece.end = length += (piece.to - piece.from) / piece.rate;
+		movesRoot = movesRoot || (rootMotion && skeleton.MovesRoot(piece.clip));
 
 		const AnimClip& clip = skeleton.clips[piece.clip];
 		if (clip.marks == nullptr) continue;

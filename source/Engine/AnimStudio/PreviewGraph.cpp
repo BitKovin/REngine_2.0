@@ -298,6 +298,7 @@ namespace AnimStudio
 		}
 
 		Shown().Update(deltaTime);
+		walked += Shown().PullRootMotion().Position;   // the ground goes by under a montage that moves the character
 		for (const AnimNotify& notify : Shown().Came())
 		{
 			const char* kind = notify.kind == AnimNotify::Kind::Moment ? "moment" : notify.kind == AnimNotify::Kind::Begin ? "begin" : "end";

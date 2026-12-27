@@ -111,6 +111,39 @@ BoneTransform BoneTransform::operator*(const BoneTransform& child) const
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// RootMotion
+
+RootMotion RootMotion::operator*(const RootMotion& then) const
+{
+	return { move + turn * then.move, glm::normalize(turn * then.turn) };
+}
+
+RootMotion RootMotion::Times(float by) const
+{
+	const glm::quat q = turn.w < 0.0f ? -turn : turn;
+	const glm::vec3 axis(q.x, q.y, q.z);
+	const float length = glm::length(axis);
+	return { move * by, length < 1e-7f ? NoTurn : glm::angleAxis(2.0f * std::atan2(length, q.w) * by, axis / length) };
+}
+
+RootMotion RootMotion::Mirrored() const
+{
+	return { glm::vec3(-move.x, move.y, move.z), glm::quat(turn.w, turn.x, -turn.y, -turn.z) };
+}
+
+bool RootMotion::IsNone() const
+{
+	return glm::dot(move, move) < 1e-14f && glm::dot(glm::vec3(turn.x, turn.y, turn.z), glm::vec3(turn.x, turn.y, turn.z)) < 1e-12f;
+}
+
+RootMotion RootMotion::Mix(const RootMotion& a, const RootMotion& b, float weight)
+{
+	if (weight <= 0.0f) return a;
+	if (weight >= 1.0f) return b;
+	return { glm::mix(a.move, b.move, weight), ::Mix(a.turn, b.turn, weight) };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // AnimSkeleton
 
 namespace
@@ -186,6 +219,7 @@ std::shared_ptr<const AnimSkeleton> AnimSkeleton::Of(const std::string& modelPat
 		skeleton->inModel.push_back(i);
 		skeleton->rest.push_back(BoneTransform::FromMatrix(bone.localBind));
 	}
+	skeleton->rootBone = skeleton->FindBone("root");
 
 	for (const auto& [name, clip] : source->clips)
 		if (clip) skeleton->clips.push_back({ name.str(), clip->duration / clip->ticksPerSec, clip });
@@ -404,15 +438,71 @@ Pose AnimSkeleton::NoDifference(PoseKind kind) const
 Pose AnimSkeleton::Play(int clip, float time, bool loop) const
 {
 	Pose pose = Sample(clip, time, loop);
+	LockRoot(pose);
 	if (clip < 0 || clip >= static_cast<int>(clips.size()) || clips[clip].kind == PoseKind::Whole) return pose;
 
 	const AnimClip& own = clips[clip];
+	Pose base;
 	if (own.basePose.empty())
-		return Anim::MakeAdditive(std::move(pose), Sample(own.baseClip, own.length > 0.0f ? time / own.length * clips[own.baseClip].length : 0.0f, loop), own.kind);
-
-	Pose base(*this);
-	base.local.assign(own.basePose.begin(), own.basePose.end());
+		base = Sample(own.baseClip, own.length > 0.0f ? time / own.length * clips[own.baseClip].length : 0.0f, loop);
+	else
+	{
+		base = Pose(*this);
+		base.local.assign(own.basePose.begin(), own.basePose.end());
+	}
+	LockRoot(base);
 	return Anim::MakeAdditive(std::move(pose), base, own.kind);
+}
+
+void AnimSkeleton::LockRoot(Pose& pose) const
+{
+	if (rootBone < 0) return;
+	pose.local[rootBone].position = rest[rootBone].position;
+	pose.local[rootBone].rotation = rest[rootBone].rotation;
+	PlaceVirtuals(pose);
+}
+
+RootMotion AnimSkeleton::RootMoved(int clip, float from, float to) const
+{
+	if (rootBone < 0 || clip < 0 || clip >= static_cast<int>(clips.size()) || from == to) return {};
+
+	const AnimClip& own = clips[clip];
+	const float length = own.source->duration, ticks = own.source->ticksPerSec;
+
+	// The root relative to the character, through the bones above it.
+	const auto at = [&](float time)
+	{
+		BoneTransform result = SampleBone(own, rootBone, time * ticks, length, false);
+		for (int parent = parents[rootBone]; parent >= 0; parent = parents[parent])
+			result = SampleBone(own, parent, time * ticks, length, false) * result;
+		return result;
+	};
+	BoneTransform made = rest[rootBone];
+	for (int parent = parents[rootBone]; parent >= 0; parent = parents[parent]) made = rest[parent] * made;
+
+	// The character has to be turned and placed so that the root at rest in it is where the clip has it.
+	const BoneTransform a = at(from), b = at(to);
+	const glm::quat back = glm::inverse(a.rotation);
+	const glm::quat turn = glm::normalize(made.rotation * (back * b.rotation) * glm::inverse(made.rotation));
+	return { made.position + made.rotation * (back * (b.position - a.position)) - turn * made.position, turn };
+}
+
+bool AnimSkeleton::MovesRoot(int clip) const
+{
+	if (rootBone < 0 || clip < 0 || clip >= static_cast<int>(clips.size()) || clips[clip].kind != PoseKind::Whole) return false;
+
+	const AnimClip& own = clips[clip];
+	for (int bone = rootBone; bone >= 0; bone = parents[bone])
+	{
+		const AnimClipFit::Bone* other = own.fit ? &own.fit->bones[bone] : nullptr;
+		if (other && other->inModel < 0) continue;
+		const roj::BoneTrack& track = own.source->tracks[other ? other->inModel : inModel[bone]];
+		for (const glm::vec3& place : track.posValues)
+			if (glm::distance(place, track.posValues[0]) > 1e-5f) return true;
+		for (const glm::quat& turned : track.rotValues)
+			if (std::abs(glm::dot(turned, track.rotValues[0])) < 1.0f - 1e-7f) return true;
+	}
+	return false;
 }
 
 Pose AnimSkeleton::From(const AnimationPose& from) const
@@ -447,35 +537,39 @@ Pose AnimSkeleton::Sample(int clip, float time, bool loop) const
 
 	Pose pose(*this);
 	for (int i = 0; i < RealCount(); ++i)
-	{
-		BoneTransform& bone = pose.local[i];
-		bone = rest[i];
-		const AnimClipFit::Bone* other = clips[clip].fit ? &clips[clip].fit->bones[i] : nullptr;
-		if (other && other->inModel < 0) continue;
-		const roj::BoneTrack& track = source.tracks[other ? other->inModel : inModel[i]];
-
-		if (track.posValues.empty() == false)
-		{
-			const Keys keys = FindKeys(track.posTimes, time, length, loop);
-			const glm::vec3 place = glm::mix(track.posValues[keys.from], track.posValues[keys.to], keys.share);
-			bone.position = other ? bone.position + (place - other->rest) * other->size : place;
-		}
-
-		if (track.rotValues.empty() == false)
-		{
-			const Keys keys = FindKeys(track.rotTimes, time, length, loop);
-			bone.rotation = Mix(track.rotValues[keys.from], track.rotValues[keys.to], keys.share);
-		}
-
-		if (track.scaleValues.empty() == false)
-		{
-			const Keys keys = FindKeys(track.scaleTimes, time, length, loop);
-			bone.scale = glm::mix(track.scaleValues[keys.from], track.scaleValues[keys.to], keys.share);
-		}
-	}
+		pose.local[i] = SampleBone(clips[clip], i, time, length, loop);
 
 	PlaceVirtuals(pose);
 	return pose;
+}
+
+// Without `loop`, before the first key and after the last one stands that key.
+BoneTransform AnimSkeleton::SampleBone(const AnimClip& clip, int i, float time, float length, bool loop) const
+{
+	BoneTransform bone = rest[i];
+	const AnimClipFit::Bone* other = clip.fit ? &clip.fit->bones[i] : nullptr;
+	if (other && other->inModel < 0) return bone;
+	const roj::BoneTrack& track = clip.source->tracks[other ? other->inModel : inModel[i]];
+
+	if (track.posValues.empty() == false)
+	{
+		const Keys keys = FindKeys(track.posTimes, time, length, loop);
+		const glm::vec3 place = glm::mix(track.posValues[keys.from], track.posValues[keys.to], keys.share);
+		bone.position = other ? bone.position + (place - other->rest) * other->size : place;
+	}
+
+	if (track.rotValues.empty() == false)
+	{
+		const Keys keys = FindKeys(track.rotTimes, time, length, loop);
+		bone.rotation = Mix(track.rotValues[keys.from], track.rotValues[keys.to], keys.share);
+	}
+
+	if (track.scaleValues.empty() == false)
+	{
+		const Keys keys = FindKeys(track.scaleTimes, time, length, loop);
+		bone.scale = glm::mix(track.scaleValues[keys.from], track.scaleValues[keys.to], keys.share);
+	}
+	return bone;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -490,20 +584,21 @@ int AnimSkeleton::StepsBetween(int bone, int above) const
 
 Pose::Pose(const AnimSkeleton& of) : skeleton(of.shared_from_this()), local(TakeBuffer(of.names.size())) {}
 
-Pose::Pose(const Pose& other) : skeleton(other.skeleton), kind(other.kind)
+Pose::Pose(const Pose& other) : skeleton(other.skeleton), kind(other.kind), rootMotion(other.rootMotion)
 {
 	if (other.local.empty()) return;
 	local = TakeBuffer(other.local.size());
 	std::copy(other.local.begin(), other.local.end(), local.begin());
 }
 
-Pose::Pose(Pose&& other) noexcept : skeleton(std::move(other.skeleton)), local(std::move(other.local)), kind(other.kind) {}
+Pose::Pose(Pose&& other) noexcept : skeleton(std::move(other.skeleton)), local(std::move(other.local)), kind(other.kind), rootMotion(other.rootMotion) {}
 
 Pose& Pose::operator=(const Pose& other)
 {
 	if (this == &other) return *this;
 	skeleton = other.skeleton;
 	kind = other.kind;
+	rootMotion = other.rootMotion;
 	local.assign(other.local.begin(), other.local.end());
 	return *this;
 }
@@ -512,6 +607,7 @@ Pose& Pose::operator=(Pose&& other) noexcept
 {
 	skeleton = std::move(other.skeleton);
 	kind = other.kind;
+	rootMotion = other.rootMotion;
 	local.swap(other.local);
 	return *this;
 }
@@ -573,6 +669,7 @@ Pose Anim::Blend(Pose a, const Pose& to, float weight)
 	SameKind(a, b, other);
 	for (size_t i = 0; i < a.local.size(); ++i)
 		a.local[i] = Mix(a.local[i], b->local[i], weight);
+	a.rootMotion = RootMotion::Mix(a.rootMotion, b->rootMotion, weight);
 	return a;
 }
 
@@ -583,6 +680,7 @@ Pose Anim::BlendBones(Pose a, const Pose& to, const std::vector<float>& weights)
 	SameKind(a, b, other);
 	for (size_t i = 0; i < a.local.size(); ++i)
 		if (weights[i] > 0.0f) a.local[i] = Mix(a.local[i], b->local[i], weights[i]);
+	if (const int root = a.skeleton->rootBone; root >= 0) a.rootMotion = RootMotion::Mix(a.rootMotion, b->rootMotion, weights[root]);
 	return a;
 }
 
@@ -615,6 +713,7 @@ Pose Anim::BlendBonesInModel(Pose a, const Pose& b, const std::vector<float>& we
 			turned[i] = parent < 0 ? turnedA[i] : turned[parent] * bone.rotation;
 	}
 
+	if (const int root = a.skeleton->rootBone; root >= 0) a.rootMotion = RootMotion::Mix(a.rootMotion, b.rootMotion, weights[root]);
 	return a;
 }
 
@@ -647,6 +746,7 @@ Pose Anim::MakeAdditive(Pose pose, const Pose& base, PoseKind space)
 	}
 	for (size_t i = pose.skeleton->RealCount(); i < count; ++i) pose.local[i] = BoneTransform();
 	pose.kind = space;
+	pose.rootMotion = {};
 	return pose;
 }
 
@@ -722,6 +822,7 @@ Pose Anim::Mirror(const Pose& pose, const std::vector<int>& others, const std::v
 	}
 
 	Pose mirrored(pose);
+	mirrored.rootMotion = pose.rootMotion.Mirrored();
 	for (size_t i = 0; i < static_cast<size_t>(skeleton.RealCount()); ++i)
 	{
 		const int parent = skeleton.parents[i], other = others[i], otherParent = skeleton.parents[other];

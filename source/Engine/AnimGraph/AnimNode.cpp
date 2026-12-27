@@ -242,6 +242,8 @@ void PoseSwitch::Start(int old, float blendTime, const BlendStyle& style, const 
 	curve = style.curve;
 	seconds = blendTime;
 	time = 0.0f;
+	rootTime = 0.0f;
+	heldPace = pace;
 	from = -1;
 	frozen = false;
 
@@ -265,6 +267,7 @@ void PoseSwitch::Update(float deltaTime)
 {
 	// Also off screen, where nobody asks for a pose.
 	time += deltaTime;
+	rootTime = std::min(rootTime + deltaTime, seconds);
 	if (time < seconds) return;
 
 	time = seconds;
@@ -278,10 +281,12 @@ float PoseSwitch::Share() const
 	return crossFade ? ApplyCurve(curve, share) : share;
 }
 
-Pose PoseSwitch::Apply(Pose shown, const Pose& fading, const AnimFrame& frame)
+Pose PoseSwitch::Apply(Pose shown, const Pose& fading, const AnimFrame& frame, const RootMotion* old)
 {
+	const RootMotion own = shown.rootMotion;
 	if (frame.restarted)
 	{
+		pace = heldPace = {};
 		last = Pose();
 		if (crossFade) time = seconds;
 	}
@@ -299,6 +304,20 @@ Pose PoseSwitch::Apply(Pose shown, const Pose& fading, const AnimFrame& frame)
 	}
 
 	shown = smoother.Apply(std::move(shown), frame);
+
+	// Root motion is how fast something goes: it is mixed, never carried on like a pose that eases out.
+	const float deltaTime = frame.character->DeltaTime();
+	const int root = shown.skeleton ? shown.skeleton->rootBone : -1;
+	shown.rootMotion = own;
+	if (root >= 0 && rootTime < seconds)
+	{
+		float share = rootTime / seconds * (speeds.empty() ? 1.0f : speeds[root]);
+		share = crossFade ? ApplyCurve(curve, share) : std::min(1.0f, share);
+		const RootMotion before = old ? *old : crossFade && frozen == false && fading.Empty() == false ? fading.rootMotion : heldPace.Times(deltaTime);
+		shown.rootMotion = RootMotion::Mix(before, own, share);
+	}
+	if (deltaTime > 1e-6f) pace = shown.rootMotion.Times(1.0f / deltaTime);
+
 	if (crossFade) last = shown;
 	return shown;
 }
