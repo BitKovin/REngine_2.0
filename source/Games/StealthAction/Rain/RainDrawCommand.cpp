@@ -7,32 +7,39 @@
 #include <Renderer/Renderer.h>
 #include <Renderer/Abstractions/ViewIdManager.h>
 
+#include <algorithm>
 #include <cstring>
 
 void RainDrawCommand::DrawForward(const mat4& view, const mat4& projection)
 {
-    // ParticleDrawCommand::DrawForward with extra bindings: UseProgram resets every uniform and texture, so they
-    // cannot be set around the engine's call.
-    if (Instances.empty())
+    const size_t wanted = std::min(Instances.size(), Count);
+    if (wanted == 0)
         return;
 
     if (PastSky)
         RainSky::MoveToInfinity(view, projection);
+    Draw(Instances.data(), wanted, PixelShader, view, projection);
+}
 
+void RainDrawCommand::Draw(const InstanceData* quads, size_t wanted, const std::string& pixelShader, const mat4& view,
+                           const mat4& projection) const
+{
+    // ParticleDrawCommand::DrawForward with extra bindings: UseProgram resets every uniform and texture, so they
+    // cannot be set around the engine's call.
     ParticleEmitter::InitBilboardVaoIfNeeded();
     const bgfx::VertexBufferHandle vbh = ParticleEmitter::GetBillboardVbh();
     const bgfx::IndexBufferHandle ibh = ParticleEmitter::GetBillboardIbh();
-    Shader* shader = ShaderManager::GetShaderProgram("vs_instanced_billboard", PixelShader);
+    Shader* shader = ShaderManager::GetShaderProgram("vs_instanced_billboard", pixelShader);
     if (!bgfx::isValid(vbh) || !bgfx::isValid(ibh) || shader == nullptr)
         return;
 
     const uint16_t stride = static_cast<uint16_t>(sizeof(InstanceData));
-    const uint32_t count = bgfx::getAvailInstanceDataBuffer(static_cast<uint32_t>(Instances.size()), stride);
+    const uint32_t count = bgfx::getAvailInstanceDataBuffer(static_cast<uint32_t>(wanted), stride);
     if (count == 0)
         return;
     bgfx::InstanceDataBuffer idb;
     bgfx::allocInstanceDataBuffer(&idb, count, stride);
-    std::memcpy(idb.data, Instances.data(), static_cast<size_t>(count) * stride);
+    std::memcpy(idb.data, quads, static_cast<size_t>(count) * stride);
 
     const auto startState = BgfxStateManager::GetState();
     BgfxStateManager::SetWriteDepth(false);

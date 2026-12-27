@@ -247,6 +247,27 @@ struct SkeletalMeshMetaData
 
 class Entity;
 
+// Soft shadows of the mesh, a patch for every hitbox (Particle/SoftShadowSystem.h). The light volumes give their direction and
+// their colour. They come on top of the shadows the mesh casts otherwise. Off unless a game switches them on for a mesh.
+struct SoftShadowSettings
+{
+	bool enabled = false;
+
+	float strength = 1.0f;
+	float radiusScale = 1.0f;   // of a patch, 1 = one and a half times the half width of its hitbox
+	float reach = 4.0f;         // metres along the light from a hitbox to the ground or the wall at which its patch is gone
+
+	float detailDistance = 14.0f;   // metres from the camera up to which every hitbox has its patch; one for the whole mesh behind that
+	float maxDistance = 40.0f;      // and where that one is gone
+};
+
+// The box of a hitbox where the pose has it, in the world.
+struct HitboxShape
+{
+	vec3 center = vec3(0.0f);
+	mat3 halfAxes = mat3(0.0f);   // from the center to the middle of three faces
+};
+
 class SkeletalMesh : public StaticMesh
 {
 private:
@@ -277,6 +298,23 @@ private:
 	uint64_t bindingModelGeneration = 0;
 
 	void RefreshHitboxBindings();
+
+	// What GetHitboxShapes needs of every metaData.hitboxes entry whose bone the model has, resolved once.
+	struct HitboxShapeBinding
+	{
+		hashed_string bone;
+		int boneId = -1;
+		mat4 inverseOffset = mat4(1.0f);
+		vec3 center = vec3(0.0f);       // from the bone
+		mat3 halfAxes = mat3(0.0f);
+	};
+	std::vector<HitboxShapeBinding> hitboxShapeBindings;
+	bool hitboxShapeBindingsDirty = true;
+	size_t hitboxShapeSourceCount = 0;
+	const roj::SkinnedModel* hitboxShapeModel = nullptr;
+	uint64_t hitboxShapeModelGeneration = 0;
+
+	void RefreshHitboxShapeBindings();
 
 	double blendStartTime = 0;
 	double blendEndTime = 0;
@@ -371,6 +409,9 @@ public:
 	string filePath = "";
 
 	SkeletalMeshMetaData metaData;
+
+	SoftShadowSettings softShadowSettings;
+
 	AnimationData* currentAnimationData = nullptr;
 
 	bool UpdatePose = true;
@@ -390,6 +431,8 @@ public:
 	// Both in the .cpp, where BoneCloth (owned through cloths) is a complete type.
 	SkeletalMesh(Entity* owner);
 	~SkeletalMesh();
+
+	SkeletalMesh* AsSkeletalMesh() override { return this; }
 
 	AnimationPose GetAnimationPose();
 	const AnimationPose& GetAnimationPoseRef();
@@ -584,6 +627,10 @@ public:
 	Body* FindHitboxByName(string name);
 
 	void UpdateHitboxes();
+
+	// Replaces `out` with the boxes of the active hitboxes as the current pose (animated or ragdoll) has them. Works from the bones,
+	// so the mesh needs no physics bodies. Game thread.
+	void GetHitboxShapes(std::vector<HitboxShape>& out);
 
 	void UpdateAnimationEvents();
 	vector<AnimationEvent> PullAnimationEvents();

@@ -10,9 +10,11 @@
 #include "RainCover.h"
 
 #include <glm/glm.hpp>
+#include <algorithm>
 #include <array>
-#include <unordered_map>
+#include <atomic>
 #include <vector>
+#include <chrono>
 #include <string>
 
 class RainSystem;
@@ -31,7 +33,7 @@ struct RainLanding            // one near drop that has landed and is still with
     float freeRadius = 0.0f;  // m, how far the surface around the sample is verified flat (near landings only)
 };
 
-struct RainDrop            // one drop in view, shaped for this frame's camera
+struct RainDrop            // one drop, shaped for the camera of its block's turn
 {
     glm::vec3 head;        // leading end (the drop), world
     glm::vec3 centre;      // middle of the streak
@@ -41,7 +43,8 @@ struct RainDrop            // one drop in view, shaped for this frame's camera
     float quadWidth = 0.0f;    // m, the tile's full width around the core
     float alpha = 0.0f;
     glm::vec3 radiance;    // lit, before fog
-    uint8_t tile = 0;      // 0..6
+    glm::vec3 velocity;    // m per s of rain time
+    float end = 0.0f;      // s of rain time until its head lands
     uint8_t band = 0;      // 0 = near (D), 1 = bokeh (B)
 };
 
@@ -50,16 +53,26 @@ class RainDropEmitter : public ParticleEmitter
 public:
     explicit RainDropEmitter(RainSystem* owner);
 
-    void Update(float dt) override;                        // game thread: simulate, publish drops
-    void PreFinalizeEarlyJobs(std::vector<std::function<void()>>&) override {}
-    void PreFinalize() override;                           // build instances from the published drops
+    void Update(float dt) override;                        // game thread: picks the blocks whose turn it is
+    void PreFinalizeEarlyJobs(std::vector<std::function<void()>>& jobs) override;   // simulates those, moves all drops on
+    void PreFinalize() override;                           // adds up what the jobs did; the cover for the next frame
     void FinalizeFrameData() override;                     // texture + commit to rainCommand
     void CollectDrawCommands(std::vector<IDrawCommand*>& out) override { out.push_back(&rainCommand); }
 
     void SetLook(const std::string& look);                 // sets `texture` to the look's rain_streaks.png
     bool TextureReady() const;                             // the look's atlas texture is uploaded: safe to draw with
 
-    const std::vector<RainLanding>& Landings() const { return landings; }   // valid after Update, same thread
+    // All splashing now, of the blocks' last turns: this frame's come later. After Update, same thread.
+    void CollectLandings(std::vector<RainLanding>& out) const;
+
+    // The splashes to draw, built at their block's turn (RainSplashEmitter::Build). Valid from PreFinalize on.
+    template <typename Visit>
+    void ForEachSplashes(Visit visit) const
+    {
+        visit(ringSplashes);
+        for (const Quarter* quarter : visible)
+            visit(quarter->splashes);
+    }
 
     // The near band's expected landings per second per cover cell at density sheet `sheet`.
     static float NearLandingRate(const RainWeather& weather, const RainProfile& p, float sheet);
@@ -72,10 +85,67 @@ private:
     struct Column;      // one wrap column of the window this frame
     struct DropEnd;     // where one drop of a column ends
 
-    // One band's columns (RAIN_DESIGN.md 6.1 / spec 7.2), in steps:
-    void SimulateBand(uint8_t band);
+    // One drop as it is drawn: its quad at the time of its block's turn, and how it falls on from there.
+    struct FallingQuad
+    {
+        InstanceData quad;
+        glm::vec3 velocity;   // m per s of rain time
+        float end;            // s of rain time until it lands
+    };
+    // A square of columns simulated by one job, all bands of it.
+    struct Quarter
+    {
+        bool partial = false;                  // columns or drops out of view were left out
+        bool late = false;                     // there was no time left for it
+        double time = 0.0;                     // rain time its drops stand at
+        float lumMax = 0.0f;                   // the brightest drop's radiance
+        std::vector<FallingQuad> drops;
+        std::vector<RainLanding> landings;
+        std::vector<InstanceData> splashes;
+    };
+    static constexpr int kQuarters = 4;         // 2 x 2
+    // The quarters that take their turns together (RAIN_DESIGN.md 6.1 "Blocks").
+    struct Block
+    {
+        int32_t x = 0, z = 0;
+        bool valid = false;
+        double builtAt = 0.0;                  // emitter clock, s
+        glm::vec3 forward = glm::vec3(0.0f);   // the view direction it was built for
+        std::array<Quarter, kQuarters> quarters;
+
+        bool Partial() const { return std::any_of(quarters.begin(), quarters.end(), [](const Quarter& p) { return p.partial; }); }
+    };
+    struct Turn
+    {
+        Block* block;
+        int32_t x, z;
+        float period;      // s between its turns
+        float urgency;     // 1 = due now
+        bool fresh;        // holds this block's drops, not long out of date
+    };
+    // Some of the visible quarters, moved by one job.
+    struct Share
+    {
+        size_t first, last;   // in `visible`
+        size_t at;            // where its quads go in `instances`
+        float alphaSum = 0.0f;
+    };
+
+    void PickTurns(float dt, bool probe);
+    void EarlyJob(int job);
+    bool SimulateTurns();   // takes quarters until none are left; true for the caller that finished the last one
+    void EndTurns();        // the blocks that had their turn are up to date
+    void LayOutQuads();     // what is drawn and where its quads go
+    static bool BlockInView(const BandFrame& frame, const glm::vec2& mid, float distance);
+    void SimulateQuarter(BandFrame& nearFrame, BandFrame& closeFrame, const Turn& turn, int index);
+    void SimulateBokeh();   // blurred drops right in front of the camera
+    void MoveQuads(Share& share);
+    static FallingQuad ToQuad(const BandFrame& frame, const RainDrop& drop, float dist, uint32_t seed);
+
+    // One band's columns (RAIN_DESIGN.md 6.1 / spec 7.2), in steps. The bands' tables: 0 = near drops, 1 = blurred drops
+    // right in front of the camera, 2 = more near drops close by.
+    void SimulateColumns(BandFrame& frame, int32_t firstX, int32_t firstZ, int cells);
     void SimulateMidRing();   // stateless splash slots of the mid ring (RAIN_DESIGN.md 8.2 "Mid")
-    float FreeRadiusOf(const RainCover& cover, int32_t ix, int32_t iz);   // FreeRadius, memoised per cell for this frame
     void CheckFloatingEnd(const RainCoverSample& smp, const glm::vec3& end, float yBot);   // look test: ground under a drop's end?
     void ProbeFloatingEnds();   // look test: trace the drop ends collected this frame back to the ground
 
@@ -138,7 +208,7 @@ private:
     BandSlots& PrepareSlots(const BandFrame& frame);   // the band's slot table, invalidated when its inputs change
     bool CullColumn(const BandFrame& frame, Column& column) const;   // window, thinning, view, cover: any work here?
     void RefreshAccept(const BandFrame& frame, Column& column) const;   // the slots' accept after a rain rate change
-    void ResolveColumn(const BandFrame& frame, Column& column);    // density sheet, edge samples, cell fade, landing range
+    void ResolveColumn(BandFrame& frame, Column& column);    // density sheet, edge samples, cell fade, landing range
     void SimulateSlot(BandFrame& frame, Column& column, const DropSlot& slot);
     static DropEnd EndOf(const BandFrame& frame, const Column& column, const glm::vec2& h);
     void LandSplashes(const BandFrame& frame, const Column& column, const DropSlot& slot);
@@ -157,7 +227,8 @@ private:
     // some of them hit nothing at all.
     static void LandingRange(const RainCoverSample& smp, const RainEdgeSamples* edge, float& low, float& high, bool& open);
     // Gusty wind near rain time t, from a table of fixed times: the same answer whoever asks and whenever.
-    glm::vec2 GustWind(double t);
+    glm::vec2 GustWind(double t) const;
+    void PrepareWind(const BandFrame& frame);   // fills the table for the drops of this frame's window
 
     struct WindSample
     {
@@ -166,18 +237,39 @@ private:
         glm::vec2 wind;
     };
     std::array<WindSample, 1024> windTable{};
+    std::array<float, 3> windInputs{};   // direction, speed and gustiness the table was filled for
     uint32_t windGeneration = 1;
     double midCycles = 0;       // where the mid ring is in its slot cycle, in cycles
-    BandSlots bandSlots[2];
-    std::vector<float> sheetBlocks;     // the density sheet per block of columns, filled during a band's loop
-    std::vector<RainDrop> building;     // filled by Update on the game thread
-    std::vector<RainDrop> published;    // read by PreFinalize under particlesMutex
-    std::vector<RainDrop> scratch;      // PreFinalize swaps it with published, so the drops are never copied
-    std::vector<RainLanding> landings;  // band-0 landings of this Update, read by RainSplashEmitter
-    std::unordered_map<uint64_t, float> freeRadius;   // splash spread radius per cell, cleared each Update
+    BandSlots bandSlots[3];
+
+    static constexpr int kBlockWrap = 32;            // blocks across the torus they are kept on
+    static constexpr size_t kQuadsPerJob = 3000;
+    std::vector<Block> blocks = std::vector<Block>(kBlockWrap * kBlockWrap);
+    Quarter bokeh;
+    double bokehBuiltAt = -1.0;                      // emitter clock, s
+    bool bokehShown = false;
+    std::vector<Turn> turns;                         // this frame's blocks in view, the most urgent first
+    float turnCredit = 0.0f;                         // turns to give, carried from frame to frame
+    size_t turnsGiven = 0;                           // the first so many of `turns` are simulated this frame
+
+    // The early jobs: each takes quarters to simulate until there are none left, the one that ends the last lays the
+    // quads out, and then each takes shares of them. So nobody waits longer than for a quarter somebody is at already.
+    static constexpr int kMaxJobs = 8;
+    static constexpr size_t kQuartersPerJob = 3;     // more jobs with less work each wait for each other instead of gaining
+    std::atomic<size_t> nextQuarter{ 0 }, quartersOver{ 0 }, nextShare{ 0 };
+    std::atomic<bool> laidOut{ false };
+    std::chrono::steady_clock::time_point jobsStart;
+    std::array<float, kMaxJobs> jobMs{};
+    double clock = 0.0;                              // s of real time
+    double drawTime = 0.0;                           // rain time of this frame
+    std::vector<const Quarter*> visible;               // what this frame draws
+    std::vector<RainLanding> ringLandings;           // the mid ring's, new every frame
+    std::vector<InstanceData> ringSplashes;
+    std::vector<Share> shares;
     std::vector<FloatEnd> floatEnds;   // drop ends the look test probes, cleared each Update
     std::vector<float> steepGaps;      // distance of the steep drop ends from their wall plane (m), look test
-    std::vector<InstanceData> instances;
+    std::vector<InstanceData> instances;   // kept larger than what is drawn
+    size_t instanceCount = 0;
 
     RainDrawCommand rainCommand;    // ParticleEmitter::drawCommand is private; we own ours
 

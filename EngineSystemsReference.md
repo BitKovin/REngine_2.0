@@ -454,6 +454,12 @@ An `Entity` subclass that owns a list of `ParticleEmitter*` and acts as a prefab
 
 A singleton-per-name pattern built on top of `ParticleSystem`. `GlobalParticleSystem::SpawnParticleAt(name, position, rotation, scale)` lazily creates one instance per named particle prefab and dispatches spawn calls to it. Avoids duplicating particle system entities.
 
+### Soft shadows
+
+**Files:** `Particle/SoftShadowSystem.h/.cpp`, shader `fs_soft_shadow`
+
+Soft shadow patches of skeletal meshes, on top of the stencil shadows. Off by default; a game switches them on for a mesh with `mesh->softShadowSettings.enabled = true` (`SoftShadowSettings` in `SkeletalMesh.hpp`: strength, radius, reach, distances). Direction and colour come from the light volumes. An ECS system collects the patches of all meshes after late update into one emitter (one draw call), whose pre finalize jobs trace them along the light. Console: `soft_shadows [0|1]`.
+
 ---
 
 ## 12. UI System (Custom)

@@ -9,6 +9,6 @@ class RainSky
 {
 public:
     // Sets the depth of every visible sky pixel to the far plane. Things in front of the sky keep theirs. For the
-    // transparent pass, after everything opaque.
-    static void MoveToInfinity(const mat4& view, const mat4& projection);
+    // transparent pass, after everything opaque. area = x, y, width and height (px) of the part of the picture that needs it.
+    static void MoveToInfinity(const mat4& view, const mat4& projection, const glm::ivec4* area = nullptr);
 };

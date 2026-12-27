@@ -23,6 +23,7 @@ namespace
     constexpr float kHoldMax = 10.0f;
     constexpr float kCycle = kCardFade + kHoldMax + kCardFade;
     constexpr uint32_t kCardSalt = 0x4D435244;   // "MCRD": keeps the card hashes out of the other bands'
+    constexpr float kSlowest = 0.5f, kFastest = 1.7f;   // fall speeds, as rain_layers.sh SLOWEST and FASTEST
     constexpr float kSideFade = 0.40f;           // fs_rain_soft.sc SIDE_FADE
 
     // Look test: a card whose column trace hits a surface more than this above its bottom stands under a roof.
@@ -330,8 +331,10 @@ void RainCardEmitter::Simulate()
             // world point keeps its V when the quad grows, shrinks or moves vertically. V = 0 at the top and
             // grows downward; the fall scroll moves the streaks down at the fall speed.
             const float topY = bottomY - axis.y * height;
-            card.vScale = height / texHeight;
-            card.vOffset = phase - scroll - topY / texHeight;
+            // Sheets fall at different speeds, the fast ones with longer streaks.
+            const float sheetTexHeight = texHeight * glm::mix(kSlowest, kFastest, RainHash::U01(RainHash::Hash(cs, 58)));
+            card.vScale = height / sheetTexHeight;
+            card.vOffset = phase - scroll - topY / sheetTexHeight;
             card.vOffset -= std::floor(card.vOffset);
 
             // Alpha (Part F): the sheet stands for rain in a slab of slot area / sheet width; its target

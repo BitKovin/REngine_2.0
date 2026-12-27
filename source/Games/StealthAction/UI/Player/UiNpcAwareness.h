@@ -4,6 +4,9 @@
 // to 50%) that turns into a red "!" above it, with the detection itself as a thin bar under it; for NPCs off the screen
 // within 30 m an arrow at the screen edge in the same colour. Detection that holds or falls fades its marker out, and an NPC
 // that has detected the player fully, or fights it, has none.
+//
+// A civilian who will tell a guard about the player has a blue "!", over the NPCs on the screen only. While he tells him a bar
+// under it fills up: when it is full the guard knows (NpcBase::IsWitnessAgainst).
 
 #include <UI/UiCanvas.hpp>
 #include <UI/UiImage.hpp>
@@ -47,10 +50,16 @@ private:
 	std::map<std::string, Track> tracks;  // by NPC id
 };
 
-// The banner over the HUD: shown while an NPC fights the player.
-class NpcStatusBanner
+// The banner over the HUD: shown while NPCs fight or hunt the player.
+struct NpcStatusBanner
 {
-public:
+	const char* textKey = "";     // localisation key, empty = nobody is after him
+	bool isCombat = false;
+	float timeLeft = 0.0f;        // 1..0, until they give up the fight or the hunt
+
+	static NpcStatusBanner Read(const std::string& playerId);
+
+private:
 
 	static bool InCombat(const std::string& playerId);
 };
@@ -70,5 +79,8 @@ private:
 	static constexpr float ArrowMargin = 70.0f;
 
 	void AddMarker(const glm::vec2& screen, const AwarenessMarker& marker, float distance);
+	void AddWitness(const glm::vec2& screen, float tellingProgress, float distance);
+	void AddGlyph(const glm::vec2& screen, const char* text, float size, const glm::vec4& color);
+	void AddBar(const glm::vec2& screen, float value, float scale, const glm::vec4& color);
 	void AddArrow(const glm::vec2& viewport, const glm::vec2& direction, const AwarenessMarker& marker);
 };

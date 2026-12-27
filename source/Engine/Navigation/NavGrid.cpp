@@ -22,7 +22,7 @@ std::unordered_map<uint64_t, std::vector<int>> NavGrid::columns;
 namespace
 {
     constexpr uint32_t CacheMagic = 'NGRD';
-    constexpr uint32_t CacheFormat = 1;
+    constexpr uint32_t CacheFormat = 3;
 
     struct CacheHeader
     {
@@ -43,6 +43,54 @@ namespace
     int GridIndex(float coordinate)
     {
         return static_cast<int>(std::floor(coordinate / NavGrid::CellSize));
+    }
+
+    // The middle of the part of a polygon (3 floats per corner) that lies in a grid square. False when it only grazes it.
+    bool MiddleOfPolygonInSquare(const float* corners, int cornerCount, int ix, int iz, glm::vec3& middle)
+    {
+        std::vector<glm::vec2> part;
+        for (int i = 0; i < cornerCount; ++i)
+            part.push_back(glm::vec2(corners[i * 3], corners[i * 3 + 2]));
+
+        // Cut off what is outside, one side of the square after another.
+        const auto cut = [&](int axis, float border, float sign)
+        {
+            std::vector<glm::vec2> inside;
+            for (size_t i = 0; i < part.size(); ++i)
+            {
+                const glm::vec2 a = part[i];
+                const glm::vec2 b = part[(i + 1) % part.size()];
+                const float outsideA = (a[axis] - border) * sign;
+                const float outsideB = (b[axis] - border) * sign;
+
+                if (outsideA <= 0.0f) inside.push_back(a);
+                if ((outsideA < 0.0f && outsideB > 0.0f) || (outsideA > 0.0f && outsideB < 0.0f))
+                    inside.push_back(glm::mix(a, b, outsideA / (outsideA - outsideB)));
+            }
+            part = std::move(inside);
+        };
+
+        cut(0, ix * NavGrid::CellSize, -1.0f);
+        cut(0, (ix + 1) * NavGrid::CellSize, 1.0f);
+        cut(1, iz * NavGrid::CellSize, -1.0f);
+        cut(1, (iz + 1) * NavGrid::CellSize, 1.0f);
+
+        if (part.size() < 3) return false;
+
+        glm::vec2 sum(0.0f), low(FLT_MAX), high(-FLT_MAX);
+        for (const glm::vec2& corner : part)
+        {
+            sum += corner;
+            low = glm::min(low, corner);
+            high = glm::max(high, corner);
+        }
+
+        const glm::vec2 size = high - low;
+        if (std::max(size.x, size.y) < 0.2f) return false;
+
+        const glm::vec2 center = sum / static_cast<float>(part.size());
+        middle = glm::vec3(center.x, 0.0f, center.y);
+        return true;
     }
 }
 
@@ -134,66 +182,82 @@ bool NavGrid::BuildFromNavMesh()
 
     std::vector<dtPolyRef> polyOfCell; // the navmesh polygon each cell lies on, parallel to `cells`
 
-    // ---- Cells: the centre of every grid square that lies on a ground polygon ----
-    for (int t = 0; t < nav->getMaxTiles(); ++t)
+    // One cell per floor in the square.
+    const auto hasCell = [&](int ix, int iz, float height)
     {
-        const dtNavMesh* constNav = nav;
-        const dtMeshTile* tile = constNav->getTile(t);
-        if (tile == nullptr || tile->header == nullptr) continue;
+        const auto column = columns.find(ColumnKey(ix, iz));
+        return column != columns.end() && std::any_of(column->second.begin(), column->second.end(),
+            [&](int other) { return std::abs(cells[other].floor.y - height) < SameFloorHeight; });
+    };
 
-        const dtPolyRef base = nav->getPolyRefBase(tile);
+    const auto addCell = [&](int ix, int iz, const glm::vec3& floor, dtPolyRef poly)
+    {
+        Cell cell;
+        cell.floor = floor;
+        columns[ColumnKey(ix, iz)].push_back(static_cast<int>(cells.size()));
+        cells.push_back(cell);
+        polyOfCell.push_back(poly);
+    };
 
-        for (int p = 0; p < tile->header->polyCount; ++p)
+    // Narrow: also the squares that a polygon only touches, for doorways and narrow corridors.
+    const auto addCells = [&](bool narrow)
+    {
+        for (int t = 0; t < nav->getMaxTiles(); ++t)
         {
-            const dtPoly* poly = &tile->polys[p];
-            if (poly->getType() != DT_POLYTYPE_GROUND) continue;
+            const dtNavMesh* constNav = nav;
+            const dtMeshTile* tile = constNav->getTile(t);
+            if (tile == nullptr || tile->header == nullptr) continue;
 
-            float verts[DT_VERTS_PER_POLYGON * 3];
-            glm::vec2 boundsMin(FLT_MAX), boundsMax(-FLT_MAX);
-            for (int v = 0; v < poly->vertCount; ++v)
+            const dtPolyRef base = nav->getPolyRefBase(tile);
+
+            for (int p = 0; p < tile->header->polyCount; ++p)
             {
-                const float* src = &tile->verts[poly->verts[v] * 3];
-                verts[v * 3 + 0] = src[0];
-                verts[v * 3 + 1] = src[1];
-                verts[v * 3 + 2] = src[2];
-                boundsMin = glm::min(boundsMin, glm::vec2(src[0], src[2]));
-                boundsMax = glm::max(boundsMax, glm::vec2(src[0], src[2]));
-            }
+                const dtPoly* poly = &tile->polys[p];
+                if (poly->getType() != DT_POLYTYPE_GROUND) continue;
 
-            const dtPolyRef ref = base | static_cast<dtPolyRef>(p);
-
-            for (int ix = GridIndex(boundsMin.x); ix <= GridIndex(boundsMax.x); ++ix)
-            {
-                for (int iz = GridIndex(boundsMin.y); iz <= GridIndex(boundsMax.y); ++iz)
+                float verts[DT_VERTS_PER_POLYGON * 3];
+                glm::vec2 boundsMin(FLT_MAX), boundsMax(-FLT_MAX);
+                for (int v = 0; v < poly->vertCount; ++v)
                 {
-                    const float center[3] = { (ix + 0.5f) * CellSize, 0.0f, (iz + 0.5f) * CellSize };
-                    if (dtPointInPolygon(center, verts, poly->vertCount) == false) continue;
+                    const float* src = &tile->verts[poly->verts[v] * 3];
+                    verts[v * 3 + 0] = src[0];
+                    verts[v * 3 + 1] = src[1];
+                    verts[v * 3 + 2] = src[2];
+                    boundsMin = glm::min(boundsMin, glm::vec2(src[0], src[2]));
+                    boundsMax = glm::max(boundsMax, glm::vec2(src[0], src[2]));
+                }
 
-                    float height = 0.0f;
-                    if (dtStatusFailed(query->getPolyHeight(ref, center, &height))) continue;
+                const dtPolyRef ref = base | static_cast<dtPolyRef>(p);
 
-                    // One cell per floor in the square.
-                    std::vector<int>& column = columns[ColumnKey(ix, iz)];
-                    bool sameFloor = false;
-                    for (int other : column)
+                for (int ix = GridIndex(boundsMin.x); ix <= GridIndex(boundsMax.x); ++ix)
+                {
+                    for (int iz = GridIndex(boundsMin.y); iz <= GridIndex(boundsMax.y); ++iz)
                     {
-                        if (std::abs(cells[other].floor.y - height) < SameFloorHeight)
-                        {
-                            sameFloor = true;
-                            break;
-                        }
-                    }
-                    if (sameFloor) continue;
+                        glm::vec3 point((ix + 0.5f) * CellSize, 0.0f, (iz + 0.5f) * CellSize);
 
-                    Cell cell;
-                    cell.floor = glm::vec3(center[0], height, center[2]);
-                    column.push_back(static_cast<int>(cells.size()));
-                    cells.push_back(cell);
-                    polyOfCell.push_back(ref);
+                        if (narrow)
+                        {
+                            if (MiddleOfPolygonInSquare(verts, poly->vertCount, ix, iz, point) == false) continue;
+                        }
+                        else if (dtPointInPolygon(&point.x, verts, poly->vertCount) == false)
+                        {
+                            continue;
+                        }
+
+                        if (dtStatusFailed(query->getPolyHeight(ref, &point.x, &point.y))) continue;
+
+                        if (hasCell(ix, iz, point.y) == false)
+                            addCell(ix, iz, point, ref);
+                    }
                 }
             }
         }
-    }
+    };
+
+    // ---- Cells: first the centre of every grid square that lies on a ground polygon, then the narrow places ----
+    addCells(false);
+    const int firstNarrowCell = static_cast<int>(cells.size());
+    addCells(true);
 
     // ---- Links: neighbours that can be walked to along the navmesh ----
     for (int i = 0; i < static_cast<int>(cells.size()); ++i)
@@ -223,15 +287,14 @@ bool NavGrid::BuildFromNavMesh()
             }
             if (best < 0) continue;
 
-            // The navmesh decides whether the walk is free of walls and gaps.
+            // The navmesh decides whether one can walk over there: straight, or past the corner of a wall or a door frame.
             const glm::vec3 to = cells[best].floor;
-            float t = 0.0f;
-            float normal[3];
-            dtPolyRef path[16];
-            int pathCount = 0;
-            if (dtStatusFailed(query->raycast(polyOfCell[i], &from.x, &to.x, &filter, &t, normal, path, &pathCount, 16)))
+            glm::vec3 reached(0.0f);
+            dtPolyRef visited[16];
+            int visitedCount = 0;
+            if (dtStatusFailed(query->moveAlongSurface(polyOfCell[i], &from.x, &to.x, &filter, &reached.x, visited, &visitedCount, 16)))
                 continue;
-            if (t < 1.0f) continue;
+            if (glm::distance(glm::vec2(reached.x, reached.z), glm::vec2(to.x, to.z)) > 0.01f) continue;
 
             cells[i].link[d] = best;
             cells[best].link[(d + LinkCount / 2) % LinkCount] = i;
@@ -239,7 +302,74 @@ bool NavGrid::BuildFromNavMesh()
     }
 
     dtFreeNavMeshQuery(query);
+
+    RemoveCellsBesideTheWay(firstNarrowCell);
+
     return cells.empty() == false;
+}
+
+// Along every wall there are squares a polygon only touches too. Nobody needs a cell there: of the cells from firstNarrowCell on
+// only those stay that are a way from one neighbour to another, or lie deeper in a narrow place.
+void NavGrid::RemoveCellsBesideTheWay(int firstNarrowCell)
+{
+    constexpr int MaxDetour = 4; // steps
+    std::vector<char> removed(cells.size(), false);
+
+    // Is there a short way without the cell?
+    const auto isConnectedWithout = [&](int from, int to, int without)
+    {
+        std::vector<int> reached = { from };
+        for (int step = 0, begin = 0; step < MaxDetour; ++step)
+        {
+            const int end = static_cast<int>(reached.size());
+            for (; begin < end; ++begin)
+            {
+                for (int next : cells[reached[begin]].link)
+                {
+                    if (next < 0 || next == without || removed[next]) continue;
+                    if (next == to) return true;
+                    if (std::find(reached.begin(), reached.end(), next) == reached.end()) reached.push_back(next);
+                }
+            }
+        }
+        return false;
+    };
+
+    for (int i = firstNarrowCell; i < static_cast<int>(cells.size()); ++i)
+    {
+        std::vector<int> neighbours;
+        bool isBesideNormalCell = false;
+        for (int next : cells[i].link)
+        {
+            if (next < 0 || removed[next]) continue;
+            neighbours.push_back(next);
+            isBesideNormalCell |= next < firstNarrowCell;
+        }
+
+        bool isNeeded = neighbours.empty() == false && isBesideNormalCell == false;
+        for (size_t other = 1; other < neighbours.size() && isNeeded == false; ++other)
+            isNeeded = isConnectedWithout(neighbours[0], neighbours[other], i) == false;
+
+        removed[i] = isNeeded == false;
+    }
+
+    std::vector<int> newIndex(cells.size(), -1);
+    std::vector<Cell> kept;
+    for (size_t i = 0; i < cells.size(); ++i)
+    {
+        if (removed[i]) continue;
+        newIndex[i] = static_cast<int>(kept.size());
+        kept.push_back(cells[i]);
+    }
+
+    for (Cell& cell : kept)
+    {
+        for (int& next : cell.link)
+            next = next < 0 ? -1 : newIndex[next];
+    }
+
+    cells = std::move(kept);
+    BuildColumns();
 }
 
 bool NavGrid::LoadCache(const std::string& path, uint32_t version, uint32_t polyCount)

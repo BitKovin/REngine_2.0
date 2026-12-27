@@ -54,7 +54,7 @@ The skills each kind runs, from the constructors:
   confront, investigate, routine.
 - melee guard: the same with `melee` instead of `fight`.
 - hybrid guard: `melee` first, then both.
-- civilian: avoid_hazard, flee, report, investigate, routine.
+- civilian: avoid_hazard, flee, report, confront, investigate, routine.
 - dog: melee, flee, chase, support, search, investigate, follow_owner, routine.
 
 ## 3. Factions and zones
@@ -142,8 +142,26 @@ decides how fast its meter fills for him:
 25 s → WeaponFireAttack; within 6 m of a gunshot heard in the last 10 s → WeaponFireSound; an illegal
 weapon (confronting NPCs only) → WeaponHolding; a restricted zone or the `trespassing` tag →
 Trespassing. Violent crimes fill the meter at their speed as for a hostile. A neutral NPC without a
-crime fills nothing. Words (Trespassing, WeaponHolding) go to the confront skill: warn, escort, then
-fight if he stays. NearBody and WeaponFireSound are a fight, not an arrest — there is no arrest state.
+crime fills nothing. Words (Trespassing, WeaponHolding) fill the
+whole meter too, but full means **caught**, never hostile (`NpcMeter::words`): past yellow and gone again
+is a glimpse to look into (Curious); at red full it is a crime noted and a matter for the confront skill.
+A weapon drawn is warned about, then fought over if he keeps it out. NearBody and WeaponFireSound are a
+fight, not an arrest — there is no arrest state.
+
+### Trespass
+
+A trespasser is never fought for trespassing alone.
+
+- **Guards follow him** (`ConfrontSkill::Follow`, every guard that caught him): they keep up, tell him to
+  leave every 10 s, and are done once he has not trespassed for `stopTime` 1 s. Out of sight they know
+  where he is for `knowTime` 4 s; then their idea of the place is pulled after him (`pull`) until
+  `huntAfter` 12 s, when he is hunted.
+- **The hunt** is the Search situation under a `TargetStatus` marked `trespass`: in the phase Hunting from
+  the start, and no fight. It is over when somebody catches him again (he is followed, and those in
+  earshot are told), sees him for 1 s where he may be, or after `huntTime`. A hunter he attacks makes it a fight.
+- **Civilians** (`confront.escalates` off) come up, ask him to leave, and after `leaveTime` 5 s tell a
+  guard (§7); a trespasser is no danger they keep away from. Until the guard is told, and for 30 s after,
+  they only watch him. The map key `noticeTrespass` 0 makes trespassing nothing to a civilian.
 
 ### The suspicious tag
 
@@ -185,7 +203,17 @@ The walker claim: of several NPCs that look into one place, the first to claim t
 `CombatCoordinator` walks there (`WalkerAt`/`Claim`: 5 m reach, 10 s, ignored when the walker cannot
 act). The walker runs `InvestigateSkill`. The others get a `LookAt`: their heads turn to the place while
 news of it comes and for 2 s after (`Investigation::WatchTime`); they keep their routine, and a seated
-NPC stays seated. Confront uses the same claim.
+NPC stays seated.
+
+The confront skill uses the same claim, except for guards after a trespasser, who all follow him: one goes to
+speak to the stranger, the others watch him and drop the matter
+2 s after the last news. When the stranger is out of sight for 1 s while the NPC walks up to him, the
+confrontation becomes an investigation of the place (`NpcMind::LookInto`): it walks there and looks round.
+An NPC that has just seen such a person (4 s, `HasMatterInHand`) does not stop to tell a friend or to
+listen to one: the report is told, but nobody turns away for it.
+
+Somebody seen doing wrong but not made out yet is watched from `keepOff` 4 m while he is in sight. A guard
+who comes to speak about a weapon takes the claim over from a civilian.
 
 There are no search investigations: alarm and body searches stay on the Search situation (§6), the
 shared map.
@@ -262,7 +290,7 @@ A civilian (`profile.panics`) has one plain state: panic. There is no fear meter
   is stuck breaks out where it stands; one that arrives cornered keeps out of sight and still. The head
   glances back at the danger now and then while it runs.
 - **The report.** A civilian that identified a culprit or found a body is a witness. It never moves
-  toward the danger to report: it runs for safety first and tells a guard it knows of in person once it
+  toward the danger to report: it runs for safety first and tells a guard in person once it
   is safe — 12 m from the danger and out of its sight for 3 s, or a guard comes within 6 m of it, or a
   guard stands on the way it runs anyway (`ReportSkill::SafeToReport`). The report itself is the Mind's:
   face to face, within reach, both stand (§10).
@@ -381,3 +409,12 @@ One line per change, from the plan's Update sections and the commit dates.
   for `checkMaxTime` 20 s, whichever is first.
 - 2026-12-17 — The `suspicious` tag: a crouched player is eyed (head on him, meter to `eyeLevel` x
   identify, silently) within `eyeRange`; no crime reaction, and a crime from there identifies faster.
+- 2026-12-25 — A stranger seen armed or trespassing who slips away is looked for: the confrontation turns
+  into an investigation of the place. The guards who do not go keep watching him, and nobody turns away
+  from him to report. A sound of somebody who was being eyed is no longer silent.
+  Civilians look into a half-noticed trespasser instead of only noting it for a guard.
+- 2026-12-25 — A witness with something to tell knows where every living guard is, seen or not
+  (`CombatCoordinator::TellWhereTheGuardsAre`). It runs to the nearest one that is safe to go to, and leaves
+  one it cannot get to for another.
+- 2026-12-25 — Trespassing uses the whole meter and is no reason to shoot: guards follow, chase and hunt a
+  trespasser, civilians ask him to leave and then call a guard, and `noticeTrespass` turns it off for a civilian.

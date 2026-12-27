@@ -93,7 +93,9 @@ void RainSprayEmitter::Update(float dt)
         const glm::vec3 cam = Camera::position;
         const glm::vec2 wind = weather.WindAt(weather.Time());
 
-        for (const RainLanding& l : owner->Drops()->Landings())
+        landings.clear();
+        owner->Drops()->CollectLandings(landings);
+        for (const RainLanding& l : landings)
         {
             if (l.mid || l.freeRadius < kMinFreeRadius || !RainCover::IsHard(l.surface))
                 continue;
@@ -213,8 +215,8 @@ void RainSprayEmitter::PreFinalize()
                 base + across * x + glm::vec3(0.0f, kContactBelowCentre * height + lift, 0.0f), side, height, cam, camRight);
             droplets.Color = glm::vec4(rgb, kDropletAlpha * puff.alpha);
             const bool mirrored = (h & 1) != 0;
-            droplets.UvPositionAndScale = glm::vec4((puff.col + (mirrored ? 1 : 0)) / 8.0f, ((h >> 1) % 3) / 8.0f,
-                                                    (mirrored ? -1.0f : 1.0f) / 8.0f, 1.0f / 8.0f);
+            droplets.UvPositionAndScale = RainSprite::WithGaze(glm::vec4((puff.col + (mirrored ? 1 : 0)) / 8.0f, ((h >> 1) % 3) / 8.0f,
+                                                                         (mirrored ? -1.0f : 1.0f) / 8.0f, 1.0f / 8.0f), h >> 8);
             dropletInstances.push_back(droplets);
             alphaSum += puff.alpha;
         }
@@ -223,7 +225,7 @@ void RainSprayEmitter::PreFinalize()
         InstanceData wisp = RainSprite::Upright(
             base + glm::vec3(0.0f, kWispBottom * height + kWispRise * puff.rise, 0.0f), puff.width, height, cam, camRight);
         wisp.Color = glm::vec4(rgb, kWispAlpha * puff.alpha);
-        wisp.UvPositionAndScale = glm::vec4(puff.wisp / 4.0f, 0.0f, 1.0f / 4.0f, 1.0f);
+        wisp.UvPositionAndScale = RainSprite::WithGaze(glm::vec4(puff.wisp / 4.0f, 0.0f, 1.0f / 4.0f, 1.0f), puff.seed);
         wispInstances.push_back(wisp);
 
         alphaSum += wisp.Color.a;
@@ -236,8 +238,10 @@ void RainSprayEmitter::PreFinalize()
 
 void RainSprayEmitter::FinalizeFrameData()
 {
-    RainSprite::Commit(dropletCommand, dropletInstances, dropletTexture, PixelShader);
-    RainSprite::Commit(wispCommand, wispInstances, kWispTexture, PixelShader);
+    dropletCommand.Instances.swap(dropletInstances);
+    RainSprite::Commit(dropletCommand, dropletTexture, PixelShader);
+    wispCommand.Instances.swap(wispInstances);
+    RainSprite::Commit(wispCommand, kWispTexture, PixelShader);
     dropletCommand.Water = wispCommand.Water = RainDrawCommand::WaterOf(owner->FrameProfile());
     SyncCommandFlags(dropletCommand);
     SyncCommandFlags(wispCommand);

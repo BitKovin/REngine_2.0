@@ -6,7 +6,9 @@
 #include <StaticMesh.h>
 #include <InteractionSystem/IInteractive.h>
 
-class Door : public Entity , public IInteractive
+#include "IDoor.h"
+
+class Door : public Entity , public IInteractive, public IDoor
 {
 public:
 
@@ -85,7 +87,8 @@ public:
 		Dirty = true;
 	}
 
-	void OpenFromPosition(vec3 requesterPosition);
+	bool IsDoorOpen() const override { return IsOpen; }
+	void OpenFromPosition(vec3 requesterPosition) override;
 	void CloseDoor();
 
 	void OnBodyEntered(Body* body, Entity* entity) override;

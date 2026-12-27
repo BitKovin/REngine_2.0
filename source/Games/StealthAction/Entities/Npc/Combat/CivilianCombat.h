@@ -2,23 +2,13 @@
 
 #include "CombatBase.h"
 
-// A civilian who saw the crime himself runs to a guard and tells him, then keeps away from the target until he has not
-// seen it for a while. Without a guard he only runs away.
+// A civilian does not fight. While he is scared he runs away and hides, that is Panic. As soon as he has calmed down, or stands
+// next to a guard, he tells what he saw: WitnessInvestigation.
 class CivilianCombat : public CombatBase
 {
 public:
 	CivilianCombat(NpcBase* owner) : CombatBase(owner) {}
 
-	void Enter() override;
 	void Update(float deltaTime) override;
-
-	nlohmann::json Serialize() override;
-	void Deserialize(nlohmann::json& data) override;
-
-	std::string GetDebugText() const override;
-
-private:
-	bool guardTold = false;
-
-	bool RunToGuard(); // false when there is nobody to tell (any more)
+	std::string GetDebugText() const override { return "Combat"; }
 };

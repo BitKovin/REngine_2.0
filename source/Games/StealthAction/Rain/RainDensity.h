@@ -16,11 +16,13 @@ public:
     // 1 - w over the same hashed-edge curve, so the total rain density stays the same through the zone.
     static constexpr float kHandoverWidth = 4.0f;
 
-    // Distance strength (art): physically matched rain cannot be seen past a few metres, so all falling rain is
-    // strengthened by one curve of horizontal distance - 1 up to kGainStart, the profile's distGain from kGainFull.
+    // Distance strength (art): physically matched rain can hardly be seen, so all falling rain is strengthened by one
+    // curve of horizontal distance - the profile's nearGain up to kGainStart, its distGain from kGainFull.
     static constexpr float kGainStart = 8.0f;
     static constexpr float kGainFull = 35.0f;
     static float DistanceGain(const RainProfile& p, float distance);
+    // How much of the close rain's own look (strength, width) is left at this distance: 1 up to kGainStart, 0 from kGainFull.
+    static float CloseShare(float distance);
 
     // Calibration constant on tau (Part F). TauPerMetre is built from the near drops' own numbers, so it already
     // IS the drops' optical depth per metre; k = 1 uses it directly for the distant sheets. Checked against the
@@ -37,6 +39,8 @@ public:
     // The near band's drop trains have this density per m^3 at every distance and height: members of a train
     // stand slabAbove + slabBelow + the slot's rest apart.
     static float TauPerMetre(const RainWeather& weather, const RainProfile& p, float sheet);
+    // The same without the profile's visibility: how much rain there is, however strongly it is drawn.
+    static float FullTauPerMetre(const RainWeather& weather, const RainProfile& p, float sheet);
 
     // Target coverage of a distant element standing for rain in a slab of `depth` metres.
     static float Coverage(float tau, float depth);

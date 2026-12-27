@@ -19,12 +19,14 @@ namespace AiTest
 		{
 			switch (reason)
 			{
-			case InvestigationReason::TargetSeen: return "TargetSeen";
+			case InvestigationReason::Hunting: return "Hunting";
 			case InvestigationReason::Attacked: return "Attacked";
 			case InvestigationReason::NpcInTrouble: return "NpcInTrouble";
 			case InvestigationReason::WeaponFire: return "WeaponFire";
 			case InvestigationReason::Body: return "Body";
 			case InvestigationReason::Explosion: return "Explosion";
+			case InvestigationReason::Scream: return "Scream";
+			case InvestigationReason::Suspicious: return "Suspicious";
 			case InvestigationReason::LoudNoise: return "LoudNoise";
 			case InvestigationReason::Noise: return "Noise";
 			case InvestigationReason::Trespasser: return "Trespasser";

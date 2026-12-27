@@ -67,6 +67,7 @@ private:
 	UiElem* use = nullptr;
 	UiElem* useBar = nullptr;
 	UiElem* status = nullptr;
+	UiElem* statusBar = nullptr;
 	UiElem* bodyBase = nullptr;
 	UiElem* bodyBlood = nullptr;
 	UiElem* bodyRed = nullptr;
@@ -119,7 +120,8 @@ private:
 	int lastUseVisible = -1;
 	float lastUseProgress = -1.0f;
 	int lastHidden = -1;
-	int lastStatusCombat = -1;
+	std::string lastStatusKey = "none";
+	float lastStatusTime = -1.0f;
 
 	static inline PlayerHudView* latest = nullptr;
 

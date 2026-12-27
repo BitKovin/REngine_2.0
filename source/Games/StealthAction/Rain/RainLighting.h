@@ -4,7 +4,10 @@
 
 #include <glm/glm.hpp>
 
+#include <array>
+#include <atomic>
 #include <cstdint>
+#include <mutex>
 #include <unordered_map>
 #include <vector>
 
@@ -31,10 +34,10 @@ class RainLightCache
 {
 public:
     void Clear();
-    const RainLightSample& Get(const glm::vec3& pos);   // the cell's sample, looked up on first use
+    RainLightSample Get(const glm::vec3& pos);   // the cell's sample, looked up on first use; from any thread
     // The level light volume's own value at pos, for callers that need it exact: the trilinear blend of the
     // grid's eight nodes, each decoded once instead of eight nodes per lookup. Nodes lit only by constant light
-    // styles are kept until the level changes, the others for one frame.
+    // styles are kept until the level changes, the others for one frame. Several threads may ask at once.
     RainLightSample Interpolated(const glm::vec3& pos);
 
     static constexpr float CELL = 0.5f;   // m
@@ -60,17 +63,20 @@ private:
         RainLightSample corner[8];                       // bit 0 = x + 1, bit 1 = y + 1, bit 2 = z + 1
     };
     void FillCell(GridCell& cell, const glm::ivec3& n);
+    void ReadGrid();
 
     std::unordered_map<uint64_t, RainLightSample> cells;
+    std::mutex cellsMutex;
 
     // Light grid: a direct-mapped table of cells over the nodes they are read from.
     std::vector<GridCell> table = std::vector<GridCell>(size_t{ 1 } << kTableBits);
+    std::array<std::atomic_flag, 64> cellLocks{};          // each for every 64th cell of the table, held for one lookup
+    std::mutex nodesMutex;                                 // for the two maps below
     std::unordered_map<uint64_t, RainLightSample> constantNodes;   // kept for the level
     std::unordered_map<uint64_t, RainLightSample> animatedNodes;   // this frame only
     uint32_t gridLevel = 0;    // Level::CurrentLevelChangeId the kept values were read from
     uint32_t frame = 1;
-    LightGrid grid;            // read from the level on the frame's first lookup
-    bool gridRead = false;
+    LightGrid grid;            // read from the level at the start of a frame
 };
 
 class RainLighting

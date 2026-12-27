@@ -2,7 +2,8 @@
   "hideGroups": [
     "trigger_*",
     "editor_playable_area",
-    "func_detail"
+    "func_detail",
+    "area_*"
   ],
   "lighting": {
     "blockLight": [],

@@ -1,75 +1,152 @@
 #include "AttackCombatBase.h"
+#include "NpcCombatCoordinator.h"
 #include "../NpcBase.h"
 
 void AttackCombatBase::Enter()
 {
 	CombatBase::Enter();
 	StopFight();
+
+	unseenTime = 100.0f; // the target is new to him
+
+	order = CombatOrder();
+	report = CombatReport();
 }
 
 void AttackCombatBase::Update(float deltaTime)
 {
 	if (owner->SeesTarget())
 	{
+		if (unseenTime > 2.5f)
+			OnTargetFound();
+
 		unseenTime = 0.0f;
 		owner->currentInvestigation = nullptr; // the fight is more important, he does not come back to it
-
-		Fight(deltaTime);
 	}
 	else
 	{
+		unseenTime += deltaTime;
+	}
+
+	if (order.isTargetLost && owner->SeesTarget() == false)
+	{
 		StopFight();
-		LookForTarget(deltaTime);
+		owner->TargetLost();
+	}
+	else if (order.role == CombatRole::Check)
+	{
+		StopFight();
+		CheckLastSeenPlace(deltaTime);
+	}
+	else if (order.role == CombatRole::Search)
+	{
+		StopFight();
+		report.search = lookAround.Search(*owner, order.search, deltaTime);
+	}
+	else
+	{
+		checkTime = 0.0f;
+		Fight(deltaTime);
 	}
 }
 
-// He goes where he saw the target last, waits there and then starts to search.
-void AttackCombatBase::LookForTarget(float deltaTime)
+void AttackCombatBase::LateUpdate()
 {
-	const bool arrived = owner->WalkTo(owner->currentTarget.lastSeenPosition, 1.0f);
-
-	if (owner->KnowsTargetLocation())
+	if (owner->IsInCombat() == false || owner->isStunned())
 	{
-		unseenTime = 0.0f;
+		order = CombatOrder(); // he does not report, so somebody else gets what he had to do
+		report = CombatReport();
 		return;
 	}
 
-	if (arrived == false) return;
+	const TargetInfo& target = owner->currentTarget;
 
-	unseenTime += deltaTime;
+	report.npcId = owner->Id;
+	report.fraction = owner->GetFractionTag();
+	report.targetId = target.id;
 
-	if (unseenTime >= 5.0f)
-		owner->TargetLost();
+	report.position = owner->Position;
+	report.seesTarget = target.sees;
+	report.targetPosition = target.lastSeenPosition;
+	report.targetVelocity = target.lastSeenVelocity;
+	report.lastSeenTime = target.lastSeenTime;
+
+	report.usesSword = UsesSword();
+	report.isSwinging = IsSwinging();
+	report.isBusy = IsBusy();
+
+	order = NpcCombatCoordinator::Get()->Report(report);
+	report = CombatReport();
 }
 
-bool AttackCombatBase::AimsAtTarget()
+// He goes where the target was seen last and looks around there for a moment.
+void AttackCombatBase::CheckLastSeenPlace(float deltaTime)
 {
-	return owner->IsInCombat() && owner->SeesTarget() && IsTargetInAttackRange();
+	const bool arrived = owner->WalkTo(order.place, 1.0f) || owner->CantGetCloser();
+
+	checkTime = arrived ? checkTime + deltaTime : 0.0f;
+
+	report.foundNobody = checkTime > 0.5f;
 }
 
 bool AttackCombatBase::IsTargetInAttackRange() const
 {
-	return distance(owner->currentTarget.lastSeenPosition, owner->Position) < attackRange;
+	return GetTargetDistance() < attackRange;
 }
 
-void AttackCombatBase::WalkToAttackPosition()
+float AttackCombatBase::GetTargetDistance() const
 {
-	if (IsTargetInAttackRange())
-		owner->WalkTo(attackPosition, 1.0f);
-	else
-		owner->WalkTo(owner->currentTarget.lastSeenPosition, 3.0f);
+	return distance(MathHelper::XZ(owner->currentTarget.lastSeenPosition), MathHelper::XZ(owner->Position));
+}
+
+bool AttackCombatBase::IsTargetInFront(float angle) const
+{
+	const Entity* target = owner->GetTarget();
+
+	if (target == nullptr) return false;
+
+	const vec3 forward = MathHelper::GetForwardVector(owner->mesh->Rotation);
+	const vec3 toTarget = MathHelper::Normalized(MathHelper::XZ(target->Position - owner->Position));
+
+	return dot(forward, toTarget) > cos(glm::radians(angle));
+}
+
+// Not when it stepped out of the way, or when somebody stands in between.
+bool AttackCombatBase::HitsTarget(float reach, float angle, Physics::HitResult& hit) const
+{
+	if (IsTargetInFront(angle) == false) return false;
+
+	const Entity* target = owner->GetTarget();
+
+	const vec3 start = owner->Position + vec3(0, 0.3f, 0);
+	const vec3 toTarget = MathHelper::Normalized(MathHelper::XZ(target->Position - owner->Position));
+
+	hit = Physics::SphereTrace(start, start + toTarget * reach, 0.35f, BodyType::GroupHitTest, {}, { owner });
+
+	return hit.hasHit && hit.entity == target;
+}
+
+void AttackCombatBase::DamageTarget(float damage, const Physics::HitResult& hit)
+{
+	const vec3 direction = MathHelper::FastNormalize(hit.shapePosition - owner->Position);
+
+	hit.entity->OnPointDamage(damage, hit.shapePosition, direction, hit.hitboxName, owner, owner);
 }
 
 std::string AttackCombatBase::GetDebugText() const
 {
-	return "Combat: " + GetFightText() + ", unseen for " + std::to_string(unseenTime);
+	std::string text = std::string("Combat: ") + GetCombatRoleName(order.role) + ", " + GetFightText();
+
+	if (order.aimsToHit) text += ", aims to hit";
+	if (order.maySwing) text += ", may swing";
+	if (order.isBehindCover) text += ", has cover";
+
+	return text + ", unseen for " + std::to_string(unseenTime);
 }
 
 nlohmann::json AttackCombatBase::Serialize()
 {
 	nlohmann::json data = CombatBase::Serialize();
-	SERIALIZE_FIELD(data, attackPosition);
-	SERIALIZE_FIELD(data, attackPositionUpdateDelay);
 	SERIALIZE_FIELD(data, attackDelay);
 	return data;
 }
@@ -77,7 +154,5 @@ nlohmann::json AttackCombatBase::Serialize()
 void AttackCombatBase::Deserialize(nlohmann::json& data)
 {
 	CombatBase::Deserialize(data);
-	DESERIALIZE_FIELD(data, attackPosition);
-	DESERIALIZE_FIELD(data, attackPositionUpdateDelay);
 	DESERIALIZE_FIELD(data, attackDelay);
 }

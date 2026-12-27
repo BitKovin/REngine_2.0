@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <algorithm>
+#include <thread>
 
 namespace
 {
@@ -26,6 +27,23 @@ namespace
                 return true;
         return false;
     }
+
+    // Held for well under a microsecond, so waiting is cheaper than sleeping.
+    class SpinGuard
+    {
+    public:
+        explicit SpinGuard(std::atomic_flag& flag) : flag(flag)
+        {
+            while (flag.test_and_set(std::memory_order_acquire))
+                std::this_thread::yield();
+        }
+        ~SpinGuard() { flag.clear(std::memory_order_release); }
+        SpinGuard(const SpinGuard&) = delete;
+        SpinGuard& operator=(const SpinGuard&) = delete;
+
+    private:
+        std::atomic_flag& flag;
+    };
 
     // Engine space (Y up, world units) to BSP grid space (Z up, BSP units).
     glm::vec3 ToGridSpace(const glm::vec3& pos)
@@ -51,7 +69,7 @@ void RainLightCache::Clear()
     cells.clear();
     animatedNodes.clear();
     ++frame;
-    gridRead = false;
+    ReadGrid();
     const uint32_t level = static_cast<uint32_t>(Level::CurrentLevelChangeId);
     if (level != gridLevel || constantNodes.size() > kMaxConstantNodes)
     {
@@ -61,8 +79,25 @@ void RainLightCache::Clear()
     }
 }
 
+// As CQuake3BSP::GetLightvolColorPoint lays the grid out.
+void RainLightCache::ReadGrid()
+{
+    if (Level::Current == nullptr)
+        return;
+    const CQuake3BSP& bsp = Level::Current->BspData;
+    grid.size = CQuake3BSP::lightVolGridSize;
+    grid.mins = bsp.originalMins;
+    grid.dims = glm::ivec3(glm::floor(bsp.originalMaxs / grid.size) - glm::ceil(bsp.originalMins / grid.size)) + 1;
+    if (bsp.m_isRBSP2)
+    {
+        grid.mins = bsp.m_gridOrigin;
+        grid.dims = bsp.m_gridDims;
+    }
+}
+
 void RainLightCache::FillCell(GridCell& cell, const glm::ivec3& n)
 {
+    const std::lock_guard<std::mutex> lock(nodesMutex);
     CQuake3BSP& bsp = Level::Current->BspData;
     cell.frame = frame;
     cell.animated = false;
@@ -96,21 +131,6 @@ RainLightSample RainLightCache::Interpolated(const glm::vec3& pos)
     if (Level::Current == nullptr || Level::Current->BspData.lightVolIndices.empty())
         return RainLighting::SampleDirect(pos);
 
-    if (!gridRead)
-    {
-        // As CQuake3BSP::GetLightvolColorPoint lays the grid out.
-        const CQuake3BSP& bsp = Level::Current->BspData;
-        grid.size = CQuake3BSP::lightVolGridSize;
-        grid.mins = bsp.originalMins;
-        grid.dims = glm::ivec3(glm::floor(bsp.originalMaxs / grid.size) - glm::ceil(bsp.originalMins / grid.size)) + 1;
-        if (bsp.m_isRBSP2)
-        {
-            grid.mins = bsp.m_gridOrigin;
-            grid.dims = bsp.m_gridDims;
-        }
-        gridRead = true;
-    }
-
     glm::vec3 f = (ToGridSpace(pos) - grid.mins) / grid.size;
     // floor() without the library calls: this runs for every drop in view.
     glm::ivec3 n = glm::ivec3(f);
@@ -118,7 +138,9 @@ RainLightSample RainLightCache::Interpolated(const glm::vec3& pos)
     f -= glm::vec3(n);
 
     const uint64_t key = PackKey(n);
-    GridCell& cell = table[(key * 0x9E3779B97F4A7C15ull) >> (64 - kTableBits)];   // Fibonacci hashing
+    const size_t at = static_cast<size_t>((key * 0x9E3779B97F4A7C15ull) >> (64 - kTableBits));   // Fibonacci hashing
+    const SpinGuard guard(cellLocks[at % cellLocks.size()]);
+    GridCell& cell = table[at];
     if (cell.frame == 0 || cell.key != key || (cell.animated && cell.frame != frame))
     {
         cell.key = key;
@@ -144,9 +166,10 @@ RainLightSample RainLightCache::Interpolated(const glm::vec3& pos)
     return s;
 }
 
-const RainLightSample& RainLightCache::Get(const glm::vec3& pos)
+RainLightSample RainLightCache::Get(const glm::vec3& pos)
 {
     const uint64_t key = CellKey(pos);
+    const std::lock_guard<std::mutex> lock(cellsMutex);
     auto it = cells.find(key);
     if (it != cells.end())
         return it->second;

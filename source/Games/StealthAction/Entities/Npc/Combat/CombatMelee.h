@@ -2,17 +2,11 @@
 
 #include "AttackCombatBase.h"
 
-// Fights with a sword.
+// Fights with a sword. One guard at a time has his turn (order.maySwing): he walks right up to the target and strikes again
+// and again. The others stand around it where the coordinator wants them, and raise their swords now and then.
 //
-//   IDLE        - waits until the target is in attackRange
-//   APPROACHING - closing the distance to enter melee range
-//   PRESSURE    - tight-circling the target, probing for an opening
-//   WIND_UP     - committed telegraph before a swing (can't cancel)
-//   RECOVERING  - post-attack vulnerability window
-//   RETREATING  - resetting spacing after an exchange
-//   BLOCKING    - active parry raised in response to WarnAboutAttack
-//   PUNISHING   - rapid counter immediately after a successful block
-//   BAITING     - deliberately inviting an attack in order to punish it
+// A swing goes on for as long as its animation: he turns with the target until just before the hit, then he can't correct it
+// any more, and after it he is open. The target can parry it, block it, or step out of its way.
 //
 // The NPC needs an NpcMeleeAnimator (NpcGuardMelee).
 class CombatMelee : public AttackCombatBase
@@ -22,57 +16,47 @@ public:
 
 	void Fight(float deltaTime) override;
 	void StopFight() override;
+	void LateUpdate() override;
 
-	bool IsSwinging() override { return attackDelay.Wait(); }
+	bool FacesTarget() override;
+	float GetSlowSpeed() override { return order.maySwing ? 3.2f : 1.8f; } // the target must not get away from him
 
-	void OnAnimationEvent(const AnimationEvent& event) override;
-	void WarnAboutAttack(Entity* from) override;
+	bool AimsAtTarget() override { return FacesTarget(); }
+	bool IsSwinging() override { return isSwinging; }
+
+	bool BlocksHit(float damage, Entity* attacker) override;
 
 	std::string GetFightText() const override;
 
+protected:
+	bool UsesSword() const override { return true; }
+
 private:
-	enum class MeleeState
-	{
-		IDLE, APPROACHING, PRESSURE,
-		WIND_UP, RECOVERING, RETREATING,
-		BLOCKING, PUNISHING, BAITING
-	};
+	// He has his turn
+	void AttackTarget();
+	bool CanReachTarget() const;
 
-	void UpdateMeleeStateMachine();
-	void EnterState(MeleeState next, float duration = 0.0f);
-	float RandomPressureDuration() const;
+	void StartSwing(const std::string& animation);
+	void UpdateSwing(float deltaTime);
+	void LandSwing(); // LateUpdate: the sword is where the target may be
 
-	void CommitAttack();
-	void PerformMeleeAttack();
-	void PerformBaitingMeleeAttack();
-	void PerformBreakingAttack();
+	// Somebody else has his turn
+	void WaitForTurn();
 
-	void DoNormalAttackDamage();
-	void DoBreakAttackDamage();
-	void OnParried();
+	void RaiseSword();
+	void LowerSword();
 
-	void StartBlock();
-	void StopBlock();
-	void SetBlocking(bool blocking);
+	bool isSwinging = false;
+	bool isKick = false; // a kick goes through a block
+	float swingTime = 0.0f;
+	float swingLength = 0.0f;
+	float hitTime = 0.0f; // when in the swing it hits
+	bool swingLands = false; // in this frame
 
-	vec3 FindAttackLocation();
+	int blockedSwings = 0; // the target only blocks: he kicks
 
-	bool InMeleeAttackRange() const;
-	bool CanAttackOrBlock() const;
-	bool IsTargetBlocking() const;
-
-	MeleeState meleeState = MeleeState::IDLE;
-	Delay stateTimer;
-	Delay retreatPosTimer;
-
-	bool pendingCounterAttack = false;
-	bool isCurrentlyBlocking = false;
-	int playerBlockCount = 0;
-	Delay blockCountDecayTimer;
-
-	bool playerWasBlockingPrev = false;
-	Delay continuousBlockTimer;
-	bool nextAttackIsBreak = false;
-
-	int timesParriedThisFight = 0;
+	bool isGuarding = false; // holds his sword up, blows from the front don't hurt him
+	int blockedHits = 0; // since he raised it
+	Delay guardTime;
+	Delay guardPause;
 };

@@ -24,7 +24,9 @@
 
 #include "Investigations/InvestigationBase.h"
 #include "Combat/CombatBase.h"
+#include "Combat/SearchMap.h"
 #include "States/NpcJob.h"
+#include "Panic/Panic.h"
 
 #include <unordered_map>
 #include <set>
@@ -74,18 +76,25 @@ struct TargetInfo
 	Crime currentCrime = Crime::None;
 	float warningTime = 5.0f; // how long the warning still lasts, for Arrest
 	vec3 lastSeenPosition = vec3();
+	vec3 lastSeenVelocity = vec3(); // where he ran then
 	float lastSeenTime = -1;
 
 	// ── What he sees himself ──
 	bool sees = false;
+	bool lostSight = false; // in this frame, he saw him in the last one
 	float detection_progress = 0.0f; // 1 = recognised
-	bool isFocused = false; // he keeps an eye on him: looks at him, but does nothing about it (NpcBase::GetFocusSpeed)
-	float focus_progress = 0.0f; // grows while he does, up to 0.7. The detection starts from here when he sees a crime
+	float recognisedTime = 0.0f; // how long it has been at 1 already, 0 when he gives up
+	bool isFocused = false; // he keeps an eye on him, that fills the detection too, but never up to 1 (NpcBase::GetFocusSpeed)
 	Crime lastMinCrime = Crime::None; // worst thing the target was doing when it was seen last
+	bool sawCrime = false; // he saw him do something wrong, until the detection is back at 0
 	Delay stopUpdateLastSeenPositionDelay = Delay(); // for this long he still knows where the target is without seeing it
 
+	// He only keeps an eye on him. The HUD does not show this detection.
+	bool DidNothingWrong() const { return sawCrime == false && threat == TargetThreat::None; }
+
 	// Another NPC tells what he knows about this target. False when it was nothing new.
-	bool LearnFrom(const TargetInfo& told, bool tellerDealsWithTarget);
+	//   toldToHelp  he should do something about the target too, not only know where it is
+	bool LearnFrom(const TargetInfo& told, bool toldToHelp);
 
 	void Serialize(json& target) const
 	{
@@ -95,12 +104,14 @@ struct TargetInfo
 		SERIALIZE_FIELD(target, currentCrime);
 		SERIALIZE_FIELD(target, warningTime);
 		SERIALIZE_FIELD(target, lastSeenPosition);
+		SERIALIZE_FIELD(target, lastSeenVelocity);
 		SERIALIZE_FIELD(target, lastSeenTime);
 		SERIALIZE_FIELD(target, sees);
 		SERIALIZE_FIELD(target, detection_progress);
+		SERIALIZE_FIELD(target, recognisedTime);
 		SERIALIZE_FIELD(target, isFocused);
-		SERIALIZE_FIELD(target, focus_progress);
 		SERIALIZE_FIELD(target, lastMinCrime);
+		SERIALIZE_FIELD(target, sawCrime);
 		SERIALIZE_FIELD(target, stopUpdateLastSeenPositionDelay);
 	}
 
@@ -112,12 +123,14 @@ struct TargetInfo
 		DESERIALIZE_FIELD(source, currentCrime);
 		DESERIALIZE_FIELD(source, warningTime);
 		DESERIALIZE_FIELD(source, lastSeenPosition);
+		DESERIALIZE_FIELD(source, lastSeenVelocity);
 		DESERIALIZE_FIELD(source, lastSeenTime);
 		DESERIALIZE_FIELD(source, sees);
 		DESERIALIZE_FIELD(source, detection_progress);
+		DESERIALIZE_FIELD(source, recognisedTime);
 		DESERIALIZE_FIELD(source, isFocused);
-		DESERIALIZE_FIELD(source, focus_progress);
 		DESERIALIZE_FIELD(source, lastMinCrime);
+		DESERIALIZE_FIELD(source, sawCrime);
 		DESERIALIZE_FIELD(source, stopUpdateLastSeenPositionDelay);
 	}
 };
@@ -151,13 +164,20 @@ protected:
 
 	vec3 desiredTargetLocation = vec3();
 
+	bool looksAround = false; // LookTowards or GlanceAt was called in this frame
+	vec3 lookDirection = vec3();
+
 	// What he is doing: arresting, combat, currentInvestigation or job.
 	std::shared_ptr<NpcState> state;
 	std::shared_ptr<CombatBase> arresting; // guards only
 	std::shared_ptr<CombatBase> combat;
 	std::shared_ptr<NpcJob> job;
 
+	vec3 runDirection = vec3(); // RunAlong was called in this frame
+
 	bool walking = false; // WalkTo has a path or is looking for one
+	vec3 walkProgressPosition = vec3(); // where he was when he last got half a metre further
+	float noProgressTime = 0.0f; // how long ago that was
 
 	Delay tickIntervalDelay;
 
@@ -170,13 +190,14 @@ protected:
 	std::unordered_map<std::string, TargetInfo> publicTargets;
 
 	std::vector<NpcBase*> npcsToTell; // found in AsyncUpdate, told in LateUpdate
+	std::vector<NpcBase*> guardsToCall; // the same
+	Delay callDelay; // until he calls again
 
 	std::set<hashed_string> neutralTags = { "player" }; // default neutral tags
 	std::set<hashed_string> hostileTags = {}; // tags that are always considered hostile
 
 
 	Delay findGuardCooldown = Delay();
-	Delay findFleeTargetCooldown = Delay();
 
 
 
@@ -225,14 +246,13 @@ public:
 	// The most important one of knownTargets, chosen by SelectTarget. It is a copy: changes go to knownTargets (GetKnownTarget).
 	TargetInfo currentTarget;
 
-	vec3 flee_target = vec3(); // where a civilian runs when there is no guard
-
 	bool needHelpStunned = false;
 	bool found_guard = false;
 	bool report_to_guard = false; // a civilian takes his current investigation to a guard
 	std::string closestGuard = "";
 	Delay movementLockDelay = Delay();
 	std::shared_ptr<InvestigationBase> currentInvestigation;
+	std::shared_ptr<Panic> panic; // civilians only
 
 	float Height = 1.8f;
 
@@ -246,6 +266,10 @@ public:
 	bool noticeTrespass = true; // map key of civilians: off, trespassing is nothing to him
 
 	const std::string vo_leave_area = "leave_area"; //unvoiced
+	const std::string vo_reloading = "reloading"; //unvoiced
+	const std::string vo_suspicious = "suspicious"; //unvoiced
+	const std::string vo_scream = "scream"; //unvoiced
+	const std::string vo_call_guards = "call_guards"; //unvoiced
 
 	std::string lastPhrace; // for debugging, also set when the phrase is unvoiced
 
@@ -259,7 +283,7 @@ public:
 
 	TaskState taskState;
 
-	vec3 desiredLookVector = vec3(1);
+	vec3 desiredLookVector = vec3();
 
 	PathFollowQuery pathFollow;
 
@@ -297,7 +321,7 @@ public:
 
 	bool isStunned();
 
-	void Stun(); // his swing was parried: he can't do anything until the stun animation is over
+	void Stun(); // his swing was parried, or a blow hit him: he can't do anything until the stun animation is over
 
 	void StartStunnedRagdoll();
 	void UpdateStunnedReturn();
@@ -330,6 +354,7 @@ public:
 	void UpdateSpeed();
 	void UpdateSpineRotation();
 	void UpdateHeadTurn();
+	void UpdateCrouch();
 
 	virtual bool IsPlayingRootMotionAnimation();
 
@@ -352,11 +377,14 @@ public:
 	bool IsDealingWith(const TargetInfo& target) const;
 	bool IsDealingWithTarget() const { return IsDealingWith(currentTarget); }
 
+	bool IsInTrouble() const { return (IsDealingWithTarget() && currentTarget.threat != TargetThreat::None) || needHelpStunned; } // guards who notice it come to him
 	bool IsInCombat() const { return IsDealingWithTarget() && currentTarget.threat == TargetThreat::Attack; }
 	bool SeesTarget() const { return IsDealingWithTarget() && currentTarget.sees; }
 
 	// Sees the target or lost it only a moment ago.
 	bool KnowsTargetLocation() { return SeesTarget() || currentTarget.stopUpdateLastSeenPositionDelay.Wait(); }
+
+	bool IsHunting(const std::string& id) const; // looks for him after he lost him, or brings a guard who does (WitnessInvestigation)
 
 	Entity* GetTarget() const { return Level::Current->FindEntityWithId(currentTarget.id); }
 
@@ -372,14 +400,29 @@ public:
 
 	void FindClosestGuard();
 	NpcBase* GetClosestGuard() const;
-	void FindFleeTarget(const vec3& from, float distance);
+
+	// A civilian has something to tell a guard: what he investigates or who he saw.
+	bool HasNewsForGuard() const;
+
+	// He saw somebody do something wrong, and the nearest guard has not seen that one since.
+	bool KnowsMoreThanGuard(const std::string& id) const;
+
+	// He knows who it was and will tell a guard. The HUD shows it.
+	bool IsWitnessAgainst(const std::string& id) const;
+	float GetTellingProgress() const; // 1 = the guard knows it
+	bool CanPanic() const { return npcType == NpcType::Civilian || npcType == NpcType::VIP; }
 
 	// Can be asked by other NPCs.
 	bool IsDealingWith(const std::string& id) const;
 
 	bool InvestigationCanBeReTriggered(InvestigationReason reason, string causer);
 
-	void TryStartInvestigation(InvestigationReason reason, vec3 target, string causer, bool sharedByNpc = false);
+	// For him alone. NpcAlert::Send tells everybody around. True when he takes it.
+	bool TryStartInvestigation(InvestigationReason reason, vec3 target, string causer, bool sharedByNpc = false);
+
+	// He looks into this place already, for this reason or a more important one.
+	bool IsInvestigating(InvestigationReason reason, const vec3& place) const;
+	void StopInvestigation(InvestigationReason reason); // only when it is this one
 
 	void TryCommitCrime(Crime crime, const std::string& offender);
 
@@ -390,12 +433,31 @@ public:
 	// He sets off again when the place moves away from him.
 	bool WalkTo(const vec3& target, float acceptanceRadius);
 
+	// There is no way to where WalkTo should bring him (a roof): he went as close as he could and stands there.
+	bool CantGetCloser() const { return walking && noProgressTime > 3.0f; }
+
+	// He looks there while he stands: with his head, and he turns around when that is not enough. Called every frame.
+	void LookTowards(const vec3& direction);
+
+	void GlanceAt(const vec3& position); // only turns his head
+
+	// Runs in a direction in this frame, without a path. Called every frame.
+	void RunAlong(const vec3& direction);
+
+	Eyes GetEyes() const { return { observer->position, observer->forward }; }
+
 	// He gives up on a target, and so do the colleagues next to him.
 	void StopTargetFollow() { StopTargetFollow(currentTarget.id, currentTarget.lastSeenTime); }
 	void StopTargetFollow(const std::string& id, float lastSeenTime);
 
-	// He lost somebody he was fighting with and starts to search for him.
+	// He lost his target and starts to hunt it.
 	void TargetLost();
+
+	// He heard a shot of somebody he fights with or hunts, or was hit by him: now he knows where he is.
+	void NoticeTargetAt(const std::string& id, const vec3& position);
+
+	// Another NPC tells him everything he knows. LateUpdate only.
+	void LearnFrom(const NpcBase& teller);
 
 	void BodyInvestigated();
 
@@ -407,7 +469,6 @@ public:
 	void StopTask();
 	void UpdateTask();
 
-	void WarnAboutAttack(Entity* from) { combat->WarnAboutAttack(from); }
 
 	// ── Action animation ──────────────────────────────────────────────────────
 	// Thin wrappers over NpcAnimatorBase so any NPC subclass (guard, civilian,
@@ -435,7 +496,11 @@ protected:
 	// How fast he gets to know somebody he keeps an eye on, 0 = he does not. Override it for an NPC with more reasons for it.
 	virtual float GetFocusSpeed(const std::shared_ptr<ObservationTarget>& seen) const;
 
-	void RaiseDetection(TargetInfo& target, float speed);
+	static constexpr float timeToTell = 1.5f; // a guard has to recognise a target for this long before others hear of it from him
+
+	static constexpr float focusLimit = 0.7f; // how far the detection fills when he only keeps an eye on somebody
+
+	void RaiseDetection(TargetInfo& target, float speed, float highest = 1.0f);
 	void UpdateKnownTarget(TargetInfo& target);
 	bool IsWorthALook(const TargetInfo& target) const;
 	int GetTargetPriority(const TargetInfo& target) const;
@@ -443,12 +508,17 @@ protected:
 
 	void StopDealingWith(const std::string& id);
 
+	void GetScared(InvestigationReason reason, const vec3& position, const string& causer);
+
 	// ── Sharing: the search is in AsyncUpdate, everything that changes other NPCs is in LateUpdate ──
 	void FindWhoToTell();
 	bool HasNewsFor(const NpcBase& npc) const;
+	bool AsksForHelp(const TargetInfo& target, const TargetInfo& listenersTarget) const;
 	void ShareTargetKnowlage();
-	void LearnFrom(const NpcBase& teller);
+	void FindGuardsToCall();
+	void CallGuards();
 	void SpreadTargetLost();
+	void TellSuspicions();
 	void UpdatePublicTargets();
 
 	bool IsNeutral(const std::shared_ptr<ObservationTarget>& target) const;

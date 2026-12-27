@@ -1,5 +1,6 @@
 #pragma once
 #include "AlertedInvestigationBase.h"
+#include "LookAround.h"
 #include <vector>
 
 class SearchInvestigationBase : public AlertedInvestigationBase
@@ -41,6 +42,7 @@ protected:
     SearchPhase searchPhase   = SearchPhase::Inactive;
     float       searchTimer   = 0.0f; // counts up
     float       waitTimer     = 0.0f;
+    LookAround  lookAround    = LookAround(2, 1.0f); // while he waits
     vec3        searchOrigin{};
 
     // Visited sector angles so the NPC sweeps the whole area.

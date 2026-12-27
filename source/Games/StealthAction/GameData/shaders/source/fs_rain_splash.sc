@@ -20,5 +20,8 @@ void main()
 
     vec4 clipPos = mul(projection, mul(view, vec4(v_world.xyz, 1.0)));
     vec2 uv = rainScreenUv(clipPos.xy / clipPos.w);
-    gl_FragColor = vec4(rainFilm(uv, v_color0.rgb, smoothstep(0.07, 0.38, texAlpha)), alpha * rainStrength(uv));
+    vec3 seen;
+    float strength;
+    rainView(uv, rainSpriteGaze(v_texcoord0.x), seen, strength);
+    gl_FragColor = vec4(rainFilm(uv, v_color0.rgb, smoothstep(0.07, 0.38, texAlpha), seen), alpha * strength);
 }

@@ -20,6 +20,7 @@ NpcHumanBase::NpcHumanBase()
     goreMesh->goreSettings.level = Gore::GoreSettings::Level::Full;
     goreMesh->goreSettings.severAlive = false;   // limbs and the head only come off with the killing blow
     mesh->CastDetailShadows = true;
+    mesh->softShadowSettings.enabled = true;
     mesh->GravityAlignedRotation = true;
     mesh->MeshCustomShaderParams["rim_color"] = vec4(1.5f, 1.2f, 0.0f, 1.0f);
     mesh->MeshCustomShaderParams["rim_pow"]   = vec4(1.3f, 0.0f, 0.0f, 0.0f);

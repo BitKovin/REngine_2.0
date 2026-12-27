@@ -1,0 +1,1667 @@
+{
+  "idea": "Two roofs, one cellar: church and palace are two houses beside an open court; they only meet at the back, on private ground, and under it",
+  "start": "street",
+  "exits": [
+    "street",
+    "west_lane",
+    "cafe"
+  ],
+  "areas": [
+    {
+      "name": "street",
+      "access": "legal",
+      "people": "few",
+      "purpose": "street",
+      "place": [
+        {
+          "x": -39,
+          "z": 129,
+          "w": 261,
+          "d": 18,
+          "y": -0.36,
+          "height": 4.8
+        }
+      ]
+    },
+    {
+      "name": "west_lane",
+      "access": "legal",
+      "people": "few",
+      "purpose": "lane",
+      "place": [
+        {
+          "x": -39,
+          "z": -78,
+          "w": 9,
+          "d": 207,
+          "y": -0.36,
+          "height": 4.8
+        }
+      ]
+    },
+    {
+      "name": "church_square",
+      "access": "legal",
+      "people": "few",
+      "purpose": "church square",
+      "place": [
+        {
+          "x": -30,
+          "z": 102.45,
+          "w": 99,
+          "d": 26.55,
+          "y": -0.36,
+          "height": 4.8
+        }
+      ]
+    },
+    {
+      "name": "forecourt",
+      "access": "legal",
+      "people": "few",
+      "purpose": "forecourt",
+      "place": [
+        {
+          "x": 69,
+          "z": 102.45,
+          "w": 108,
+          "d": 26.55,
+          "y": -0.36,
+          "height": 4.8
+        }
+      ]
+    },
+    {
+      "name": "court",
+      "access": "legal",
+      "people": "few",
+      "purpose": "court",
+      "place": [
+        {
+          "x": 45.45,
+          "z": 69.45,
+          "w": 47.1,
+          "d": 33,
+          "y": -0.36,
+          "height": 4.8
+        }
+      ]
+    },
+    {
+      "name": "service_yard",
+      "access": "restricted",
+      "people": "staff",
+      "purpose": "service drive, service yard",
+      "group": "palace",
+      "place": [
+        {
+          "x": 177.45,
+          "z": 39.9,
+          "w": 3.3,
+          "d": 16.8,
+          "y": -6.12,
+          "height": 6
+        },
+        {
+          "x": 177,
+          "z": 102,
+          "w": 45,
+          "d": 27,
+          "y": -0.36,
+          "height": 4.8
+        },
+        {
+          "x": 150,
+          "z": 72.45,
+          "w": 27,
+          "d": 29.55,
+          "y": -0.36,
+          "height": 4.8
+        },
+        {
+          "x": 177.45,
+          "z": 35.25,
+          "w": 20.1,
+          "d": 66.75,
+          "y": -0.36,
+          "height": 4.8
+        },
+        {
+          "x": 197.55,
+          "z": 57.45,
+          "w": 24.9,
+          "d": 44.55,
+          "y": -0.36,
+          "height": 4.8
+        }
+      ]
+    },
+    {
+      "name": "coach_house",
+      "access": "restricted",
+      "people": "staff",
+      "purpose": "coach house, hay loft",
+      "group": "palace",
+      "place": [
+        "coach_house.ground.coach_house",
+        "coach_house.loft.loft",
+        {
+          "x": 177.6,
+          "z": 34.35,
+          "w": 19.8,
+          "d": 0.9,
+          "y": 5.76,
+          "height": 4.8
+        }
+      ]
+    },
+    {
+      "name": "kitchen_garden",
+      "access": "restricted",
+      "people": "staff",
+      "purpose": "kitchen garden",
+      "group": "palace",
+      "place": [
+        {
+          "x": 177.3,
+          "z": -39,
+          "w": 45,
+          "d": 73.35,
+          "y": -0.36,
+          "height": 4.8
+        }
+      ]
+    },
+    {
+      "name": "churchyard",
+      "access": "legal",
+      "people": "few",
+      "purpose": "churchyard",
+      "place": [
+        {
+          "x": -30,
+          "z": 0,
+          "w": 75,
+          "d": 26.55,
+          "y": -0.36,
+          "height": 4.8
+        },
+        {
+          "x": -30,
+          "z": 26.55,
+          "w": 41.55,
+          "d": 12,
+          "y": -0.36,
+          "height": 4.8
+        },
+        {
+          "x": -30,
+          "z": 51.45,
+          "w": 41.55,
+          "d": 50.55,
+          "y": -0.36,
+          "height": 8.4
+        },
+        {
+          "x": -30,
+          "z": 38.55,
+          "w": 8.55,
+          "d": 12.9,
+          "y": -0.36,
+          "height": 4.8
+        },
+        {
+          "x": -8.55,
+          "z": 38.55,
+          "w": 20.1,
+          "d": 12.9,
+          "y": -0.36,
+          "height": 4.8
+        }
+      ]
+    },
+    {
+      "name": "crypt",
+      "access": "restricted",
+      "people": "empty",
+      "purpose": "tomb, crypt",
+      "group": "church",
+      "place": [
+        "house.cellar.crypt",
+        "house.cellar.crypt_east",
+        "house.ground.crypt_stair",
+        "tomb.vault.vault",
+        "tomb.chapel.chapel",
+        "tomb_tunnel.way.way"
+      ]
+    },
+    {
+      "name": "garden",
+      "access": "legal",
+      "people": "few",
+      "purpose": "garden",
+      "place": [
+        {
+          "x": 45,
+          "z": -6,
+          "w": 48,
+          "d": 32.55,
+          "y": -0.36,
+          "height": 4.8
+        },
+        {
+          "x": 93,
+          "z": -6,
+          "w": 84,
+          "d": 38.55,
+          "y": -0.36,
+          "height": 4.8
+        }
+      ]
+    },
+    {
+      "name": "lower_garden",
+      "access": "legal",
+      "people": "few",
+      "purpose": "lower garden",
+      "place": [
+        {
+          "x": 45,
+          "z": -39,
+          "w": 116.55,
+          "d": 33,
+          "y": -2.4,
+          "height": 4.8
+        },
+        {
+          "x": 174.45,
+          "z": -39,
+          "w": 2.55,
+          "d": 33,
+          "y": -2.4,
+          "height": 4.8
+        },
+        {
+          "x": 161.55,
+          "z": -39,
+          "w": 12.9,
+          "d": 5.55,
+          "y": -2.4,
+          "height": 4.8
+        },
+        {
+          "x": 161.55,
+          "z": -20.55,
+          "w": 12.9,
+          "d": 14.55,
+          "y": -2.4,
+          "height": 4.8
+        }
+      ]
+    },
+    {
+      "name": "ice_house",
+      "access": "restricted",
+      "people": "empty",
+      "purpose": "ice house, ice tunnel",
+      "group": "palace",
+      "place": [
+        "ice_house.pit.pit",
+        "ice_house.hut.hut",
+        "ice_tunnel.way.way"
+      ]
+    },
+    {
+      "name": "wood",
+      "access": "restricted",
+      "people": "empty",
+      "purpose": "wood",
+      "group": "grounds",
+      "place": [
+        {
+          "x": -30,
+          "z": -78,
+          "w": 134.55,
+          "d": 39,
+          "y": -0.36,
+          "height": 4.8
+        },
+        {
+          "x": 117.45,
+          "z": -78,
+          "w": 104.55,
+          "d": 39,
+          "y": -0.36,
+          "height": 4.8
+        },
+        {
+          "x": 104.55,
+          "z": -78,
+          "w": 12.9,
+          "d": 4.05,
+          "y": -0.36,
+          "height": 4.8
+        },
+        {
+          "x": 104.55,
+          "z": -61.05,
+          "w": 12.9,
+          "d": 22.05,
+          "y": -0.36,
+          "height": 4.8
+        },
+        {
+          "x": -30,
+          "z": -39,
+          "w": 75,
+          "d": 39,
+          "y": -0.36,
+          "height": 4.8
+        }
+      ]
+    },
+    {
+      "name": "water_tower",
+      "access": "restricted",
+      "people": "staff",
+      "purpose": "keeper, tank room",
+      "group": "grounds",
+      "place": [
+        "water_tower.keeper.keeper",
+        "water_tower.shaft.shaft",
+        "water_tower.tank.tank"
+      ]
+    },
+    {
+      "name": "cafe",
+      "access": "legal",
+      "people": "few",
+      "purpose": "cafe, back alley, gap",
+      "place": [
+        "cafe.ground.cafe",
+        {
+          "x": 27,
+          "z": 165.45,
+          "w": 132,
+          "d": 8.55,
+          "y": -0.36,
+          "height": 4.8
+        },
+        {
+          "x": 120,
+          "z": 147,
+          "w": 8.55,
+          "d": 18,
+          "y": -0.36,
+          "height": 4.8
+        }
+      ]
+    },
+    {
+      "name": "empty_house",
+      "access": "restricted",
+      "people": "empty",
+      "purpose": "empty house, upper floor",
+      "group": "grounds",
+      "place": [
+        "empty_house.ground.rooms",
+        "empty_house.upper.rooms"
+      ]
+    },
+    {
+      "name": "tower",
+      "access": "restricted",
+      "people": "empty",
+      "purpose": "tower, ",
+      "group": "church",
+      "place": [
+        "house.ground.tower",
+        "house.ground.loft_stair",
+        "house.first.tower_first",
+        "house.second.tower_second"
+      ]
+    },
+    {
+      "name": "church",
+      "access": "legal",
+      "people": "crowd",
+      "purpose": "vestibule, nave",
+      "place": [
+        "house.ground.vestibule",
+        "house.ground.nave"
+      ]
+    },
+    {
+      "name": "choir",
+      "access": "legal",
+      "people": "few",
+      "purpose": "choir",
+      "place": [
+        "house.ground.choir"
+      ]
+    },
+    {
+      "name": "sacristy",
+      "access": "restricted",
+      "people": "staff",
+      "purpose": "sacristy",
+      "group": "link",
+      "place": [
+        "house.ground.sacristy"
+      ]
+    },
+    {
+      "name": "chapter_room",
+      "access": "restricted",
+      "people": "empty",
+      "purpose": "chapter room",
+      "group": "link",
+      "place": [
+        "house.ground.chapter_room"
+      ]
+    },
+    {
+      "name": "cloister",
+      "access": "restricted",
+      "people": "staff",
+      "purpose": "cloister, yard",
+      "group": "link",
+      "place": [
+        "house.ground.cloister_walk",
+        {
+          "x": 52.95,
+          "z": 48.45,
+          "w": 32.1,
+          "d": 20.4,
+          "y": -0.36,
+          "height": 4.8
+        }
+      ]
+    },
+    {
+      "name": "cloakroom",
+      "access": "legal",
+      "people": "few",
+      "purpose": "cloakroom",
+      "place": [
+        "house.ground.cloakroom"
+      ]
+    },
+    {
+      "name": "salon",
+      "access": "legal",
+      "people": "crowd",
+      "purpose": "salon, music room",
+      "place": [
+        "house.ground.salon",
+        "house.ground.music_room"
+      ]
+    },
+    {
+      "name": "back_stairs",
+      "access": "restricted",
+      "people": "empty",
+      "purpose": "service stairs, stairs",
+      "group": "palace",
+      "place": [
+        "house.cellar.stair_cellar",
+        "house.ground.stair_ground",
+        "house.ground.service",
+        "house.first.stair_first",
+        "house.second.stair_second"
+      ]
+    },
+    {
+      "name": "stair_hall",
+      "access": "legal",
+      "people": "crowd",
+      "purpose": "stair hall",
+      "place": [
+        "house.ground.stair_hall"
+      ]
+    },
+    {
+      "name": "garden_hall",
+      "access": "legal",
+      "people": "crowd",
+      "purpose": "garden hall, winter garden",
+      "place": [
+        "house.ground.garden_hall",
+        "house.ground.winter_garden"
+      ]
+    },
+    {
+      "name": "serving",
+      "access": "restricted",
+      "people": "staff",
+      "purpose": "serving",
+      "group": "palace",
+      "place": [
+        "house.ground.serving"
+      ]
+    },
+    {
+      "name": "organ_loft",
+      "access": "restricted",
+      "people": "empty",
+      "purpose": "organ loft",
+      "group": "church",
+      "place": [
+        "house.first.organ_loft"
+      ]
+    },
+    {
+      "name": "book_store",
+      "access": "restricted",
+      "people": "empty",
+      "purpose": "book store",
+      "group": "link",
+      "place": [
+        "house.first.book_store"
+      ]
+    },
+    {
+      "name": "low_roofs",
+      "access": "restricted",
+      "people": "empty",
+      "purpose": "cloister roof, roof of the book store, roof of the organ loft",
+      "group": "link",
+      "place": [
+        {
+          "x": 45,
+          "z": 40.5,
+          "w": 48,
+          "d": 8.1,
+          "y": 5.76,
+          "height": 4.8
+        },
+        {
+          "x": 45.45,
+          "z": 48,
+          "w": 7.65,
+          "d": 21.3,
+          "y": 5.76,
+          "height": 4.8
+        },
+        {
+          "x": 84.9,
+          "z": 48,
+          "w": 7.65,
+          "d": 21.3,
+          "y": 5.76,
+          "height": 4.8
+        },
+        {
+          "x": 45,
+          "z": 26.55,
+          "w": 48,
+          "d": 14.4,
+          "y": 11.76,
+          "height": 4.8
+        },
+        {
+          "x": 22.5,
+          "z": 89.55,
+          "w": 22.95,
+          "d": 12.9,
+          "y": 11.76,
+          "height": 4.8
+        }
+      ]
+    },
+    {
+      "name": "library",
+      "access": "legal",
+      "people": "few",
+      "purpose": "library",
+      "place": [
+        "house.first.library"
+      ]
+    },
+    {
+      "name": "upper_gallery",
+      "access": "legal",
+      "people": "few",
+      "purpose": "gallery",
+      "place": [
+        "house.first.upper_gallery"
+      ]
+    },
+    {
+      "name": "office",
+      "access": "restricted",
+      "people": "staff",
+      "purpose": "anteroom, office",
+      "group": "palace",
+      "place": [
+        "house.first.anteroom",
+        "house.first.office"
+      ]
+    },
+    {
+      "name": "upper_pantry",
+      "access": "restricted",
+      "people": "empty",
+      "purpose": "upper pantry",
+      "group": "palace",
+      "place": [
+        "house.first.upper_pantry"
+      ]
+    },
+    {
+      "name": "terrace",
+      "access": "restricted",
+      "people": "empty",
+      "purpose": "terrace",
+      "group": "palace",
+      "place": [
+        {
+          "x": 150.45,
+          "z": 32.55,
+          "w": 27.15,
+          "d": 21,
+          "y": 5.76,
+          "height": 4.8
+        }
+      ]
+    },
+    {
+      "name": "closed_wing",
+      "access": "restricted",
+      "people": "empty",
+      "purpose": "closed room, closed wing",
+      "group": "palace",
+      "place": [
+        "house.second.closed_room",
+        "house.second.closed_wing"
+      ]
+    },
+    {
+      "name": "own_rooms",
+      "access": "hostile",
+      "people": "own",
+      "purpose": "own salon, own bedroom",
+      "group": "palace",
+      "place": [
+        "house.second.own_salon",
+        "house.second.own_bedroom"
+      ]
+    },
+    {
+      "name": "landing",
+      "access": "restricted",
+      "people": "staff",
+      "purpose": "guarded landing",
+      "group": "palace",
+      "place": [
+        "house.second.landing"
+      ]
+    },
+    {
+      "name": "old_hall",
+      "access": "restricted",
+      "people": "empty",
+      "purpose": "old ballroom",
+      "group": "palace",
+      "place": [
+        "house.second.old_hall"
+      ]
+    },
+    {
+      "name": "catacombs",
+      "access": "restricted",
+      "people": "empty",
+      "purpose": "catacombs",
+      "group": "church",
+      "place": [
+        "house.cellar.catacombs",
+        "catacombs_south.way.way",
+        "grate.shaft.shaft"
+      ]
+    },
+    {
+      "name": "cistern",
+      "access": "restricted",
+      "people": "empty",
+      "purpose": "cistern",
+      "group": "link",
+      "place": [
+        "house.cellar.cistern"
+      ]
+    },
+    {
+      "name": "cellars",
+      "access": "restricted",
+      "people": "empty",
+      "purpose": "wine cellar",
+      "group": "palace",
+      "place": [
+        "house.cellar.wine_cellar"
+      ]
+    },
+    {
+      "name": "kitchens",
+      "access": "restricted",
+      "people": "staff",
+      "purpose": "kitchens",
+      "group": "palace",
+      "place": [
+        "house.cellar.kitchens"
+      ]
+    },
+    {
+      "name": "cold_room",
+      "access": "restricted",
+      "people": "empty",
+      "purpose": "cold room",
+      "group": "palace",
+      "place": [
+        "house.cellar.cold_room"
+      ]
+    }
+  ],
+  "links": [
+    {
+      "from": "street",
+      "to": "church_square",
+      "by": "opening",
+      "name": "street__church_square__opening"
+    },
+    {
+      "from": "street",
+      "to": "forecourt",
+      "by": "opening",
+      "name": "street__forecourt__opening"
+    },
+    {
+      "from": "street",
+      "to": "west_lane",
+      "by": "opening",
+      "name": "street__west_lane__opening"
+    },
+    {
+      "from": "street",
+      "to": "service_yard",
+      "by": "opening",
+      "post": "guard.gate",
+      "name": "street__service_yard__opening"
+    },
+    {
+      "from": "street",
+      "to": "cafe",
+      "by": "opening",
+      "name": "street__cafe__opening"
+    },
+    {
+      "from": "empty_house",
+      "to": "street",
+      "by": "door",
+      "one_way": true,
+      "name": "empty_house__street__door"
+    },
+    {
+      "from": "cafe",
+      "to": "empty_house",
+      "by": "window",
+      "name": "cafe__empty_house__window"
+    },
+    {
+      "from": "wood",
+      "to": "west_lane",
+      "by": "door",
+      "one_way": true,
+      "name": "wood__west_lane__door"
+    },
+    {
+      "from": "west_lane",
+      "to": "churchyard",
+      "by": "climb",
+      "name": "west_lane__churchyard__climb"
+    },
+    {
+      "from": "church_square",
+      "to": "forecourt",
+      "by": "opening",
+      "name": "church_square__forecourt__opening"
+    },
+    {
+      "from": "church_square",
+      "to": "court",
+      "by": "opening",
+      "name": "church_square__court__opening"
+    },
+    {
+      "from": "forecourt",
+      "to": "court",
+      "by": "opening",
+      "name": "forecourt__court__opening"
+    },
+    {
+      "from": "court",
+      "to": "church",
+      "by": "opening",
+      "name": "court__church__opening"
+    },
+    {
+      "from": "court",
+      "to": "cloakroom",
+      "by": "opening",
+      "name": "court__cloakroom__opening"
+    },
+    {
+      "from": "court",
+      "to": "cloister",
+      "by": "door",
+      "lock": "red",
+      "name": "court__cloister__door"
+    },
+    {
+      "from": "court",
+      "to": "low_roofs",
+      "by": "ladder",
+      "name": "court__low_roofs__ladder"
+    },
+    {
+      "from": "court",
+      "to": "cistern",
+      "by": "ladder",
+      "name": "court__cistern__ladder"
+    },
+    {
+      "from": "church_square",
+      "to": "churchyard",
+      "by": "opening",
+      "name": "church_square__churchyard__opening"
+    },
+    {
+      "from": "church_square",
+      "to": "church",
+      "by": "opening",
+      "name": "church_square__church__opening"
+    },
+    {
+      "from": "garden",
+      "to": "churchyard",
+      "by": "door",
+      "one_way": true,
+      "name": "garden__churchyard__door"
+    },
+    {
+      "from": "churchyard",
+      "to": "wood",
+      "by": "climb",
+      "name": "churchyard__wood__climb"
+    },
+    {
+      "from": "churchyard",
+      "to": "church",
+      "by": "opening",
+      "name": "churchyard__church__opening"
+    },
+    {
+      "from": "churchyard",
+      "to": "crypt",
+      "by": "door",
+      "lock": "blue",
+      "name": "churchyard__crypt__door"
+    },
+    {
+      "from": "churchyard",
+      "to": "tower",
+      "by": "climb",
+      "name": "churchyard__tower__climb"
+    },
+    {
+      "from": "sacristy",
+      "to": "garden",
+      "by": "door",
+      "one_way": true,
+      "name": "sacristy__garden__door"
+    },
+    {
+      "from": "garden",
+      "to": "lower_garden",
+      "by": "stairs",
+      "name": "garden__lower_garden__stairs"
+    },
+    {
+      "from": "lower_garden",
+      "to": "wood",
+      "by": "climb",
+      "name": "lower_garden__wood__climb"
+    },
+    {
+      "from": "kitchen_garden",
+      "to": "lower_garden",
+      "by": "door",
+      "one_way": true,
+      "name": "kitchen_garden__lower_garden__door"
+    },
+    {
+      "from": "ice_house",
+      "to": "lower_garden",
+      "by": "door",
+      "one_way": true,
+      "name": "ice_house__lower_garden__door"
+    },
+    {
+      "from": "ice_house",
+      "to": "lower_garden",
+      "by": "crouch",
+      "one_way": true,
+      "name": "ice_house__lower_garden__crouch"
+    },
+    {
+      "from": "wood",
+      "to": "kitchen_garden",
+      "by": "climb",
+      "name": "wood__kitchen_garden__climb"
+    },
+    {
+      "from": "wood",
+      "to": "water_tower",
+      "by": "opening",
+      "name": "wood__water_tower__opening"
+    },
+    {
+      "from": "wood",
+      "to": "water_tower",
+      "by": "window",
+      "name": "wood__water_tower__window"
+    },
+    {
+      "from": "kitchen_garden",
+      "to": "service_yard",
+      "by": "opening",
+      "name": "kitchen_garden__service_yard__opening"
+    },
+    {
+      "from": "kitchen_garden",
+      "to": "coach_house",
+      "by": "door",
+      "name": "kitchen_garden__coach_house__door"
+    },
+    {
+      "from": "service_yard",
+      "to": "coach_house",
+      "by": "opening",
+      "name": "service_yard__coach_house__opening"
+    },
+    {
+      "from": "service_yard",
+      "to": "coach_house",
+      "by": "door",
+      "name": "service_yard__coach_house__door"
+    },
+    {
+      "from": "service_yard",
+      "to": "coach_house",
+      "by": "ladder",
+      "name": "service_yard__coach_house__ladder"
+    },
+    {
+      "from": "coach_house",
+      "to": "terrace",
+      "by": "opening",
+      "name": "coach_house__terrace__opening"
+    },
+    {
+      "from": "service_yard",
+      "to": "forecourt",
+      "by": "door",
+      "one_way": true,
+      "name": "service_yard__forecourt__door"
+    },
+    {
+      "from": "forecourt",
+      "to": "stair_hall",
+      "by": "opening",
+      "name": "forecourt__stair_hall__opening"
+    },
+    {
+      "from": "forecourt",
+      "to": "cellars",
+      "by": "crouch",
+      "name": "forecourt__cellars__crouch"
+    },
+    {
+      "from": "tower",
+      "to": "church",
+      "by": "door",
+      "lock": "blue",
+      "name": "tower__church__door"
+    },
+    {
+      "from": "tower",
+      "to": "organ_loft",
+      "by": "stairs",
+      "name": "tower__organ_loft__stairs"
+    },
+    {
+      "from": "church",
+      "to": "choir",
+      "by": "opening",
+      "name": "church__choir__opening"
+    },
+    {
+      "from": "church",
+      "to": "cloister",
+      "by": "door",
+      "lock": "blue",
+      "name": "church__cloister__door"
+    },
+    {
+      "from": "choir",
+      "to": "sacristy",
+      "by": "door",
+      "lock": "blue",
+      "name": "choir__sacristy__door"
+    },
+    {
+      "from": "choir",
+      "to": "crypt",
+      "by": "opening",
+      "post": "guard.shadow",
+      "name": "choir__crypt__opening"
+    },
+    {
+      "from": "sacristy",
+      "to": "cloister",
+      "by": "door",
+      "name": "sacristy__cloister__door"
+    },
+    {
+      "from": "sacristy",
+      "to": "chapter_room",
+      "by": "door",
+      "lock": "blue",
+      "name": "sacristy__chapter_room__door"
+    },
+    {
+      "from": "sacristy",
+      "to": "crypt",
+      "by": "stairs",
+      "name": "sacristy__crypt__stairs"
+    },
+    {
+      "from": "sacristy",
+      "to": "book_store",
+      "by": "stairs",
+      "name": "sacristy__book_store__stairs"
+    },
+    {
+      "from": "chapter_room",
+      "to": "cloister",
+      "by": "window",
+      "name": "chapter_room__cloister__window"
+    },
+    {
+      "from": "chapter_room",
+      "to": "garden",
+      "by": "window",
+      "name": "chapter_room__garden__window"
+    },
+    {
+      "from": "chapter_room",
+      "to": "back_stairs",
+      "by": "door",
+      "lock": "red",
+      "name": "chapter_room__back_stairs__door"
+    },
+    {
+      "from": "chapter_room",
+      "to": "book_store",
+      "by": "ladder",
+      "name": "chapter_room__book_store__ladder"
+    },
+    {
+      "from": "cloister",
+      "to": "salon",
+      "by": "door",
+      "name": "cloister__salon__door"
+    },
+    {
+      "from": "cloister",
+      "to": "low_roofs",
+      "by": "ladder",
+      "name": "cloister__low_roofs__ladder"
+    },
+    {
+      "from": "cloakroom",
+      "to": "salon",
+      "by": "opening",
+      "name": "cloakroom__salon__opening"
+    },
+    {
+      "from": "cloakroom",
+      "to": "stair_hall",
+      "by": "opening",
+      "name": "cloakroom__stair_hall__opening"
+    },
+    {
+      "from": "salon",
+      "to": "stair_hall",
+      "by": "opening",
+      "name": "salon__stair_hall__opening"
+    },
+    {
+      "from": "salon",
+      "to": "back_stairs",
+      "by": "door",
+      "name": "salon__back_stairs__door"
+    },
+    {
+      "from": "back_stairs",
+      "to": "garden_hall",
+      "by": "door",
+      "name": "back_stairs__garden_hall__door"
+    },
+    {
+      "from": "back_stairs",
+      "to": "garden",
+      "by": "window",
+      "name": "back_stairs__garden__window"
+    },
+    {
+      "from": "stair_hall",
+      "to": "garden_hall",
+      "by": "opening",
+      "name": "stair_hall__garden_hall__opening"
+    },
+    {
+      "from": "stair_hall",
+      "to": "serving",
+      "by": "door",
+      "name": "stair_hall__serving__door"
+    },
+    {
+      "from": "stair_hall",
+      "to": "serving",
+      "by": "window",
+      "name": "stair_hall__serving__window"
+    },
+    {
+      "from": "stair_hall",
+      "to": "upper_gallery",
+      "by": "stairs",
+      "name": "stair_hall__upper_gallery__stairs"
+    },
+    {
+      "from": "garden_hall",
+      "to": "garden",
+      "by": "opening",
+      "name": "garden_hall__garden__opening"
+    },
+    {
+      "from": "serving",
+      "to": "garden_hall",
+      "by": "door",
+      "one_way": true,
+      "name": "serving__garden_hall__door"
+    },
+    {
+      "from": "serving",
+      "to": "service_yard",
+      "by": "door",
+      "name": "serving__service_yard__door"
+    },
+    {
+      "from": "serving",
+      "to": "kitchens",
+      "by": "stairs",
+      "name": "serving__kitchens__stairs"
+    },
+    {
+      "from": "serving",
+      "to": "upper_pantry",
+      "by": "ladder",
+      "name": "serving__upper_pantry__ladder"
+    },
+    {
+      "from": "organ_loft",
+      "to": "tower",
+      "by": "door",
+      "name": "organ_loft__tower__door"
+    },
+    {
+      "from": "organ_loft",
+      "to": "book_store",
+      "by": "door",
+      "lock": "blue",
+      "name": "organ_loft__book_store__door"
+    },
+    {
+      "from": "organ_loft",
+      "to": "low_roofs",
+      "by": "window",
+      "name": "organ_loft__low_roofs__window"
+    },
+    {
+      "from": "organ_loft",
+      "to": "low_roofs",
+      "by": "climb",
+      "name": "organ_loft__low_roofs__climb"
+    },
+    {
+      "from": "tower",
+      "to": "low_roofs",
+      "by": "window",
+      "name": "tower__low_roofs__window"
+    },
+    {
+      "from": "book_store",
+      "to": "back_stairs",
+      "by": "door",
+      "lock": "red",
+      "name": "book_store__back_stairs__door"
+    },
+    {
+      "from": "book_store",
+      "to": "low_roofs",
+      "by": "window",
+      "name": "book_store__low_roofs__window"
+    },
+    {
+      "from": "low_roofs",
+      "to": "library",
+      "by": "window",
+      "name": "low_roofs__library__window"
+    },
+    {
+      "from": "back_stairs",
+      "to": "office",
+      "by": "door",
+      "lock": "red",
+      "name": "back_stairs__office__door"
+    },
+    {
+      "from": "library",
+      "to": "office",
+      "by": "door",
+      "lock": "red",
+      "name": "library__office__door"
+    },
+    {
+      "from": "library",
+      "to": "upper_gallery",
+      "by": "opening",
+      "name": "library__upper_gallery__opening"
+    },
+    {
+      "from": "upper_gallery",
+      "to": "office",
+      "by": "opening",
+      "post": "guard.anteroom",
+      "lock": "badge",
+      "name": "upper_gallery__office__opening"
+    },
+    {
+      "from": "office",
+      "to": "terrace",
+      "by": "opening",
+      "name": "office__terrace__opening"
+    },
+    {
+      "from": "upper_gallery",
+      "to": "upper_pantry",
+      "by": "door",
+      "lock": "red",
+      "name": "upper_gallery__upper_pantry__door"
+    },
+    {
+      "from": "upper_gallery",
+      "to": "landing",
+      "by": "stairs",
+      "post": "guard.landing",
+      "name": "upper_gallery__landing__stairs"
+    },
+    {
+      "from": "upper_pantry",
+      "to": "terrace",
+      "by": "door",
+      "name": "upper_pantry__terrace__door"
+    },
+    {
+      "from": "upper_pantry",
+      "to": "own_rooms",
+      "by": "ladder",
+      "name": "upper_pantry__own_rooms__ladder"
+    },
+    {
+      "from": "garden",
+      "to": "terrace",
+      "by": "ladder",
+      "name": "garden__terrace__ladder"
+    },
+    {
+      "from": "service_yard",
+      "to": "upper_pantry",
+      "by": "ladder",
+      "name": "service_yard__upper_pantry__ladder"
+    },
+    {
+      "from": "low_roofs",
+      "to": "back_stairs",
+      "by": "window",
+      "name": "low_roofs__back_stairs__window"
+    },
+    {
+      "from": "back_stairs",
+      "to": "closed_wing",
+      "by": "door",
+      "name": "back_stairs__closed_wing__door"
+    },
+    {
+      "from": "closed_wing",
+      "to": "own_rooms",
+      "by": "door",
+      "lock": "red",
+      "name": "closed_wing__own_rooms__door"
+    },
+    {
+      "from": "closed_wing",
+      "to": "old_hall",
+      "by": "door",
+      "name": "closed_wing__old_hall__door"
+    },
+    {
+      "from": "own_rooms",
+      "to": "landing",
+      "by": "opening",
+      "name": "own_rooms__landing__opening"
+    },
+    {
+      "from": "old_hall",
+      "to": "landing",
+      "by": "door",
+      "one_way": true,
+      "name": "old_hall__landing__door"
+    },
+    {
+      "from": "crypt",
+      "to": "catacombs",
+      "by": "door",
+      "name": "crypt__catacombs__door"
+    },
+    {
+      "from": "crypt",
+      "to": "cistern",
+      "by": "crouch",
+      "name": "crypt__cistern__crouch"
+    },
+    {
+      "from": "catacombs",
+      "to": "street",
+      "by": "ladder",
+      "name": "catacombs__street__ladder"
+    },
+    {
+      "from": "catacombs",
+      "to": "cellars",
+      "by": "door",
+      "lock": "red",
+      "name": "catacombs__cellars__door"
+    },
+    {
+      "from": "cistern",
+      "to": "cellars",
+      "by": "crouch",
+      "name": "cistern__cellars__crouch"
+    },
+    {
+      "from": "cellars",
+      "to": "back_stairs",
+      "by": "door",
+      "name": "cellars__back_stairs__door"
+    },
+    {
+      "from": "cold_room",
+      "to": "kitchens",
+      "by": "opening",
+      "name": "cold_room__kitchens__opening"
+    },
+    {
+      "from": "cold_room",
+      "to": "ice_house",
+      "by": "opening",
+      "name": "cold_room__ice_house__opening"
+    },
+    {
+      "from": "kitchens",
+      "to": "service_yard",
+      "by": "stairs",
+      "name": "kitchens__service_yard__stairs"
+    },
+    {
+      "from": "terrace",
+      "to": "service_yard",
+      "by": "drop",
+      "one_way": true,
+      "name": "terrace__service_yard__drop"
+    },
+    {
+      "from": "organ_loft",
+      "to": "church",
+      "by": "drop",
+      "one_way": true,
+      "name": "organ_loft__church__drop"
+    },
+    {
+      "from": "organ_loft",
+      "to": "choir",
+      "by": "drop",
+      "one_way": true,
+      "name": "organ_loft__choir__drop"
+    },
+    {
+      "from": "library",
+      "to": "forecourt",
+      "by": "drop",
+      "one_way": true,
+      "name": "library__forecourt__drop"
+    },
+    {
+      "from": "old_hall",
+      "to": "stair_hall",
+      "by": "drop",
+      "one_way": true,
+      "name": "old_hall__stair_hall__drop"
+    }
+  ],
+  "keys": [
+    {
+      "name": "badge",
+      "pass": true,
+      "area": "cloakroom",
+      "ways": [
+        {
+          "area": "church",
+          "text": "left on the table inside the church door"
+        },
+        {
+          "area": "cafe",
+          "text": "on a coat, outside the wall"
+        }
+      ]
+    },
+    {
+      "name": "blue",
+      "area": "sacristy",
+      "ways": [
+        {
+          "area": "organ_loft",
+          "text": "a second one beside the organ"
+        }
+      ]
+    },
+    {
+      "name": "red",
+      "area": "kitchens",
+      "ways": [
+        {
+          "area": "water_tower",
+          "text": "in the keeper's room"
+        },
+        {
+          "area": "coach_house",
+          "text": "on the workbench of the coach house"
+        }
+      ]
+    }
+  ],
+  "rounds": [
+    {
+      "name": "walker",
+      "stops": [
+        {
+          "area": "own_rooms",
+          "why": "round",
+          "alone": true
+        },
+        {
+          "area": "library",
+          "why": "round"
+        },
+        {
+          "area": "office",
+          "why": "round"
+        },
+        {
+          "area": "terrace",
+          "why": "round",
+          "alone": true
+        },
+        {
+          "area": "salon",
+          "why": "round"
+        },
+        {
+          "area": "choir",
+          "why": "round"
+        }
+      ]
+    },
+    {
+      "name": "still",
+      "stops": [
+        {
+          "area": "choir",
+          "why": "round"
+        },
+        {
+          "area": "crypt",
+          "why": "round",
+          "alone": true
+        },
+        {
+          "area": "closed_wing",
+          "why": "round",
+          "alone": true
+        }
+      ]
+    }
+  ],
+  "objectives": [
+    {
+      "name": "object",
+      "what": "take the object out of its glass case: with the small key, or break the glass",
+      "area": "book_store",
+      "clues": [
+        {
+          "area": "library",
+          "text": "from the window, across the cloister roof: a lit glass case in the book store"
+        },
+        {
+          "area": "court",
+          "text": "through the iron fence: the only lit window over the cloister, with a glass case behind it"
+        },
+        {
+          "area": "low_roofs",
+          "text": "from the roof of the cloister, at the window: the same case"
+        },
+        {
+          "area": "office",
+          "text": "the small key"
+        },
+        {
+          "area": "chapter_room",
+          "text": "the ladder up, and light above it"
+        }
+      ]
+    },
+    {
+      "name": "walker",
+      "what": "kill the first target",
+      "area": "terrace",
+      "clues": [
+        {
+          "area": "garden",
+          "text": "from below: he stands at the rail of the terrace, alone"
+        },
+        {
+          "area": "upper_gallery",
+          "text": "the escorts stop at two doors and let him go on alone"
+        },
+        {
+          "area": "water_tower",
+          "text": "from the top one sees both places where he is alone"
+        },
+        {
+          "area": "organ_loft",
+          "text": "from its windows: he crosses the court between house and church twice in each round"
+        },
+        {
+          "area": "old_hall",
+          "text": "through the lamp hatch: he passes below, and with whom"
+        },
+        {
+          "area": "kitchens",
+          "text": "a tray made ready for the terrace"
+        }
+      ]
+    },
+    {
+      "name": "still",
+      "what": "kill the second target and finish them",
+      "area": "crypt",
+      "clues": [
+        {
+          "area": "choir",
+          "text": "he goes down the stairs, the companion stays at the top"
+        },
+        {
+          "area": "tower",
+          "text": "from the bell tower, across the court: he stands in the closed wing"
+        },
+        {
+          "area": "closed_wing",
+          "text": "one clean path through the dust"
+        },
+        {
+          "area": "catacombs",
+          "text": "steps and light behind the door"
+        },
+        {
+          "area": "sacristy",
+          "text": "the other stairs down, which nobody watches"
+        }
+      ]
+    }
+  ],
+  "landmarks": [
+    {
+      "name": "church_spire",
+      "why": "seen from every open place: the church side"
+    },
+    {
+      "name": "water_tower",
+      "why": "the north, and the place for far shots"
+    }
+  ],
+  "progress": {
+    "pass": "layout",
+    "state": "waiting",
+    "requests": [],
+    "approved": []
+  }
+}

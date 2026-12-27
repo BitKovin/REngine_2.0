@@ -8,7 +8,7 @@
 #include "WeaponFireFlash.h"
 #include <AiPerception/AiPerceptionSystem.h>
 #include <AiPerception/Observer.h>
-#include "../../Npc/NpcBase.h"
+#include "../../Npc/Investigations/NpcAlert.h"
 
 WeaponFirearm::WeaponFirearm(const FirearmParams& initialParams)
 	: params(initialParams)
@@ -567,16 +567,10 @@ void WeaponFirearm::FireSingleBullet(const vec3& startLoc, const vec4& gridOffse
 void WeaponFirearm::NotifyNpcs()
 {
 
-	AiPerceptionSystem::EmitSoundAt(owner->Position, params.npcNotifyRadius, (int)InvestigationReason::WeaponFire, Player::Instance->Id);
+	NpcAlert::Send(InvestigationReason::WeaponFire, owner->Position, Player::Instance->Id, owner->Position, params.npcNotifyRadius);
 
-	auto observers = AiPerceptionSystem::GetObserversInRadius(owner->Position, params.npcNotifyRadius);
-	for (auto observer : observers) {
-		auto ownerNpc = dynamic_cast<NpcBase*>(Level::Current->FindEntityWithId(observer->owner));
-		if (ownerNpc)
-		{
-			ownerNpc->TryStartInvestigation(InvestigationReason::Noise, owner->Position, Player::Instance->Id);
-		}
-	}
+	// Only the old enemies (NpcHumanBase) hear this.
+	AiPerceptionSystem::EmitSoundAt(owner->Position, params.npcNotifyRadius, (int)InvestigationReason::WeaponFire, Player::Instance->Id);
 }
 
 void WeaponFirearm::AsyncUpdate()

@@ -4,6 +4,7 @@
 #pragma once
 
 #include "RainDrawCommand.h"
+#include "RainDropEmitter.h"   // RainLanding
 
 #include <Particle/ParticleEmitter.h>
 
@@ -47,6 +48,7 @@ private:
     RainSystem* owner = nullptr;
     std::string dropletTexture;
 
+    std::vector<RainLanding> landings;
     std::vector<Puff> building;    // filled by Update on the game thread
     std::vector<Puff> published;   // read by PreFinalize under particlesMutex
     std::vector<Puff> scratch;     // PreFinalize swaps it with published, so the puffs are never copied

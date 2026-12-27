@@ -63,6 +63,7 @@
 
 #include <Ecs/Ecs.h>
 #include <Ecs/Integration/LevelThreadPoolAdapter.h>
+#include <Particle/SoftShadowSystem.h>
 
 #include <UI/Reflection/UiElementRegistry.h>
 #include <UI/Editor/UiEditor.h>
@@ -377,6 +378,7 @@ void EngineMain::Init(std::vector<std::string> args)
     // ctx.ParallelFor ran on the game thread.
     static LevelThreadPoolAdapter ecsThreadPool;
     EcsScheduler::SetThreadPool(&ecsThreadPool);
+    SoftShadows::RegisterSystem();
     EcsScheduler::Finalize();
 
     Logger::Info("init");

@@ -2,20 +2,19 @@
 #include "../NpcBase.h"
 #include "../Animators/NpcHybridAnimator.h"
 
-void CombatHybrid::Fight(float deltaTime)
+void CombatHybrid::Update(float deltaTime)
 {
-	SelectWeapon();
-	active->Fight(deltaTime);
+	if (owner->SeesTarget())
+		SelectWeapon();
+
+	active->Update(deltaTime);
 }
 
 void CombatHybrid::SelectWeapon()
 {
 	if (active->IsSwinging()) return; // he finishes the swing first
 
-	Entity* target = owner->GetTarget();
-	if (target == nullptr) return;
-
-	const float targetDistance = distance(owner->Position, target->Position);
+	const float targetDistance = distance(owner->Position, owner->currentTarget.lastSeenPosition);
 
 	if (rangedDisabled || targetDistance < meleeDistance)
 		UseWeapon(melee);
@@ -42,7 +41,7 @@ void CombatHybrid::DisableRangedWeapon()
 
 nlohmann::json CombatHybrid::Serialize()
 {
-	nlohmann::json data = AttackCombatBase::Serialize();
+	nlohmann::json data = CombatBase::Serialize();
 
 	const bool usesMelee = active == &melee;
 	SERIALIZE_FIELD(data, usesMelee);
@@ -56,7 +55,7 @@ nlohmann::json CombatHybrid::Serialize()
 
 void CombatHybrid::Deserialize(nlohmann::json& data)
 {
-	AttackCombatBase::Deserialize(data);
+	CombatBase::Deserialize(data);
 
 	bool usesMelee = false;
 	DESERIALIZE_FIELD(data, usesMelee);

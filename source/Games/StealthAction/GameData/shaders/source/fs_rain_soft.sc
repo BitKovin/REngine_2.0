@@ -86,5 +86,9 @@ void main()
     if (alpha < 0.01)
         discard;
 
-    gl_FragColor = vec4(rainStreak(screenUv, v_color0.rgb, 1.0), alpha * rainStrength(screenUv));
+    // A strip about as narrow as one drop's path sees the same all the way down.
+    vec3 seen;
+    float strength;
+    rainView(screenUv, rainGaze(floor(v_texcoord0.x * 16.0)), seen, strength);
+    gl_FragColor = vec4(rainWater(seen, v_color0.rgb), alpha * strength);
 }

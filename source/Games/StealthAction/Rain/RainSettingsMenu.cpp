@@ -79,11 +79,15 @@ void RainSettingsMenu::Draw(RainSystem& rain)
             changed = true;
         }
         changed |= Slider("intensity", &e.intensity, 0.0f, 1.0f);
-        changed |= Slider("density", &e.density, 0.0f, 2.0f);
+        changed |= Slider("density", &e.density, 0.0f, RainWeather::kFullDensity);
         changed |= Slider("visibility", &e.visibility, 0.0f, 3.0f);
-        changed |= Slider("Distant rain strength", &e.distGain, 1.0f, 8.0f);
+        changed |= Slider("Close rain density", &e.closeDensity, 0.0f, 2.0f);
+        changed |= Slider("Close rain width", &e.closeWidth, 0.5f, 8.0f);
+        changed |= Slider("Close rain strength", &e.nearGain, 0.0f, 5.0f);
+        changed |= Slider("Distant rain strength", &e.distGain, 0.0f, 5.0f);
         changed |= Slider("Distant rain speed", &e.distSpeed, 0.2f, 5.0f);
-        changed |= Slider("Distant rain haze", &e.distHaze, 0.0f, 12.0f);
+        changed |= Slider("Distant rain haze", &e.distHaze, 0.0f, 50.0f);
+        changed |= Slider("Haze movement", &e.hazeMotion, 0.0f, 1.0f);
         const char* methods[2] = { "sheets", "layers" };
         int method = e.distantMode == 1 ? 1 : 0;
         if (ImGui::Combo("Distant rain method", &method, methods, 2))

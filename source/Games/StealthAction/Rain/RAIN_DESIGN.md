@@ -83,9 +83,9 @@ matching density, so no ring is visible.
 | D  near drops | 0.6 m – nr (+ 4 m hand-over) | single streaks, each lands and splashes at its exact landing point | `rain_streaks` | `fs_rain_drop` |
 | M  mid sheets (distant method 0) | nr – nr + 31 m | axial sheets 3–4 m wide with streaks that scroll down | `rain_dist_d1/e2/e3` | `fs_rain_soft` |
 | F  far curtains (distant method 0) | nr + 31 – 220 m | tall axial sheets 12–20 m wide, to 25 m above the camera | `rain_dist_d1/e2/e3` | `fs_rain_soft` |
-| L  layers (distant method 1) | nr – 200 m | rings around the camera, cut to open air in the shader; replaces M and F | `rain_dist_d1/e2/e3` | `fs_rain_layer` |
+| L  layers (distant method 1) | nr – 200 m | rings around the camera, added up per pixel in one draw and cut to open air there; replaces M and F | `rain_dist` | `fs_rain_layer`, `fs_rain_layer_ring`, `fs_rain_closer` |
 
-Ground bands (section 8): single splashes 0 – `nr`, thinning from 12 m with the drops; far splash patches 12 – ~60 m,
+Ground bands (section 8): single splashes 0 – `nr`, thinning from 12 m with the drops; far splash patches 12 – ~190 m,
 taking over as the singles thin; ground spray 2 – 30 m.
 
 Draw order, back to front: far curtains (or layers), mid sheets, patches, then splashes/splats/ripples, ground spray and near
@@ -104,8 +104,9 @@ downpour are not just "fewer/more lines".
 |---|---|---|
 | median drop diameter D0 | 0.89·R^0.21 mm (Marshall–Palmer) | 0.77 → 2.0 mm |
 | per-drop diameter | hashed sample of the exponential MP distribution, clamped 0.5–4.5 mm | |
-| fall speed v(D) | (9.65 − 10.3·e^(−0.6·D)) m/s (Gunn–Kinzer fit) × `spd` (1.15) | ~2.3 → ~10 m/s |
-| visible drop density | ∝ R^0.5 (art scale) | |
+| fall speed v(D) | (9.65 − 10.3·e^(−0.6·D)) m/s (Gunn–Kinzer fit) × `spd` (1.5) | ~3 → ~13 m/s |
+| visible drop density | ∝ R^0.35 (art scale, anchored at heavy rain), so light rain still has drops to see; `den` (1.28) / 1.6 is the share of these that are drawn, at every distance and rain rate | |
+| drawn drop width | × (1.62 mm / D0)^1.6, at least 1: fine drops are far thinner than a pixel and would not show | 3.3 → 1 |
 | streak length | v · exposure (art, default 0.12 s), clamped | short → long |
 | slant | per drop: wind / v(D) | small drops slant more |
 | splash rate | ∝ R | |
@@ -120,8 +121,11 @@ downpour are not just "fewer/more lines".
   fade. The cover is traced anew when it drifts more than 4° (section 11).
 
 ### 5.3 Density sheets
-A low-frequency 2D noise field in rain space, scrolling with the wind: `S(x) = 1 + gustiness · (fbm((x − offset) / 60 m) − 0.5)`.
-It multiplies drop rank thresholds, card alpha, splash rate and mist, so waves of heavier rain sweep across the scene.
+Two 2D noise fields in rain space, fronts (26 m cells) and squalls (9 m cells), drift downwind at speeds of their own, so
+the pattern keeps changing. Fronts move at 1 m/s + 0.75 × the ground wind, squalls 1.6 × faster, both in rain time; twice
+that made the haze restless. A smoothstep makes clear
+gusts and lulls of the noise; `S` has mean 1 and reaches 1 ± 1.6 · gustiness, at most ± 0.7. It multiplies drop rank
+thresholds, card alpha, haze and splash rate, so waves of heavier rain sweep across the scene.
 Gust fronts in G(t) and sheets share the same noise so a gust arrives with its sheet.
 
 ### 5.4 Changes over time
@@ -150,14 +154,28 @@ Gust fronts in G(t) and sheets share the same noise so a gust arrives with its s
   over to a splash (section 8.2).
 * **Far thinning:** beyond 12 m only a (12 / d)² share of the slots draws, its drops that much wider, so the optical
   depth stays and a frame pays for fewer drops. A slot fades in and out over a share of the ranks.
+* **More drops close by:** in the few metres of air in front of a wall the slots above leave hardly a streak, so a second
+  set of 16 slots per column adds `closeDensity` (`cd`, 1.5) times as many drops up to 5 m. They thin out by rank to none
+  at 11 m and splash like the others; the distant rain's density does not count them.
 * **Shape: axial billboard.** The quad lies along the drop's 3D velocity axis and turns around that axis to face the
   camera. Looking up or down, the streak shortens through real perspective (not a fake).
 * **Width:** physical width is sub-pixel, so width = max(physical, 1.5 px at that distance) and alpha is divided by
   the widening (constant energy, no shimmer). Past 20 m the world width grows with √(d / 20) and the length with its
-  fourth root, so far streaks stay streaks.
+  fourth root, so far streaks stay streaks. Close drops would be hairlines that way: they are `closeWidth` (`cw`, 4) times
+  as wide up to 8 m, 1 times from 35 m, and at least 2.6 px up to 5 m, 1.5 px from 20 m. Within 1 to 4 m of the camera
+  the factor rises from √`cw`, or the closest drops would be broad bands. The distant rain's density does not count it.
 * **Bokeh drops:** 0.25–1.5 m. 2–4 cm wide, blurred tiles, very faint, long. They give the "rain right in front of
   me" depth cue. No splash.
 * **Fades:** 0.6–1.2 m from the camera (closer is the bokeh band's job); the far end is the hand-over (6.2).
+* **Blocks.** Drops are simulated in squares of 4 m (8 × 8 columns), each again after 12 ms close by to 45 ms from 20 m on,
+  whatever the frame rate, the turns spread over the frames. In between every quad moves on along its drop's velocity, in
+  parallel shares, until the time it lands. Only blocks in view take turns, and only drops in view are lit and drawn; both are
+  judged by a view 7° wider than the screen. A block that left something out is due at once when the camera has turned 5°.
+* **On which thread.** `Update` only picks the blocks. The engine's early jobs (`IDrawMesh::PreFinalizeEarlyJobs`, its own worker
+  threads) simulate them, a quarter of a block at a time, and then move the quads; the job that ends the last quarter lays
+  the quads out in between. The distant layers and the far splash patches run in jobs beside them. The cover is updated after all
+  that, in `PreFinalize`, for the next frame's rain. So jobs only read the cover, the weather and the wind table; a column's
+  slots belong to one quarter, and `RainLightCache` has locks. The game thread itself is left with about 0.03 ms.
 
 ### 6.2 Distant rain (beyond the near range)
 
@@ -170,12 +188,19 @@ already shown. Neither method has a strength constant fitted by eye; `ca`, `fa` 
 **Hand-over.** Drops thin out by rank over 4 m beyond `nr` (each drop's edge jittered ±1 m), keeping their alpha;
 the distant method thickens by the complement of the same curve, so the total density does not change at the edge.
 
-**Distance strength.** Physically matched rain cannot be seen past a few metres, so all falling rain, drops and
-distant alike, is strengthened by one curve of horizontal distance: 1 up to 8 m, `distGain` (`dg`, 1.6) from 35 m.
+**Distance strength.** Physically matched rain can hardly be seen, so all falling rain, drops and distant alike, is
+strengthened by one curve of horizontal distance: `nearGain` (`ng`, 1.4) up to 8 m, `distGain` (`dg`, 1.2) from 35 m.
+Close drops need more help than that, as few stand in front of each other while distant ones add up: they get most of
+it from their width and number (6.1), since strength alone makes bright hairlines of them. Within 1 to 4 m of the camera
+the strength rises from 1, as those drops are wide enough to see.
 
 **Speed and size.** Distant streaks fall and stretch by `distSpeed` (`ds`, 1.6), because the same speed looks slower the
 farther away it is. Rain time is counted in streak lengths of the median drop, so a change of intensity never makes the
 texture race.
+
+**No curtain.** Distant streaks must not come down in one piece, so they fall at 0.5 to 1.7 times the median speed, the
+fast ones as much longer. On the layers each column of the texture, about one drop's path wide, has a speed of its own;
+on the sheets each sheet has.
 
 **No popping.** Drawn ranges stay inside the cover cascade's known radius by a margin, so cells become known before
 they are drawn; a newly known cell fades in over 0.6 s; the drawn edge falls back no faster than a set rate.
@@ -191,33 +216,52 @@ scrolls down at the fall speed.
   14 (far) of the median drop's streak lengths tall, so distant streaks are as long as the near drops'.
 * One draw call per texture level and band. A sheet's side fade and life cycle show on average 0.3 of its coverage.
 
-**Method 1: layers** (L; the default, as it has no clumps and an even depth). Rings of quads around the camera at `nr` + 2 m, growing by 1.4× to 200 m; each ring stands
-for the rain between its radius and the next.
-* A ring is a polygon of segments, at least 36, about 0.9 texture widths long. Neighbouring segments overlap and
-  cross-fade. Segments outside the view are skipped. All of them are one instanced draw.
-* **Cover in the shader:** the mid and coarse cascades' landing heights are two 64 × 128 R32F textures (upper half
-  height, lower half the time the cell became known). A pixel shows rain only above the landing height of its own
-  column, so roofs and unknown cells cut the rain per pixel. Only changed rows are uploaded.
-* The streak texture is laid out as on the sheets. V is anchored in world height; U follows the camera's sideways
-  movement, so a ring has parallax against the world. It does not grow when the camera walks toward it, because it
-  moves along.
+**Method 1: layers** (L; the default, as it has no clumps and an even depth). Rings around the camera at `nr` + 2 m, growing by
+1.4× to 200 m; each ring stands for the rain between its radius and the next.
+* **One draw fills the screen.** In rain space every view ray meets the ring of radius r at camera + direction · r / its
+  horizontal length. The shader (`rain_layers.sh`) walks from ring to ring until it meets the surface in the depth texture, adds up
+  streaks and haze front to back and blends once. As two layers of quads per ring this was the most expensive part of the rain.
+* **Characters** are in the main depth buffer only, not in the depth texture. The quad that fills the view stands just in front of
+  the closest ring, so the depth test keeps rain off everything closer, like the player's weapon. For characters farther away
+  the frame's draw list gives the part of the picture they are in. There `fs_rain_closer`, tested just in front of the surface in
+  the depth texture, marks in the stencil where something stands closer. The screen-wide draw leaves those pixels out, and
+  they get the rings one by one as polygons at their true distance (`fs_rain_layer_ring`), cut by the depth test. **Look at any change
+  to the distant rain with characters in view** (`aitest`).
+* A ring has segments, at least 36, about 0.9 texture widths long. Neighbouring segments overlap and cross-fade.
+* **Cover in the shader:** the mid and coarse cascades share one 128 × 128 RG32F texture. Its upper half holds each cell's
+  landing height and the time it became known. A pixel shows rain only above the landing height of its own column, so roofs
+  and unknown cells cut the rain per pixel. The lower half holds the heights over which a cell and its neighbours are all
+  open and under which they are all closed, which settles most pixels with one read. Copied at most every 50 ms, only changed
+  rows are uploaded. The haze is blended from one cell's middle to the next instead: cut at the cells it left clear blocks
+  beside every wall.
+* **Light and gusts** are sampled in 64 directions per ring, a row of a small texture each, again 30 times a second. A sample
+  shares its light with its neighbours: one that hits the pool of a lamp by chance would stand as a bright beam in the haze.
+* The three densities are one texture (`rain_dist`), so they share the columns it is cut into (16 across a variant), each
+  with a hashed variant, speed and phase. `den` below 1.6 leaves its share of them empty:
+  fewer streaks, not fainter ones. Streaks fade out at a column's edges instead of being cut. V is anchored in world
+  height; U follows the camera's sideways movement, so a ring has parallax against the world. It does not grow when the
+  camera walks toward it, because it moves along.
 * Coverage is multiplied by the sheets' mean fill (0.3), so both methods give about the same strength.
 * **Streak size grows with the ring,** by radius^0.7. At their true size far streaks shrink to a pixel of noise that
   hardly seems to fall.
-* **Haze** (`distHaze`, `hz`, 5; 0 = off): the drops too fine to see one by one, as an even veil behind each ring's
-  streaks, with optical depth in proportion to the ring's rain. It follows intensity, density sheets, cover and the soft
-  depth fade like the streaks, but not the day toning (section 9). Three rings inside the near range carry haze alone,
-  so it thickens evenly from ~12 m. Its colour is half the light in it (the level fog's share at full brightness), not
-  the view: a veil coloured by the view shows ghosts of what it samples.
-* **Storage dither.** The scene is RG11B10F, which cuts off the remainder at every blend, blue most. Some twenty faint
-  veils on top of each other would stain the sky yellow, so the shader adds back up to one storage step, dithered. Off
-  for every other scene format.
+* **Haze** (`distHaze`, `hz`, 9.5; 0 = off): the drops too fine to see one by one, behind each ring's streaks, with
+  optical depth in proportion to the ring's rain, whatever the streaks' visibility (`vis`). It is no even veil but comes in **shafts**: a 3D
+  noise in rain space (5 m cells, 10 m on the coarse rings, 20 m high) that drifts with the fronts, sinks at 0.15 × the
+  median drop's speed and leans with the rain. `hazeMotion` (`hm`, 0.35, "Haze movement" in the menu) sets how clear the
+  gaps between shafts are, in full from gustiness 0.4 on; at 0 or without gusts the haze is even.
+  It follows intensity, cover and the soft depth fade like the streaks, but not `distGain`, `den` or the day toning
+  (section 9), and only 40% of the density sheets: with all of them it would come and go with every gust. Three rings
+  inside the near range carry haze alone, so it thickens evenly from ~12 m. Its colour is half the light in it (the level
+  fog's share at full brightness), not the view: a veil coloured by the view shows ghosts of what it samples.
+  At one density for every distance haze shows on the horizon only, so yards and streets had none. It is 8 × as dense up
+  to 25 m, falling to 0.3 × at 70 m, and thins out to 0.3 × above the horizon, where it would only dull the sky.
+* **Storage dither.** The scene is RG11B10F, which cuts off the remainder at every blend, blue most. That would stain the
+  sky yellow, so the shader adds back up to one storage step, dithered. Off for every other scene format.
 * Cover is one sample per 2 m cell (8 m beyond ~56 m), coarser than the roof edges it draws.
 
-**Sky depth** (`RainSky`, both methods). The sky is drawn on the level's sky surfaces, which can stand only tens of
-metres away and would cut the distant rain off along their edges. Before the distant rain is drawn, two depth-only draws of
-those surfaces mark the visible sky in the stencil and move its depth to the far plane. The rain can't skip the depth
-test instead: characters are only in the main depth buffer, not in the depth texture the shaders read.
+**Sky depth** (`RainSky`). The sky is drawn on the level's sky surfaces, which can stand only tens of metres away and would cut
+the distant rain off along their edges. Where rain is drawn with the depth test (the sheets, and the layers around characters), two
+depth-only draws of those surfaces first mark the visible sky in the stencil and move its depth to the far plane.
 
 ## 7. Fog clouds
 
@@ -259,10 +303,10 @@ Heavy rain softens far geometry. Needs a half-res blur pass (~20–40 µs). Off 
 |---|---|---|---|
 | crown splash | hard static ground | upright billboard, anchored at its base: crown + flying droplets, flipbook (shape depends on the look, section 13) | 0.15–0.3 s |
 | splat | hard static ground, under each crown | flat sprite on the surface: small bright impact ring + radial specks | 0.2–0.4 s |
-| soft puff | dirt, grass, sand, foliage | tiny low spray, faint | 0.15 s |
+| soft puff | dirt, grass, sand, foliage | tiny low spray, 1.2 × a crown's size | 0.2 s |
 | ripple | water / liquid | flat expanding rings + a tiny central splash | 0.6–1.0 s |
 | ground spray | hard static ground, 2–30 m, from moderate rain | small groups of flying drops over a very faint wisp (8.3) | 0.3–0.4 s |
-| splash patch | open hard ground, 12 – ~60 m | upright strip of many tiny impacts at staggered stages (8.4) | 1.6 s, 0.32 s loop |
+| splash patch | open hard or soft ground, 12 – ~190 m | upright strip of many tiny impacts at staggered stages (8.4) | 0.4 s, 0.32 s loop |
 
 Surface kind comes from the hit's physics material (hard: stone, concrete, metal, glass, wood, tile; water: liquid
 bodies and water materials; soft: dirt, grass, sand, foliage; none: cloth, flesh and similar). Metal/glass get a
@@ -298,18 +342,29 @@ slightly brighter crown.
   brightness. Fades between 2 and 1.2 m from the camera.
 
 ### 8.4 Far splash patches
-* Spots on a 2 m rain-space grid. A spot is open when the 5 × 5 fine cells around its centre are known, static, hard,
-  level (normal.y ≥ 0.97), on one plane and none is an edge cell. Static ground keeps the answer.
-* Each open spot holds two quads (1.6 × 0.6 m, `rain_patches.png` row 0, upright, turned to the camera) half a life
-  apart, faded with sin² so their strengths add to one. Each life takes a new jitter, mirroring and start frame.
+* **Near spots** on a 2 m rain-space grid, out to the fine cover's known radius less 2 m (about 60 m). A spot is open
+  when the 5 × 5 fine cells around its centre are known, static, hard or soft (no water), level (normal.y ≥ 0.97), on
+  one plane and none is an edge cell. Static ground keeps the answer.
+* Each open spot holds two quads (1.6 × 0.6 m, `rain_patches.png` row 0, on soft ground row 2, upright, turned to the
+  camera) half a life apart, faded with sin² so their strengths add to one. Each life takes a new jitter, mirroring and
+  start frame, and is hardly longer than one splash: the same splashes coming back in one place look painted on.
   Upright because the atlas is drawn that way and a flat quad at 2–10° would be a few pixels high.
 * **Strength without a fitted constant:** the coverage one crown shows over its life × impacts per m² and second (the
   near band's landing rate with the density sheet) is what a square metre of single splashes shows; the patches take
   the share the singles no longer do, `1 − SingleSplashShare(distance)`. Measured on night.bsp, patches and singles per
   missing and remaining share agree within about 45 % from 12 to 35 m, and the total rises without a step (upright
-  sprites cover more of the ground the flatter it is seen, for singles and patches alike).
-* The outer edge is the fine cover's known radius less 2 m (about 60 m), at most 90 m, with a 12 m fade. Reaching 90 m
-  needs a larger cover cascade or traces of its own.
+  sprites cover more of the ground the flatter it is seen, for singles and patches alike). Soft ground is matched to its
+  own puffs the same way.
+* **Far spots** go on from there on the coarse cover: 8 per 8 m cell, each standing for two near ones, open when the cell
+  and its three neighbours on the spot's side are known, hard or soft, level and on one plane. They take over from the near
+  spots across the last 24 m of the near radius. The coarse cover is a sphere sweep, so a raised rim or slab in a cell
+  lifts its patches (0.3 m on night.bsp, about 3 pixels at 100 m).
+* **No line where they end.** With the distance d the patches
+  * grow: size × (d / 25 m)^0.75, with the alpha divided by size², so growing does not make them brighter as a whole;
+  * get fewer and fainter: the amount is min(1, 30 m / d), which undoes the ground bunching up towards the horizon,
+    times a fade that is linear on the screen from full at 40 m to nothing at 190 m. The number of patches follows
+    amount^0.75, the alpha of each takes the rest. Each patch has a rank and fades in or out by it; none switches.
+* Ground seen from underneath (a roof from the street) has no patches: only those standing over its edge would show.
 
 ## 9. Lighting (shared by all layers)
 
@@ -335,6 +390,9 @@ exceed 1.0 and the LUT/grade handles it.
     tones and show the core only.
   * **Splashes** are a thin film: it darkens the ground, and its dense parts catch the light. On dark ground the
     radiance glows in them (e^(−3 · ground luminance)).
+  * **Every streak and splash samples spots of its own** (its "gaze": sprites carry a code in whole steps of U, distant
+    streaks hash their column), and the brighter side counts more than the darker one. With the same four spots for all,
+    a dark building's outline showed again in the rain beside it, as a darker shape with sharp edges.
   * The background is read **beside** the water, never at its own pixel: a splash that saw itself in last frame's
     picture would brighten itself frame after frame.
 * **Day toning** (`dayStrength`, `day`, 0.45): in a bright scene the alpha of all water falls to this share. The brightness
@@ -343,7 +401,8 @@ exceed 1.0 and the LUT/grade handles it.
 * **Fog.** Apply the level's own distance fog (the one the surface shaders apply, `FogManager`) to the particle colour
   on the CPU (`radiance = mix(radiance, fogColor, fogFactor)`), because particles don't get it otherwise. The rain
   only reads the fog, never writes it.
-* **Visibility slider** (per level, default 1) multiplies all rain alpha. Art control on top of the physics.
+* **Visibility slider** (per level, `vis`, default 0.22) multiplies the alpha of all rain but the haze, which has a strength of
+  its own (`hz`). Art control on top of the physics.
 * Verify the sign/convention of the lightvol direction on first run (lamp behind the rain must make it glow).
 
 ## 10. Shaders
@@ -364,8 +423,10 @@ binds last frame's scene and the water values on top of the particle draw.
   It changes nothing in the vertex path or the renderer.
 * **`fs_rain_spray` (new)** for ground spray and splash patches: the film with a soft depth fade. Its alpha cut is
   0.002 (far, mipped patches are very faint), and an instance alpha above 1 lifts the faint drops of the splash atlas.
-* **`fs_rain_layer` (new)** for the distant layers: the per-pixel cover lookup, the cross-fade between segments, three
-  texture levels in one draw, the soft depth fade, the haze and the storage dither (6.2). Same vertex path.
+* **`fs_rain_layer`, `fs_rain_layer_ring` (new)** for the distant layers, both from `rain_layers.sh`: the walk from ring to ring, the
+  per-pixel cover lookup, the cross-fade between segments, the soft depth fade, the haze and the storage dither (6.2). Same
+  vertex path. The engine reads a sampler's slot from the `.sc` file only, so samplers can't be declared in the shared file.
+* **`fs_rain_closer` (new)** draws nothing: it sets the depth by which characters are found (6.2).
 * **`fs_rain_volumetric` (new, post)** for 7A.2: the ray march needs its own quarter-res pass; it can't live in the
   composite without marching at full res (4× the cost).
 * **`fs_postprocessing` (StealthAction's copy, extended)** for 7A.4 and the volumetric add: no new shader, so these
@@ -381,10 +442,13 @@ Same principle as the old system, rewritten:
   cells a conservative box.
 * **Static hits are cached for the level's lifetime** (the static world never changes): returning to a place costs no
   traces. Non-static hits re-trace on a short timer.
+* **Nothing is done twice:** a window is scanned again only when the camera enters another cell, edges and free radii are worked
+  out where a cell changed, and only hits on movable bodies are traced again, 64 a frame at most. All of it stays within a share
+  of the frame time: half of it while cover close by is unknown, 6% otherwise.
 * Filling is lazy and prioritised: view cone first, nearest first. Unknown cells draw no rain (never rain indoors by
   mistake). Only a level load or a teleport shows rain filling in.
 * **A changed slant or trace range** (more than 4°, or `tt`/`tb`) does not clear the grid. A second grid with the new
-  values fills in the background (0.8 ms per frame) while the drawn one keeps drawing. When it knows as much around the
+  values fills in the background (a tenth of the frame time) while the drawn one keeps drawing. When it knows as much around the
   camera, it takes over in one frame; its cells count as long known, so nothing fades in again. Only one is in the
   making at a time, and it exists only while needed.
 * While a change runs, the new grid aims at the slant expected 1.5 build times ahead, so the cover does not trail the
@@ -405,10 +469,10 @@ level. The level stores it and the rain loads it.
   |---|---|
   | rain | `look` (texture set: `heavy`, `fine` or `spray`, section 13; unknown names fall back to `heavy`), `i` intensity, `vis` visibility, `den` density, `spd` fall speed |
   | wind | `wd` direction, `ws` speed, `gu` gustiness |
-  | drops | `exp` exposure, `lmin`, `lmax` length limits, `da` alpha, `dw` width, `bd` bokeh density, `ba` bokeh alpha |
+  | drops | `exp` exposure, `lmin`, `lmax` length limits, `da` alpha, `dw` width, `cd` more drops close by, `cw` close width, `ng` close strength, `bd` bokeh density, `ba` bokeh alpha |
   | water | `wb` brightness of the view in it, `wr` darkness of its rim, `day` strength by day |
   | splashes | `spl` on, `spa`, `spz`, `spb`, `sla`, `puf`, `rip`, `rps`, `gs`, `msp`, `sy` ground spray, `fp` far splash patches |
-  | range and distant rain | `nr` near range, `dg` distance gain, `dm` distant method (0 sheets, 1 layers), `ca` mid sheets, `fa` far curtains, `la` layers, `ds` speed and length, `hz` haze |
+  | range and distant rain | `nr` near range, `dg` distant strength, `dm` distant method (0 sheets, 1 layers), `ca` mid sheets, `fa` far curtains, `la` layers, `ds` speed and length, `hz` haze, `hm` its movement |
   | drop window, cover | `su`, `sd` height above and below the camera; `tt`, `tb` trace top and bottom |
   | lighting | `ka`, `kb`, `kf`, `g`, `gc` |
 
@@ -477,6 +541,7 @@ of the quad.
 | `rain_curtains_far.png` | 1024 × 1024 | 4 tiles of 256 × 1024, V-tileable: fine streaks over a veil, gentle density variation |
 | `rain_splashes.png` | 1024 × 1024 | 8 × 8 cells of 128 px. Rows 0–2: hard-ground splash A, B, C (upright, 8 frames, ground contact at (0.5, 0.78) of the cell). Row 3: soft ground (upright). Rows 4–5: splat A, B (flat, centred). Row 6: 8 ripple variants, one frame each (the CPU grows and fades them). Row 7: drop into standing water (rings, small crown, jet that pinches off a droplet; upright) |
 | `rain_patches.png` | 2048 × 512 | 8 frames × 4 rows of 256 × 128, seamless loops: hard, water, soft, glitter (upright strips standing on the ground) |
+| `rain_dist.png` | 1024 × 512 | the three nested densities of distant rain, `rain_dist_d1/e2/e3` (their alpha), in R, G and B: layers; the sheets read the three files |
 | `rain_mist.png` (shared) | 1024 × 256 | 4 tiles of 256²: round puff, low bank, torn wisps, small dense puff; round baked fade |
 
 How the splashes are made (so they read as water, not drawings): physics, not shapes. Droplets fly ballistically under
@@ -495,7 +560,7 @@ New folder `source/Games/StealthAction/Rain/`. OOP, engine framework directly:
 * `RainDensity` — the optical depth model and the distance strength every band uses (6.2).
 * `RainLighting` — lightvol sample, phase function, fog helper.
 * Emitters: `RainDropEmitter` (bands B, D), `RainSplashEmitter`, `RainCardEmitter` (two instances: M, F),
-  `RainLayerEmitter` (L, with the cover textures), `RainSprayEmitter`, `RainPatchEmitter` (both with `RainSprite.h`
+  `RainLayerEmitter` (L, with the cover, light and noise textures), `RainSprayEmitter`, `RainPatchEmitter` (both with `RainSprite.h`
   for the upright billboard). They build instance data directly and hand it to their own `RainDrawCommand` (as
   `RibbonEmitter` does with `ParticleDrawCommand`), so the generic per-particle path (forced lighting / BSP cull) doesn't run for rain. No
   renderer changes.
@@ -504,7 +569,9 @@ New folder `source/Games/StealthAction/Rain/`. OOP, engine framework directly:
 * `RainProfile` — every rain value, JSON to and from the quote-free profile string, presets (section 12.1), and
   `RainTransition`, the changes over time (5.4).
 * `RainSettingsMenu` — the one ImGui rain settings window: sliders, presets, copy, paste, revert (section 12.3).
-* `RainLookTest` — command line options for headless look and timing checks.
+* `RainLookTest` — command line options for headless look and timing checks. `-rain_perf <frames>` times that many frames
+  after `-rain_wait` (mean / median / 99th percentile), `-rain_off` is the level without rain, `-rain_aa` keeps the player's MSAA and
+  FXAA. The graphics card needs some seconds to reach its full clock: wait 5000 frames, and repeat.
 * Post (section 7A, not built): `RainVolumetricEffect` (HDR, add-type: owns the lightvol 3D textures and the
   quarter-res target) and the rain grade in the composite.
 
@@ -526,9 +593,20 @@ New folder `source/Games/StealthAction/Rain/`. OOP, engine framework directly:
 6. **Level and code control** (built; owner check open): the `profile` key loaded on spawn, `ApplyProfile` and the
    shortcuts, changes over time. Check: a profile copied
    from the menu, pasted into `testgraph`'s rain entity, compiled, loads the same rain.
-7. **Performance** (only after the look is approved): whole game ≥ 1000 fps on `testgraph`, so rain ≈ 0.29 ms of frame
-   cost or less, post effects included. Likely levers: lightvol cache per lightvol cell, fewer cull tests, job split,
-   coarser far bands, trace budget per frame, fewer volumetric steps.
+7. **Performance** (built 2026-12-26; owner check open): whole game ≥ 1000 fps on `testgraph`, so rain ≈ 0.29 ms of frame cost or
+   less. Measured on a 4070 Ti at 1080p with MSAA 8 and FXAA, heavy rain, ms per frame:
+
+   | | before | after | without rain |
+   |---|---|---|---|
+   | `testgraph` standing | 15.4 | 0.80 | 0.47 |
+   | `testgraph` walking / turning | – | 0.87 / 0.84 | – |
+   | `night`, open field | 18.4 | 0.81 | 0.49 |
+   | `lvl2` standing | – | 1.24 | 0.97 |
+   | `lvl2` walking / turning | – | 1.39 / 1.37 | 1.08 / 1.09 |
+
+   The drops' simulation takes a share of the time, not a fixed cost per frame, so it weighed most where the level itself is slow:
+   on one thread `lvl2` took 1.6 to 2.4 ms. In jobs (6.1 "On which thread") the graphics card sets the pace there too. More than
+   four jobs at once gained nothing, hence at least three quarters of a block for each. Next lever: haze at a lower resolution.
 
 ## 16. Owner answers to the design questions (2026-12-18, final)
 

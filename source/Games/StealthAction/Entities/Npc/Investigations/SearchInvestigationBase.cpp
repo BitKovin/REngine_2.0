@@ -57,6 +57,8 @@ void SearchInvestigationBase::Update(float deltaTime)
     if (searchPhase == SearchPhase::Waiting)
     {
         waitTimer -= deltaTime;
+        lookAround.Update(*owner, deltaTime);
+
         if (waitTimer <= 0.0f)
             AdvanceToNextPoint();
     }
@@ -65,9 +67,9 @@ void SearchInvestigationBase::Update(float deltaTime)
 void SearchInvestigationBase::ReachedTarget()
 {
 
-    if (owner->npcType != NpcType::Guard && owner->report_to_guard)
+    if (owner->report_to_guard)
     {
-        Finish(); // destroys this investigation: nothing of it may run after
+        AlertedInvestigationBase::ReachedTarget();
         return;
     }
 
@@ -107,7 +109,10 @@ void SearchInvestigationBase::AdvanceToNextPoint()
     if (!FindNextSearchPoint())
         Finish();
     else
+    {
         searchPhase = SearchPhase::Walking;
+        lookAround.Stop();
+    }
 }
 
 bool SearchInvestigationBase::FindNextSearchPoint()

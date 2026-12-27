@@ -207,11 +207,12 @@ protected:
 		cmd.ReceiveDetailShadows = ReceiveDetailShadows;
 	}
 
+	// What FinalizeFrameData() draws. An emitter that builds its instances itself fills this in its own PreFinalize().
+	std::vector<InstanceData> preFinalizedInstances;
+
 private:
 
 	ParticleDrawCommand drawCommand;
-
-	std::vector<InstanceData> preFinalizedInstances;
 
 	// One slot per finalizedParticles entry, written by BuildInstances() - jobs own disjoint index ranges, so no locking.
 	struct EarlyInstance

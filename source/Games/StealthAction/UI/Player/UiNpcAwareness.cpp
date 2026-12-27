@@ -7,6 +7,7 @@
 #include <Time.hpp>
 
 #include "../../Entities/Npc/NpcBase.h"
+#include "../../Entities/Npc/Combat/NpcCombatCoordinator.h"
 #include "../../Entities/Player/Player.hpp"
 
 #include <algorithm>
@@ -26,6 +27,12 @@ namespace
 		glm::vec4 color = marker.red ? red : yellow;
 		color.a = marker.alpha;
 		return color;
+	}
+
+	// Smaller with distance, never unreadable.
+	float ScaleFor(float distance)
+	{
+		return std::clamp(18.0f / std::max(distance, 1.0f) + 0.55f, 0.6f, 1.2f);
 	}
 }
 
@@ -69,10 +76,31 @@ void NpcAwarenessMarkers::EndFrame(double now)
 		it = it->second.stamp == now ? std::next(it) : tracks.erase(it);
 }
 
+NpcStatusBanner NpcStatusBanner::Read(const std::string& playerId)
+{
+	NpcStatusBanner banner;
+
+	if (Level::Current == nullptr) return banner;
+
+	const NpcCombatCoordinator* coordinator = NpcCombatCoordinator::Find();
+
+	if (InCombat(playerId))
+	{
+		banner.textKey = "PLAYER_HUD_STATUS_COMBAT";
+		banner.isCombat = true;
+		banner.timeLeft = coordinator ? coordinator->GetCombatTimeLeft(playerId) : 1.0f;
+	}
+	else if (coordinator && coordinator->GetHuntTimeLeft(playerId) > 0.0f)
+	{
+		banner.textKey = "PLAYER_HUD_STATUS_HUNTED";
+		banner.timeLeft = coordinator->GetHuntTimeLeft(playerId);
+	}
+
+	return banner;
+}
+
 bool NpcStatusBanner::InCombat(const std::string& playerId)
 {
-	if (Level::Current == nullptr) return false;
-
 	for (LevelObject* object : Level::Current->LevelObjects)
 	{
 		const NpcBase* npc = dynamic_cast<const NpcBase*>(object);
@@ -101,7 +129,8 @@ void UiNpcAwareness::Refresh(Player* player)
 		if (npc == nullptr || npc->ShowsAwareness() == false) continue;
 
 		const AwarenessMarker marker = markers.Read(*npc, player->Id, now);
-		if (marker.alpha <= 0.0f) continue;
+		const bool isWitness = npc->IsWitnessAgainst(player->Id);
+		if (marker.alpha <= 0.0f && isWitness == false) continue;
 
 		const glm::vec3 head = npc->GetAwarenessAnchor() + glm::vec3(0.0f, 0.45f, 0.0f);
 		const float distance = glm::distance(head, cameraPosition);
@@ -117,9 +146,12 @@ void UiNpcAwareness::Refresh(Player* player)
 
 			const glm::vec2 screen((ndc.x * 0.5f + 0.5f) * viewport.x, (0.5f - ndc.y * 0.5f) * viewport.y);
 
-			AddMarker(screen, marker, distance);
+			if (isWitness)
+				AddWitness(screen, npc->GetTellingProgress(), distance);
+			else
+				AddMarker(screen, marker, distance);
 		}
-		else if (distance <= ArrowRange)
+		else if (marker.alpha > 0.0f && distance <= ArrowRange)
 		{
 			// Off the screen: an arrow at the edge toward it (behind the camera the direction flips).
 			glm::vec2 direction = inFront ? ndc : -glm::vec2(clip.x, clip.y);
@@ -135,22 +167,39 @@ void UiNpcAwareness::Refresh(Player* player)
 
 void UiNpcAwareness::AddMarker(const glm::vec2& screen, const AwarenessMarker& marker, float distance)
 {
-	const glm::vec4 color = ColorFor(marker);
+	const float scale = ScaleFor(distance);
 
-	// Smaller with distance, never unreadable.
-	const float scale = std::clamp(18.0f / std::max(distance, 1.0f) + 0.55f, 0.6f, 1.2f);
+	AddGlyph(screen, marker.red ? "!" : "?", 72.0f * scale, ColorFor(marker));
+	AddBar(screen, marker.value, scale, ColorFor(marker));
+}
 
+void UiNpcAwareness::AddWitness(const glm::vec2& screen, float tellingProgress, float distance)
+{
+	const glm::vec4 blue(0.35f, 0.7f, 1.0f, 1.0f);
+	const float scale = ScaleFor(distance);
+
+	AddGlyph(screen, "!", 72.0f * scale, blue);
+
+	if (tellingProgress > 0.0f)
+		AddBar(screen, tellingProgress, scale, blue);
+}
+
+void UiNpcAwareness::AddGlyph(const glm::vec2& screen, const char* text, float size, const glm::vec4& color)
+{
 	auto glyph = std::make_shared<UiText>();
-	glyph->text = marker.red ? "!" : "?";
-	glyph->fontSize = 72.0f * scale;
+	glyph->text = text;
+	glyph->fontSize = size;
 	glyph->pivot = glm::vec2(0.5f, 1.0f);
 	glyph->position = screen;
 	glyph->color = color;
 	glyph->outlineEnabled = true;
-	glyph->outlineColor = glm::vec4(0.0f, 0.0f, 0.0f, 0.9f * marker.alpha);
+	glyph->outlineColor = glm::vec4(0.0f, 0.0f, 0.0f, 0.9f * color.a);
 	glyph->outlineWidth = 2.0f;
 	AddChild(glyph);
+}
 
+void UiNpcAwareness::AddBar(const glm::vec2& screen, float value, float scale, const glm::vec4& color)
+{
 	const float barWidth = 54.0f * scale;
 	const float barHeight = 6.0f * scale;
 
@@ -158,11 +207,11 @@ void UiNpcAwareness::AddMarker(const glm::vec2& screen, const AwarenessMarker& m
 	barBackground->size = glm::vec2(barWidth, barHeight);
 	barBackground->pivot = glm::vec2(0.5f, 0.0f);
 	barBackground->position = screen + glm::vec2(0.0f, 4.0f);
-	barBackground->color = glm::vec4(0.0f, 0.0f, 0.0f, 0.55f * marker.alpha);
+	barBackground->color = glm::vec4(0.0f, 0.0f, 0.0f, 0.55f * color.a);
 	AddChild(barBackground);
 
 	auto barFill = std::make_shared<UiImage>();
-	barFill->size = glm::vec2(barWidth * std::clamp(marker.value, 0.0f, 1.0f), barHeight);
+	barFill->size = glm::vec2(barWidth * std::clamp(value, 0.0f, 1.0f), barHeight);
 	barFill->pivot = glm::vec2(0.0f, 0.0f);
 	barFill->position = screen + glm::vec2(-barWidth * 0.5f, 4.0f);
 	barFill->color = color;

@@ -9,12 +9,15 @@
 
 #include <glm/glm.hpp>
 
+#include <limits>
+
 class Shader;
 
 class RainDrawCommand : public ParticleDrawCommand
 {
 public:
     glm::vec4 Water = glm::vec4(0.0f);   // rain_water.sh u_rainWater
+    size_t Count = std::numeric_limits<size_t>::max();   // of Instances, where that is kept larger than what is drawn
     // Moves the sky to infinity first (RainSky): rain far away must not end where the level's sky surfaces stand.
     bool PastSky = false;
 
@@ -23,5 +26,6 @@ public:
     void DrawForward(const mat4& view, const mat4& projection) override;
 
 protected:
+    void Draw(const InstanceData* quads, size_t wanted, const std::string& pixelShader, const mat4& view, const mat4& projection) const;
     virtual void Bind(Shader& shader) const {}   // more uniforms and textures, after the shared ones
 };

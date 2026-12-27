@@ -11,6 +11,7 @@
 #include <Navigation/Navigation.hpp>
 
 #include "../../Entities/Npc/NpcBase.h"
+#include "../../Entities/Npc/Investigations/NpcAlert.h"
 #include "../../Entities/Player/Player.hpp"
 
 #include <algorithm>
@@ -180,12 +181,8 @@ namespace AiTest
 
 		// The same as WeaponFirearm::NotifyNpcs, with its default radius.
 		constexpr float radius = 20.0f;
+		NpcAlert::Send(InvestigationReason::WeaponFire, player->Position, player->Id, player->Position, radius);
 		AiPerceptionSystem::EmitSoundAt(player->Position, radius, (int)InvestigationReason::WeaponFire, player->Id);
-		for (auto observer : AiPerceptionSystem::GetObserversInRadius(player->Position, radius))
-		{
-			if (NpcBase* npc = dynamic_cast<NpcBase*>(Level::Current->FindEntityWithId(observer->owner)))
-				npc->TryStartInvestigation(InvestigationReason::Noise, player->Position, player->Id);
-		}
 	}
 
 	// The crouch the player's key toggles, and the movement keys of a walking or running player.

@@ -1,0 +1,2180 @@
+diff --git a/source/Games/StealthAction/Debug/AiTests/Scenarios/Factions.cpp b/source/Games/StealthAction/Debug/AiTests/Scenarios/Factions.cpp
+index 4a264bcf4..d581267d4 100644
+--- a/source/Games/StealthAction/Debug/AiTests/Scenarios/Factions.cpp
++++ b/source/Games/StealthAction/Debug/AiTests/Scenarios/Factions.cpp
+@@ -19,6 +19,7 @@
+ 
+ #include <algorithm>
+ #include <cmath>
++#include <random>
+ #include <string>
+ #include <vector>
+ 
+@@ -169,89 +170,245 @@ namespace AiTest
+ 
+ 		// ── Trespass ─────────────────────────────────────────────────────────────────────────────────────────────────
+ 
+-		// The numbers of a warning as the guard gave it.
+-		struct Warning
++		// A stranger in a restricted zone: the guard makes him out in full, tells him to leave and stays with him for as long as he is there. It
++		// never fights him for it.
++		void TrespassIsFollowed(Ctx& ctx)
+ 		{
+-			double warnAt = -1.0;       // game time of the first warning
+-			double finalAt = -1.0;
+-			double combatAt = -1.0;     // the fight opened
+-			float meterAtWarn = 0.0f;
+-			float meterLate = 0.0f;     // the meter near the end of the countdown
+-			float distance = 0.0f;      // how near the guard stood to the player in the middle of it
+-			float exitSide = 0.0f;      // how far from the exit the guard stood against how far the player did (< 1: nearer the exit)
+-		};
++			const Gate gate = StageGate(ctx, "restricted");
++			const NpcConfrontTuning& confront = gate.guard->GetProfile().confront;
++
++			Enter(ctx, gate);
++			ctx.Check(ctx.WaitUntil([&] { return BarkTime("confront_warn", gate.guard->Id) >= 0.0; }, 20.0f), "the guard tells him to leave");
++			ctx.Check(gate.guard->GetMind().MeterValue(ctx.puppet.Id()) >= NpcPerceptionTuning::Get().meter.identify, "once it has made him out in full (%.2f)", gate.guard->GetMind().MeterValue(ctx.puppet.Id()));
++
++			ctx.Check(ctx.HoldsFor([&] { return Fighting(ctx) == false; }, 25.0f), "it does not fight him in 25 s");
++			ctx.Check(Flat(gate.guard->Position, ctx.puppet.Position()) <= confront.followDistance + 2.5f, "it stands by him (%.1f m)", Flat(gate.guard->Position, ctx.puppet.Position()));
++			ctx.Check(Barks("confront_warn", gate.guard->Id) >= 2, "and tells him again (%d times)", Barks("confront_warn", gate.guard->Id));
++			ctx.Check(KnowsCrime(ctx, "watch", "trespass"), "the watch knows of the trespass");
++		}
++
++		// Half made out and gone: no words and no chase, the guard looks where he was.
++		void TrespassHalfSeen(Ctx& ctx)
++		{
++			const Gate gate = StageGate(ctx, "restricted");
++			Enter(ctx, gate);
++
++			const std::string id = ctx.puppet.Id();
++			ctx.Check(ctx.WaitUntil([&] { return gate.guard->GetMind().MeterValue(id) >= 0.75f; }, 20.0f), "the guard is well into the second half of its meter (%.2f)", gate.guard->GetMind().MeterValue(id));
++			ctx.puppet.Park(gate.spot + Kit::FarAway);
++
++			const float arrive = gate.guard->GetProfile().investigate.arriveRadius + 0.3f;
++			ctx.Check(ctx.WaitUntil([&] { return Flat(gate.guard->Position, gate.spot) <= arrive; }, 15.0f), "it goes to where he was");
++			ctx.Check(ctx.WaitUntil([&] { return gate.guard->GetMind().TopConcern() == nullptr; }, 15.0f), "and lets it go");
++			ctx.Check(Barks("confront_warn", gate.guard->Id) == 0 && Fighting(ctx) == false && KnowsCrime(ctx, "watch") == false, "without a word, a fight or a crime noted");
++		}
+ 
+-		// Steps until `done`, noting what happens to the warning on the way.
+-		Warning WatchWarning(Ctx& ctx, const Gate& gate, float timeout, bool leaveAtWarn = false)
++		// Caught and gone, still in the zone: the guard runs after him, hunts him when it has not seen him for `huntAfter`, follows him again when it
++		// finds him, and is done when he is where he may be. No shot in all of it.
++		void TrespassChasedAndHunted(Ctx& ctx)
+ 		{
+-			Warning warning;
++			const Gate gate = StageGate(ctx, "");
++			const std::string id = ctx.puppet.Id();
+ 			const NpcConfrontTuning& confront = gate.guard->GetProfile().confront;
+-			const double start = Time::GameTime;
++			AreaZone* zone = ctx.world.SpawnZone("everywhere", gate.spot, glm::vec3(2000.0f), "restricted", "");
++			if (zone == nullptr) ctx.Abort("could not spawn a zone");
+ 
+-			while (Time::GameTime - start < timeout)
+-			{
+-				ctx.Step();
++			Enter(ctx, gate);
++			ctx.Check(ctx.WaitUntil([&] { return BarkTime("confront_warn", gate.guard->Id) >= 0.0; }, 20.0f), "the guard follows him");
++
++			// Out of sight, and really over there.
++			const glm::vec3 away = gate.spot + Kit::FarAway;
++			ctx.puppet.Park(away);
++			const double lost = ctx.Now();
++			const float before = Flat(gate.guard->Position, away);
++			ctx.Wait(confront.knowTime - 0.5f);
++			ctx.Check(Flat(gate.guard->Position, away) < before - 3.0f, "it runs after him without seeing him (%.1f m nearer)", before - Flat(gate.guard->Position, away));
++
++			auto hunt = [&] { const TargetStatus* status = CombatCoordinator::Get()->StatusOfSubject(id); return status != nullptr && status->phase == TargetPhase::Hunting; };
++			ctx.Check(hunt() == false, "the hunt is not on yet");
++			ctx.Check(ctx.WaitUntil(hunt, 20.0f), "then it hunts him");
++			ctx.Check(std::abs((ctx.Now() - lost) - confront.huntAfter) < 1.0, "%.1f s after it saw him last (the data says %.1f s)", ctx.Now() - lost, confront.huntAfter);
++			ctx.Check(ctx.HoldsFor([&] { return Fighting(ctx) == false && hunt(); }, 10.0f), "the hunt goes on, and is no fight");
++			ctx.Check(std::string(gate.guard->CurrentSkillId()) == "search", "it searches (%s)", gate.guard->CurrentSkillId());
++
++			// Found again.
++			glm::vec3 ahead;
++			if (ctx.world.FindClearSpot(gate.guard->Position, 6.0f, gate.guard->mesh->Rotation.y, 60.0f, ahead, 1.0f) == false)
++				ctx.Abort("no open ground in front of the guard");
++			const int said = Barks("confront_warn", gate.guard->Id);
++			ctx.puppet.TeleportTo(FloorOf(ahead));
++			ctx.puppet.Hold(Posture::Still);
++			ctx.Check(ctx.WaitUntil([&] { return Barks("confront_warn", gate.guard->Id) > said; }, 20.0f), "it finds him and follows him again");
++			ctx.Wait(0.5f);
++			ctx.Check(hunt() == false && Fighting(ctx) == false, "the hunt is over and there is no fight");
+ 
+-				if (warning.warnAt < 0.0)
+-				{
+-					const double said = BarkTime("confront_warn", gate.guard->Id);
+-					if (said >= 0.0)
+-					{
+-						warning.warnAt = said;
+-						warning.meterAtWarn = Meter(ctx, *gate.guard);
+-					}
+-				}
+-				else
+-				{
+-					const double since = Time::GameTime - warning.warnAt;
+-					if (warning.meterLate == 0.0f && since >= confront.leaveTime - 1.0)
+-						warning.meterLate = Meter(ctx, *gate.guard);
++			zone->Destroy();
++			ctx.Check(ctx.WaitUntil([&] { return BarkTime("confront_thanks", gate.guard->Id) >= 0.0; }, 5.0f), "when he trespasses no more it lets him be");
++			ctx.Check(ctx.HoldsFor([&] { return Fighting(ctx) == false && gate.guard->GetMind().TopConcern() == nullptr; }, 5.0f), "for good");
++		}
+ 
+-					if (warning.distance == 0.0f && since >= confront.leaveTime * 0.5)
+-					{
+-						warning.distance = Flat(gate.guard->Position, ctx.puppet.Position());
+-						const glm::vec3 exit = gate.zone != nullptr ? gate.zone->ExitPoint(ctx.puppet.Position()) : gate.beyond;
+-						warning.exitSide = Flat(gate.guard->Position, exit) / std::max(0.1f, Flat(ctx.puppet.Position(), exit));
+-					}
+-				}
++		// Caught by the guard of the gate, out of its sight until it hunts him, and gone until the hunt is given up. `other`: a second guard, round
++		// a corner from the first all this time, that has seen none of it.
++		Gate StageEscape(Ctx& ctx, NpcBase*& other)
++		{
++			const Gate gate = StageGate(ctx, "");
++			const std::string id = ctx.puppet.Id();
++			if (ctx.world.SpawnZone("everywhere", gate.spot, glm::vec3(2000.0f), "restricted", "") == nullptr)
++				ctx.Abort("could not spawn a zone");
++
++			glm::vec3 round;
++			const std::vector<glm::vec3> eyes = { gate.guard->observer->position, gate.spot + glm::vec3(0.0f, 1.6f, 0.0f) };
++			if (ctx.world.FindSpotHiddenFromAll(eyes, gate.floor, 6.0f, 25.0f, round) == false)
++				ctx.Abort("no corner within 25 m of the guard");
++			other = &Kit::SpawnGuard(ctx, "other", FloorOf(round), Yaw(gate.spot, round));
++			ctx.Wait(1.0f);
++
++			Enter(ctx, gate);
++			if (ctx.WaitUntil([&] { return BarkTime("confront_warn", gate.guard->Id) >= 0.0; }, 20.0f) == false)
++				ctx.Abort("the guard did not catch him");
++			ctx.puppet.Park(gate.spot + Kit::FarAway);
+ 
+-				if (warning.finalAt < 0.0)
+-					warning.finalAt = BarkTime("confront_final", gate.guard->Id);
++			auto hunted = [&] { return CombatCoordinator::Get()->StatusOfSubject(id) != nullptr; };
++			ctx.Check(ctx.WaitUntil(hunted, 20.0f), "he is hunted");
++			ctx.Check(ctx.WaitUntil([&] { return hunted() == false; }, NpcSituationTuning::Get().status.huntTime + 20.0f), "the hunt is given up");
++			ctx.Check(ctx.HoldsFor([&] { return hunted() == false && Fighting(ctx) == false; }, 5.0f), "for good");
++			return gate;
++		}
++
++		// He got away from one guard: for another he is a trespasser like any other.
++		void TrespassEscapedOthersDoNotKnow(Ctx& ctx)
++		{
++			NpcBase* other = nullptr;
++			const Gate gate = StageEscape(ctx, other);
++			gate.guard->Destroy();
++
++			glm::vec3 ahead;
++			if (ctx.world.FindClearSpot(other->Position, 6.0f, other->mesh->Rotation.y, 180.0f, ahead, 1.5f) == false)
++				ctx.Abort("no open ground by the other guard");
++			ctx.puppet.TeleportTo(FloorOf(ahead));
++			ctx.puppet.Hold(Posture::Still);
++			ctx.puppet.Emit(NpcSoundType::Footstep, 1.0f);
++			ctx.Check(ctx.WaitUntil([&] { return BarkTime("confront_warn", other->Id) >= 0.0; }, 25.0f), "the other guard tells him to leave");
++			ctx.Check(ctx.HoldsFor([&] { return Fighting(ctx) == false; }, 15.0f), "and does not fight him");
++		}
+ 
+-				if (warning.combatAt < 0.0 && Fighting(ctx))
++		// The one he got away from does not forget him: it fights him on sight, and is not talked to again.
++		void TrespassEscapedIsRemembered(Ctx& ctx)
++		{
++			NpcBase* other = nullptr;
++			const Gate gate = StageEscape(ctx, other);
++			other->Destroy();
++			const int said = Barks("confront_warn", gate.guard->Id);
++
++			glm::vec3 ahead;
++			if (ctx.world.FindClearSpot(gate.guard->Position, 6.0f, gate.guard->mesh->Rotation.y, 180.0f, ahead, 1.5f) == false)
++				ctx.Abort("no open ground by the guard");
++			ctx.puppet.TeleportTo(FloorOf(ahead));
++			ctx.puppet.Hold(Posture::Still);
++			ctx.puppet.Emit(NpcSoundType::Footstep, 1.0f);
++			ctx.Check(ctx.WaitUntil([&] { return Fighting(ctx); }, 25.0f), "the guard he got away from fights him");
++			ctx.Check(Barks("confront_warn", gate.guard->Id) == said, "without a word");
++		}
++
++		// Seen where he may be, doing nothing, then heard running behind its back: a noise to look into, and no reason to take him for a hostile.
++		void SeenThenHeardIsNoEnemy(Ctx& ctx)
++		{
++			const glm::vec3 floor = Kit::CleanRoom(ctx);
++			for (const Posture posture : { Posture::Still, Posture::CrouchStill })
++			{
++				const char* how = posture == Posture::Still ? "standing" : "crouched";
++				ctx.puppet.Park(floor + Kit::FarAway);
++				ctx.puppet.SetLoadout(Loadout::Unarmed);
++				glm::vec3 seen, hidden;
++				if (ctx.world.FindClearSpot(floor + CentreOffset, 6.0f, 0.0f, 180.0f, seen, 1.5f) == false)
++					ctx.Abort("no open ground 6 m from the start");
++				NpcBase& guard = Kit::SpawnGuard(ctx, "guard", floor, Yaw(floor, seen));
++				ctx.Wait(1.5f);
++				if (ctx.world.FindClearSpot(guard.Position, 4.0f, Yaw(floor, seen) + 180.0f, 50.0f, hidden, 1.5f) == false)
++					ctx.Abort("no open ground behind the guard");
++				ctx.puppet.TeleportTo(seen);
++				ctx.puppet.Hold(posture);
++				ctx.Wait(4.0f);
++
++				ctx.puppet.TeleportTo(hidden);
++				ctx.puppet.Hold(posture);
++				bool enemy = false;
++				float top = 0.0f;
++				for (int i = 0; i < 12; ++i)
+ 				{
+-					warning.combatAt = Time::GameTime;
+-					break;
++					ctx.puppet.Emit(NpcSoundType::Footstep, 1.0f);
++					ctx.Wait(0.2f);
++					enemy |= guard.GetMind().IsHostile(ctx.puppet.Id()) || Fighting(ctx);
++					top = std::max(top, guard.GetMind().MeterValue(ctx.puppet.Id()));
+ 				}
++				ctx.Check(top > 0.0f, "%s: the guard hears him (%.2f)", how, top);
++				ctx.Check(enemy == false, "%s: and does not take him for an enemy", how);
++				ctx.world.RemoveNpcs();
+ 			}
+-			return warning;
+ 		}
+ 
+-		// A stranger in a restricted zone: the guard warns him, stays between him and the way out, warns once more and then fights.
+-		void TrespassWarnEscortCombat(Ctx& ctx)
++		// A few minutes of an unarmed player who comes, goes, hides, runs and is caught again among guards and guests, in and out of a
++		// restricted zone: whatever they tell each other, nobody takes him for an enemy who has not had to hunt him.
++		void TrespassNeverMakesEnemies(Ctx& ctx)
+ 		{
+ 			const Gate gate = StageGate(ctx, "restricted");
+-			const NpcConfrontTuning& confront = gate.guard->GetProfile().confront;
++			const std::string id = ctx.puppet.Id();
++			std::mt19937 random(static_cast<unsigned>(ctx.seed) * 7919u);
++			auto roll = [&](float from, float to) { return std::uniform_real_distribution<float>(from, to)(random); };
+ 
+-			Enter(ctx, gate);
+-			ctx.Check(ctx.WaitUntil([&] { return BarkTime("confront_warn", gate.guard->Id) >= 0.0; }, 20.0f), "the guard warns him");
++			// As many as there is room for round the place, guards and guests in turn.
++			int company = 0;
++			for (float yaw = 0.0f; yaw < 360.0f && company < 5; yaw += 30.0f)
++			{
++				glm::vec3 spot;
++				if (ctx.world.FindClearSpot(gate.spot, 7.0f, yaw, 12.0f, spot, 2.0f) == false || Flat(spot, gate.guard->Position) < 2.0f) continue;
++				Kit::SpawnGuard(ctx, ("npc" + std::to_string(company)).c_str(), FloorOf(spot), Yaw(spot, gate.spot), "", company % 2 == 0 ? "npc_guard" : "npc_civilian");
++				++company;
++			}
++			if (company < 2)
++				ctx.Abort("no room for company round the zone");
++			ctx.Wait(1.0f);
+ 
+-			const Warning warning = WatchWarning(ctx, gate, 20.0f);
+-			const double warnAt = BarkTime("confront_warn", gate.guard->Id);
+-			ctx.Metric("seconds_final_after_warn", warning.finalAt - warnAt);
+-			ctx.Metric("seconds_combat_after_warn", warning.combatAt - warnAt);
+-			ctx.Metric("escort_distance", warning.distance);
+-
+-			ctx.Check(warning.finalAt >= 0.0 && std::abs((warning.finalAt - warnAt) - (confront.leaveTime - confront.finalWarnAt)) < 0.8,
+-				"the second warning comes %.1f s after the first (the data says %.1f s)", warning.finalAt - warnAt, confront.leaveTime - confront.finalWarnAt);
+-			ctx.Check(warning.combatAt >= 0.0 && std::abs((warning.combatAt - warnAt) - confront.leaveTime) < 1.0,
+-				"and the fight opens %.1f s after the first (the data says %.1f s)", warning.combatAt - warnAt, confront.leaveTime);
+-			ctx.Check(std::abs(warning.distance - confront.followDistance) < 1.5f, "it stood %.1f m from him on the way (the data says %.1f m)", warning.distance, confront.followDistance);
+-			ctx.Check(warning.exitSide < 1.0f, "on the side of the way out (%.2f of his distance to it)", warning.exitSide);
+-			ctx.Check(warning.meterAtWarn >= 0.45f && warning.meterLate > warning.meterAtWarn + 0.1f && warning.meterLate <= 1.0f,
+-				"the meter over its head runs from %.2f to %.2f through the countdown", warning.meterAtWarn, warning.meterLate);
+-			ctx.Check(Barks("confront_warn", gate.guard->Id) == 1, "it warned once");
+-			ctx.Check(KnowsCrime(ctx, "watch", "trespass"), "the watch knows of the trespass");
++			const Posture postures[] = { Posture::Walk, Posture::Run, Posture::CrouchWalk };
++			const double until = ctx.Now() + 240.0;
++			while (ctx.Now() < until)
++			{
++				const float what = roll(0.0f, 1.0f);
++				glm::vec3 to;
++				if (what < 0.25f)
++				{
++					ctx.puppet.Park(gate.spot + Kit::FarAway);
++				}
++				else if (what < 0.45f && ctx.world.FindSpotHiddenFromAll(Kit::Eyes(ctx), gate.spot, 0.0f, 20.0f, to))
++				{
++					ctx.puppet.TeleportTo(FloorOf(to));
++				}
++				else if (what < 0.7f)
++				{
++					ctx.puppet.TeleportTo(gate.spot + glm::vec3(roll(-3.0f, 3.0f), 0.0f, roll(-3.0f, 3.0f)));
++					ctx.puppet.Hold(roll(0.0f, 1.0f) < 0.5f ? Posture::Still : Posture::CrouchStill);
++				}
++				else if (ctx.world.FindClearSpot(gate.spot, roll(2.0f, 12.0f), roll(0.0f, 360.0f), 40.0f, to))
++				{
++					if (Flat(ctx.puppet.Position(), gate.spot) > 100.0f)
++						ctx.puppet.TeleportTo(gate.beyond);
++					ctx.puppet.MoveTo(FloorOf(to), postures[static_cast<int>(roll(0.0f, 2.99f))]);
++				}
++
++				const double next = ctx.Now() + (roll(0.0f, 1.0f) < 0.2f ? 18.0 : roll(0.3f, 6.0f));
++				while (ctx.Now() < next)
++				{
++					ctx.Step();
++					for (const NpcBase* npc : ctx.world.Npcs())
++					{
++						if (npc->GetMind().IsHostile(id) == false) continue;
++						ctx.Check(false, "%s takes him for an enemy (skill %s, meter %.2f, last action %.2f)", npc->Name.c_str(), npc->CurrentSkillId(), npc->GetMind().MeterValue(id), what);
++						return;
++					}
++				}
++				ctx.puppet.TakeProblem();
++			}
++			ctx.Check(true, "nobody takes him for an enemy");
+ 		}
+ 
+ 		// He leaves in time: it thanks him and nothing more happens.
+@@ -269,12 +426,12 @@ namespace AiTest
+ 			ctx.Check(gate.guard->GetMind().alert <= NpcAlert::Wary && gate.guard->GetMind().TopConcern() == nullptr, "it has nothing left to look into (%s)", NpcAlertName(gate.guard->GetMind().alert));
+ 		}
+ 
+-		// He comes back soon after: no second warning, a fight.
+-		void TrespassReturnEscalates(Ctx& ctx)
++		// He comes back soon after: he is followed again, and it is no fight.
++		void TrespassReturnFollowedAgain(Ctx& ctx)
+ 		{
+ 			const Gate gate = StageGate(ctx, "restricted");
+ 			Enter(ctx, gate);
+-			ctx.Check(ctx.WaitUntil([&] { return BarkTime("confront_warn", gate.guard->Id) >= 0.0; }, 20.0f), "the guard warns him");
++			ctx.Check(ctx.WaitUntil([&] { return BarkTime("confront_warn", gate.guard->Id) >= 0.0; }, 20.0f), "the guard tells him to leave");
+ 
+ 			ctx.puppet.MoveTo(gate.beyond, Posture::Walk);
+ 			ctx.Check(ctx.WaitUntil([&] { return BarkTime("confront_thanks", gate.guard->Id) >= 0.0; }, 12.0f), "it thanks him when he is out");
+@@ -282,11 +439,8 @@ namespace AiTest
+ 			ctx.Wait(3.0f);
+ 
+ 			ctx.puppet.MoveTo(gate.spot, Posture::Walk);
+-			const double back = Time::GameTime;
+-			const bool fight = ctx.WaitUntil([&] { return Fighting(ctx); }, 20.0f);
+-			ctx.Metric("seconds_to_fight_after_return", Time::GameTime - back);
+-			ctx.Check(fight, "he is a hostile at once when he comes back (%.1f s)", Time::GameTime - back);
+-			ctx.Check(Barks("confront_warn", gate.guard->Id) == 1, "with no second warning");
++			ctx.Check(ctx.WaitUntil([&] { return Barks("confront_warn", gate.guard->Id) >= 2; }, 20.0f), "it tells him again when he comes back");
++			ctx.Check(ctx.HoldsFor([&] { return Fighting(ctx) == false; }, 12.0f), "and does not fight him");
+ 		}
+ 
+ 		// He comes back long after the warning is forgotten: it is a new warning.
+@@ -307,6 +461,7 @@ namespace AiTest
+ 
+ 			ctx.puppet.TeleportTo(gate.spot);
+ 			ctx.puppet.Hold(Posture::Still);
++			ctx.puppet.Emit(NpcSoundType::Footstep, 1.0f); // it may have its back to the place by now
+ 			ctx.Check(ctx.WaitUntil([&] { return Barks("confront_warn", gate.guard->Id) >= 2; }, 20.0f), "it warns him again");
+ 			ctx.Check(Fighting(ctx) == false || Time::GameTime - BarkTime("confront_warn", gate.guard->Id, 1) < 1.0, "and does not fight at once");
+ 		}
+@@ -492,16 +647,102 @@ namespace AiTest
+ 
+ 		// ── Staff and guests (14.2) ────────────────────────────────────────────────────────────────────────────────
+ 
+-		// A guest has nobody to speak to but a guard: it tells one.
++		// A guest asks a trespasser to leave; when he stays it has to tell a guard, and until there is one it only watches him.
+ 		void GuestFearsAndReports(Ctx& ctx)
+ 		{
+ 			const Gate gate = StageGate(ctx, "restricted", "", "npc_civilian");
+ 			NpcBase& guest = *gate.guard;
+ 
+ 			Enter(ctx, gate);
+-			ctx.Check(ctx.WaitUntil([&] { return guest.GetMind().ReportDue(); }, 20.0f), "the guest has to tell a guard");
+-			ctx.Check(Barks("confront_warn", guest.Id) == 0, "and does not speak to him");
++			ctx.Check(ctx.WaitUntil([&] { return BarkTime("confront_warn", guest.Id) >= 0.0; }, 20.0f), "the guest asks him to leave");
++			ctx.Check(guest.GetMind().ReportDue() == false && guest.GetMind().MeterValue(ctx.puppet.Id()) >= NpcPerceptionTuning::Get().meter.identify, "once it has made him out in full, and tells nobody yet");
++
++			ctx.Check(ctx.WaitUntil([&] { return guest.GetMind().ReportDue(); }, 10.0f), "he stays: the guest has to tell a guard");
+ 			ctx.Check(KnowsCrime(ctx, "citizen", "trespass"), "the citizens know of the trespass");
++
++			float off = 0.0f;
++			const double until = ctx.Now() + 20.0;
++			while (ctx.Now() < until)
++			{
++				ctx.Step();
++				const float yaw = guest.mesh->Rotation.y + guest.GetBody().GazeYaw();
++				off = std::max(off, std::abs(std::remainder(Yaw(guest.Position, gate.spot) - yaw, 360.0f)));
++			}
++			ctx.Check(off <= 35.0f, "with no guard about it keeps its eyes on him (at most %.0f degrees off)", off);
++			ctx.Check(Barks("confront_warn", guest.Id) == 1, "and asks him no more");
++		}
++
++		// Asked, he leaves: nobody is told.
++		void GuestAskedAndHeLeft(Ctx& ctx)
++		{
++			const Gate gate = StageGate(ctx, "restricted", "", "npc_civilian");
++			Enter(ctx, gate);
++			ctx.Check(ctx.WaitUntil([&] { return BarkTime("confront_warn", gate.guard->Id) >= 0.0; }, 20.0f), "the guest asks him to leave");
++
++			ctx.puppet.MoveTo(gate.beyond, Posture::Walk);
++			ctx.Check(ctx.WaitUntil([&] { return BarkTime("confront_thanks", gate.guard->Id) >= 0.0; }, 12.0f), "it thanks him when he is out");
++			ctx.Check(ctx.HoldsFor([&] { return gate.guard->GetMind().ReportDue() == false; }, 10.0f), "and tells nobody");
++		}
++
++		// Half made out and gone: the guest looks where he was.
++		void GuestHalfSees(Ctx& ctx)
++		{
++			const Gate gate = StageGate(ctx, "restricted", "", "npc_civilian");
++			NpcBase& guest = *gate.guard;
++
++			Enter(ctx, gate);
++			ctx.Check(ctx.WaitUntil([&] { return guest.GetMind().MeterValue(ctx.puppet.Id()) >= 0.6f; }, 20.0f), "the guest half notices him");
++			ctx.puppet.Park(gate.spot + Kit::FarAway);
++			ctx.Check(ctx.WaitUntil([&] { return Kit::Flat(guest.Position, gate.spot) <= guest.GetProfile().investigate.arriveRadius + 0.3f; }, 15.0f), "it goes to the place when he is gone");
++			ctx.Check(ctx.WaitUntil([&] { return guest.GetMind().TopConcern() == nullptr; }, 12.0f), "and lets it go");
++			ctx.Check(guest.GetMind().ReportDue() == false && Barks("confront_warn", guest.Id) == 0, "without a word to anybody");
++		}
++
++		// The map key turns it off: trespassing is nothing to this guest.
++		void GuestMindsNoTrespass(Ctx& ctx)
++		{
++			const Gate gate = StageGate(ctx, "restricted", "", "npc_civilian");
++			ctx.world.RemoveNpcs();
++			NpcBase* guest = ctx.world.SpawnNpc("npc_civilian", "guest", gate.floor + CentreOffset, gate.yaw, { { "noticeTrespass", "0" } });
++			if (guest == nullptr) ctx.Abort("could not spawn the guest");
++			ctx.Wait(1.0f);
++
++			Enter(ctx, gate);
++			ctx.Check(ctx.HoldsFor([&] { return guest->GetMind().MeterValue(ctx.puppet.Id()) <= 0.01f && guest->GetMind().TopConcern() == nullptr; }, 15.0f), "it takes no notice of him");
++		}
++
++		// A guard behind the guest's back that it has never seen: it knows where to find him, and tells him of the trespasser.
++		void GuestKnowsUnseenGuard(Ctx& ctx)
++		{
++			const Gate gate = StageGate(ctx, "restricted", "", "npc_civilian");
++			NpcBase& guest = *gate.guard;
++
++			glm::vec3 behind;
++			if (ctx.world.FindClearSpot(gate.floor, 9.0f, gate.yaw + 180.0f, 60.0f, behind, 1.0f) == false)
++				ctx.Abort("no open ground behind the guest");
++
++			// It looks away from both of them.
++			NpcBase& guard = Kit::SpawnGuard(ctx, "guard2", FloorOf(behind), Yaw(gate.floor, behind));
++			ctx.Wait(1.0f);
++			ctx.Check(guest.GetMind().NearestAuthority(guest.Position, Time::GameTime) == nullptr, "the guest has not seen the guard");
++
++			Enter(ctx, gate);
++			ctx.Check(ctx.WaitUntil([&] { return std::string(guest.CurrentSkillId()) == "report"; }, 20.0f), "it runs to him all the same");
++			ctx.Check(ctx.WaitUntil([&] { return guard.GetMind().memory.Find(ctx.puppet.Id(), NpcRecordKind::Person) != nullptr; }, 15.0f), "and tells him");
++			ctx.Check(guest.GetMind().ReportDue() == false, "its duty is done");
++			ctx.Check(ctx.HoldsFor([&] { return guest.GetMind().ReportDue() == false; }, 15.0f), "and it does not run to him again about the same thing");
++		}
++
++		void GuestGivesWayToGuard(Ctx& ctx)
++		{
++			const Gate gate = StageGate(ctx, "restricted", "", "npc_civilian");
++			NpcBase& guest = *gate.guard;
++
++			Enter(ctx, gate);
++			ctx.Check(ctx.WaitUntil([&] { return std::string(guest.CurrentSkillId()) == "investigate"; }, 20.0f), "the guest goes to look");
++
++			NpcBase& guard = Kit::SpawnGuard(ctx, "guard2", gate.floor + glm::vec3(1.5f, 0.0f, 0.0f), gate.yaw);
++			ctx.Check(ctx.WaitUntil([&] { return BarkTime("confront_warn", guard.Id) >= 0.0; }, 20.0f), "the guard who comes warns him all the same");
+ 		}
+ 
+ 		// ── Factions ───────────────────────────────────────────────────────────────────────────────────────────────
+@@ -864,9 +1105,15 @@ namespace AiTest
+ 		scenario.watchKnowledge = true;
+ 
+ 		const struct { const char* name; ScenarioFn run; } list[] = {
+-			{ "factions_trespass_warn_escort_combat", TrespassWarnEscortCombat },
++			{ "factions_trespass_is_followed", TrespassIsFollowed },
++			{ "factions_trespass_half_seen", TrespassHalfSeen },
++			{ "factions_trespass_chased_and_hunted", TrespassChasedAndHunted },
++			{ "factions_trespass_escaped_others_do_not_know", TrespassEscapedOthersDoNotKnow },
++			{ "factions_trespass_escaped_is_remembered", TrespassEscapedIsRemembered },
++			{ "factions_trespass_never_makes_enemies", TrespassNeverMakesEnemies },
++			{ "factions_seen_then_heard_is_no_enemy", SeenThenHeardIsNoEnemy },
+ 			{ "factions_trespass_leave_resolves", TrespassLeaveResolves },
+-			{ "factions_trespass_return_escalates", TrespassReturnEscalates },
++			{ "factions_trespass_return_followed_again", TrespassReturnFollowedAgain },
+ 			{ "factions_trespass_return_late_warns_again", TrespassReturnLateWarnsAgain },
+ 			{ "factions_zone_hostile_attacks", HostileZoneAttacks },
+ 			{ "factions_zone_public_is_fine", PublicZoneIsFine },
+@@ -880,6 +1127,11 @@ namespace AiTest
+ 			{ "factions_brandish_stays_armed", BrandishStaysArmed },
+ 			{ "factions_brandish_allowed_in_zone", BrandishAllowedInZone },
+ 			{ "factions_guest_fears_and_reports", GuestFearsAndReports },
++			{ "factions_guest_asked_and_he_left", GuestAskedAndHeLeft },
++			{ "factions_guest_half_sees", GuestHalfSees },
++			{ "factions_guest_minds_no_trespass", GuestMindsNoTrespass },
++			{ "factions_guest_gives_way_to_guard", GuestGivesWayToGuard },
++			{ "factions_guest_knows_unseen_guard", GuestKnowsUnseenGuard },
+ 			{ "factions_relations_runtime", RelationsRuntime },
+ 			{ "factions_reserves_called", ReservesCalled },
+ 			{ "factions_reserves_need_a_ring", ReservesNotCalledWithoutRing },
+diff --git a/source/Games/StealthAction/Debug/AiTests/Scenarios/Sense.cpp b/source/Games/StealthAction/Debug/AiTests/Scenarios/Sense.cpp
+index 7a06035bc..841bbfc01 100644
+--- a/source/Games/StealthAction/Debug/AiTests/Scenarios/Sense.cpp
++++ b/source/Games/StealthAction/Debug/AiTests/Scenarios/Sense.cpp
+@@ -883,9 +883,11 @@ namespace AiTest
+ 		Register(scenario);
+ 		scenario.watchHostile = false;
+ 
++		scenario.watchHostile = true;
+ 		scenario.name = "sense_hud_markers";
+ 		scenario.run = HudMarkers;
+ 		Register(scenario);
++		scenario.watchHostile = false;
+ 
+ 		scenario.name = "sense_hud_meter_npc";
+ 		scenario.run = HudMeterNpc;
+diff --git a/source/Games/StealthAction/Debug/AiTests/Scenarios/Stealth.cpp b/source/Games/StealthAction/Debug/AiTests/Scenarios/Stealth.cpp
+index 465933e29..a5cabbf92 100644
+--- a/source/Games/StealthAction/Debug/AiTests/Scenarios/Stealth.cpp
++++ b/source/Games/StealthAction/Debug/AiTests/Scenarios/Stealth.cpp
+@@ -922,6 +922,178 @@ namespace AiTest
+ 				"the rise of %.2f is the red half only; the formula gives %.2f for what the eyes reported", meter.identify - start, expected);
+ 			ctx.Check(took >= 0.5, "crouching still, he is not found at once (%.1f s)", took);
+ 		}
++
++		// ── Seen armed, then gone ────────────────────────────────────────────────────────────────────────────
++
++		// How far the NPC's gaze is off the place, in degrees.
++		float GazeOff(const NpcBase& npc, const glm::vec3& place)
++		{
++			const float yaw = npc.mesh->Rotation.y + npc.GetBody().GazeYaw();
++			return std::abs(std::remainder(World::YawDegrees(place - npc.Position) - yaw, 360.0f));
++		}
++
++		// Where the player shows himself with a gun out, one step from cover, and which way a guard at `floor` looks to see it.
++		struct ArmedStage
++		{
++			glm::vec3 seen{}, hidden{};
++			float yaw = 0.0f;
++		};
++
++		ArmedStage StageArmed(Ctx& ctx, const glm::vec3& floor)
++		{
++			ctx.world.RemoveNpcs();
++			ctx.puppet.Park(floor + Kit::FarAway);
++
++			ArmedStage stage;
++			NpcBase* probe = &Kit::SpawnGuard(ctx, "probe", floor, 0.0f);
++			ctx.Wait(1.0f);
++			if (ctx.world.FindEdgeSpot(probe->observer->position, 7.0f, 16.0f, 1.6f, stage.seen, stage.hidden) == false)
++				ctx.Abort("no spot 7 to 16 m from the guard with cover a step away");
++			ctx.world.RemoveNpcs();
++
++			stage.yaw = World::YawDegrees(stage.seen - floor);
++			return stage;
++		}
++
++		void ShowArmed(Ctx& ctx, const glm::vec3& spot)
++		{
++			ctx.puppet.SetLoadout(Loadout::Gun);
++			ctx.puppet.TeleportTo(spot);
++			ctx.puppet.Hold(Posture::Still);
++		}
++
++		// Behind the nearest cover from where the guards stand by now, and gone from there a moment later (an NPC that made him out knows
++		// which way he stepped).
++		void SlipAway(Ctx& ctx, ArmedStage& stage, const std::vector<const NpcBase*>& guards)
++		{
++			std::vector<glm::vec3> eyes;
++			for (const NpcBase* guard : guards)
++				eyes.push_back(guard->observer->position);
++			if (ctx.world.FindSpotHiddenFromAll(eyes, stage.seen, 0.0f, 12.0f, stage.hidden) == false)
++				ctx.Abort("no cover within 12 m of where he was seen");
++
++			ctx.puppet.TeleportTo(stage.hidden);
++			ctx.puppet.Hold(Posture::CrouchStill);
++			ctx.Wait(Kit::HideTime());
++			ctx.puppet.Park(stage.hidden + Kit::FarAway);
++		}
++
++		// A neutral guard half notices an armed player, who slips away (at once, or in the middle of the warning): the guard goes to the
++		// place itself and looks round there, then lets it go.
++		void ArmedSeenThenGone(Ctx& ctx)
++		{
++			const glm::vec3 floor = Kit::CleanRoom(ctx);
++			const std::string playerId = ctx.puppet.Id();
++
++			for (const bool warned : { false, true })
++			{
++				const char* when = warned ? "gone in the warning" : "gone at yellow";
++
++				ArmedStage stage = StageArmed(ctx, floor);
++				const glm::vec3& spot = stage.seen;
++				NpcBase& guard = Kit::SpawnGuard(ctx, "guard", floor, stage.yaw);
++				ctx.Wait(1.5f);
++
++				const NpcInvestigateTuning& tuning = guard.GetProfile().investigate;
++				ShowArmed(ctx, spot);
++
++				const bool noticed = ctx.WaitUntil([&] { return guard.GetMind().MeterValue(playerId) >= NpcPerceptionTuning::Get().meter.suspect; }, 10.0f);
++				ctx.Check(noticed, "%s: the guard half notices him", when);
++				if (noticed == false) return;
++
++				if (warned)
++					ctx.WaitUntil([&] { return guard.GetMind().MeterValue(playerId) >= NpcPerceptionTuning::Get().meter.identify; }, 15.0f);
++				ctx.Wait(warned ? 3.0f : 0.3f);
++				SlipAway(ctx, stage, { &guard });
++
++				float closest = 1.0e9f;
++				bool looked = false;
++				const bool settled = ctx.WaitUntil([&]
++				{
++					closest = std::min({ closest, Kit::Flat(guard.Position, spot), Kit::Flat(guard.Position, stage.hidden) });
++					looked |= Starts(guard.CurrentSkillDescription(Time::GameTime), "look around");
++					return looked && guard.GetMind().TopConcern() == nullptr;
++				}, 20.0f);
++
++				ctx.Check(closest <= tuning.arriveRadius + 0.3f, "%s: it goes to where it saw him (down to %.1f m of it)", when, closest);
++				ctx.Check(looked, "%s: it looks round there", when);
++				ctx.Check(settled, "%s: and lets it go", when);
++			}
++		}
++
++		// Two guards side by side half notice an armed player: neither turns away from him to tell the other, one goes to him and the other
++		// watches; when he is gone one checks the place and the other drops it.
++		void ArmedSeenByTwo(Ctx& ctx)
++		{
++			const glm::vec3 floor = Kit::CleanRoom(ctx);
++			const std::string playerId = ctx.puppet.Id();
++
++			ArmedStage stage = StageArmed(ctx, floor);
++			const glm::vec3& spot = stage.seen;
++			const glm::vec3 side = glm::normalize(glm::cross(stage.seen - floor, glm::vec3(0.0f, 1.0f, 0.0f))) * 0.7f;
++			NpcBase& first = Kit::SpawnGuard(ctx, "guard", floor + side, stage.yaw);
++			NpcBase& second = Kit::SpawnGuard(ctx, "guard2", floor - side, stage.yaw);
++			ctx.Wait(1.5f);
++
++			ShowArmed(ctx, spot);
++			const float suspect = NpcPerceptionTuning::Get().meter.suspect;
++			const bool noticed = ctx.WaitUntil([&] { return first.GetMind().MeterValue(playerId) >= suspect && second.GetMind().MeterValue(playerId) >= suspect; }, 10.0f);
++			ctx.Check(noticed, "both half notice him");
++			if (noticed == false) return;
++
++			float off = 0.0f;
++			bool talked = false;
++			float nearest = 1.0e9f;
++			auto watch = [&](float seconds)
++			{
++				const double until = ctx.Now() + seconds;
++				while (ctx.Now() < until)
++				{
++					ctx.Step();
++					for (const NpcBase* npc : { &first, &second })
++					{
++						off = std::max(off, GazeOff(*npc, spot));
++						talked |= std::string(npc->CurrentSkillId()) == "report";
++						nearest = std::min(nearest, Kit::Flat(npc->Position, spot));
++					}
++				}
++			};
++
++			const float started = std::min(Kit::Flat(first.Position, spot), Kit::Flat(second.Position, spot));
++			watch(2.5f);
++			ctx.Check(off <= 35.0f, "both keep looking at him (at most %.0f degrees off)", off);
++			ctx.Check(talked == false, "neither turns away to talk");
++			ctx.Check(nearest <= started - 1.0f, "one of them walks up to him (%.1f m, from %.1f m)", nearest, started);
++
++			SlipAway(ctx, stage, { &first, &second });
++			const bool checked = ctx.WaitUntil([&] { return std::min({ Kit::Flat(first.Position, spot), Kit::Flat(second.Position, spot), Kit::Flat(first.Position, stage.hidden), Kit::Flat(second.Position, stage.hidden) }) <= first.GetProfile().investigate.arriveRadius + 0.3f; }, 12.0f);
++			ctx.Check(checked, "one of them checks the place when he is gone");
++			ctx.Check(ctx.WaitUntil([&] { return first.GetMind().TopConcern() == nullptr && second.GetMind().TopConcern() == nullptr; }, 15.0f), "and both let it go");
++		}
++
++		// A guard eyes a crouched, unarmed player; out of sight he makes a noise: the noise is looked into like any other.
++		void EyedThenHeard(Ctx& ctx)
++		{
++			const glm::vec3 floor = Kit::CleanRoom(ctx);
++			const std::string playerId = ctx.puppet.Id();
++
++			NpcBase& guard = Kit::SpawnGuard(ctx, "guard", floor, 0.0f);
++			ctx.Wait(1.5f);
++			glm::vec3 spot;
++			if (ctx.world.FindClearSpot(guard.Position, 8.0f, 0.0f, 10.0f, spot) == false)
++				ctx.Abort("no open ground 8 m in front of the guard");
++			ctx.puppet.SetLoadout(Loadout::Unarmed);
++			ctx.puppet.TeleportTo(spot);
++			ctx.puppet.Hold(Posture::CrouchStill);
++			ctx.Wait(4.0f);
++
++			ctx.Check(guard.GetMind().TopConcern() == nullptr, "eyeing him is no matter to look into");
++
++			ctx.puppet.Park(spot + Kit::FarAway);
++			ctx.Wait(0.5f);
++			NpcSounds::Emit(NpcSoundType::ThrownObject, spot, playerId);
++			ctx.Check(ctx.WaitUntil([&] { return guard.GetInvestigation() != nullptr; }, 1.0f), "a noise of his is looked into");
++		}
+ 	}
+ 
+ 	void RegisterStealthScenarios()
+@@ -966,6 +1138,19 @@ namespace AiTest
+ 		Register(scenario);
+ 		scenario.watchHostile = false;
+ 
++		scenario.name = "stealth_armed_seen_then_gone";
++		scenario.run = ArmedSeenThenGone;
++		Register(scenario);
++
++		scenario.name = "stealth_armed_seen_by_two";
++		scenario.run = ArmedSeenByTwo;
++		Register(scenario);
++
++		scenario.name = "stealth_eyed_then_heard";
++		scenario.run = EyedThenHeard;
++		Register(scenario);
++
++		scenario.watchHostile = true;
+ 		scenario.name = "stealth_lost_target_holds_yellow";
+ 		scenario.run = LostTargetHoldsYellow;
+ 		Register(scenario);
+@@ -973,6 +1158,7 @@ namespace AiTest
+ 		scenario.name = "stealth_lost_target_respot_red_half";
+ 		scenario.run = LostTargetRespotNeedsRedHalf;
+ 		Register(scenario);
++		scenario.watchHostile = false;
+ 	}
+ }
+ 
+diff --git a/source/Games/StealthAction/Entities/Enemy/Enemies/NpcHumanBase.cpp b/source/Games/StealthAction/Entities/Enemy/Enemies/NpcHumanBase.cpp
+index 6cc5f2bd9..adf570c55 100644
+--- a/source/Games/StealthAction/Entities/Enemy/Enemies/NpcHumanBase.cpp
++++ b/source/Games/StealthAction/Entities/Enemy/Enemies/NpcHumanBase.cpp
+@@ -20,6 +20,7 @@ NpcHumanBase::NpcHumanBase()
+     goreMesh->goreSettings.level = Gore::GoreSettings::Level::Full;
+     goreMesh->goreSettings.severAlive = false;   // limbs and the head only come off with the killing blow
+     mesh->CastDetailShadows = true;
++    mesh->softShadowSettings.enabled = true;
+     mesh->GravityAlignedRotation = true;
+     mesh->MeshCustomShaderParams["rim_color"] = vec4(1.5f, 1.2f, 0.0f, 1.0f);
+     mesh->MeshCustomShaderParams["rim_pow"]   = vec4(1.3f, 0.0f, 0.0f, 0.0f);
+diff --git a/source/Games/StealthAction/Entities/Npc/Combat/CombatCoordinator.cpp b/source/Games/StealthAction/Entities/Npc/Combat/CombatCoordinator.cpp
+index 809f3c391..8edc9ee2b 100644
+--- a/source/Games/StealthAction/Entities/Npc/Combat/CombatCoordinator.cpp
++++ b/source/Games/StealthAction/Entities/Npc/Combat/CombatCoordinator.cpp
+@@ -217,6 +217,7 @@ void CombatCoordinator::Step(double now, float dt)
+ 	NpcPerf::Scope cost(NpcPerf::Layer::Director);
+ 
+ 	CollectFromNpcs(now);
++	TellWhereTheGuardsAre(now);
+ 	StepSituations(now, dt);
+ 	StepStatuses(now);
+ 	ArbitrateBarks(now);
+@@ -271,6 +272,37 @@ void CombatCoordinator::CollectFromNpcs(double now)
+ 	}
+ }
+ 
++// A witness with something to tell knows where the guards are, seen or not: people know where to find the watch. Only those who deal with
++// strangers count (not a dog), and only while they can act.
++void CombatCoordinator::TellWhereTheGuardsAre(double now)
++{
++	for (NpcBase* witness : npcs)
++	{
++		if (witness->profile.witness == false || witness->CanAct() == false || witness->mind.ReportDue() == false) continue;
++
++		NpcInbox& inbox = witness->mind.inbox;
++		inbox.guards.clear();
++		inbox.knowsGuards = true;
++
++		for (const NpcBase* guard : npcs)
++		{
++			if (guard == witness || guard->CanAct() == false || guard->profile.confront.enabled == false) continue;
++			if (NpcFactionTable::TraitsOf(guard->GetFractionTag()).authority == false
++				|| RelationOf(witness->GetFractionTag(), guard->GetFractionTag()) != NpcRelation::Friend) continue;
++
++			NpcRecord record;
++			record.subject = guard->Id;
++			record.kind = NpcRecordKind::Ally;
++			record.position = guard->Position;
++			record.time = now;
++			record.lastSeen = -1.0e9; // the memory keeps when it was really seen
++			record.source = NpcRecordSource::Told;
++			record.detail = "guard";
++			inbox.guards.push_back(std::move(record));
++		}
++	}
++}
++
+ void CombatCoordinator::HandleRequest(NpcBase& npc, const NpcRequest& request, double now)
+ {
+ 	switch (request.type)
+@@ -306,6 +338,10 @@ void CombatCoordinator::HandleRequest(NpcBase& npc, const NpcRequest& request, d
+ 		RingAlarm(npc, request, now);
+ 		break;
+ 
++	case NpcRequestType::Hunt:
++		StartHunt(npc, request.subject, now);
++		break;
++
+ 	case NpcRequestType::Claim:
+ 		Claim(npc, request.position, now);
+ 		break;
+@@ -338,6 +374,16 @@ void CombatCoordinator::Claim(const NpcBase& npc, const glm::vec3& spot, double
+ 		{
+ 			claim.spot = spot;
+ 			claim.until = now + ClaimTime;
++			return;
++		}
++
++		// One who speaks to strangers takes the place over from a witness who only went to look.
++		if (npc.GetProfile().confront.enabled && npc.GetProfile().confront.escalates && FindActing(claim.npcId)->GetProfile().confront.escalates == false && npc.GetMind().TopConcern() != nullptr
++			&& npc.GetMind().TopConcern()->type == NpcConcernType::Confront)
++		{
++			claim.npcId = npc.Id;
++			claim.spot = spot;
++			claim.until = now + ClaimTime;
+ 		}
+ 		return;
+ 	}
+@@ -455,6 +501,7 @@ void CombatCoordinator::Serialize(json& target)
+ 		item["lostAge"] = status.lostSince < 0.0 ? -1.0 : now - status.lostSince;
+ 		item["newsAge"] = now - status.newsAt;
+ 		item["members"] = status.members;
++		item["trespass"] = status.trespass;
+ 		statusList.push_back(std::move(item));
+ 	}
+ 	data["statuses"] = std::move(statusList);
+@@ -553,6 +600,7 @@ void CombatCoordinator::Deserialize(json& source)
+ 		status.lostSince = lostAge < 0.0 ? -1.0 : now - lostAge;
+ 		status.newsAt = now - item.value("newsAge", 0.0);
+ 		status.members = item.value("members", std::vector<std::string>());
++		status.trespass = item.value("trespass", false);
+ 		statuses.push_back(std::move(status));
+ 	}
+ 
+diff --git a/source/Games/StealthAction/Entities/Npc/Combat/CombatCoordinator.h b/source/Games/StealthAction/Entities/Npc/Combat/CombatCoordinator.h
+index 8261a273d..d9ce84513 100644
+--- a/source/Games/StealthAction/Entities/Npc/Combat/CombatCoordinator.h
++++ b/source/Games/StealthAction/Entities/Npc/Combat/CombatCoordinator.h
+@@ -42,6 +42,8 @@ struct TargetStatus
+ 	double lostSince = -1.0;             // Combat: when the target was lost (what `combatHold` counts from), -1 while he is not
+ 	double newsAt = 0.0;                 // the newest news of the player among those who are after it
+ 	bool seen = false;                   // somebody sees the player
++	bool trespass = false;               // a hunt for a trespasser: he is looked for, not fought (over when he is found, or seen doing no wrong)
++	double innocentSince = -1.0;         // ...somebody sees him where he may be, since then
+ 	bool lost = false;                   // nobody has, and the place is not confirmed or was found empty (17.7)
+ 	std::vector<std::string> members;    // the NPCs it covers: those that are after the player, and those that were told
+ 
+@@ -227,6 +229,8 @@ private:
+ 	static constexpr float ClaimReach = 5.0f;
+ 	static constexpr double ClaimTime = 10.0;
+ 
++	void StartHunt(NpcBase& npc, const std::string& subject, double now);
++	void StepTrespassHunt(TargetStatus& status, double now);
+ 	void Claim(const NpcBase& npc, const glm::vec3& spot, double now);
+ 
+ 	std::vector<AreaAlarm> alarms;
+@@ -253,6 +257,7 @@ private:
+ 	void MergeSituations(int gone, int kept);
+ 
+ 	void CollectFromNpcs(double now);
++	void TellWhereTheGuardsAre(double now);
+ 	void HandleRequest(NpcBase& npc, const NpcRequest& request, double now);
+ 	void StepSituations(double now, float dt);
+ 	void StepStatuses(double now);
+diff --git a/source/Games/StealthAction/Entities/Npc/Combat/CombatCoordinatorHunt.cpp b/source/Games/StealthAction/Entities/Npc/Combat/CombatCoordinatorHunt.cpp
+index 3e99ee619..ae5215e65 100644
+--- a/source/Games/StealthAction/Entities/Npc/Combat/CombatCoordinatorHunt.cpp
++++ b/source/Games/StealthAction/Entities/Npc/Combat/CombatCoordinatorHunt.cpp
+@@ -84,8 +84,17 @@ int CombatCoordinator::StatusIdForJoin(const NpcBase& npc, SituationKind kind, c
+ 	if ((kind != SituationKind::Combat && kind != SituationKind::Search) || dynamic_cast<const Player*>(Level::Current->FindEntityWithId(subject)) == nullptr)
+ 		return 0;
+ 
+-	if (const TargetStatus* status = StatusFor(npc.Id, subject))
++	if (TargetStatus* status = MutableStatusFor(npc.Id, subject))
++	{
++		// The trespasser they hunted turned out to be a hostile: it is a fight like any other.
++		if (kind == SituationKind::Combat && status->trespass)
++		{
++			status->trespass = false;
++			status->phase = TargetPhase::Combat;
++			status->since = status->newsAt = now;
++		}
+ 		return status->id;
++	}
+ 
+ 	if (kind == SituationKind::Search) return 0;
+ 
+@@ -168,6 +177,7 @@ void CombatCoordinator::LinkStatuses(const NpcMessage& message, const NpcBase& r
+ 	if (from->phase == TargetPhase::Combat)
+ 		from->lostSince = from->lostSince < 0.0 || to->lostSince < 0.0 ? -1.0 : std::min(from->lostSince, to->lostSince);
+ 	from->newsAt = std::max(from->newsAt, to->newsAt);
++	from->trespass = from->trespass && to->trespass;
+ 
+ 	for (const std::string& member : to->members)
+ 	{
+@@ -209,6 +219,72 @@ void CombatCoordinator::MergeSituations(int gone, int kept)
+ 	}
+ }
+ 
++// A guard lost the trespasser it followed: he is hunted, with whoever hunts him already.
++void CombatCoordinator::StartHunt(NpcBase& npc, const std::string& subject, double now)
++{
++	if (StatusFor(npc.Id, subject) == nullptr)
++	{
++		auto status = std::find_if(statuses.begin(), statuses.end(), [&](const TargetStatus& one) { return one.subject == subject && one.trespass; });
++		if (status == statuses.end())
++		{
++			TargetStatus hunt;
++			hunt.id = nextStatusId++;
++			hunt.subject = subject;
++			hunt.phase = TargetPhase::Hunting;
++			hunt.since = hunt.newsAt = now;
++			hunt.trespass = true;
++			statuses.push_back(std::move(hunt));
++			status = std::prev(statuses.end());
++		}
++		status->members.push_back(npc.Id);
++	}
++
++	NpcRequest join;
++	join.type = NpcRequestType::Join;
++	join.kind = SituationKind::Search;
++	join.subject = subject;
++	HandleRequest(npc, join, now);
++}
++
++// The hunt for a trespasser is over when somebody has caught him again (he is followed), when somebody has seen him for a moment where he
++// may be, and after `huntTime` without a sign.
++void CombatCoordinator::StepTrespassHunt(TargetStatus& status, double now)
++{
++	constexpr double InnocentTime = 1.0;
++
++	bool engaged = false;
++	bool caught = false;
++	bool innocent = false;
++
++	for (const std::string& npcId : status.members)
++	{
++		const NpcBase* npc = FindActing(npcId);
++		if (npc == nullptr) continue;
++
++		engaged |= Engaged(npcId, status.subject);
++
++		const NpcMind& mind = npc->GetMind();
++		if (const NpcRecord* record = mind.memory.Find(status.subject, NpcRecordKind::Person))
++			status.newsAt = std::max(status.newsAt, record->time);
++
++		if (mind.Sees(status.subject) == false) continue;
++
++		if (mind.OffenceOf(status.subject).empty())
++			innocent = true;
++		else
++			caught |= mind.MeterValue(status.subject) >= NpcPerceptionTuning::Get().meter.identify;
++	}
++
++	if (innocent == false)
++		status.innocentSince = -1.0;
++	else if (status.innocentSince < 0.0)
++		status.innocentSince = now;
++
++	const bool cleared = status.innocentSince >= 0.0 && now - status.innocentSince >= InnocentTime;
++	if (engaged == false || caught || cleared || now - std::max(status.since, status.newsAt) >= NpcSituationTuning::Get().status.huntTime)
++		status.members.clear();
++}
++
+ // Combat, while the target is in view or not lost, and for `combatHold` after he is lost; Hunting after that; Rest (the status ends) after
+ // `huntTime` without a sign. A sight of the player starts the fight again (a sound or report of him ends the hold: he is not lost).
+ void CombatCoordinator::StepStatuses(double now)
+@@ -222,6 +298,12 @@ void CombatCoordinator::StepStatuses(double now)
+ 		status.members.erase(std::remove_if(status.members.begin(), status.members.end(),
+ 			[&](const std::string& npcId) { return FindActing(npcId) == nullptr; }), status.members.end());
+ 
++		if (status.trespass)
++		{
++			StepTrespassHunt(status, now);
++			continue;
++		}
++
+ 		// Who is after the player decides what the hunt is; the ones that were only told count when they take it up.
+ 		bool engaged = false;
+ 		bool seen = false;
+diff --git a/source/Games/StealthAction/Entities/Npc/Combat/SituationSearch.cpp b/source/Games/StealthAction/Entities/Npc/Combat/SituationSearch.cpp
+index 1fa4c32ff..f441ec636 100644
+--- a/source/Games/StealthAction/Entities/Npc/Combat/SituationSearch.cpp
++++ b/source/Games/StealthAction/Entities/Npc/Combat/SituationSearch.cpp
+@@ -64,6 +64,15 @@ void SearchSituation::Open(CombatCoordinator& director, double now)
+ 		return;
+ 	}
+ 
++	// A trespasser's hunt: the chase was the guard that followed him.
++	const TargetStatus* status = members.empty() ? nullptr : director.StatusFor(members.front().npcId, subject);
++	if (status != nullptr && status->trespass)
++	{
++		hadStatus = true;
++		EnterSearch(director, latest, false, now);
++		return;
++	}
++
+ 	// It was lost a moment ago, or the fight against it was on until now (the place it was last seen is where it was lost).
+ 	if (now - latest.lastSeen <= NpcSituationTuning::Get().chase.chaseWindow || director.FindSituation(SituationKind::Combat, subject, statusId) != nullptr)
+ 	{
+diff --git a/source/Games/StealthAction/Entities/Npc/Detection/NpcCrimes.h b/source/Games/StealthAction/Entities/Npc/Detection/NpcCrimes.h
+index f91432c96..2d1db2744 100644
+--- a/source/Games/StealthAction/Entities/Npc/Detection/NpcCrimes.h
++++ b/source/Games/StealthAction/Entities/Npc/Detection/NpcCrimes.h
+@@ -16,6 +16,9 @@ enum class Crime : int
+ // How fast the meter fills for the crime (1: as fast as for a known hostile).
+ inline float CrimeDetectionSpeed(Crime crime)
+ {
++
++	if (crime == Crime::None) return 0.0f;
++
+ 	switch (crime)
+ 	{
+ 	case Crime::WeaponFire:
+diff --git a/source/Games/StealthAction/Entities/Npc/Detection/NpcMessage.h b/source/Games/StealthAction/Entities/Npc/Detection/NpcMessage.h
+index 49bb14c03..add839d8d 100644
+--- a/source/Games/StealthAction/Entities/Npc/Detection/NpcMessage.h
++++ b/source/Games/StealthAction/Entities/Npc/Detection/NpcMessage.h
+@@ -116,7 +116,8 @@ enum class NpcRequestType : int
+ 	Progress,
+ 	RaiseAlarm,   // the runner rings the bell it stands at (`position`: the alarm point, `record`: what it knows of the intruder)
+ 	WakeBody,     // an unconscious NPC (`subject`) is shaken awake
+-	Claim         // it walks to `position` to look into it (the others who look into the same place watch)
++	Claim,        // it walks to `position` to look into it (the others who look into the same place watch)
++	Hunt          // the trespasser it followed is lost: a hunt for him, which is no fight
+ };
+ 
+ struct NpcRequest
+@@ -166,6 +167,11 @@ struct NpcWitnessed
+ 
+ struct NpcInbox
+ {
++	// Where every guard is, for a witness with something to tell (CombatCoordinator::TellWhereTheGuardsAre). It takes the place of
++	// what the NPC has seen of them.
++	std::vector<NpcRecord> guards;
++	bool knowsGuards = false;
++
+ 	std::vector<NpcMessage> messages;
+ 	std::vector<NpcWitnessed> witnessed;
+ 	std::vector<NpcListen> listens;
+diff --git a/source/Games/StealthAction/Entities/Npc/Detection/NpcMind.cpp b/source/Games/StealthAction/Entities/Npc/Detection/NpcMind.cpp
+index e6f777295..1434f02e8 100644
+--- a/source/Games/StealthAction/Entities/Npc/Detection/NpcMind.cpp
++++ b/source/Games/StealthAction/Entities/Npc/Detection/NpcMind.cpp
+@@ -332,6 +332,46 @@ void NpcMind::Resolve(const std::string& subject)
+ 		[&](const NpcConcern& concern) { return concern.subject == subject; }), concerns.end());
+ }
+ 
++void NpcMind::LookInto(const std::string& subject, double now)
++{
++	Resolve(subject);
++	AddConcern(NpcConcernType::Curious, subject, now);
++}
++
++void NpcMind::HuntFor(const std::string& subject, const vec3& where, double now)
++{
++	NpcRecord record;
++	record.subject = subject;
++	record.kind = NpcRecordKind::Person;
++	record.time = now;
++	if (const NpcRecord* known = memory.Find(subject, NpcRecordKind::Person))
++		record = *known; // a guess is no news: it is as old as the last sight of him
++	record.position = where;
++	record.certainty = 0.6f;
++	record.detail = "trespass";
++	memory.Remember(record);
++
++	Resolve(subject);
++	AddConcern(NpcConcernType::Alarm, subject, now);
++	Request(NpcRequestType::Hunt, SituationKind::Search, subject);
++}
++
++bool NpcMind::HasMatterInHand(double now) const
++{
++	// A sighting older than this no longer keeps it from standing and talking.
++	constexpr double FreshSight = 4.0;
++
++	vec3 at;
++	bool eyeing = false;
++	if (MakingOut(at, nullptr, &eyeing) && eyeing == false) return true;
++
++	const NpcConcern* top = TopConcern();
++	if (top == nullptr || (top->type != NpcConcernType::Curious && top->type != NpcConcernType::Confront)) return false;
++
++	return std::any_of(meters.begin(), meters.end(), [&](const NpcMeter& meter)
++		{ return meter.subject == top->subject && meter.kind == NpcRecordKind::Person && now - meter.lastSight <= FreshSight; });
++}
++
+ void NpcMind::Forgive(const std::string& subject)
+ {
+ 	for (NpcMeter& meter : meters)
+@@ -383,8 +423,16 @@ void NpcMind::Update(const Observer& observer, float dt, double now)
+ 		meter.lastStimulus = now;
+ 		meter.lastSight = now;
+ 		meter.stimulated = true;
++		meter.words = false;
+ 		if (const NpcRecord* known = memory.Find(subject, NpcRecordKind::Person))
++		{
+ 			meter.position = known->position;
++
++			// Known for a hostile before it looks at him again: what he does in view is no matter for words any more.
++			NpcRecord hostile = *known;
++			hostile.detail = "hostile";
++			memory.Remember(hostile);
++		}
+ 	}
+ 	escalations.clear();
+ 
+@@ -398,6 +446,13 @@ void NpcMind::Update(const Observer& observer, float dt, double now)
+ 	for (NpcMeter& meter : meters)
+ 		Evaluate(meter, now, tuning);
+ 
++	// Nobody turns away from somebody it has just seen to stand and talk: the news is told on the go. A witness that got to a guard tells
++	// him all of it.
++	if (Talking(now) == false)
++		tellsGuard = false;
++	if (tellsGuard == false && HasMatterInHand(now))
++		talkUntil = std::min(talkUntil, now);
++
+ 	UpdateCombatClock(now, tuning);
+ 	UpdateShare(now);
+ 
+diff --git a/source/Games/StealthAction/Entities/Npc/Detection/NpcMind.h b/source/Games/StealthAction/Entities/Npc/Detection/NpcMind.h
+index 5acca32eb..53575b7ff 100644
+--- a/source/Games/StealthAction/Entities/Npc/Detection/NpcMind.h
++++ b/source/Games/StealthAction/Entities/Npc/Detection/NpcMind.h
+@@ -111,7 +111,10 @@ struct NpcMeter
+ 	float visibility = 1.0f;         // how well it was visible (stance): the target's own scale
+ 	bool eyeing = false;             // eyeing a strange-looking person (the "suspicious" tag): silent, capped at eyeLevel of identify
+ 
+-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcMeter, subject, kind, value, lastStimulus, lastSight, searching)
++	// What fills it is a matter for words (trespass, a weapon drawn): full means he is caught at it, never that he is a hostile.
++	bool words = false;
++
++	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(NpcMeter, subject, kind, value, lastStimulus, lastSight, searching, words)
+ };
+ 
+ enum class NpcMindEventType
+@@ -175,6 +178,18 @@ public:
+ 	// The investigator looked into a subject's concern and found nothing more.
+ 	void Resolve(const std::string& subject);
+ 
++	// The one it had a matter with is gone from where it saw him: the matter becomes a place to look into (an investigation).
++	void LookInto(const std::string& subject, double now);
++
++	// The trespasser it followed is lost: he is hunted from `where` on (the Search situation, under a hunt of its own that is no fight).
++	void HuntFor(const std::string& subject, const vec3& where, double now);
++
++	// Where the subject really is and whether it trespasses there: the bounded cheat of a chase (4.1), for the follower that has just lost it.
++	bool TruePlace(const std::string& subject, vec3& place, bool& trespassing) const;
++
++	// It is making somebody out, or has just seen the one it is curious about or means to speak to: that goes before a talk with a friend.
++	bool HasMatterInHand(double now) const;
++
+ 	// What the director handed over since the last update (messages told on, situations that ended): called first in the
+ 	// NPC's update, before the senses.
+ 	void ProcessInbox(double now);
+@@ -276,6 +291,9 @@ public:
+ 	// The authority it knows of that is nearest to `from` (a guard seen not long ago, not known to be dead), or null.
+ 	const NpcRecord* NearestAuthority(const vec3& from, double now) const;
+ 
++	// All of them, the nearest to `from` first.
++	std::vector<const NpcRecord*> Authorities(const vec3& from, double now) const;
++
+ 	// Reporting (or being reported to) is standing and talking for the report's time (7): where the other one stands.
+ 	bool Talking(double now) const { return now < talkUntil; }
+ 	const vec3& TalkPoint() const { return talkAt; }
+@@ -366,6 +384,8 @@ private:
+ 	bool armedSeen = false;          // a stranger with a weapon drawn is in view (this update)
+ 	bool reportDue = false;
+ 	double talkUntil = -1.0e9;
++	double toldGuardAt = -1.0e9;     // when it last told a guard of what it saw
++	bool tellsGuard = false;         // that talk is a witness telling a guard: nothing it sees cuts it short
+ 	vec3 talkAt = vec3();
+ 	vec3 position = vec3();          // where the NPC's eyes are, as of the last update
+ 	int hostilesSeen = 0;            // this update, identified hostiles in view...
+@@ -416,7 +436,7 @@ private:
+ 	void ConfirmDown(const std::string& subject, double now);
+ 
+ 	// A crime seen (15.4): a record of it, the news for an authority. The same crime of the same culprit is noted once in the crime's cooldown.
+-	void RecordCrime(const std::string& crime, const std::string& culprit, const vec3& where, double now);
++	bool RecordCrime(const std::string& crime, const std::string& culprit, const vec3& where, double now); // false: noted a moment ago already
+ 
+ 	void SenseSight(const Observer& observer, float dt, double now, const NpcPerceptionTuning& tuning);
+ 	void SenseStranger(const SightResult& result, NpcMeter& meter, const class AreaZone* zone, float dt, double now, const NpcPerceptionTuning& tuning);
+@@ -440,6 +460,7 @@ private:
+ 
+ 	// The subject's Person record is in the memory before this is called.
+ 	void AddConcern(NpcConcernType type, const std::string& subject, double now);
++	bool SpeaksTo(const std::string& subject, double now) const;
+ 	void Raise(NpcAlert level, double now);
+ 	void Call(const NpcRecord& record, double now); // a shout, and on the radio when the NPC has one
+ 	void Call(std::vector<NpcRecord> records, double now);
+diff --git a/source/Games/StealthAction/Entities/Npc/Detection/NpcMindAwareness.cpp b/source/Games/StealthAction/Entities/Npc/Detection/NpcMindAwareness.cpp
+index 687d6b401..4d46cb32c 100644
+--- a/source/Games/StealthAction/Entities/Npc/Detection/NpcMindAwareness.cpp
++++ b/source/Games/StealthAction/Entities/Npc/Detection/NpcMindAwareness.cpp
+@@ -165,7 +165,11 @@ void NpcMind::Evaluate(NpcMeter& meter, double now, const NpcPerceptionTuning& t
+ {
+ 	const NpcMeterTuning& meterTuning = tuning.meter;
+ 
+-	const bool identified = meter.value >= meterTuning.identify && now - meter.lastSight < meterTuning.hold;
++	const bool identified = meter.value >= meterTuning.identify && now - meter.lastSight < meterTuning.hold && meter.words == false;
++
++	// Red full on somebody seen doing what is a matter for words: caught at it (15.3). Yellow was only a glimpse, to look into.
++	const bool offending = meter.offence.empty() == false && meter.sensed;
++	const bool caught = offending && meter.words && meter.value >= meterTuning.identify;
+ 
+ 	if (meter.previous < meterTuning.notice && meter.value >= meterTuning.notice)
+ 		Emit(NpcMindEventType::Noticed, meter.subject, meter.position);
+@@ -198,17 +202,10 @@ void NpcMind::Evaluate(NpcMeter& meter, double now, const NpcPerceptionTuning& t
+ 			reportDue = true;
+ 	}
+ 
+-	// Yellow full on somebody who is where it should not be: it is a crime seen, and a matter for words (15.3, 15.4).
+-	const bool offending = meter.offence.empty() == false && meter.sensed;
+-	if (offending && meter.previous < meterTuning.suspect && meter.value >= meterTuning.suspect)
+-	{
++	// It is a crime seen (15.4), noted once in a while.
++	if (caught)
+ 		RecordCrime(meter.offence, meter.subject, meter.position, now);
+ 
+-		// Staff speak to the trespasser first and report only when they are ignored; a guest has nobody to speak to but a guard.
+-		if (profile->witness && profile->confront.enabled == false)
+-			reportDue = true;
+-	}
+-
+ 	if (meter.stimulated == false || meter.value < meterTuning.notice)
+ 		return;
+ 
+@@ -220,7 +217,7 @@ void NpcMind::Evaluate(NpcMeter& meter, double now, const NpcPerceptionTuning& t
+ 	record.time = now;
+ 	record.source = meter.source;
+ 	record.certainty = meter.source == NpcRecordSource::Heard ? std::min(1.0f, meter.value) : 1.0f;
+-	record.detail = identified ? "hostile" : (offending && meter.value >= meterTuning.suspect ? meter.offence : "suspect");
++	record.detail = identified ? "hostile" : (caught ? meter.offence : "suspect");
+ 	record.lastSeen = meter.sensed ? now : -1.0e9; // the memory keeps the newest
+ 
+ 	if (const NpcRecord* old = memory.Find(meter.subject, NpcRecordKind::Person))
+@@ -236,13 +233,17 @@ void NpcMind::Evaluate(NpcMeter& meter, double now, const NpcPerceptionTuning& t
+ 	{
+ 		if (identified)
+ 			AddConcern(NpcConcernType::Threat, meter.subject, now);
+-		else if (offending == false)
++		else if (caught && SpeaksTo(meter.subject, now))
+ 		{
+-			if (silent == false)
+-				AddConcern(NpcConcernType::Curious, meter.subject, now);
+-		}
+-		else if (profile->confront.enabled)
++			// The one it was hunting for this: found, and followed again.
++			for (NpcConcern& concern : concerns)
++				if (concern.subject == meter.subject && concern.type == NpcConcernType::Alarm)
++					concern.type = NpcConcernType::Confront;
++
+ 			AddConcern(NpcConcernType::Confront, meter.subject, now);
++		}
++		else if (silent == false)
++			AddConcern(NpcConcernType::Curious, meter.subject, now); // not sure of him yet, or nothing to say to him: it looks into it
+ 	}
+ 	else if (meter.curiousSound)
+ 		AddConcern(NpcConcernType::Curious, meter.subject, now);
+@@ -256,6 +257,10 @@ void NpcMind::Evaluate(NpcMeter& meter, double now, const NpcPerceptionTuning& t
+ 			Call(std::move(told), now);
+ 	}
+ 
++	// Found in a hunt: the others hear of it too.
++	if (caught && meter.previous < meterTuning.identify && alert >= NpcAlert::Alarmed)
++		Call(TargetRecords(meter), now);
++
+ 	if (identified && meter.sensed)
+ 	{
+ 		hostileSensed = true;
+@@ -264,6 +269,27 @@ void NpcMind::Evaluate(NpcMeter& meter, double now, const NpcPerceptionTuning& t
+ 	}
+ }
+ 
++// Whether it goes to speak to the one it caught: staff that have told a guard, or are about to, leave it to him and only watch.
++bool NpcMind::SpeaksTo(const std::string& subject, double now) const
++{
++	constexpr double LeftToTheGuard = 30.0;
++
++	if (profile->confront.enabled == false) return false;
++	return profile->confront.escalates || (reportDue == false && now - toldGuardAt > LeftToTheGuard);
++}
++
++bool NpcMind::TruePlace(const std::string& subject, vec3& place, bool& trespassing) const
++{
++	const std::shared_ptr<ObservationTarget> target = AiPerceptionSystem::GetObserverFromEntityId(subject);
++	if (target == nullptr) return false;
++
++	place = target->SightPoint();
++
++	const AreaZone* zone = AreaZone::At(target->position, faction);
++	trespassing = (zone != nullptr && zone->Type() == AreaZoneType::Restricted) || target->HasTag(TagTrespassing);
++	return true;
++}
++
+ void NpcMind::UpdateAlert(const vec3& where, float dt, double now, const NpcPerceptionTuning& tuning)
+ {
+ 	const NpcAlertTuning& alertTuning = tuning.alert;
+@@ -351,10 +377,10 @@ Crime NpcMind::WorstCrime(const ObservationTarget& target, const AreaZone* zone,
+ 			return Crime::WeaponFireSound;
+ 	}
+ 
+-	if (profile->confront.enabled && target.HasTag(TagIllegalWeapon) && allowed("brandish") == false) return Crime::WeaponHolding;
++	if (profile->confront.enabled && profile->confront.escalates && target.HasTag(TagIllegalWeapon) && allowed("brandish") == false) return Crime::WeaponHolding;
+ 
+ 	const bool restricted = zone != nullptr && zone->Type() == AreaZoneType::Restricted && admitted == false;
+-	if (restricted || target.HasTag(TagTrespassing)) return Crime::Trespassing;
++	if (profile->noticesTrespass && (restricted || target.HasTag(TagTrespassing))) return Crime::Trespassing;
+ 
+ 	return Crime::None;
+ }
+@@ -385,9 +411,9 @@ NpcMind::Stance NpcMind::Judge(NpcMeter& meter, const NpcBase* who, const Observ
+ 
+ 	const Crime crime = WorstCrime(target, zone, admitted, now);
+ 
+-	// Already past yellow on a crime it sees: it knows what this is. Only a crime counts: a meter that sits past yellow without one
++	// Already past yellow on a violent crime it sees: it knows what this is. Only a crime counts: a meter that sits past yellow without one
+ 	// (an eyeing one, eyeLevel is above suspect) is no reason to fight, and a crime seen earlier is in the memory (known, above).
+-	if (crime != Crime::None && wasEyeing == false && meter.value > NpcPerceptionTuning::Get().meter.suspect && admitted == false) return hostile;
++	if (CrimeIsViolent(crime) && wasEyeing == false && meter.value > NpcPerceptionTuning::Get().meter.suspect && admitted == false) return hostile;
+ 
+ 	// A strange-looking person within eye range and no crime: the meter fills at the usual rate, but only up to eyeLevel of
+ 	// the identify level, and silently. With a crime the normal rules apply and continue from the current value.
+@@ -407,16 +433,13 @@ NpcMind::Stance NpcMind::Judge(NpcMeter& meter, const NpcBase* who, const Observ
+ 
+ 	if (CrimeIsViolent(crime)) return stance;
+ 
+-	// Trespass is for words while the NPC is calm (6.6); one that is alarmed has no time for them.
+-	if (crime == Crime::Trespassing && alert >= NpcAlert::Alarmed) return hostile;
+-
+ 	if (crime == Crime::Trespassing)
+ 		stance.offence = "trespass";
+ 	else if (crime == Crime::WeaponHolding)
+ 		stance.offence = "brandish";
+ 
+-	// It was warned a moment ago and is at it again: no second warning.
+-	if (stance.offence[0] != '\0')
++	// It was warned about its weapon a moment ago and is at it again: no second warning. A trespasser is only ever followed.
++	if (crime == Crime::WeaponHolding)
+ 	{
+ 		const auto warning = warned.find(target.ownerId);
+ 		if (warning != warned.end() && (warning->second.left || now - meter.lastSight > 1.0) && now - warning->second.time <= profile->confront.returnWindow) return hostile;
+diff --git a/source/Games/StealthAction/Entities/Npc/Detection/NpcMindSenses.cpp b/source/Games/StealthAction/Entities/Npc/Detection/NpcMindSenses.cpp
+index 29fc2a9dc..da9a5d619 100644
+--- a/source/Games/StealthAction/Entities/Npc/Detection/NpcMindSenses.cpp
++++ b/source/Games/StealthAction/Entities/Npc/Detection/NpcMindSenses.cpp
+@@ -130,6 +130,9 @@ void NpcMind::SenseSubject(const SightResult& result, const NpcBase* who, float
+ 	const float before = meter.value;
+ 	meter.value = std::min(1.0f, meter.value + fill * dt);
+ 
++	if (meter.eyeing == false && stance.suspicion > 0.0f)
++		meter.words = stance.offence[0] != '\0';
++
+ 	// Seeing nobody do anything wrong adds nothing: a meter a noise raised runs down as usual while he stands in view, instead of
+ 	// being held where it is (and the guard looking round at him for good).
+ 	if (stance.suspicion <= 0.0f && meter.eyeing == false)
+@@ -137,17 +140,14 @@ void NpcMind::SenseSubject(const SightResult& result, const NpcBase* who, float
+ 
+ 	// Eyeing alone never carries the meter past eyeLevel of the identify level; a higher value (a crime seen before) is left to decay.
+ 	if (meter.eyeing)
+-		meter.value = std::min(meter.value, std::max(before, suspicionTuning.eyeLevel * meterTuning.identify));
++		meter.value = std::min(meter.value, std::max(before - meterTuning.decay * dt, suspicionTuning.eyeLevel * meterTuning.identify));
+ 
+-	// A matter for words fills to yellow: red is for the one who does not listen (the confront skill, 15.3).
+ 	// Seen putting it right (or back after a moment out of sight) after a warning: coming back within the window is a fight.
+ 	const auto warning = warned.find(subject);
+ 	if (warning != warned.end() && (stance.offence[0] == '\0' || now - meter.lastSight > 1.0))
+ 		warning->second.left = true;
+ 
+ 	meter.offence = stance.offence;
+-	if (meter.offence.empty() == false)
+-		meter.value = std::min(meter.value, meterTuning.suspect);
+ 
+ 	meter.lastStimulus = now;
+ 	meter.lastSight = now;
+@@ -323,6 +323,14 @@ void NpcMind::HearSounds(const Observer& observer, double now, const NpcPercepti
+ 
+ 		// A curious sound adds to the awareness of whoever made it; sound alone never gets past yellow full: red is for what it saw.
+ 		NpcMeter& meter = MeterOf(subject);
++
++		// Eyeing is about what it sees: a sound of the one it was eyeing, now out of sight, is a sound like any other, not a silent one.
++		if (meter.eyeing)
++		{
++			meter.eyeing = false;
++			meter.value = std::min(meter.value, meterTuning.suspect);
++		}
++
+ 		const float cap = meter.lastSight > now - meterTuning.hold ? meterTuning.identify : meterTuning.suspect;
+ 		const float fill = heard.loudnessAtListener * meterTuning.soundFill * sound.suspicion * profile->acuity;
+ 
+diff --git a/source/Games/StealthAction/Entities/Npc/Detection/NpcMindTalk.cpp b/source/Games/StealthAction/Entities/Npc/Detection/NpcMindTalk.cpp
+index 4f3789f9c..607c2c130 100644
+--- a/source/Games/StealthAction/Entities/Npc/Detection/NpcMindTalk.cpp
++++ b/source/Games/StealthAction/Entities/Npc/Detection/NpcMindTalk.cpp
+@@ -88,23 +88,24 @@ bool NpcMind::HasNews(double now) const
+ 
+ const NpcRecord* NpcMind::NearestAuthority(const vec3& from, double now) const
+ {
+-	const NpcRecord* best = nullptr;
+-	float bestDistance = 0.0f;
++	const std::vector<const NpcRecord*> known = Authorities(from, now);
++	return known.empty() ? nullptr : known.front();
++}
++
++std::vector<const NpcRecord*> NpcMind::Authorities(const vec3& from, double now) const
++{
++	std::vector<const NpcRecord*> known;
+ 
+ 	for (const NpcRecord& record : memory.Records())
+ 	{
+ 		if (record.kind != NpcRecordKind::Ally || record.detail != "guard" || now - record.time > profile->report.guardMemory) continue;
+ 		if (memory.Find(record.subject, NpcRecordKind::Body) != nullptr) continue; // it lies there: nobody to tell
+ 
+-		const float distance = Flat(from, record.position);
+-		if (best == nullptr || distance < bestDistance)
+-		{
+-			bestDistance = distance;
+-			best = &record;
+-		}
++		known.push_back(&record);
+ 	}
+ 
+-	return best;
++	std::sort(known.begin(), known.end(), [&](const NpcRecord* a, const NpcRecord* b) { return glm::distance(from, a->position) < glm::distance(from, b->position); });
++	return known;
+ }
+ 
+ void NpcMind::Bark(const char* bark)
+@@ -188,25 +189,29 @@ void NpcMind::Report(const std::string& listener, bool authority, const vec3& at
+ 	outbox.messages.push_back(std::move(message));
+ 
+ 	if (authority)
++	{
+ 		reportDue = false;
++		toldGuardAt = now;
++	}
+ 
+ 	// In a fight nobody stops to talk.
+ 	if (hostileSensed == false)
+ 	{
+ 		talkUntil = now + messages.report.delay;
++		tellsGuard = authority && profile->witness;
+ 		talkAt = at;
+ 	}
+ }
+ 
+ // A crime seen (15.4): a record of it, the news for an authority. The same crime of the same culprit is noted once in the crime's cooldown.
+-void NpcMind::RecordCrime(const std::string& crime, const std::string& culprit, const vec3& where, double now)
++bool NpcMind::RecordCrime(const std::string& crime, const std::string& culprit, const vec3& where, double now)
+ {
+ 	const NpcCrimeTuning* tuning = NpcFactionTable::CrimeOf(crime);
+-	if (tuning == nullptr) return;
++	if (tuning == nullptr) return false;
+ 
+ 	const std::string key = crime + ":" + culprit;
+ 	const auto last = lastCrime.find(key);
+-	if (last != lastCrime.end() && now - last->second < tuning->cooldown) return;
++	if (last != lastCrime.end() && now - last->second < tuning->cooldown) return false;
+ 	lastCrime[key] = now;
+ 
+ 	NpcRecord record;
+@@ -219,6 +224,7 @@ void NpcMind::RecordCrime(const std::string& crime, const std::string& culprit,
+ 	record.detail = crime;
+ 	record.lifetime = NpcPerceptionTuning::Get().alert.leadMaxAge;
+ 	memory.Remember(record);
++	return true;
+ }
+ 
+ void NpcMind::Escalate(const std::string& subject)
+@@ -267,7 +273,7 @@ void NpcMind::Receive(const NpcMessage& message, double now)
+ 		}
+ 
+ 		// Somebody where it should not be, told: somebody who confronts such people goes to see (15.3).
+-		if (record.kind == NpcRecordKind::Person && IsOffence(record.detail) && profile->confront.enabled && alert < NpcAlert::Combat)
++		if (record.kind == NpcRecordKind::Person && IsOffence(record.detail) && profile->confront.enabled && profile->confront.escalates && alert < NpcAlert::Combat)
+ 			AddConcern(NpcConcernType::Confront, record.subject, now);
+ 
+ 		// A body somebody found: it is looked into, unless the NPC has a fight on its hands (noted only).
+@@ -327,6 +333,26 @@ void NpcMind::ProcessInbox(double now)
+ 	ended.swap(inbox.ended);
+ 	witnessed.swap(inbox.witnessed);
+ 
++	// Where the guards are now: the ones that are no more (dead, out cold) are forgotten with what it saw of them.
++	if (inbox.knowsGuards)
++	{
++		std::vector<std::string> gone;
++		for (const NpcRecord& record : memory.Records())
++		{
++			if (record.kind == NpcRecordKind::Ally && record.detail == "guard"
++				&& std::none_of(inbox.guards.begin(), inbox.guards.end(), [&](const NpcRecord& guard) { return guard.subject == record.subject; }))
++				gone.push_back(record.subject);
++		}
++		for (const std::string& subject : gone)
++			memory.Forget(subject, NpcRecordKind::Ally);
++
++		for (const NpcRecord& guard : inbox.guards)
++			memory.Remember(guard);
++
++		inbox.guards.clear();
++		inbox.knowsGuards = false;
++	}
++
+ 	for (const NpcMessage& message : messages)
+ 	{
+ 		if (message.kind == NpcMessageKind::Share)
+diff --git a/source/Games/StealthAction/Entities/Npc/Investigations/Investigation.cpp b/source/Games/StealthAction/Entities/Npc/Investigations/Investigation.cpp
+index fa9c3ffb1..7aec299c5 100644
+--- a/source/Games/StealthAction/Entities/Npc/Investigations/Investigation.cpp
++++ b/source/Games/StealthAction/Entities/Npc/Investigations/Investigation.cpp
+@@ -123,6 +123,14 @@ bool Investigation::Update(NpcContext& context)
+ 		if (FlatDistance(target, plannedPoint) > tuning.retargetDistance)
+ 			EnterPhase(context, Phase::Approach);
+ 
++		// Somebody it sees doing wrong and has not made out yet (or has nothing to say to) is watched from a little way off, for as long as he
++		// is there. Once he is out of sight it goes to the place.
++		if (context.mind.OffenceOf(causer).empty() == false && FlatDistance(context.npc.Position, target) <= tuning.keepOff)
++		{
++			startedAt = context.now;
++			break;
++		}
++
+ 		intent.move = true;
+ 		intent.destination = target;
+ 		// The path follower measures against the navigation mesh point nearest to the goal and with positions that are a path query old, so
+diff --git a/source/Games/StealthAction/Entities/Npc/NpcBase.cpp b/source/Games/StealthAction/Entities/Npc/NpcBase.cpp
+index 09d953b2e..579495ae7 100644
+--- a/source/Games/StealthAction/Entities/Npc/NpcBase.cpp
++++ b/source/Games/StealthAction/Entities/Npc/NpcBase.cpp
+@@ -40,6 +40,7 @@ NpcBase::NpcBase() : body(*this)
+ 	Health = 100;
+ 
+ 	mesh->UpdatePoseOnlyWhenRendered = true;
++	mesh->softShadowSettings.enabled = true;
+ 
+ 	animator = std::make_unique<NpcAnimatorBase>(this);
+ 
+diff --git a/source/Games/StealthAction/Entities/Npc/NpcBaseBrain.cpp b/source/Games/StealthAction/Entities/Npc/NpcBaseBrain.cpp
+index 959d8b1b9..e68cf676e 100644
+--- a/source/Games/StealthAction/Entities/Npc/NpcBaseBrain.cpp
++++ b/source/Games/StealthAction/Entities/Npc/NpcBaseBrain.cpp
+@@ -233,11 +233,18 @@ void NpcBase::SyncInvestigation(double now)
+ 	// A stranger to speak to: of those who saw him, the first to claim the place goes (ConfrontSkill).
+ 	const NpcConcern* top = mind.TopConcern();
+ 	const CombatCoordinator* coordinator = CombatCoordinator::Get();
+-	if (top != nullptr && top->type == NpcConcernType::Confront && profile.confront.enabled && coordinator != nullptr)
++	const ConfrontSkill* speaks = static_cast<const ConfrontSkill*>(FindSkill("confront"));
++	const bool follows = top != nullptr && speaks != nullptr && speaks->Follows(*context, *top); // a trespasser: every guard who caught him
++	if (top != nullptr && top->type == NpcConcernType::Confront && profile.confront.enabled && follows == false && coordinator != nullptr)
+ 	{
+ 		const std::string walker = coordinator->WalkerAt(mind.ConcernPosition(*top), now);
+-		if (walker.empty() || walker == Id)
+-			mind.RequestClaim(mind.ConcernPosition(*top));
++		const NpcBase* holder = coordinator->FindActing(walker);
++		if (walker.empty() || walker == Id || (profile.confront.escalates && holder != nullptr && holder->profile.confront.escalates == false))
++			mind.RequestClaim(mind.ConcernPosition(*top)); // a witness who went to look gives way to one who speaks to him
++		else if (now - top->time <= Investigation::WatchTime)
++			body.Glance(mind.ConcernPosition(*top), now); // somebody else goes: it watches from here, as a LookAt does
++		else
++			mind.Resolve(std::string(top->subject));      // no news of him any more: settled for this NPC
+ 	}
+ 
+ 	if (FindSkill("investigate") == nullptr) return;
+@@ -633,7 +640,7 @@ void NpcBase::LateUpdate()
+ 		if (confront != nullptr && confront->Progress() > 0.0f && confront->Subject() == meter.subject)
+ 		{
+ 			const NpcMeterTuning& tuning = NpcPerceptionTuning::Get().meter;
+-			entry.value = std::max(entry.value, tuning.suspect + (tuning.identify - tuning.suspect) * confront->Progress());
++			entry.value = tuning.suspect + (tuning.identify - tuning.suspect) * confront->Progress();
+ 		}
+ 
+ 		hudMeters.push_back(std::move(entry));
+diff --git a/source/Games/StealthAction/Entities/Npc/NpcCivilian.cpp b/source/Games/StealthAction/Entities/Npc/NpcCivilian.cpp
+index 3b7c27338..a6d4ffbd8 100644
+--- a/source/Games/StealthAction/Entities/Npc/NpcCivilian.cpp
++++ b/source/Games/StealthAction/Entities/Npc/NpcCivilian.cpp
+@@ -6,7 +6,7 @@ NpcCivilian::NpcCivilian()
+ {
+ 	profile.model = "GameData/models/npc/base.glb";
+ 	profile.voice = "Civilian";
+-	profile.skills = { "avoid_hazard", "flee", "report", "investigate", "routine" };
++	profile.skills = { "avoid_hazard", "flee", "report", "confront", "investigate", "routine" };
+ 	profile.acuity = 0.8f;
+ 	profile.walkSpeed = 1.7f;
+ 	profile.runSpeed = 4.5f;
+@@ -15,6 +15,16 @@ NpcCivilian::NpcCivilian()
+ 	profile.witness = true;
+ 	profile.panics = true;
+ 	profile.investigate.speed = 1.9f;
++
++	// It asks a trespasser to leave, and tells a guard when he does not.
++	profile.confront.enabled = true;
++	profile.confront.escalates = false;
++}
++
++void NpcCivilian::FromData(EntityData data)
++{
++	NpcBase::FromData(data);
++	profile.noticesTrespass = data.GetPropertyBool("noticeTrespass", true);
+ }
+ 
+ REGISTER_ENTITY(NpcCivilian, "npc_civilian")
+diff --git a/source/Games/StealthAction/Entities/Npc/NpcCivilian.h b/source/Games/StealthAction/Entities/Npc/NpcCivilian.h
+index 78f430741..9284bbbd4 100644
+--- a/source/Games/StealthAction/Entities/Npc/NpcCivilian.h
++++ b/source/Games/StealthAction/Entities/Npc/NpcCivilian.h
+@@ -7,4 +7,6 @@ class NpcCivilian : public NpcBase
+ {
+ public:
+ 	NpcCivilian();
++
++	void FromData(EntityData data) override;
+ };
+diff --git a/source/Games/StealthAction/Entities/Npc/NpcTuning.h b/source/Games/StealthAction/Entities/Npc/NpcTuning.h
+index 96632eef3..4a98814cd 100644
+--- a/source/Games/StealthAction/Entities/Npc/NpcTuning.h
++++ b/source/Games/StealthAction/Entities/Npc/NpcTuning.h
+@@ -141,6 +141,7 @@ struct NpcInvestigateTuning
+ 	float arriveRadius = 1.2f;
+ 	float speed = 2.2f;          // pace of a curious investigation
+ 	float retargetDistance = 2.5f; // news of the same subject this far from the point being checked re-plans the approach
++	float keepOff = 4.0f;        // it comes no nearer than this to somebody it sees doing wrong: it watches him from there
+ 	float lookReach = 5.0f;      // on arrival the investigator looks round for where the target could have gone, within this reach of the point
+ };
+ 
+@@ -661,7 +662,7 @@ struct NpcHazardTuning
+ // How a witness (or a spared NPC) goes to tell a guard what it knows (14.2).
+ struct NpcWitnessTuning
+ {
+-	float guardMemory = 120.0f;        // a guard seen this long ago is still known of
++	float guardMemory = 120.0f;        // a guard it was last sure of this long ago is still known of (a witness with news knows where they all are)
+ 	float arriveRadius = 1.8f;         // it stops this near the guard to talk (within the report's reach)
+ 
+ 	// It never moves toward the danger to report (14.2): it goes to a guard once it is safe (this far from the danger, and out of its sight for
+@@ -686,7 +687,15 @@ struct NpcConfrontTuning
+ 	float finalWarnAt = 2.0f;        // the second warning comes with this much of that time left
+ 	float followDistance = 3.0f;     // it stays this near the one it escorts (between him and the way out)
+ 	float speed = 2.2f;
+-	float returnWindow = 30.0f;      // coming back within this long of a warning is a fight at once
++	float returnWindow = 30.0f;      // drawing the weapon again within this long of a warning about it is a fight at once
++
++	// A guard follows a trespasser and never fights him for it. He has done with it once he has not trespassed for `stopTime`.
++	float stopTime = 1.0f;
++	float knowTime = 4.0f;           // out of sight this long the guard still knows where he is...
++	float pull = 1.0f;               // ...and after that its idea of where he is runs after him: this share of the way per second...
++	float huntAfter = 12.0f;         // ...until he has been out of sight this long: then he is hunted
++	float runDistance = 5.0f;        // farther from him than this it runs
++	float warnInterval = 10.0f;      // it tells him to leave again this often
+ 	float giveUpAfter = 20.0f;       // it lost the one it was to warn and finds no trace of him
+ };
+ 
+@@ -704,6 +713,7 @@ struct NpcProfile
+ 	std::string faction = "citizen";                   // its faction (NpcFactionTable)
+ 	std::string voice = "Guard1";                      // FMOD voice folder
+ 	std::vector<std::string> skills = { "investigate", "routine" };
++	bool noticesTrespass = true;                       // a stranger where he may not be is something to it (map key `noticeTrespass` of a civilian)
+ 
+ 	float acuity = 1.0f;             // multiplies how fast awareness fills
+ 	float walkSpeed = 1.9f;          // routine walking pace
+diff --git a/source/Games/StealthAction/Entities/Npc/Skills/SkillConfront.cpp b/source/Games/StealthAction/Entities/Npc/Skills/SkillConfront.cpp
+index 30d0b3194..df9fc315e 100644
+--- a/source/Games/StealthAction/Entities/Npc/Skills/SkillConfront.cpp
++++ b/source/Games/StealthAction/Entities/Npc/Skills/SkillConfront.cpp
+@@ -7,7 +7,9 @@
+ #include <Navigation/NavGrid.h>
+ 
+ #include <algorithm>
++#include <cmath>
+ #include <cstdio>
++#include <functional>
+ 
+ namespace
+ {
+@@ -19,7 +21,10 @@ namespace
+ 	// The stranger can be out of sight this long (a corner) before the warning is not kept any more.
+ 	constexpr double LostAfter = 3.0;
+ 
+-	// Where it saw the stranger and there is nobody there any more: nothing left to speak to.
++	// Out of sight this long while the NPC walks up to it: there is nobody to speak to, but a place to look into.
++	constexpr double GoneAfter = 1.0;
++
++	// A guard that was told of a trespasser goes all the way to where he was seen before it looks round.
+ 	constexpr float WhereSeenReach = 1.5f;
+ 
+ 	// While it warns it keeps the stranger at the distance the profile says: it walks while it is farther off than this, and counts
+@@ -52,12 +57,24 @@ bool ConfrontSkill::Wants(const NpcContext& context) const
+ 
+ 	const NpcConcern* concern = context.mind.TopConcern();
+ 	if (concern != nullptr && concern->type == NpcConcernType::Confront)
+-		return GoesToSpeak(context, *concern);
++		return Follows(context, *concern) || GoesToSpeak(context, *concern);
+ 
+ 	// Warned, and the matter went with the trespass (he left, or put the weapon away): it stays to see that and to say thanks.
+ 	return Held(concern);
+ }
+ 
++bool ConfrontSkill::Follows(const NpcContext& context, const NpcConcern& concern) const
++{
++	if (concern.type != NpcConcernType::Confront || context.profile.confront.escalates == false) return false;
++	if (active && concern.subject == subject) return trespass;
++
++	const std::string& offence = context.mind.OffenceOf(concern.subject);
++	if (offence.empty() == false) return offence == "trespass";
++
++	const NpcRecord* record = context.mind.memory.Find(concern.subject, NpcRecordKind::Person);
++	return record != nullptr && record->detail == "trespass";
++}
++
+ // After the warning the skill keeps running while the concern is the same person's, or none: the concern is about the offence, and
+ // the offence is what the warning was to end.
+ bool ConfrontSkill::Held(const NpcConcern* concern) const
+@@ -67,6 +84,9 @@ bool ConfrontSkill::Held(const NpcConcern* concern) const
+ 
+ void ConfrontSkill::Begin(NpcContext& context, const NpcConcern& concern)
+ {
++	trespass = Follows(context, concern);
++	innocentSince = -1.0;
++	toldToLeaveAt = -1.0e9;
+ 	active = true;
+ 	subject = concern.subject;
+ 	phase = Phase::React;
+@@ -105,12 +125,23 @@ void ConfrontSkill::Update(NpcContext& context)
+ 	if (matter && (active == false || top->subject != subject))
+ 		Begin(context, *top);
+ 
+-	if (top != nullptr)
++	const bool sees = mind.Sees(subject);
++	const bool offending = sees && mind.OffenceOf(subject).empty() == false;
++
++	// The follower keeps its own idea of where he is once it has lost him.
++	if (top != nullptr && (phase != Phase::Follow || sees))
+ 		where = mind.ConcernPosition(*top);
+ 
+ 	const vec3 point = where;
+-	const bool sees = mind.Sees(subject);
+-	const bool offending = sees && mind.OffenceOf(subject).empty() == false;
++
++	// He drew a weapon while he was followed, or put it away and is still where he may not be: the other matter.
++	if (offending && tuning.escalates && trespass != (mind.OffenceOf(subject) == "trespass"))
++	{
++		trespass = trespass == false;
++		phase = Phase::Approach;
++		phaseAt = startedAt = context.now;
++		progress = 0.0f;
++	}
+ 
+ 	if (sees)
+ 		lastSeenAt = context.now;
+@@ -119,6 +150,12 @@ void ConfrontSkill::Update(NpcContext& context)
+ 	intent.gazePoint = point;
+ 	intent.weapon = context.profile.armed ? NpcWeaponState::Held : NpcWeaponState::Holstered;
+ 
++	if (phase == Phase::Follow)
++	{
++		FollowTheTrespasser(context, sees, offending);
++		return;
++	}
++
+ 	// Stopped doing it where the NPC could see (it left, it put the weapon away): thanked, and settled.
+ 	if (sees && offending == false && phase != Phase::React)
+ 	{
+@@ -129,7 +166,7 @@ void ConfrontSkill::Update(NpcContext& context)
+ 	}
+ 
+ 	// Waited its fill: the matter is dropped whatever came of it.
+-	if (context.now - startedAt > tuning.giveUpAfter + tuning.leaveTime)
++	if (context.now - startedAt > (trespass ? 60.0 : tuning.giveUpAfter + tuning.leaveTime))
+ 	{
+ 		Settle(context);
+ 		return;
+@@ -171,7 +208,17 @@ void ConfrontSkill::WalkUpToTheStranger(NpcContext& context, const vec3& point,
+ 
+ 	const bool close = FlatDistance(npc.Position, point) <= tuning.speakDistance;
+ 
+-	if (sees && offending && close)
++	// A trespasser is followed from the moment the guard has made him out; one it was told of is made out from yellow on.
++	if (trespass && offending && mind.MeterValue(subject) >= NpcPerceptionTuning::Get().meter.suspect)
++	{
++		phase = Phase::Follow;
++		phaseAt = context.now;
++		innocentSince = -1.0;
++		FollowTheTrespasser(context, sees, offending);
++		return;
++	}
++
++	if (sees && offending && close && trespass == false)
+ 	{
+ 		phase = Phase::Warn;
+ 		phaseAt = context.now;
+@@ -181,17 +228,27 @@ void ConfrontSkill::WalkUpToTheStranger(NpcContext& context, const vec3& point,
+ 		return;
+ 	}
+ 
+-	// Where it saw the stranger and nobody is there: nothing to speak to.
+-	if (sees == false && FlatDistance(npc.Position, point) <= WhereSeenReach)
++	// The stranger is gone: the NPC checks the place where it saw him and looks round there (the investigate skill). Seeing him at
++	// it again brings the confrontation back.
++	const bool there = FlatDistance(npc.Position, point) <= WhereSeenReach || context.body.Arrived();
++	if (sees == false && context.now - lastSeenAt > GoneAfter && (trespass == false || there))
+ 	{
+-		Settle(context);
++		mind.LookInto(subject, context.now);
++		active = false;
+ 		return;
+ 	}
+ 
++	// Speaking distance is for somebody it sees: what is round the corner is not seen from a few metres off.
+ 	intent.move = true;
+ 	intent.destination = point;
+-	intent.acceptRadius = tuning.speakDistance * 0.5f;
++	intent.acceptRadius = sees ? tuning.speakDistance * 0.5f : 0.3f;
+ 	intent.speed = tuning.speed;
++
++	if (trespass && FlatDistance(npc.Position, point) > tuning.runDistance)
++	{
++		intent.gait = NpcGait::Run;
++		intent.speed = context.profile.pursuit.chaseSpeed;
++	}
+ }
+ 
+ // It has warned: it counts the time down, keeps the stranger in sight, and stands between it and the way out.
+@@ -211,9 +268,17 @@ void ConfrontSkill::WarnTheStranger(NpcContext& context, const vec3& point, bool
+ 		mind.Bark("confront_final");
+ 	}
+ 
+-	// Out of sight for a while: where it was seen last is where to look.
++	// Out of sight for a while: where it was seen last is where to look. Staff have asked him to leave and he did not do it for them to see:
++	// that is for a guard.
+ 	if (context.now - lastSeenAt > LostAfter)
+ 	{
++		if (tuning.escalates == false)
++		{
++			mind.MarkReportDue();
++			Settle(context);
++			return;
++		}
++
+ 		phase = Phase::Approach;
+ 		phaseAt = context.now;
+ 		return;
+@@ -252,6 +317,87 @@ void ConfrontSkill::WarnTheStranger(NpcContext& context, const vec3& point, bool
+ 	}
+ }
+ 
++// It keeps up with him and never fights him for it: until he has not trespassed for `stopTime`, or he is lost for good and hunted.
++void ConfrontSkill::FollowTheTrespasser(NpcContext& context, bool sees, bool offending)
++{
++	const NpcConfrontTuning& tuning = context.profile.confront;
++	NpcBase& npc = context.npc;
++	NpcMind& mind = context.mind;
++	BodyIntent& intent = context.intent;
++
++	const double unseen = sees ? 0.0 : context.now - lastSeenAt;
++	bool trespassing = offending;
++
++	if (sees == false)
++	{
++		// The bounded cheat (4.1): for a few seconds it knows where he is and what he does there, then its idea of the place is pulled after him.
++		// He is taken to be still at it until he is seen again.
++		vec3 truth = where;
++		const bool there = mind.TruePlace(subject, truth, trespassing);
++
++		if (there && unseen <= tuning.knowTime)
++			where = truth;
++		else
++		{
++			trespassing = true;
++			if (there)
++				where = glm::mix(where, truth, 1.0f - std::exp(-tuning.pull * context.dt));
++		}
++
++		if (there == false || unseen >= tuning.huntAfter)
++		{
++			// Somewhere nobody can walk (a ledge, a roof): the hunt starts from where the chase got to.
++			const bool walkable = NavGrid::IsReady() == false || NavGrid::FindCell(where, 3.0f) >= 0;
++			mind.HuntFor(subject, walkable ? where : npc.Position, context.now);
++			active = false;
++			return;
++		}
++	}
++
++	if (trespassing)
++		innocentSince = -1.0;
++	else if (innocentSince < 0.0)
++		innocentSince = context.now;
++	else if (context.now - innocentSince >= tuning.stopTime)
++	{
++		mind.Bark("confront_thanks");
++		mind.Forgive(subject);
++		Settle(context);
++		return;
++	}
++
++	intent.gazePoint = where;
++
++	const float distance = FlatDistance(npc.Position, where);
++
++	if (sees)
++	{
++		intent.FaceEntity(subject);
++		intent.facingHolds = distance <= tuning.runDistance;
++
++		if (offending && distance <= tuning.speakDistance && context.now - toldToLeaveAt >= tuning.warnInterval)
++		{
++			toldToLeaveAt = context.now;
++			mind.Bark("confront_warn");
++		}
++	}
++
++	// In sight it stays a few steps off (not all of them at the same distance); out of sight it goes to where he must be.
++	const float keep = sees ? tuning.followDistance + static_cast<float>(std::hash<std::string>()(npc.Id) % 4) * 0.4f : 0.5f;
++	if (distance <= keep + (sees ? KeepOffDistance : 0.0f)) return;
++
++	intent.move = true;
++	intent.destination = sees ? where : OnGrid(where);
++	intent.acceptRadius = keep;
++	intent.speed = tuning.speed;
++
++	if (sees == false || distance > tuning.runDistance)
++	{
++		intent.gait = NpcGait::Run;
++		intent.speed = context.profile.pursuit.chaseSpeed;
++	}
++}
++
+ // Where it stands while it warns: between the stranger and the way out when that is a restricted place, else just behind the
+ // stranger at the distance the profile says. The escort shows the way.
+ vec3 ConfrontSkill::StandOffTheStranger(NpcContext& context, const vec3& point)
+@@ -288,6 +434,7 @@ json ConfrontSkill::Serialize(double now) const
+ 	data["lastSeenAge"] = now - lastSeenAt;
+ 	data["finalGiven"] = finalGiven;
+ 	data["progress"] = progress;
++	data["trespass"] = trespass;
+ 	data["where"] = where;
+ 	return data;
+ }
+@@ -304,13 +451,16 @@ void ConfrontSkill::Deserialize(const json& data, double now)
+ 	finalGiven = data.value("finalGiven", false);
+ 	progress = data.value("progress", 0.0f);
+ 	where = data.value("where", vec3());
++	trespass = data.value("trespass", false);
++	innocentSince = -1.0;
++	toldToLeaveAt = now;
+ }
+ 
+ std::string ConfrontSkill::Describe(double now) const
+ {
+ 	if (active == false) return "idle";
+ 
+-	const char* name = phase == Phase::React ? "react" : (phase == Phase::Approach ? "approach" : "warn");
++	const char* name = phase == Phase::React ? "react" : (phase == Phase::Approach ? "approach" : (phase == Phase::Follow ? "follow" : "warn"));
+ 	char text[160];
+ 	snprintf(text, sizeof(text), "%s of %s, %.1fs, warning %.0f%%", name, subject.c_str(), now - startedAt, progress * 100.0f);
+ 	return text;
+diff --git a/source/Games/StealthAction/Entities/Npc/Skills/SkillConfront.h b/source/Games/StealthAction/Entities/Npc/Skills/SkillConfront.h
+index b11f20a4d..2e2a9c763 100644
+--- a/source/Games/StealthAction/Entities/Npc/Skills/SkillConfront.h
++++ b/source/Games/StealthAction/Entities/Npc/Skills/SkillConfront.h
+@@ -6,6 +6,8 @@
+ // allowed. The NPC that is the investigator of the matter goes to the one it saw, warns it ("Hey! You can't be here"), and stays
+ // between it and the way out at the profile's distance while it has the time to put things right; a second warning comes when little
+ // time is left. Leaving (or putting the weapon away) settles it; staying escalates: a guard turns it into a fight, staff report it.
++// A guard does not warn a trespasser once and then fight him: it follows him until he has stopped trespassing for a second, however long that
++// takes. Out of its sight he is chased (it knows where he is for a few seconds, then it guesses well), and after that he is hunted.
+ // The meter the player sees over its head runs through its red half for the length of the warning (Progress).
+ class ConfrontSkill : public NpcSkill
+ {
+@@ -25,13 +27,17 @@ public:
+ 	float Progress() const { return active ? progress : 0.0f; }
+ 	const std::string& Subject() const { return subject; }
+ 
++	// The concern is about a trespasser that this NPC follows (every guard that caught him does; a warning about a weapon is for one).
++	bool Follows(const NpcContext& context, const NpcConcern& concern) const;
++
+ private:
+ 
+ 	enum class Phase : int
+ 	{
+ 		React,     // stands and looks, for the reaction time
+ 		Approach,  // walks to where it saw the stranger, to speaking distance
+-		Warn       // has warned: escorts, counting the time down
++		Warn,      // has warned: escorts, counting the time down
++		Follow     // keeps up with a trespasser until he stops
+ 	};
+ 
+ 	bool active = false;
+@@ -43,6 +49,9 @@ private:
+ 	double lastSeenAt = 0.0;
+ 	bool finalGiven = false;
+ 	float progress = 0.0f;
++	bool trespass = false;       // the matter is that he is where he may not be (else his weapon)
++	double innocentSince = -1.0; // Follow: he has not trespassed since then
++	double toldToLeaveAt = -1.0e9;
+ 	vec3 where = vec3();         // where the matter is (kept when the concern is gone)
+ 
+ 	bool Held(const NpcConcern* concern) const;
+@@ -53,5 +62,6 @@ private:
+ 	void WaitForTheReaction(NpcContext& context);
+ 	void WalkUpToTheStranger(NpcContext& context, const vec3& point, bool sees, bool offending);
+ 	void WarnTheStranger(NpcContext& context, const vec3& point, bool sees);
++	void FollowTheTrespasser(NpcContext& context, bool sees, bool offending);
+ 	vec3 StandOffTheStranger(NpcContext& context, const vec3& point);
+ };
+diff --git a/source/Games/StealthAction/Entities/Npc/Skills/SkillReport.cpp b/source/Games/StealthAction/Entities/Npc/Skills/SkillReport.cpp
+index 408b8b1eb..593316ee7 100644
+--- a/source/Games/StealthAction/Entities/Npc/Skills/SkillReport.cpp
++++ b/source/Games/StealthAction/Entities/Npc/Skills/SkillReport.cpp
+@@ -10,6 +10,10 @@
+ 
+ namespace
+ {
++	constexpr double GiveUpOnGuard = 4.0;   // no headway for this long: that guard cannot be got to
++	constexpr double TryGuardAgain = 20.0;
++	constexpr float SameFloor = 1.5f;       // a guard this much higher or lower is on another floor
++
+ 	float Flat(const vec3& a, const vec3& b)
+ 	{
+ 		return glm::length(MathHelper::XZ(a - b));
+@@ -33,8 +37,9 @@ namespace
+ 	{
+ 		const NpcMind& mind = context.mind;
+ 		if (mind.SeesHostile()) return false;
+-		const NpcRecord* guard = mind.NearestAuthority(context.npc.Position, context.now);
+-		if (guard == nullptr || context.now - guard->lastSeen > 1.0 || Flat(context.npc.Position, guard->position) > context.profile.report.guardComes) return false;
++		const std::vector<const NpcRecord*> guards = mind.Authorities(context.npc.Position, context.now);
++		if (std::none_of(guards.begin(), guards.end(), [&](const NpcRecord* guard)
++			{ return context.now - guard->lastSeen <= 1.0 && Flat(context.npc.Position, guard->position) <= context.profile.report.guardComes; })) return false;
+ 		if (mind.Talking(context.now)) return true;
+ 		if (mind.ReportDue() == false || mind.HasNews(context.now) == false) return false;
+ 		const FleeStep* step = PanicCrowd::StepFor(context.npc.Id);
+@@ -78,10 +83,24 @@ bool ReportSkill::Wants(const NpcContext& context) const
+ 
+ 	if (mind.ReportDue() == false || mind.HasNews(context.now) == false) return false;
+ 
+-	const NpcRecord* guard = mind.NearestAuthority(context.npc.Position, context.now);
+-	if (guard == nullptr) return false;
++	return GuardToTell(context) != nullptr;
++}
++
++const NpcRecord* ReportSkill::GuardToTell(const NpcContext& context) const
++{
++	const NpcRecord* best = nullptr;
++
++	for (const NpcRecord* guard : context.mind.Authorities(context.npc.Position, context.now))
++	{
++		const auto skip = skipped.find(guard->subject);
++		if (skip != skipped.end() && context.now < skip->second) continue;
++		if (SafeToReport(context, *guard) == false) continue;
++
++		if (guard->subject == going) return guard;
++		if (best == nullptr) best = guard;
++	}
+ 
+-	return SafeToReport(context, *guard);
++	return best;
+ }
+ 
+ // It never goes toward the danger to report (14.2, 25.15). It goes once it is safe (far from the danger and out of its sight for a while), when a
+@@ -92,12 +111,15 @@ bool ReportSkill::SafeToReport(const NpcContext& context, const NpcRecord& guard
+ 	const NpcRecord* danger = context.mind.ReportDanger(context.now);
+ 	if (danger == nullptr) return true;
+ 
++	// A trespasser is nobody to be afraid of.
++	if (context.mind.Danger(context.now) == nullptr && danger->detail != "hostile") return true;
++
+ 	const NpcWitnessTuning& tuning = context.profile.report;
+ 	const vec3& position = context.npc.Position;
+ 
+ 	const float fromDanger = Flat(position, danger->position);
+ 	const float guardFromDanger = Flat(guard.position, danger->position);
+-	const float toGuard = Flat(position, guard.position);
++	const float toGuard = glm::distance(position, guard.position); // one on the floor below is not near
+ 
+ 	if (toGuard <= tuning.guardComes) return true;
+ 
+@@ -133,18 +155,31 @@ void ReportSkill::Update(NpcContext& context)
+ 		return;
+ 	}
+ 
+-	const NpcRecord* guard = mind.NearestAuthority(npc.Position, context.now);
++	const NpcRecord* guard = GuardToTell(context);
+ 	if (guard == nullptr) return;
+ 
++	if (guard->subject != going || Flat(npc.Position, movedFrom) > 0.5f)
++	{
++		going = guard->subject;
++		movedFrom = npc.Position;
++		movedAt = context.now;
++	}
++
++	// It gets no nearer (no way there), or stands by it and is not heard: another guard, and this one again later.
++	if (context.now - movedAt > GiveUpOnGuard)
++	{
++		skipped[going] = context.now + TryGuardAgain;
++		going.clear();
++		return;
++	}
++
+ 	const NpcWitnessTuning& tuning = context.profile.report;
+ 	const vec3 place = guard->position;
+-	const std::string id = guard->subject;
+-	const bool inSight = context.now - guard->lastSeen < 1.0;
+ 
+ 	intent.hasGaze = true;
+ 	intent.gazePoint = place;
+ 
+-	if (Flat(npc.Position, place) > tuning.arriveRadius)
++	if (Flat(npc.Position, place) > tuning.arriveRadius || std::abs(npc.Position.y - place.y) > SameFloor)
+ 	{
+ 		intent.move = true;
+ 		intent.destination = place;
+@@ -154,13 +189,6 @@ void ReportSkill::Update(NpcContext& context)
+ 		return;
+ 	}
+ 
+-	// There, and nobody is there: the guard has gone on, and it is not where the NPC saw it last.
+-	if (inSight == false)
+-	{
+-		mind.memory.Forget(id, NpcRecordKind::Ally);
+-		return;
+-	}
+-
+ 	intent.FacePosition(place);
+ 	mode = "wait to be heard";
+ }
+diff --git a/source/Games/StealthAction/Entities/Npc/Skills/SkillReport.h b/source/Games/StealthAction/Entities/Npc/Skills/SkillReport.h
+index 2fcc5e943..ca23f0c5a 100644
+--- a/source/Games/StealthAction/Entities/Npc/Skills/SkillReport.h
++++ b/source/Games/StealthAction/Entities/Npc/Skills/SkillReport.h
+@@ -2,6 +2,8 @@
+ 
+ #include "NpcSkill.h"
+ 
++#include <map>
++
+ // Telling a guard what it saw (NPC_AI_DESIGN.md §14.2, §7). A witness (a civilian who identified a culprit or found a body) and an
+ // NPC that was spared by a hostile it gave itself up to run to the nearest guard they know of (seen not long ago, not known to be
+ // dead) and tell it in person: the report itself is the Mind's (it goes when they stand within reach and the guard is in sight).
+@@ -26,10 +28,19 @@ public:
+ 
+ 	void Start(NpcContext& context) override;
+ 	void Update(NpcContext& context) override;
++	void Stop(NpcContext& context) override { going.clear(); }
+ 
+ 	std::string Describe(double now) const override { return mode; }
+ 
+ private:
+ 
+ 	std::string mode = "idle";
++
++	std::string going;                     // the guard it runs to: kept while it is still a good one
++	vec3 movedFrom = vec3();               // where it last got anywhere, and when: a guard it cannot get to is left for another
++	double movedAt = 0.0;
++	std::map<std::string, double> skipped; // the guards it could not get to, until when
++
++	// The nearest guard that is safe to go to and can be got to, or null.
++	const NpcRecord* GuardToTell(const NpcContext& context) const;
+ };
+diff --git a/source/Games/StealthAction/GameData/entities.ent b/source/Games/StealthAction/GameData/entities.ent
+index 518450d6f..7d3015da8 100644
+--- a/source/Games/StealthAction/GameData/entities.ent
++++ b/source/Games/StealthAction/GameData/entities.ent
+@@ -171,6 +171,7 @@ same as func_group but isn't part of visibility
+         <string key="targetname" name="Name" />
+         <target key="target" name="Start Task" />
+         <string key="squad" name="Squad">NPCs with the same squad name know each other.</string>
++        <boolean key="noticeTrespass" name="Notice Trespassing" value="1">Whether it minds a stranger where he may not be: it comes to look, asks him to leave and tells a guard when he stays. Off: trespassing is nothing to it.</boolean>
+         <string key="classname" name="Classname" value="npc_civilian">A townsperson: panics and runs from danger, tells a guard what it saw.</string>
+         <angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Full rotation: Pitch Yaw Roll in degrees.</angles>
+         <integer key="spawnflags" name="Spawnflags" value="0">Bitmask of spawning flags.</integer>
+@@ -277,8 +278,8 @@ same as func_group but isn't part of visibility
+ 
+     <group name="func_door" color="0.8 0.8 0.2">
+         <string key="targetname" name="Name" />
+-        <real3 key="targetLocation" name="Target Location" value="0 0 0" />
+-        <string key="rotationPointName" name="rotationPointName" />
++        <positionOffset key="targetLocation" name="Move by" value="0 0 0">How far the door moves when it opens, along the world axes.</positionOffset>
++        <rotationOffset key="rotationOffset" name="Turn by" value="0 0 0">How far the door turns when it opens: pitch yaw roll in degrees, around the entity origin, after the move. The entity angles are not the turn.</rotationOffset>
+         <real key="time" name="Time" value="1" />
+         <string key="classname" name="Classname" value="func_door">The classname of the entity.</string>
+     </group>

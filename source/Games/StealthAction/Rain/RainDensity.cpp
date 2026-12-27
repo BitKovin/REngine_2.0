@@ -26,22 +26,32 @@ float RainDensity::TexAlpha(const std::string& look, int level)
 
 float RainDensity::TauPerMetre(const RainWeather& weather, const RainProfile& p, float sheet)
 {
+    return FullTauPerMetre(weather, p, sheet) * p.visibility;
+}
+
+float RainDensity::FullTauPerMetre(const RainWeather& weather, const RainProfile& p, float sheet)
+{
     const float D0 = weather.MedianDiameter();
     const float v = RainWeather::FallSpeed(D0);
     const float Ls = RainWeather::LambdaStorm();
     const float ratio = weather.Lambda() / Ls;
     const float accept = std::exp(-(weather.Lambda() - Ls) * (D0 - 0.5f)) * ratio * ratio * ratio;
-    const float thr = std::min(1.0f, weather.DensityFraction() * sheet * accept);
+    const float thr = std::min(1.0f, weather.DensityFraction() * sheet * accept) * weather.DensityShare();
     const float Hs = p.slabAbove + p.slabBelow;
     // Every visible slot is a train with one drop per Hs + rest of height.
     const float perM3 = kSlotsPerM2 * thr / (Hs + kSlotRest * v);
-    const float coreW = D0 * 0.001f * p.dropWidth;
-    return perM3 * weather.StreakLength() * coreW * p.dropAlpha * p.visibility * kTauCalibration;
+    const float coreW = D0 * 0.001f * p.dropWidth * weather.WidthGain();
+    return perM3 * weather.StreakLength() * coreW * p.dropAlpha * kTauCalibration;
 }
 
 float RainDensity::DistanceGain(const RainProfile& p, float distance)
 {
-    return glm::mix(1.0f, p.distGain, glm::smoothstep(kGainStart, kGainFull, distance));
+    return glm::mix(p.distGain, p.nearGain, CloseShare(distance));
+}
+
+float RainDensity::CloseShare(float distance)
+{
+    return 1.0f - glm::smoothstep(kGainStart, kGainFull, distance);
 }
 
 float RainDensity::Coverage(float tau, float depth)

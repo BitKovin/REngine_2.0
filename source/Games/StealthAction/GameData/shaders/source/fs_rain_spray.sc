@@ -45,5 +45,8 @@ void main()
     }
 
     // Dense and thin parts blur together at this distance.
-    gl_FragColor = vec4(rainFilm(screenUv, v_color0.rgb, 0.5), alpha * depthFade * rainStrength(screenUv));
+    vec3 seen;
+    float strength;
+    rainView(screenUv, rainSpriteGaze(v_texcoord0.x), seen, strength);
+    gl_FragColor = vec4(rainFilm(screenUv, v_color0.rgb, 0.5, seen), alpha * depthFade * strength);
 }

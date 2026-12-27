@@ -21,7 +21,7 @@ namespace
         return projection;
     }
 
-    void DrawSkyFaces(CQuake3BSP& bsp, const mat4& view, const mat4& projection, uint32_t stencil)
+    void DrawSkyFaces(CQuake3BSP& bsp, const mat4& view, const mat4& projection, uint32_t stencil, const glm::ivec4* area)
     {
         Shader* shader = ShaderManager::GetShaderProgram("bsp/vs_bsp", "bsp/fs_bsp_empty");
         if (shader == nullptr)
@@ -42,6 +42,9 @@ namespace
             bgfx::setVertexBuffer(0, bsp.m_worldVBO, face.vertexOffset, face.vertexCount);
             bgfx::setIndexBuffer(bsp.m_worldIBO, face.indexOffset, face.IndexCount);
             bgfx::setStencil(stencil, stencil);
+            if (area != nullptr)
+                bgfx::setScissor(static_cast<uint16_t>(area->x), static_cast<uint16_t>(area->y), static_cast<uint16_t>(area->z),
+                                 static_cast<uint16_t>(area->w));
             BgfxStateManager::Apply();
             shader->Submit(ViewIdManager::GetCurrentId());
         }
@@ -49,7 +52,7 @@ namespace
     }
 }
 
-void RainSky::MoveToInfinity(const mat4& view, const mat4& projection)
+void RainSky::MoveToInfinity(const mat4& view, const mat4& projection, const glm::ivec4* area)
 {
     if (Level::Current == nullptr)
         return;
@@ -68,13 +71,13 @@ void RainSky::MoveToInfinity(const mat4& view, const mat4& projection)
     BgfxStateManager::SetDepthTest(BgfxStateManager::DepthTest::LEqual);
     DrawSkyFaces(bsp, view, WithDepth(projection, 1.0f, -kTowardsCamera),
                  BGFX_STENCIL_TEST_ALWAYS | BGFX_STENCIL_FUNC_REF(kVisibleSky) | BGFX_STENCIL_FUNC_RMASK(0xFF)
-                 | BGFX_STENCIL_OP_FAIL_S_KEEP | BGFX_STENCIL_OP_FAIL_Z_KEEP | BGFX_STENCIL_OP_PASS_Z_REPLACE);
+                 | BGFX_STENCIL_OP_FAIL_S_KEEP | BGFX_STENCIL_OP_FAIL_Z_KEEP | BGFX_STENCIL_OP_PASS_Z_REPLACE, area);
 
     BgfxStateManager::SetWriteDepth(true);
     BgfxStateManager::SetDepthTest(BgfxStateManager::DepthTest::Always);
     DrawSkyFaces(bsp, view, WithDepth(projection, 0.0f, 0.999999f),
                  BGFX_STENCIL_TEST_EQUAL | BGFX_STENCIL_FUNC_REF(kVisibleSky) | BGFX_STENCIL_FUNC_RMASK(0xFF)
-                 | BGFX_STENCIL_OP_FAIL_S_KEEP | BGFX_STENCIL_OP_FAIL_Z_KEEP | BGFX_STENCIL_OP_PASS_Z_ZERO);
+                 | BGFX_STENCIL_OP_FAIL_S_KEEP | BGFX_STENCIL_OP_FAIL_Z_KEEP | BGFX_STENCIL_OP_PASS_Z_ZERO, area);
 
     BgfxStateManager::SetState(startState);
 }

@@ -83,6 +83,7 @@ PlayerHudView::PlayerHudView()
 	use = FindElem("use");
 	useBar = FindElem("useBar");
 	status = FindElem("status");
+	statusBar = FindElem("statusBar");
 	bodyBase = FindElem("bodyBase");
 	bodyBlood = FindElem("bodyBlood");
 	bodyRed = FindElem("bodyRed");
@@ -524,19 +525,32 @@ void PlayerHudView::RefreshUse(Player* player)
 	}
 }
 
-// The banner while an NPC fights this player.
+// The banner while NPCs fight or hunt this player, with the time until they give up.
 void PlayerHudView::RefreshStatus(Player* player)
 {
-	const int inCombat = NpcStatusBanner::InCombat(player->Id) ? 1 : 0;
-	if (inCombat == lastStatusCombat) return;
-	lastStatusCombat = inCombat;
+	const NpcStatusBanner banner = NpcStatusBanner::Read(player->Id);
+	const std::string key = banner.textKey;
 
-	if (inCombat)
-		SetVar("statusText", Localisation::GetString("PLAYER_HUD_STATUS_COMBAT"));
-
-	if (status != nullptr)
+	if (key != lastStatusKey)
 	{
-		status->SetClass("combat", inCombat != 0);
-		status->SetAttribute("visible", inCombat ? "true" : "false");
+		lastStatusKey = key;
+
+		if (key.empty() == false)
+			SetVar("statusText", Localisation::GetString(key));
+
+		if (status != nullptr)
+		{
+			status->SetClass("combat", banner.isCombat);
+			status->SetAttribute("visible", key.empty() ? "false" : "true");
+		}
+	}
+
+	const float timeLeft = std::round(banner.timeLeft * 100.0f) / 100.0f;
+	if (key.empty() == false && timeLeft != lastStatusTime && statusBar != nullptr)
+	{
+		char value[16];
+		std::snprintf(value, sizeof(value), "%.2f", timeLeft);
+		statusBar->SetAttribute("value", value);
+		lastStatusTime = timeLeft;
 	}
 }

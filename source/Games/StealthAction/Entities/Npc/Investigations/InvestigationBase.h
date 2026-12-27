@@ -7,12 +7,14 @@
 
 enum class InvestigationReason
 {
-	TargetSeen,
 	Attacked,
+	Hunting,
 	NpcInTrouble,
 	WeaponFire,
 	Body,
 	Explosion,
+	Scream,
+	Suspicious,
 	LoudNoise,
 	Noise,
 	Trespasser,
@@ -35,6 +37,7 @@ public:
 	void Update(float deltaTime) override;
 	virtual bool Alerted() { return false; }
 	virtual void ReachedTarget();
+	float GetWaitingProgress() const { return waitedAtTarget / DelayAfterReach; } // 1 = he has waited long enough at the place
 	virtual void Finish();
 
 	nlohmann::json Serialize() override;

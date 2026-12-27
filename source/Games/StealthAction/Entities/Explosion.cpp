@@ -9,6 +9,7 @@
 #include <Physics.h>
 
 #include <Entities/Enemy/EnemyFire.h>
+#include <Entities/Npc/Investigations/NpcAlert.h>
 #include <Entities/SoundPlayer.h>
 #include <SoundSystem/FmodEventInstance.h>
 
@@ -252,6 +253,8 @@ void Explosion::Start()
         p.mesh->Scale = vec3(0.f, 0.f, 0.f);
     }
     DestroyWithDelay(Lifetime);
+
+    NpcAlert::Send(InvestigationReason::Explosion, Position, "", Position, 60.0f);
 
     // Every explosion makes the same sound, wherever it comes from.
     SoundManager::LoadBankFromPath("GameData/sounds/banks/Desktop/Weapons.bank");

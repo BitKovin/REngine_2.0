@@ -18,6 +18,8 @@
 
 using namespace std;
 
+class SkeletalMesh;
+
 class IDrawMesh : public EObject
 {
 
@@ -40,6 +42,9 @@ public:
 	bool IncludeInEntityBounds = true;
 
 	virtual ~IDrawMesh() = default;
+
+	// This mesh as a SkeletalMesh, null when it is something else. A dynamic_cast for code that asks every mesh every frame.
+	virtual SkeletalMesh* AsSkeletalMesh() { return nullptr; }
 
 	virtual float GetDistanceToCamera()
 	{

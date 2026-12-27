@@ -1,0 +1,767 @@
+{
+  "idea": "Three terraces above the sea: the quay, the town around its square, and the boss's garden over both. The harbour crane is seen from the first street on, the house on the hill from the square; the ways into it are learned everywhere else. The ledger lies in the club, the boss dines at home, and between them the player always comes back to the square.",
+  "start": "bus_stop",
+  "exits": [
+    "bus_stop",
+    "shallows"
+  ],
+  "areas": [
+    {
+      "name": "bus_stop",
+      "access": "legal",
+      "purpose": "arrival; the crane over the roofs shows where the sea is; way out"
+    },
+    {
+      "name": "main_street",
+      "access": "legal",
+      "purpose": "leads to the square past the garage; people on their way home",
+      "place": [
+        "ground.main_street",
+        "ground.road"
+      ]
+    },
+    {
+      "name": "square",
+      "access": "legal",
+      "purpose": "middle of the level: bar, club, steps to the villa and the lane to the sea all start here"
+    },
+    {
+      "name": "bar",
+      "access": "legal",
+      "purpose": "rest and rumours: the books are at the club, the old man eats at home",
+      "place": [
+        "bar.ground"
+      ]
+    },
+    {
+      "name": "bar_flat",
+      "access": "legal",
+      "purpose": "empty room over the bar: view into the garden, jump to its wall",
+      "place": [
+        "bar.upper",
+        "bar_balcony"
+      ]
+    },
+    {
+      "name": "back_alley",
+      "access": "legal",
+      "purpose": "behind the houses; ends under the garden wall",
+      "place": [
+        "ground.back_alley_gap",
+        "ground.back_alley",
+        "ground.back_alley_turn",
+        "ground.back_alley_end",
+        "ground.bar_gap"
+      ]
+    },
+    {
+      "name": "wine_lane",
+      "access": "legal",
+      "purpose": "narrow lane between the club and the garden wall: cellar door of the villa, side of the club"
+    },
+    {
+      "name": "harbour_lane",
+      "access": "legal",
+      "purpose": "from the square down to the sea; frames the crane"
+    },
+    {
+      "name": "smith_alley",
+      "access": "legal",
+      "purpose": "second way down, along the garage",
+      "place": [
+        "ground.smith_alley",
+        "ground.smith_slope"
+      ]
+    },
+    {
+      "name": "shallows",
+      "access": "legal",
+      "purpose": "knee-deep water under the quay wall: way to the boats and behind the customs house"
+    },
+    {
+      "name": "quay",
+      "access": "legal",
+      "purpose": "fishermen, crane to climb, view up to the villa; the boat waits here",
+      "place": [
+        "ground.quay",
+        "ground.customs_lane"
+      ]
+    },
+    {
+      "name": "crane_top",
+      "access": "legal",
+      "purpose": "the view that explains the level: balcony, club yard, warehouse roof",
+      "place": [
+        {
+          "x": 9.2,
+          "z": 27.2,
+          "w": 5.6,
+          "d": 5.6,
+          "y": 4.3,
+          "height": 3
+        }
+      ]
+    },
+    {
+      "name": "club_hall",
+      "access": "legal",
+      "group": "club",
+      "purpose": "crowd, music; from here one sees the gallery and the office window",
+      "place": [
+        "club.ground.foyer",
+        "club.ground.hall"
+      ]
+    },
+    {
+      "name": "club_toilets",
+      "access": "legal",
+      "group": "club",
+      "purpose": "quiet corner to watch the staff corridor from",
+      "place": [
+        "club.ground.toilets"
+      ]
+    },
+    {
+      "name": "club_staff",
+      "access": "restricted",
+      "group": "club",
+      "purpose": "kitchen, dressing room, backstage; one guard walks through",
+      "place": [
+        "club.ground.corridor",
+        "club.ground.kitchen",
+        "club.ground.dressing",
+        "club.ground.backstage",
+        "club.ground.stair"
+      ]
+    },
+    {
+      "name": "club_gallery",
+      "access": "restricted",
+      "group": "club",
+      "purpose": "guests of the family over the dance floor; one guard looks down",
+      "place": [
+        "club.upper.gallery",
+        "club.upper.landing",
+        "club.upper.loft",
+        "club.upper.walk"
+      ]
+    },
+    {
+      "name": "club_yard",
+      "access": "restricted",
+      "group": "club",
+      "purpose": "deliveries; crates to hide behind, pipe to the office"
+    },
+    {
+      "name": "club_office",
+      "access": "hostile",
+      "group": "club",
+      "purpose": "the accounts: ledger in the safe, man at the desk",
+      "place": [
+        "club.upper.office",
+        "club.upper.counting"
+      ]
+    },
+    {
+      "name": "garage_shop",
+      "access": "restricted",
+      "group": "garage",
+      "purpose": "two mechanics and the boss's car; note where the ledger went",
+      "place": [
+        "garage.ground.workshop",
+        "garage.ground.paint"
+      ]
+    },
+    {
+      "name": "garage_office",
+      "access": "restricted",
+      "group": "garage",
+      "purpose": "the chauffeur's desk: key of the wine cellar",
+      "place": [
+        "garage.ground.office"
+      ]
+    },
+    {
+      "name": "garage_yard",
+      "access": "restricted",
+      "group": "garage",
+      "purpose": "wrecks behind the garage, nobody looks"
+    },
+    {
+      "name": "customs_bay",
+      "access": "restricted",
+      "group": "customs",
+      "purpose": "seized goods, two watchmen on their round",
+      "place": [
+        "customs.ground.bay",
+        "customs.ground.stair",
+        "customs.ground.cage"
+      ]
+    },
+    {
+      "name": "customs_office",
+      "access": "restricted",
+      "group": "customs",
+      "purpose": "bribed officer; payment list",
+      "place": [
+        "customs.upper.office",
+        "customs.upper.landing",
+        "customs.upper.archive"
+      ]
+    },
+    {
+      "name": "customs_jetty",
+      "access": "restricted",
+      "group": "customs",
+      "purpose": "narrow ledge over the water behind the warehouse",
+      "place": [
+        "ground.customs_ledge",
+        "ground.customs_jetty"
+      ]
+    },
+    {
+      "name": "villa_steps",
+      "access": "restricted",
+      "group": "villa",
+      "purpose": "grand steps with the gatehouse: the bold way, two guards",
+      "place": [
+        "ground.villa_steps",
+        "gatehouse.ground"
+      ]
+    },
+    {
+      "name": "villa_garden",
+      "access": "restricted",
+      "group": "villa",
+      "purpose": "terrace over the town: hedges, lamps, one guard with a round"
+    },
+    {
+      "name": "villa_cellar",
+      "access": "restricted",
+      "group": "villa",
+      "purpose": "wine, a long passage, the quiet way up",
+      "place": [
+        "villa.cellar"
+      ]
+    },
+    {
+      "name": "villa_service",
+      "access": "restricted",
+      "group": "villa",
+      "purpose": "kitchen and guards' room: the cook, the men off duty",
+      "place": [
+        "villa.ground.kitchen",
+        "villa.ground.service",
+        "villa.ground.guards"
+      ]
+    },
+    {
+      "name": "villa_rooms",
+      "access": "hostile",
+      "group": "villa",
+      "purpose": "hall, dining room, salon: the boss eats here",
+      "place": [
+        "villa.ground.hall",
+        "villa.ground.dining",
+        "villa.ground.salon"
+      ]
+    },
+    {
+      "name": "villa_upper",
+      "access": "hostile",
+      "group": "villa",
+      "purpose": "study with the empty safe, bedroom, balcony over the town",
+      "place": [
+        "villa.upper"
+      ]
+    }
+  ],
+  "links": [
+    {
+      "name": "street_begin",
+      "from": "bus_stop",
+      "to": "main_street",
+      "by": "opening"
+    },
+    {
+      "name": "street_mouth",
+      "from": "main_street",
+      "to": "square",
+      "by": "opening"
+    },
+    {
+      "name": "alley_gap",
+      "from": "main_street",
+      "to": "back_alley",
+      "by": "opening",
+      "note": "between the houses"
+    },
+    {
+      "name": "smith_top",
+      "from": "main_street",
+      "to": "smith_alley",
+      "by": "opening"
+    },
+    {
+      "name": "smith_bottom",
+      "from": "smith_alley",
+      "to": "quay",
+      "by": "opening",
+      "note": "slope"
+    },
+    {
+      "name": "lane_top",
+      "from": "square",
+      "to": "harbour_lane",
+      "by": "opening"
+    },
+    {
+      "name": "lane_bottom",
+      "from": "harbour_lane",
+      "to": "quay",
+      "by": "opening",
+      "note": "slope"
+    },
+    {
+      "name": "wine_mouth",
+      "from": "square",
+      "to": "wine_lane",
+      "by": "opening"
+    },
+    {
+      "name": "gap_mouth",
+      "from": "square",
+      "to": "back_alley",
+      "by": "opening",
+      "note": "beside the bar"
+    },
+    {
+      "name": "bar_front",
+      "from": "square",
+      "to": "bar",
+      "by": "door"
+    },
+    {
+      "name": "bar_back",
+      "from": "bar",
+      "to": "back_alley",
+      "by": "door"
+    },
+    {
+      "name": "bar_stairs",
+      "from": "bar",
+      "to": "bar_flat",
+      "by": "stairs"
+    },
+    {
+      "name": "club_front",
+      "from": "square",
+      "to": "club_hall",
+      "by": "door",
+      "note": "bouncer, but anybody may enter"
+    },
+    {
+      "name": "club_wc",
+      "from": "club_hall",
+      "to": "club_toilets",
+      "by": "door"
+    },
+    {
+      "name": "club_staff_door",
+      "from": "club_hall",
+      "to": "club_staff",
+      "by": "door",
+      "lock": "red"
+    },
+    {
+      "name": "club_vent",
+      "from": "club_toilets",
+      "to": "club_staff",
+      "by": "crouch",
+      "note": "hatch behind the last cabin"
+    },
+    {
+      "name": "club_stage",
+      "from": "club_hall",
+      "to": "club_staff",
+      "by": "opening",
+      "note": "over the stage: seen by everybody"
+    },
+    {
+      "name": "club_kitchen_door",
+      "from": "club_yard",
+      "to": "club_staff",
+      "by": "door",
+      "note": "loading dock"
+    },
+    {
+      "name": "club_yard_wall",
+      "from": "quay",
+      "to": "club_yard",
+      "by": "climb"
+    },
+    {
+      "name": "club_yard_gate",
+      "from": "quay",
+      "to": "club_yard",
+      "by": "opening",
+      "note": "watched gate"
+    },
+    {
+      "name": "club_up",
+      "from": "club_staff",
+      "to": "club_gallery",
+      "by": "stairs"
+    },
+    {
+      "name": "club_office_door",
+      "from": "club_gallery",
+      "to": "club_office",
+      "by": "door"
+    },
+    {
+      "name": "club_pipe",
+      "from": "club_yard",
+      "to": "club_office",
+      "by": "ladder",
+      "note": "pipe to the open window"
+    },
+    {
+      "name": "club_rail",
+      "from": "club_gallery",
+      "to": "club_hall",
+      "by": "drop",
+      "note": "over the rail into the crowd",
+      "one_way": true
+    },
+    {
+      "name": "garage_gate",
+      "from": "main_street",
+      "to": "garage_shop",
+      "by": "opening",
+      "note": "open gate, seen from inside"
+    },
+    {
+      "name": "garage_window",
+      "from": "smith_alley",
+      "to": "garage_shop",
+      "by": "window",
+      "note": "paint shop, over the bins"
+    },
+    {
+      "name": "garage_office_door",
+      "from": "garage_shop",
+      "to": "garage_office",
+      "by": "door"
+    },
+    {
+      "name": "garage_back",
+      "from": "garage_shop",
+      "to": "garage_yard",
+      "by": "door"
+    },
+    {
+      "name": "garage_fence",
+      "from": "smith_alley",
+      "to": "garage_yard",
+      "by": "crouch",
+      "note": "hole in the fence"
+    },
+    {
+      "name": "garage_wall",
+      "from": "quay",
+      "to": "garage_yard",
+      "by": "climb",
+      "note": "boats stacked at the wall"
+    },
+    {
+      "name": "garage_office_window",
+      "from": "smith_alley",
+      "to": "garage_office",
+      "by": "window"
+    },
+    {
+      "name": "customs_gate",
+      "from": "quay",
+      "to": "customs_bay",
+      "by": "opening",
+      "note": "watched gate"
+    },
+    {
+      "name": "customs_side",
+      "from": "quay",
+      "to": "customs_bay",
+      "by": "door",
+      "lock": "blue"
+    },
+    {
+      "name": "customs_ledge",
+      "from": "quay",
+      "to": "customs_jetty",
+      "by": "opening",
+      "note": "round the corner over the water"
+    },
+    {
+      "name": "customs_hole",
+      "from": "customs_jetty",
+      "to": "customs_bay",
+      "by": "crouch",
+      "note": "drain"
+    },
+    {
+      "name": "customs_pipe",
+      "from": "customs_jetty",
+      "to": "customs_office",
+      "by": "ladder",
+      "note": "to the open window"
+    },
+    {
+      "name": "customs_up",
+      "from": "customs_bay",
+      "to": "customs_office",
+      "by": "stairs"
+    },
+    {
+      "name": "crane_up",
+      "from": "quay",
+      "to": "crane_top",
+      "by": "ladder"
+    },
+    {
+      "name": "crane_down",
+      "from": "crane_top",
+      "to": "quay",
+      "by": "drop",
+      "one_way": true
+    },
+    {
+      "name": "villa_steps_foot",
+      "from": "square",
+      "to": "villa_steps",
+      "by": "opening"
+    },
+    {
+      "name": "quay_edge",
+      "from": "quay",
+      "to": "shallows",
+      "by": "drop"
+    },
+    {
+      "name": "quay_climb",
+      "from": "shallows",
+      "to": "quay",
+      "by": "climb",
+      "one_way": true
+    },
+    {
+      "name": "jetty_climb",
+      "from": "shallows",
+      "to": "customs_jetty",
+      "by": "climb",
+      "one_way": true
+    },
+    {
+      "name": "jetty_edge",
+      "from": "customs_jetty",
+      "to": "shallows",
+      "by": "drop",
+      "one_way": true
+    },
+    {
+      "name": "bar_balcony",
+      "from": "bar_flat",
+      "to": "back_alley",
+      "by": "drop",
+      "one_way": true
+    },
+    {
+      "name": "villa_gate",
+      "from": "villa_steps",
+      "to": "villa_garden",
+      "by": "opening",
+      "note": "through the gatehouse, two guards"
+    },
+    {
+      "name": "villa_jump",
+      "from": "bar_flat",
+      "to": "villa_garden",
+      "by": "jump",
+      "note": "from the balcony over the gap"
+    },
+    {
+      "name": "villa_pipe",
+      "from": "back_alley",
+      "to": "villa_garden",
+      "by": "ladder",
+      "note": "drain pipe at the end of the alley"
+    },
+    {
+      "name": "villa_cellar_door",
+      "from": "wine_lane",
+      "to": "villa_cellar",
+      "by": "door",
+      "lock": "green"
+    },
+    {
+      "name": "villa_cellar_up",
+      "from": "villa_cellar",
+      "to": "villa_service",
+      "by": "stairs"
+    },
+    {
+      "name": "villa_kitchen_door",
+      "from": "villa_garden",
+      "to": "villa_service",
+      "by": "door"
+    },
+    {
+      "name": "villa_service_door",
+      "from": "villa_service",
+      "to": "villa_rooms",
+      "by": "opening"
+    },
+    {
+      "name": "villa_front",
+      "from": "villa_garden",
+      "to": "villa_rooms",
+      "by": "door"
+    },
+    {
+      "name": "villa_terrace_door",
+      "from": "villa_garden",
+      "to": "villa_rooms",
+      "by": "opening",
+      "note": "glass doors of the dining room stand open"
+    },
+    {
+      "name": "villa_up",
+      "from": "villa_rooms",
+      "to": "villa_upper",
+      "by": "stairs"
+    },
+    {
+      "name": "villa_vine",
+      "from": "villa_garden",
+      "to": "villa_upper",
+      "by": "ladder",
+      "note": "vine to the bedroom window"
+    },
+    {
+      "name": "villa_balcony",
+      "from": "villa_upper",
+      "to": "villa_garden",
+      "by": "drop",
+      "note": "from the balcony",
+      "one_way": true
+    },
+    {
+      "name": "villa_wall",
+      "from": "villa_garden",
+      "to": "square",
+      "by": "drop",
+      "note": "over the balustrade",
+      "one_way": true
+    },
+    {
+      "name": "villa_wall_lane",
+      "from": "villa_garden",
+      "to": "wine_lane",
+      "by": "drop",
+      "note": "over the balustrade",
+      "one_way": true
+    }
+  ],
+  "keys": [
+    {
+      "name": "red",
+      "area": "bar"
+    },
+    {
+      "name": "green",
+      "area": "garage_office"
+    },
+    {
+      "name": "blue",
+      "area": "club_office"
+    }
+  ],
+  "objectives": [
+    {
+      "name": "ledger",
+      "what": "take the ledger from the safe",
+      "area": "club_office",
+      "thing": "ledger",
+      "clues": [
+        {
+          "area": "bar",
+          "text": "two bookkeepers complain that they have to carry the books to the club every night"
+        },
+        {
+          "area": "garage_shop",
+          "text": "delivery note: safe, to the office over the dance floor"
+        },
+        {
+          "area": "villa_upper",
+          "text": "the safe in the study stands open and empty, a club matchbox lies in it"
+        }
+      ]
+    },
+    {
+      "name": "boss",
+      "what": "kill the boss, or let it look like an accident",
+      "area": "villa_rooms",
+      "thing": "boss",
+      "clues": [
+        {
+          "area": "bar",
+          "text": "the landlord: the old man never goes out any more, dinner at eight, then air on the balcony"
+        },
+        {
+          "area": "crane_top",
+          "text": "one sees him step out on the balcony, and the pipe on the garden wall"
+        },
+        {
+          "area": "garage_office",
+          "text": "the chauffeur's book: car not needed, wine cellar key hangs here"
+        },
+        {
+          "area": "wine_lane",
+          "text": "the cook smokes at the cellar door: tonight the good wine, for one guest only"
+        }
+      ]
+    },
+    {
+      "name": "payment_list",
+      "what": "take the list that names the officer",
+      "area": "customs_office",
+      "optional": true,
+      "thing": "payment_list",
+      "clues": [
+        {
+          "area": "quay",
+          "text": "a fisherman: some crates never see the inside of the cage"
+        },
+        {
+          "area": "club_office",
+          "text": "envelopes with the stamp of the customs office"
+        }
+      ]
+    }
+  ],
+  "landmarks": [
+    {
+      "name": "crane",
+      "why": "over the roofs from the arrival, the square and both alleys"
+    },
+    {
+      "name": "villa.upper",
+      "why": "house on the hill, seen from the square and from the quay"
+    }
+  ],
+  "progress": {
+    "pass": "layout",
+    "state": "waiting",
+    "requests": [],
+    "approved": []
+  }
+}

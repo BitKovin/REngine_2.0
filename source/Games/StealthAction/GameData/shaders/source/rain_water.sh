@@ -7,7 +7,9 @@ uniform vec4 u_rainWater;   // x = brightness of the view in the water, y = dark
 
 #define DAY_FROM 0.22       // brightness of the view where daylight begins and where it is full
 #define DAY_FULL 0.42
+#define DAY_CAP 0.6         // no spot of it counts as brighter
 #define FILM_ALPHA 5.5      // splashes are thin: their atlases' alpha is lifted by this
+#define BRIGHT_SIDE 0.5     // how far the brighter side wins over the mean of both: light shines through a drop
 
 vec2 rainScreenUv(vec2 ndc)
 {
@@ -35,45 +37,51 @@ vec3 rainBehind(vec2 uv)
     return min(c * 0.25, vec3_splat(1.0));
 }
 
-// The wide view a falling drop smears together, more of the sky above than of the ground below. top caps each sample.
-vec3 rainSeenCapped(vec2 uv, float top)
+// Every streak and splash sees other spots of the view around it. With the same spots for all, the outline of a dark
+// building would show again in the rain beside it, as a darker shape. code = any whole number of its own.
+vec2 rainGaze(float code) { return fract(code * vec2(0.6180340, 0.7548777) + 0.5); }
+
+// The same for sprites: the emitters add the code to U, whole atlases to the right (RainSprite::WithGaze).
+vec2 rainSpriteGaze(float u) { return rainGaze(floor(u)); }
+
+// Four spots of the view, two above and two below, as one: more of the sky above than of the ground.
+vec3 rainSmear(vec3 aboveL, vec3 aboveR, vec3 belowL, vec3 belowR)
 {
-    vec3 cap = vec3_splat(top);
+    vec3 above = mix((aboveL + aboveR) * 0.5, max(aboveL, aboveR), BRIGHT_SIDE);
+    vec3 below = mix((belowL + belowR) * 0.5, max(belowL, belowR), BRIGHT_SIDE);
+    return above * 0.65 + below * 0.35;
+}
+
+// The wide view a falling drop smears together, and its alpha's factor for it: rain hardly shows in daylight. That goes
+// by the same view, capped so that one lamp-lit wall at night does not count as day.
+void rainView(vec2 uv, vec2 gaze, out vec3 seen, out float strength)
+{
+    vec2 other = vec2_splat(1.0) - gaze;
 #if BGFX_SHADER_LANGUAGE_GLSL
     float up = 1.0;
 #else
     float up = -1.0;
 #endif
-    vec3 above = min(rainScene(uv + vec2(-0.12, 0.30 * up)), cap) + min(rainScene(uv + vec2(0.12, 0.22 * up)), cap);
-    vec3 below = min(rainScene(uv + vec2(-0.08, -0.20 * up)), cap) + min(rainScene(uv + vec2(0.08, -0.12 * up)), cap);
-    return above * 0.325 + below * 0.175;
+    vec3 aboveL = rainScene(uv + vec2(-0.02 - 0.24 * gaze.x, (0.12 + 0.28 * gaze.y) * up));
+    vec3 aboveR = rainScene(uv + vec2(0.02 + 0.24 * other.x, (0.12 + 0.28 * other.y) * up));
+    vec3 belowL = rainScene(uv + vec2(-0.02 - 0.16 * gaze.y, -(0.06 + 0.20 * other.x) * up));
+    vec3 belowR = rainScene(uv + vec2(0.02 + 0.16 * other.y, -(0.06 + 0.20 * gaze.x) * up));
+    seen = rainSmear(aboveL, aboveR, belowL, belowR);
+    vec3 cap = vec3_splat(DAY_CAP);
+    float day = rainLum(rainSmear(min(aboveL, cap), min(aboveR, cap), min(belowL, cap), min(belowR, cap)));
+    strength = mix(1.0, u_rainWater.z, smoothstep(DAY_FROM, DAY_FULL, day));
 }
 
-vec3 rainSeen(vec2 uv) { return rainSeenCapped(uv, 1.5); }
-
-// Alpha factor: rain hardly shows in daylight. Goes by the wide view, capped so that
-// one lamp-lit wall at night does not count as day.
-float rainStrength(vec2 uv)
-{
-    return mix(1.0, u_rainWater.z, smoothstep(DAY_FROM, DAY_FULL, rainLum(rainSeenCapped(uv, 0.6))));
-}
-
-// A falling streak: core = 1 in its bright middle, 0 at its dark rim. lit is the lamp and sky light on it.
-vec3 rainStreak(vec2 uv, vec3 lit, float core)
-{
-    vec3 water = rainSeen(uv) * u_rainWater.x + lit * (0.5 / (1.0 + rainLum(lit)));
-    if (core >= 1.0)
-        return water;
-    return mix(rainBehind(uv) * (1.0 - u_rainWater.y), water, core);
-}
+// The water of a falling streak: seen = the view in it (rainView), lit = the lamp and sky light on it.
+vec3 rainWater(vec3 seen, vec3 lit) { return seen * u_rainWater.x + lit * (0.5 / (1.0 + rainLum(lit))); }
 
 // Splashing water: a thin film that darkens the ground, dense = 1 where it catches the light. On dark ground the
-// light on it shows instead.
-vec3 rainFilm(vec2 uv, vec3 lit, float dense)
+// light on it shows instead. seen = the view in it (rainView).
+vec3 rainFilm(vec2 uv, vec3 lit, float dense, vec3 seen)
 {
     vec3 behind = rainBehind(uv);
     float l = rainLum(lit);
-    vec3 glint = max(behind * 2.0, rainSeen(uv) * 1.3) + lit * (0.2 / (1.0 + l));
+    vec3 glint = max(behind * 2.0, seen * 1.3) + lit * (0.2 / (1.0 + l));
     vec3 glow = lit * (1.1 / (1.0 + 1.5 * l)) * exp(-3.0 * rainLum(behind));
     return mix(behind * (1.0 - 0.9 * u_rainWater.y), glint, dense) + glow;
 }

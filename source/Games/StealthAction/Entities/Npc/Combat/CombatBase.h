@@ -19,11 +19,16 @@ public:
 	// He can't attack right now: he does not see the target, is stunned or does something else. Can be called every frame.
 	virtual void StopFight() {}
 
-	virtual bool AimsAtTarget() { return false; } // he turns to the target, walks slowly and holds his weapon up
+	virtual bool FacesTarget() { return false; } // he turns to where the target is and walks slowly. Otherwise he runs and looks where he goes
+	virtual float GetSlowSpeed() { return 2.0f; } // while he faces the target
+
+	virtual bool AimsAtTarget() { return false; } // holds his weapon up
 	virtual bool IsSwinging() { return false; }
+	virtual bool IsDucking() { return false; }
 
 	virtual void OnAnimationEvent(const AnimationEvent& event) {}
-	virtual void WarnAboutAttack(Entity* from) {} // somebody swings at him
+	virtual void OnHurt() {}
+	virtual bool BlocksHit(float damage, Entity* attacker) { return false; } // somebody hits him with a sword
 
 	nlohmann::json Serialize() override
 	{

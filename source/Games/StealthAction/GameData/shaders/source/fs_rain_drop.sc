@@ -26,5 +26,9 @@ void main()
     float core = 1.0 - smoothstep(0.10, 0.55, abs(across + 0.12));
     // A streak of a few pixels cannot hold two tones without flicker: it shows their mean.
     core = mix(core, 0.7, smoothstep(0.25, 0.7, fwidth(v_texcoord0.x) * TILES * 2.0));
-    gl_FragColor = vec4(rainStreak(uv, v_color0.rgb, core), alpha * rainStrength(uv));
+    vec3 seen;
+    float strength;
+    rainView(uv, rainSpriteGaze(v_texcoord0.x), seen, strength);
+    vec3 rim = rainBehind(uv) * (1.0 - u_rainWater.y);
+    gl_FragColor = vec4(mix(rim, rainWater(seen, v_color0.rgb), core), alpha * strength);
 }
