@@ -37,9 +37,7 @@ struct FirearmParams
 	bool useOneshotSound = false;
 	float pitchModifier = 1.0f;
 	float baseSpread = 0.1f;
-	float spreadIncreasePerShot = 0.1f;
-	float spreadDecreaseSpeed = 2.0f;
-	float maxActiveSpread = 0.5f;
+	float spreadFromRecoil = 0.3f; // spread added per degree of recoil
 	float velocitySpreadDivisor = 57.0f;
 	float attackDelayTime = 0.3f;
 	float switchDelayTime = 0.35f;
@@ -52,7 +50,7 @@ struct FirearmParams
 	float muzzleMix = 0.6f;
 	float muzzleForwardOffset = 0.1f;
 	float fireAnimInterpInTime = 0.08f;
-	bool hasActiveSpread = true;
+	bool hasActiveSpread = true; // recoil and movement add to the spread
 	bool notifyNpcs = true;
 	float npcNotifyRadius = 20.0f;
 	bool activateViolenceCrime = false;
@@ -61,13 +59,20 @@ struct FirearmParams
 	float recoilModelTarget = 0.0f;
 	float recoilModelInterpIn = 2.0f;
 	float recoilModelInterpOut = 7.0f;
-	bool hasRandomRecoilStrength = false;
+
+	// Recoil: every shot pushes the crosshair up, it comes back when the firing stops. The camera does not turn. In degrees.
+	vec2 recoilKick = vec2(0.7f, 0.25f); // per shot: up, sideways
+	vec2 maxRecoil = vec2(2.0f, 0.8f);   // up, sideways
+	float recoilMoveSpeed = 10.0f;       // how fast the crosshair moves to the next point
+	float recoilRecoverySpeed = 3.0f;    // how fast it comes back to the middle
+
+	// Only a small shake on top of the recoil.
 	CameraShake recoilShake = CameraShake(
-		0.13f, 0.5f,
+		0.05f, 0.35f,
 		vec3(0.0f, 0.0f, -0.1f),
 		vec3(0.0f, 0.0f, 3.4f),
-		vec3(-3.0f, 0.15f, 0.0f),
-		vec3(-1.5f, 18.8f, 0.0f),
+		vec3(-0.3f, 0.15f, 0.0f),
+		vec3(20.0f, 18.8f, 0.0f),
 		0.5f,
 		CameraShake::ShakeType::SingleWave
 	);
@@ -103,7 +108,12 @@ public:
 
 	Delay attackDelay;
 	SoundPlayer* fireSoundPlayer = nullptr;
-	float activeSpread = 0.0f;
+
+	vec3 recoil = vec3(0.0f);       // from the middle of the screen to the crosshair, the bullets fly there
+	vec3 recoilTarget = vec3(0.0f); // recoil follows it, so that a kick is a smooth push and not a jump
+	float recoilSide = 1.0f;        // the side it swings to now, 1 or -1
+	Delay recoilRecoveryDelay;
+
 	float recoilModelOffset = 0.0f;
 
 	SkeletalMesh* thirdPersonModel = nullptr;
@@ -163,6 +173,10 @@ public:
 	void Update() override;
 	virtual void PerformAttack();
 	virtual void FireSingleBullet(const vec3& startLoc, const vec4& gridOffset = vec4(0));
+	// Where the bullets fly: the camera and the recoil.
+	vec3 GetAimRotation() const;
+	vec3 AddRecoil(const vec3& rotation) const;
+	void AddRecoilKick();
 	void NotifyNpcs();
 	void AsyncUpdate() override;
 	void LateUpdate() override;

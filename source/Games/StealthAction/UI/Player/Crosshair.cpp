@@ -1,6 +1,8 @@
 #include "Crosshair.h"
 
 #include "../../Entities/Player/Player.hpp"
+#include "../../Entities/Player/Weapons/WeaponFirearm.h"
+#include <UI/UiManager.h>
 
 UiCrosshair::UiCrosshair()
 {
@@ -90,6 +92,15 @@ void UiCrosshair::Update()
 	else
 	{
 		visible = false;
+	}
+
+	// The recoil of the weapon moves the crosshair to where its bullets fly.
+	position = vec2(0.0f);
+	if (const WeaponFirearm* firearm = dynamic_cast<const WeaponFirearm*>(player->currentWeapon))
+	{
+		const vec3 aim = MathHelper::GetForwardVector(firearm->recoil); // seen from the camera: -x is right, y is up
+		const float unitsPerSlope = UiManager::GetScaledUiHeight() * 0.5f / tan(radians(Camera::FOV) * 0.5f);
+		position = vec2(-aim.x, -aim.y) / aim.z * unitsPerSlope;
 	}
 
 	leftImage->position = vec2(-Spread, 0.0f);

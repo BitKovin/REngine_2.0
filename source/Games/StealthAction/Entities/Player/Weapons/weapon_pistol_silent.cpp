@@ -17,8 +17,6 @@ public:
         params.useOneshotSound = false;
         params.pitchModifier = 2.0f; // Modified in Update based on Silencer
         params.baseSpread = 0.1f;
-        params.spreadIncreasePerShot = 0.1f;
-        params.maxActiveSpread = 0.8f;
         //params.attackDelayTime = 0.35f;
         //params.switchDelayTime = 0.3f;
         params.attackDelayTime = 1.25f;
@@ -33,14 +31,17 @@ public:
         params.fireAnimInterpInTime = 0.08f;
         params.activateViolenceCrime = false;
         params.hasRecoilModelOffset = false;
-        params.hasRandomRecoilStrength = false;
+        params.recoilKick = vec2(0.80f, 0.25f);
+        params.maxRecoil = vec2(2.0f, 0.8f);
+        params.recoilRecoverySpeed = 3.5f;
+        params.spreadFromRecoil = 0.30f;
         params.recoilShake = CameraShake(
-            0.13f,                             // interpIn
+            0.05f,                             // interpIn
             0.5f,                              // duration
             vec3(0.0f, 0.0f, -0.1f),           // positionAmplitude
             vec3(0.0f, 0.0f, 3.4f),            // positionFrequency
-            vec3(-3, 0.15f, 0.0f),             // rotationAmplitude
-            vec3(-1.5f, 18.8f, 0.0f),          // rotationFrequency
+            vec3(-0.30f, 0.15f, 0.0f),             // rotationAmplitude
+            vec3(20.0f, 18.8f, 0.0f),          // rotationFrequency
             0.5f,                              // falloff
             CameraShake::ShakeType::SingleWave // shakeType
         );

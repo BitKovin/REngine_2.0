@@ -17,8 +17,6 @@ public:
         params.weaponOffset = vec3(0, -0.008, -0.056);
 
         params.baseSpread = 0.02f;
-        params.spreadIncreasePerShot = 0.01f;
-        params.maxActiveSpread = 0.7f;
         params.velocitySpreadDivisor = 15.5f;
         params.attackDelayTime = 0.13f;
         params.switchDelayTime = 0.35f;
@@ -37,14 +35,17 @@ public:
         params.recoilModelTarget = -2;
         params.recoilModelInterpIn = 2.0f;
         params.recoilModelInterpOut = 7.0f;
-        params.hasRandomRecoilStrength = true;
+        params.recoilKick = vec2(0.30f, 0.35f);
+        params.maxRecoil = vec2(2.2f, 1.2f);
+        params.recoilRecoverySpeed = 3.0f;
+        params.spreadFromRecoil = 0.30f;
         params.recoilShake = CameraShake(
-            0.13f,
+            0.05f,
             0.5f,
             vec3(0.0f, 0.0f, -0.1f),
             vec3(0.0f, 0.0f, 3.4f),
-            vec3(-2, 0.6f, 0.0f),
-            vec3(-1.0f, 6.f, 0.0f),
+            vec3(-0.25f, 0.20f, 0.0f),
+            vec3(20.0f, 6.f, 0.0f),
             0.5f,
             CameraShake::ShakeType::SingleWave
         );

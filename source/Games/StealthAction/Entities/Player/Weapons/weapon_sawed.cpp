@@ -25,14 +25,16 @@ public:
         params.notifyNpcs = true;
         params.activateViolenceCrime = false;
         params.hasRecoilModelOffset = false;
-        params.hasRandomRecoilStrength = false;
+        params.recoilKick = vec2(2.00f, 0.40f);
+        params.maxRecoil = vec2(3.5f, 0.8f);
+        params.recoilRecoverySpeed = 3.0f;
         params.recoilShake = CameraShake(
-            0.13f,                            // interpIn
+            0.05f,                            // interpIn
             1.2f,                             // duration
             vec3(0.0f, 0.0f, -0.2f),          // positionAmplitude
             vec3(0.0f, 0.0f, 6.4f),           // positionFrequency
-            vec3(-8, 0.15f, 0.0f),            // rotationAmplitude
-            vec3(-5.0f, 28.8f, 0.0f),         // rotationFrequency
+            vec3(-1.00f, 0.30f, 0.0f),            // rotationAmplitude
+            vec3(20.0f, 28.8f, 0.0f),         // rotationFrequency
             1.2f,                             // falloff
             CameraShake::ShakeType::SingleWave// shakeType
         );

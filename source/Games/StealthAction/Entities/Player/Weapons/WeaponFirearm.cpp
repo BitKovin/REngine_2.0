@@ -230,11 +230,12 @@ void WeaponFirearm::Update()
 			recoilModelOffset = MathHelper::Interp(recoilModelOffset, 0.0f, Time::DeltaTimeF, params.recoilModelInterpOut);
 	}
 
+	if (!recoilRecoveryDelay.Wait())
+		recoilTarget = MathHelper::Interp(recoilTarget, vec3(0.0f), Time::DeltaTimeF, params.recoilRecoverySpeed);
+	recoil = MathHelper::Interp(recoil, recoilTarget, Time::DeltaTimeF, params.recoilMoveSpeed);
+
 	if (params.hasActiveSpread) {
-		if (!attackDelay.Wait())
-			activeSpread -= Time::DeltaTimeF * params.spreadDecreaseSpeed;
-		activeSpread = std::clamp(activeSpread, 0.0f, params.maxActiveSpread);
-		Spread = params.baseSpread + activeSpread + length(Player::Instance->controller.GetVelocity()) / params.velocitySpreadDivisor;
+		Spread = params.baseSpread + length(recoil) * params.spreadFromRecoil + length(Player::Instance->controller.GetVelocity()) / params.velocitySpreadDivisor;
 	}
 	else
 		Spread = params.baseSpread;
@@ -328,8 +329,9 @@ void WeaponFirearm::PerformAttack()
 	if (fireLeft && owner->GetAmmo(params.ammoType) <= 0)
 		return;
 
-	if (params.hasActiveSpread)
-		activeSpread += params.spreadIncreasePerShot;
+	AddRecoilKick();
+	// Longer than the time between shots of the automatic weapons: they do not recover while they fire.
+	recoilRecoveryDelay.AddDelay(0.2f);
 
 	if (params.notifyNpcs)
 		NotifyNpcs();
@@ -358,22 +360,9 @@ void WeaponFirearm::PerformAttack()
 		shakeMultiplier = 0.3f;
 	}
 
-	if (params.hasRandomRecoilStrength) {
-		float horizontalRecoilStrength = RandomHelper::RandomFloat() * 2 - 1;
-		float verticalRecoilStrength = RandomHelper::RandomFloat() * 0.5f + 0.5f;
-		CameraShake modifiedShake = params.recoilShake;
-		modifiedShake.rotationAmplitude *= vec3(verticalRecoilStrength, horizontalRecoilStrength, 1);
-		modifiedShake.rotationAmplitude *= shakeMultiplier;
-		Camera::AddCameraShake(modifiedShake);
-	}
-	else {
-
-		auto shake = params.recoilShake;
-
-		shake.rotationAmplitude *= shakeMultiplier;
-
-		Camera::AddCameraShake(shake);
-	}
+	CameraShake shake = params.recoilShake;
+	shake.rotationAmplitude *= shakeMultiplier;
+	Camera::AddCameraShake(shake);
 
 	SwitchDelay.AddDelay(params.switchDelayOnAttack * (akimbo ? 0.5f : 1));
 	attackDelay.AddDelay(params.attackDelayTime * (akimbo ? 0.5f : 1.0f));
@@ -391,7 +380,7 @@ void WeaponFirearm::PerformAttack()
 	// muzzle selection
 	mat4 boneMat = (akimbo && fireLeft ? viewmodelLeft : viewmodel)->GetBoneMatrixWorld(params.boneMuzzle);
 	vec3 startLoc = MathHelper::DecomposeMatrix(boneMat).Position;
-	startLoc = mix(startLoc, Camera::position, params.muzzleMix) - MathHelper::GetForwardVector(Camera::finalizedRotation) * params.muzzleForwardOffset;
+	startLoc = mix(startLoc, Camera::position, params.muzzleMix) - MathHelper::GetForwardVector(GetAimRotation()) * params.muzzleForwardOffset;
 
 	WeaponFireFlash::CreateAt(startLoc);
 
@@ -522,6 +511,35 @@ void WeaponFirearm::StartReload()
 		viewmodelLeft->PlayAnimation(params.reloadAnimation, false, params.fireAnimInterpInTime);
 }
 
+void WeaponFirearm::AddRecoilKick()
+{
+	// Up is negative pitch. At the top it falls back a bit and climbs again, so that it does not stay in one place.
+	recoilTarget.x -= params.recoilKick.x * mix(0.6f, 1.4f, RandomHelper::RandomFloat());
+	if (recoilTarget.x < -params.maxRecoil.x)
+		recoilTarget.x = -params.maxRecoil.x * mix(0.6f, 1.0f, RandomHelper::RandomFloat());
+
+	// Sideways it swings from one side to the other, sometimes turning around early.
+	if (RandomHelper::RandomFloat() < 0.2f)
+		recoilSide = -recoilSide;
+
+	recoilTarget.y += recoilSide * params.recoilKick.y * mix(0.5f, 1.5f, RandomHelper::RandomFloat());
+	if (abs(recoilTarget.y) > params.maxRecoil.y)
+	{
+		recoilTarget.y = std::clamp(recoilTarget.y, -params.maxRecoil.y, params.maxRecoil.y);
+		recoilSide = recoilTarget.y > 0.0f ? -1.0f : 1.0f;
+	}
+}
+
+vec3 WeaponFirearm::GetAimRotation() const
+{
+	return AddRecoil(Camera::finalizedRotation);
+}
+
+vec3 WeaponFirearm::AddRecoil(const vec3& rotation) const
+{
+	return MathHelper::ToYawPitchRoll(MathHelper::GetRotationQuaternion(rotation) * MathHelper::GetRotationQuaternion(recoil));
+}
+
 void WeaponFirearm::FireSingleBullet(const vec3& startLoc, const vec4& gridOffset)
 {
 	Bullet* bullet = static_cast<Bullet*>(LevelObjectFactory::instance().create(params.bulletClass));
@@ -531,7 +549,7 @@ void WeaponFirearm::FireSingleBullet(const vec3& startLoc, const vec4& gridOffse
 
 	vec3 offset;
 	if (params.spreadType == "grid")
-		offset = MathHelper::GetRotationMatrix(Camera::finalizedRotation) * gridOffset;
+		offset = MathHelper::GetRotationMatrix(GetAimRotation()) * gridOffset;
 	else
 		offset = RandomHelper::RandomPosition(1) * Spread;
 
@@ -539,9 +557,9 @@ void WeaponFirearm::FireSingleBullet(const vec3& startLoc, const vec4& gridOffse
 	bool firstperson = owner != nullptr && owner->InThirdPerson() == false;
 
 	if (firstperson)
-		endLoc = Position + MathHelper::GetForwardVector(Camera::finalizedRotation) * params.range + offset;
+		endLoc = Position + MathHelper::GetForwardVector(GetAimRotation()) * params.range + offset;
 	else {
-		endLoc = Camera::position + MathHelper::GetForwardVector(Camera::finalizedRotation) * (params.range + 3);
+		endLoc = Camera::position + MathHelper::GetForwardVector(GetAimRotation()) * (params.range + 3);
 		auto hit = Physics::LineTrace(Camera::finalizedPosition, endLoc, BodyType::GroupHitTest, {}, { owner });
 		if (hit.hasHit) endLoc = hit.shapePosition;
 		endLoc += offset * hit.fraction;
@@ -622,7 +640,7 @@ void WeaponFirearm::LateUpdate()
 	offset.x += akimboDistanceProgress * -0.020f;
 
 	viewmodel->Position = Position + (mat3)Camera::GetRotationMatrix() * offset;
-	viewmodel->Rotation = Rotation;
+	viewmodel->Rotation = AddRecoil(Rotation); // the gun rises with the crosshair
 	if (params.hasRecoilModelOffset) viewmodel->Rotation.x += recoilModelOffset;
 	viewmodel->Visible = owner != nullptr && owner->InThirdPerson() == false;
 	arms->Visible = viewmodel->Visible;
@@ -639,7 +657,7 @@ void WeaponFirearm::LateUpdate()
 		viewmodelLeft->Visible = viewmodel->Visible;
 		armsLeft->Visible = arms->Visible;
 		viewmodelLeft->Position = Position + (mat3)Camera::GetRotationMatrix() * (offset * vec3(-1, 1, 1));
-		viewmodelLeft->Rotation = Rotation;
+		viewmodelLeft->Rotation = AddRecoil(Rotation);
 		if (params.hasRecoilModelOffset) viewmodelLeft->Rotation.x += recoilModelOffset;
 		armsLeft->Position = viewmodelLeft->Position;
 		armsLeft->Rotation = viewmodelLeft->Rotation;
@@ -698,7 +716,6 @@ void WeaponFirearm::Serialize(json& target)
 {
 	SERIALIZE_FIELD(target, attackDelay);
 	SERIALIZE_FIELD(target, SwitchDelay);
-	SERIALIZE_FIELD(target, activeSpread);
 	SERIALIZE_FIELD(target, recoilModelOffset);
 	SERIALIZE_FIELD(target, weaponAim);
 	SERIALIZE_FIELD(target, fireLeftNext);
@@ -719,7 +736,6 @@ void WeaponFirearm::Deserialize(json& source)
 {
 	DESERIALIZE_FIELD(source, attackDelay);
 	DESERIALIZE_FIELD(source, SwitchDelay);
-	DESERIALIZE_FIELD(source, activeSpread);
 	DESERIALIZE_FIELD(source, recoilModelOffset);
 	DESERIALIZE_FIELD(source, weaponAim);
 	DESERIALIZE_FIELD(source, fireLeftNext);
