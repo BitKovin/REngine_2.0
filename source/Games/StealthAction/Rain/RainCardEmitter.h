@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "RainDrawCommand.h"
 #include "RainProfile.h"
 
 #include <Particle/ParticleEmitter.h>
@@ -28,7 +29,7 @@ struct RainCardBand
     float heightMin = 0.0f, heightMax = 0.0f; // card height (m); heightMin is the floor when topAboveCamera > 0
     float topAboveCamera = 0.0f;   // > 0: the card top reaches this far above the camera (m), far curtains
     float bottomSink = 0.0f;       // the bottom sits this far below the cell's landing height (m)
-    float texWorldHeight = 1.0f;   // m of world height one texture tile covers (Part D world-anchored V)
+    float texStreaks = 1.0f;       // world height one texture tile covers, in streak lengths of the drops
     float uRepeat = 1.0f;        // texture variant widths across a sheet: under 1 wider streaks, over 1 finer ones
     float coverStep = 0.0f;        // landY span a sheet's cells must stay below (the cascade's card step)
     bool useCoarse = false;        // placement from the coarse cascade instead of the mid one
@@ -86,7 +87,7 @@ private:
         float height = 0.0f;   // m
         float alpha[3] = { 0.0f, 0.0f, 0.0f };   // instance alpha per density level (d1, e2, e3), fades applied
         glm::vec3 radiance;    // lit, before fog
-        float vScale = 1.0f;   // V units per quad height: height / texWorldHeight (Part D)
+        float vScale = 1.0f;   // V units per quad height: height / texture height (Part D)
         float vOffset = 0.0f;  // V of the quad top, world-anchored (Part D)
         uint8_t variant = 0;   // 0..3, the atlas column
     };
@@ -108,7 +109,7 @@ private:
     float drawRSmooth = 0.0f;      // hysteresis-filtered drawn outer edge (Part D): falls no faster than kDrawEdgeFall
 
     std::string textureD1, textureE2, textureE3;
-    ParticleDrawCommand cardCommand;     // ParticleEmitter::drawCommand is private; we own ours
-    ParticleDrawCommand cardCommandE2;
-    ParticleDrawCommand cardCommandE3;
+    RainDrawCommand cardCommand;     // ParticleEmitter::drawCommand is private; we own ours
+    RainDrawCommand cardCommandE2;
+    RainDrawCommand cardCommandE3;
 };

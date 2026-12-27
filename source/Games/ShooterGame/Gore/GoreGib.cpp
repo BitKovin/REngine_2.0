@@ -94,6 +94,7 @@ namespace Gore
         SaveGame = true;   // the part is saved as an entity of its own (Serialize / Deserialize below)
         mesh = new GoreSkeletalMesh(this);
         mesh->CastDetailShadows = false;
+        mesh->softShadowSettings.enabled = true;
         Drawables.push_back(mesh);
     }
 

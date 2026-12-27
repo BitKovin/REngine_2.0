@@ -31,6 +31,8 @@
 
 #include "Cloth/BoneClothData.h"
 
+#include "AnimStudio/ClipData.h"
+
 #include <atomic>
 #include <memory>
 #include <shared_mutex>
@@ -205,7 +207,32 @@ struct AnimationData
 	string animationName;
 	vector<AnimationEvent> animationEvents;
 
-	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(AnimationData, animationName, animationEvents)
+	// Optional in the .skmm (AnimStudio/ClipData.h).
+	vector<ClipRange> ranges;
+	vector<FloatCurve> curves;
+	vector<FootContact> contacts;
+	ClipAdditive additive;
+
+	// The lists that may be absent are written only when they hold something, so that saving does not add them.
+	friend void to_json(nlohmann::json& j, const AnimationData& data)
+	{
+		j = { { "animationName", data.animationName }, { "animationEvents", data.animationEvents } };
+
+		if (data.ranges.empty() == false) j["ranges"] = data.ranges;
+		if (data.curves.empty() == false) j["curves"] = data.curves;
+		if (data.contacts.empty() == false) j["contacts"] = data.contacts;
+		if (data.additive.space.empty() == false) j["additive"] = data.additive;
+	}
+
+	friend void from_json(const nlohmann::json& j, AnimationData& data)
+	{
+		data.animationName = j.value("animationName", string());
+		data.animationEvents = j.value("animationEvents", vector<AnimationEvent>());
+		data.ranges = j.value("ranges", vector<ClipRange>());
+		data.curves = j.value("curves", vector<FloatCurve>());
+		data.contacts = j.value("contacts", vector<FootContact>());
+		data.additive = j.value("additive", ClipAdditive());
+	}
 };
 
 struct HitboxData
@@ -271,6 +298,27 @@ struct SkeletalMeshMetaData
 
 class Entity;
 
+// Soft shadows of the mesh, a patch for every hitbox (Particle/SoftShadowSystem.h). The light volumes give their direction and
+// their colour. They come on top of the shadows the mesh casts otherwise. Off unless a game switches them on for a mesh.
+struct SoftShadowSettings
+{
+	bool enabled = false;
+
+	float strength = 1.0f;
+	float radiusScale = 1.0f;   // of a patch, 1 = one and a half times the half width of its hitbox
+	float reach = 4.0f;         // metres along the light from a hitbox to the ground or the wall at which its patch is gone
+
+	float detailDistance = 14.0f;   // metres from the camera up to which every hitbox has its patch; one for the whole mesh behind that
+	float maxDistance = 40.0f;      // and where that one is gone
+};
+
+// The box of a hitbox where the pose has it, in the world.
+struct HitboxShape
+{
+	vec3 center = vec3(0.0f);
+	mat3 halfAxes = mat3(0.0f);   // from the center to the middle of three faces
+};
+
 class SkeletalMesh : public StaticMesh
 {
 private:
@@ -335,6 +383,23 @@ private:
 
 	HitboxBinding* FindHitboxBinding(const hashed_string& bone);
 	void ApplyHitboxMotor(const HitboxBinding& binding);
+
+	// What GetHitboxShapes needs of every metaData.hitboxes entry whose bone the model has, resolved once.
+	struct HitboxShapeBinding
+	{
+		hashed_string bone;
+		int boneId = -1;
+		mat4 inverseOffset = mat4(1.0f);
+		vec3 center = vec3(0.0f);       // from the bone
+		mat3 halfAxes = mat3(0.0f);
+	};
+	std::vector<HitboxShapeBinding> hitboxShapeBindings;
+	bool hitboxShapeBindingsDirty = true;
+	size_t hitboxShapeSourceCount = 0;
+	const roj::SkinnedModel* hitboxShapeModel = nullptr;
+	uint64_t hitboxShapeModelGeneration = 0;
+
+	void RefreshHitboxShapeBindings();
 
 	double blendStartTime = 0;
 	double blendEndTime = 0;
@@ -429,6 +494,9 @@ public:
 	string filePath = "";
 
 	SkeletalMeshMetaData metaData;
+
+	SoftShadowSettings softShadowSettings;
+
 	AnimationData* currentAnimationData = nullptr;
 
 	bool UpdatePose = true;
@@ -480,6 +548,8 @@ public:
 	// Both in the .cpp, where BoneCloth (owned through cloths) is a complete type.
 	SkeletalMesh(Entity* owner);
 	~SkeletalMesh();
+
+	SkeletalMesh* AsSkeletalMesh() override { return this; }
 
 	AnimationPose GetAnimationPose();
 	const AnimationPose& GetAnimationPoseRef();
@@ -674,6 +744,10 @@ public:
 	Body* FindHitboxByName(string name);
 
 	void UpdateHitboxes();
+
+	// Replaces `out` with the boxes of the active hitboxes as the current pose (animated or ragdoll) has them. Works from the bones,
+	// so the mesh needs no physics bodies. Game thread.
+	void GetHitboxShapes(std::vector<HitboxShape>& out);
 
 	void UpdateAnimationEvents();
 	vector<AnimationEvent> PullAnimationEvents();

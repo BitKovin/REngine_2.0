@@ -163,8 +163,8 @@ same as func_group but isn't part of visibility
 
     <group name="func_door" color="0.8 0.8 0.2">
         <string key="targetname" name="Name" />
-        <real3 key="targetLocation" name="Target Location" value="0 0 0" />
-        <string key="rotationPointName" name="rotationPointName" />
+        <positionOffset key="targetLocation" name="Move by" value="0 0 0">How far the door moves when it opens, along the world axes.</positionOffset>
+        <rotationOffset key="rotationOffset" name="Turn by" value="0 0 0">How far the door turns when it opens: pitch yaw roll in degrees, around the entity origin, after the move. The entity angles are not the turn.</rotationOffset>
         <real key="time" name="Time" value="1" />
         <string key="classname" name="Classname" value="func_door">The classname of the entity.</string>
     </group>

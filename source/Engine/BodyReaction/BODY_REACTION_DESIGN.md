@@ -103,21 +103,13 @@ ask (write the question down and return it); never guess a design decision.
     AI's crouch and run requests become standing and walking). An NPC that is crouched when it starts balancing falls.
     A fall stops every action: the AI does nothing until the get-up has finished.
 
-## 2a. The NPC code is being rewritten first (read before phase 0)
+## 2a. How StealthAction uses it now
 
-Before this work starts, the StealthAction NPC code is rewritten back to its older shape (a few C++ archetype classes;
-plan). Everything
-in this document that names StealthAction NPC code (section 4.3, phase 0 and the test scenarios, phases F and G, section
-8) describes that code as it was on 2026-12-13. So:
+The NPC code was rewritten twice while this work was done. Section 4.3 and 5.2 describe it as it is now (2026-12-27: the
+readable `NpcBase` with combat, investigation and job states). The phases in section 6 and the decisions in section 11 keep the
+names of the code of their day (`Npc`, `NpcBody`, `NpcPain`, `PendingHit`, skills): read them as history, not as a guide.
 
-1. The engine phases (A1, A2, B, C, D, E) do not depend on the NPC code, except that their tests spawn a guard.
-2. Before phase 0, F and G: check every NPC symbol the phase names (`NpcBase`, `Npc`, `NpcBody`, `NpcPain`,
-   `StartPain`, `hitPain`, `lastDamageCause`, `CauseOf`, `isStunned`, `Kit::SpawnGuard`, ...) against the current code.
-3. Where the rewrite renamed or moved something, find the place that now does the same job (for example "where the
-   NPC applies its gait and crouch each frame", "where a hit picks its pain level") and write the mapping into section 11
-   of this document **before** coding (old name -> new name, file:line).
-4. Where no place does the same job any more, stop and ask. Do not rebuild removed NPC code to make this document fit.
-5. The engine module (`source/Engine/BodyReaction/`) must never include StealthAction headers.
+The engine module (`source/Engine/BodyReaction/`) must never include StealthAction headers.
 
 ---
 
@@ -213,48 +205,21 @@ All paths are relative to the repository root.
 
 ### 4.3 StealthAction NPC (`source/Games/StealthAction/Entities/Npc/`)
 
-* `Npc` (new AI class) derives from `NpcBase`. Hit path: `Npc::OnPointDamage` -> `NpcBase::OnPointDamage` (damage
-  multiplier) -> `NpcBase::ApplyPointDamage` -> `Entity::OnPointDamage` (calls `Npc::OnDamage`, which runs the pain ladder
-  `pain.Hit(...)` into `hitPain` and queues a `PendingHit`) -> gore -> `if (KnocksDown(...)) StartStunnedRagdoll()`.
-* `CauseOf(weapon)` in `Npc.cpp`: `"bullet"` -> Gun, `"explosion"` -> Explosion, `"weapon_*"` -> Blade, `"molotov*"` -> Fire.
-* Pain ladder: `Brain/Body/NpcPain.h` (Flinch, Falter, Stagger, Knockdown), tuning `NpcPainTuning` in `Brain/NpcData.h`,
-  `Npc::StartPain`.
-* `NpcBase::AsyncUpdate` order: `TickTheController`, `UpdateBrain`, (dead: `UpdateWhileDead`), `PutTheVoiceOnTheHead`,
-  `StunInPlace` or `MoveThisFrame` (-> `ApplyVelocity` sets the controller velocity), `UpdateAnimations` (animator pose ->
-  `PasteAnimationPoseWithCloth`), `PlaceTheMesh` (mesh at the capsule's feet, yaw from `movingDirection`),
-  `UpdateReturnFromRagdoll`, `RefreshHitboxes` (`UpdateHitboxes` only when rendered or fighting), `UpdateWeaponMesh`,
-  `TickTheHitboxDelay`.
-* Knockdown and get-up: `StartStunnedRagdoll` (follow strength 0.5, `StartRagdoll`), `UpdateStunnedReturn` (capsule
-  follows the pelvis; once grounded or still: `StartReturnFromRagdoll`), `StartReturnFromRagdoll` and
-  `UpdateReturnFromRagdoll` (clip `front` or `back` from `GameData/animations/npc/standUp.glb`).
-* `NpcBase::FireShot(aimPoint, ...)`: the bullet starts at `weaponMesh->Position` and flies along `aimPoint - Position`
-  (the hand's direction is ignored). `UpdateWeaponMesh` places the gun at the `weapon` bone (a child of `hand_r`), read
-  from the pasted pose, so the gun follows a physical hand with no extra code.
-* `NpcBase::OnDamage` halves the controller velocity and `speed` on every hit. This lasts one frame (`ApplyVelocity` sets
-  the velocity every frame and `NpcBody` sets `speed` every frame it moves). Leave it as it is.
-* `Npc::OnDamage` sets `lastDamageCause = CauseOf(Weapon)` first, then `hitPain = pain.Hit(...)`, then fills a
-  `PendingHit` from `hitPain`. `TakeHits` (the NPC's own update) tells the mind about every hit (`mind.OnDamaged`) and
-  calls `StartPain` only when the level is not None. So a hit with pain None is still noticed by the AI.
-* Access: `NpcBase::controller` is protected; `mesh`, `StartStunnedRagdoll()` and `Npc::KnockOut()` are public.
-  `KnockOut` keeps the NPC down until it wakes (long); `StartStunnedRagdoll` gets up after about 2 s.
-* `pelvisBlendTimer` and `animationStateSaveData` are written to save files (`NpcBase::Serialize` / `Deserialize`).
-* Weapons push hitbox bodies directly: `Bullet.cpp` (`AddImpulseAtLocation(hit.hitbody, forward * (Damage + 3) * 10, ...)`
-  right after `OnPointDamage`), `weapon_cane.cpp`, `weapon_crucifix.cpp`, `weapon_twinsword.cpp`. On a standing NPC this
-  does nothing today (kinematic bodies ignore impulses); on a ragdoll it throws it. (Since 2026-12-24 a bullet only knocks a
-  ragdoll, `BulletImpulse`: it threw a body at 4 to 10 m/s, which the user found way too strong.)
-* Explosions call `OnRadialDamage(damage, origin, causer, explosion)` (`Entities/Explosion.cpp`).
-* Human NPC models: `GameData/models/npc/base.glb`, `guard.glb`, `mobster.glb`, each with a `.skmm` (12 hitboxes:
-  pelvis, spine_01, spine_02, neck_01, upperarm_l/r, lowerarm_l/r, thigh_l/r, calf_l/r) and a `.gore`.
-  Axis convention in these `.skmm` files: bones run along their local X axis. Arms: right side has negative X offsets
-  (`upperarm_r` position x = -0.2), left side positive. Legs: right side positive (`thigh_r` +0.24), left side negative.
-  `neck_01`'s box (0.25 m cube, 0.17 m along the bone) covers the head and has `damageMultiplier` 5.
-* The skeleton (same 21 joints in all three models): `root` -> `pelvis` -> (`spine_01` -> `spine_02` -> `spine_03` ->
-  (`neck_01` -> `head`, `clavicle_l` -> `upperarm_l` -> `lowerarm_l` -> `hand_l`, `clavicle_r` -> `upperarm_r` ->
-  `lowerarm_r` -> `hand_r` -> `weapon`), `thigh_l` -> `calf_l` -> `foot_l`, `thigh_r` -> `calf_r` -> `foot_r`).
-  **There are no finger, toe (ball) or twist bones.** The file also has two mesh nodes under `root`, one of them named
-  `head` like the bone (see pitfall 11).
-* Existing clips in `base.glb`: idle, walk/run (+ _l/_r/_b), crouch_*, pistol_*, sword_*, stun, scared, sit_*, slide,
-  smoking, stand_up. **There are no stagger or stumble clips, and none are needed (5.8).**
+Everything is in `NpcBase`, for every NPC (all of them are people):
+
+| Function | What it does |
+|----------|--------------|
+| `CreateBodyReaction` | at the end of `Start`, when the controller exists |
+| `ReactToHit` | a bullet or an explosion hits the body (`Hit`); an explosion pushes it too. Swords play the stun animation as before |
+| `UpdateBodyReaction` | every frame: the pose of the animator goes in, the pose that is shown comes out; `FallRequested` -> `StartStunnedRagdoll` and `ApplyFallKick` |
+| `SetWalkVelocity`, `GetWalkVelocity` | how he wants to walk; while he staggers his body moves the controller and his walk is only a part of that |
+| `PushBody`, `MakeBodyFall` | from outside: the cane, the crucifix, explosions, the debug keys |
+| `IsStaggering` | he can't attack: `CombatRanged` does not fire, `CombatMelee` starts no swing |
+| `HasToWatchHisStep` | he balances or limps: he can't run or crouch, and a task that holds him in place lets him go |
+| `StartReturnFromRagdoll`, `UpdateReturnFromRagdoll` | he gets up where he lies, by his own strength (5.13) |
+
+A hit of more than 50 damage knocks him down at once (`ApplyPointDamage`); everything else is up to the balance. Bullets of
+`CombatRanged` leave along `AimDisturbance()`.
 
 ### 4.4 AI test harness (`source/Games/StealthAction/Debug/AiTests/`)
 
@@ -293,24 +258,23 @@ Engine changes: `SkeletalMesh.hpp/.cpp` (mass, solver overrides, hitbox modes, r
 Game changes (StealthAction): `NpcBase.h/.cpp`, `Npc.h/.cpp`, `Bullet.cpp`, `weapon_cane.cpp`, `weapon_crucifix.cpp`,
 `weapon_twinsword.cpp`, the three `.skmm` files, a new test tier `Debug/AiTests/Scenarios/Reaction.cpp`.
 
-### 5.2 Per-frame flow (StealthAction NPC with a reaction)
+### 5.2 Per-frame flow (StealthAction NPC)
 
 ```
 NpcBase::AsyncUpdate (worker thread)
-  TickTheController, UpdateBrain, PutTheVoiceOnTheHead
-  StunInPlace() or MoveThisFrame()      ApplyVelocity: while stumbling, velocity = reaction stumble velocity (+ a bit of the AI's move)
-  UpdateAnimations(force while reacting) animator pose -> kept in `animatedPose` (NPCs with a reaction: not pasted here)
-  PlaceTheMesh()                         mesh transform of this frame
-  UpdateBodyReaction()     NEW           reaction->Update(animatedPose, dt, finalPose):
-                                           1. take queued hits and pushes
-                                           2. balance model: sway / stumble step / fall
-                                           3. stumble: the whole body is simulated (5.8), probes for trip / go over
-                                           4. motor targets of powered bodies from the (stumble-layered) pose
-                                           5. physics -> pose (rotations only) -> finalPose
-                                         paste finalPose (or animatedPose); handle events (fall -> StartStunnedRagdoll + ApplyFallKick)
-  UpdateReturnFromRagdoll()              get-up: ragdoll -> clip blend (phase G), then reaction->GetUpWith(pose): the body does it (5.13)
-  RefreshHitboxes()                      every frame while the reaction is active
-  UpdateWeaponMesh()                     the gun follows the final (physical) hand
+  controller, observer, UpdateState       as before
+  SetWalkVelocity(...)                    while he staggers: the velocity of his body, with a part of his walk in it
+  UpdateAnimations()                      the pose of the animator -> kept in `animatedPose`
+  UpdateBodyReaction()                    reaction->Update(animatedPose, dt, bodyPose):
+                                            1. take queued hits and pushes
+                                            2. balance model: sway / stumble step / fall
+                                            3. stumble: the whole body is simulated (5.8), probes for trip / go over
+                                            4. motor targets of powered bodies from the (stumble-layered) pose
+                                            5. physics -> pose (rotations only) -> bodyPose
+                                          shows bodyPose, or animatedPose when nothing reacts
+  UpdateReturnFromRagdoll()               get-up: ragdoll -> clip blend, then reaction->GetUpWith(pose): the body does it (5.13)
+  mesh->UpdateHitboxes()                  every frame while the reaction is active
+  UpdateWeaponMesh()                      the gun follows the final (physical) hand
 ```
 
 Physics steps at the start of the next frame: kinematic parents move to this frame's pose (`MoveKinematic`), powered
@@ -526,7 +490,7 @@ What a hit does lasts for three different times, and only the first can keep the
 
 | | What | How long | Can it fight? |
 |---|---|---|---|
-| short | the flinch; a stagger (`Staggers`) from hits in the legs, many bullets at once or a push | at most `shotStaggerMost` after the last bullet | it holds its fire while it staggers (`FightSkill::Shoot`) |
+| short | the flinch; a stagger (`Staggers`) from hits in the legs, many bullets at once or a push | at most `shotStaggerMost` after the last bullet | it does not attack while it staggers (`NpcBase::IsStaggering`) |
 | middle | pain: the posture and the hand on the wound (5.12) | about `painReachTime` | yes |
 | long | the limp: by where it was hit, `legLimpThigh`, `legLimpCalf`, `legLimpFoot` | 1 to 5 s | yes, but it neither runs nor crouches |
 
@@ -1346,25 +1310,24 @@ ragdoll by the existing code.
 
 ### 8.1 What the AI notices
 
-Nothing for a hit that is absorbed or a stumble that recovers: the NPC keeps its skill, keeps walking (slowed to
-`keepMoveFraction` of its own walk while stepping) and keeps shooting (with the aim disturbance). A fall is a knockdown
-for the AI (`OnBalanceLost` -> `StartPain(Knockdown)`), with the usual get-up.
+Nothing for a hit that is absorbed or a stumble that recovers: the NPC goes on with what he does. He holds his fire while he
+staggers and does not run or crouch while he balances or limps. When he falls he is stunned (`isStunned`) until he stands again:
+his fight stops, and others see that he needs help (`needHelpStunned`).
 
 ### 8.2 Movement while stumbling
 
 While the body is simulated (`MovesOwner()`) `velocity = BodyVelocity()`, which already has `WalkShare()` of the AI's own walk in it. The capsule collides as usual; the probes look ahead so the
 fall over a railing starts before the capsule hits it.
 
-### 8.3 Pain ladder mapping
+### 8.3 What does what
 
-| Cause | Pain ladder result | What happens |
-|-------|--------------------|--------------|
-| Gun | none, flinch, falter | AI: nothing (`hitPain` = None). Body: physical hit reaction + balance. |
-| Gun | stagger | AI: stagger as now (helpless for `staggerTime`). Body: hit reaction + a push of `staggerPushSpeed`, so it stumbles. |
-| Gun | over 50 damage | The ragdoll at once (`StartStunnedRagdoll`); the reaction goes Fallen. |
-| Explosion | any | Hit reaction + push by damage; the pain ladder as now (usually knockdown). |
-| Blade, Fire, Unknown | any | Unchanged (animations, parry, clips). |
-| Physics | balance lost, trip, over | Knockdown for the AI. |
+| Cause | What happens |
+|-------|--------------|
+| Bullet | Pain, limp, stagger or a fall, by body part and by how many hits came before |
+| Over 50 damage in one hit | The ragdoll at once (`StartStunnedRagdoll`); the reaction goes Fallen |
+| Explosion | A hit and a push by damage |
+| Sword and the rest | Animations, parry and stun as before |
+| Balance lost, trip, over a railing | The ragdoll, then he gets up |
 
 ---
 
@@ -1400,11 +1363,11 @@ fall over a railing starts before the capsule hits it.
 12. **Bone matrices carry the model's scale** (centimetre models). Decompose and drop the scale before treating a bone
     matrix as a rigid transform (A3, B, G); `AnimationPose` model transforms keep it, which is right for poses.
 
-## 11. NPC code mapping after the rewrite (filled in before phase 0)
+## 11. Decisions while it was built
 
 **Decisions 2026-12-22**
 
-These override the text of the phases above and the findings listed at the end of this section.
+These override the text of the phases above.
 
 1. No stagger push. It goes with the pain ladder. A bullet acts only through its hit impulse in the balance model
    (`AddHit`), and stacked hits do the rest. In F2 remove the `staggerPushSpeed` branch (and the "Gun, stagger" row of
@@ -1412,7 +1375,7 @@ These override the text of the phases above and the findings listed at the end o
 2. A fall stops every action. When the NPC goes to the ragdoll (`StartStunnedRagdoll`, whatever the cause), a melee
    blow under way is cancelled. To do in phase F (F2), not before.
 3. Feet knock down like calves: `KnocksDown` treats `foot_l` / `foot_r` as it does `calf_l` / `calf_r`. Done with the
-   foot hitboxes, so finding 5 and the `KnocksDown` row below are settled.
+   foot hitboxes. (2026-12-27: no body part knocks down at once any more, only over 50 damage.)
 4. The dog never gets a reaction. `UsesBodyReaction()` returns false in `NpcBase`; only the human archetypes return
    true, never `NpcDog`. To do in phase F.
 5. `ApplyVelocity` feedback (finding 3) was to be decided at phase F. What the code did before it:
@@ -1504,7 +1467,7 @@ These override the text of the phases above and the findings listed at the end o
   mobster rigs: knee flexion 155 degrees (80 before), hip extension 25 (0 before), ankle swing 45 (30 before). A limit
   narrower than the body needs turns the leg into a stool.
 * Knees that fold that far let a body come down face first onto them and stay there, hips in the air. Two things stop
-  it: the guards' hitboxes have a floor friction of 0.5 instead of 0.9 (`NpcBase::BodyLoadAssets`; the over assist gives
+  it: the guards' hitboxes have a floor friction of 0.5 instead of 0.9 (`NpcBase::LoadAssets`; the over assist gives
   each body back the friction it had), and `RagdollCorrectionSettings::proppedHeight` (default 0 = off, guards 0.29 m)
   pushes a pelvis that rests that high along the ground until it lies. At 0.24 m it also caught, at 60 steps a second,
   a body whose pelvis rested on a folded leg (0.25 m) and slid it half a metre.
@@ -1534,107 +1497,6 @@ These override the text of the phases above and the findings listed at the end o
   `Debug/AiTests/Scenarios/Reaction.cpp` with a fixed camera, a PNG every 1/15 s and `positions.csv` with the pelvis, head,
   hands and feet.
 
-Written by whoever starts phase 0, as section 2a says: one line per NPC symbol this document names, old name ->
-new name and file:line, or "gone" (then stop and ask). Empty until then.
-
-Paths are relative to `source/Games/StealthAction/`; `N/` is `Entities/Npc/`. Line numbers as of 2026-12-22. "Gone" rows
-that a later phase needs are the open questions listed under the table.
-
-**Classes and files**
-
-| Name in this document (2026-12-13) | Now (after the rewrite) |
-|------------------------------------|-------------------------|
-| `NpcBase` | `NpcBase` (`N/NpcBase.h:50`), derives from `Entity` directly; code split over `NpcBase.cpp`, `NpcBaseBrain.cpp`, `NpcBaseDamage.cpp`, `NpcBaseSave.cpp`, `NpcBaseMessages.cpp` |
-| `Npc` (class), `Npc.h/.cpp` | Gone: merged into `NpcBase`. Kinds are subclasses: `NpcGuardRanged/Melee/Hybrid` (`N/NpcGuard.h:7-32`), faction classes (`N/Factions/`), `NpcCivilian` (`N/NpcCivilian.h:6`), `NpcDog` (`N/NpcDog.h:6`). What the document says for `Npc` goes into `NpcBase`, but `NpcDog` has a quadruped rig and must not get a `ReactiveBody` |
-| `NpcBody` | `NpcBody` (`N/Body/NpcBody.h:102`, `N/Body/NpcBody.cpp`), a member `NpcBase::body` (`N/NpcBase.h:479`) |
-| `Brain/Body/NpcPain.h` | Gone (deleted). See "Pain and knockdown" below |
-| `Brain/NpcData.h` | `N/NpcTuning.h` (`NpcProfile` at 701) |
-| `Entities/Explosion.cpp`, `Bullet.cpp`, `weapon_cane.cpp`, `weapon_crucifix.cpp`, `weapon_twinsword.cpp`, `CaneProjectile.cpp` | Same places |
-
-**Hit path, pain and knockdown**
-
-| Name in this document (2026-12-13) | Now (after the rewrite) |
-|------------------------------------|-------------------------|
-| `Npc::OnPointDamage` | `NpcBase::OnPointDamage` (`N/NpcBaseDamage.cpp:67`): melee guard block, then `BodyOnPointDamage` |
-| `NpcBase::OnPointDamage` (damage multiplier) | `NpcBase::BodyOnPointDamage` (`N/NpcBase.cpp:113`) |
-| `NpcBase::ApplyPointDamage` | Same (`N/NpcBase.cpp:129`): `Entity::OnPointDamage`, `StealthGore::OnNpcPointDamage`, `KnocksDown` -> `StartStunnedRagdoll` and a `PendingHit` with `knockdown`; the body reaction gets the hit through `NpcBase::OnReactionHit` (`N/NpcBaseDamage.cpp:40`) |
-| `Npc::OnDamage` | `NpcBase::OnDamage` (`N/NpcBaseDamage.cpp:98`), Health in `NpcBase::BodyOnDamage` (`N/NpcBase.cpp:152`) |
-| `NpcBase::OnDamage` halves velocity and `speed` | `NpcBase::BodyOnDamage` (`N/NpcBase.cpp:152`), only when `DamageCauser != nullptr` |
-| `CauseOf(weapon)` | Same mapping, free function in `N/NpcBaseDamage.cpp:12` (file-local) |
-| `NpcBodyCause` (`Gun`, `Explosion`, `Blade`, `Fire`, `Unknown`) | Same (`N/Detection/NpcBodyInfo.h:16`) |
-| `lastDamageCause` | Same (`N/NpcBase.h:514`), set first thing in `NpcBase::OnDamage` |
-| `KnocksDown` | `N/NpcBase.h:459`: `profile.knockedDown` and (`calf_l`/`calf_r`/`foot_l`/`foot_r` or damage after the hit zone multiplier > 50) |
-| `pain.Hit(...)`, `hitPain`, `NpcPain`, `NpcPainTuning`, `profile->pain` | Gone. No ladder: a gun hit does nothing to the body unless `KnocksDown`; any other hit with damage >= 3 plays the whole stun clip once (`hit.stun`, `N/NpcBaseDamage.cpp:116`) |
-| `NpcPainLevel` (None, Flinch, Falter, Stagger, Knockdown), `staggerTime` | Gone. Only two reactions are left: stun (`painUntil`, `N/NpcBase.h:501`; `InPain()` 433) and knockdown (`StartStunnedRagdoll`; `IsKnockedDown()` 434) |
-| `Npc::StartPain(level, time)` | `NpcBase::StartPain(double now)` (`N/NpcBaseDamage.cpp:164`): the stun clip only; does nothing while knocked down |
-| `StartPain(Knockdown)` (the AI treats it as a knockdown) | No such call. A knockdown is `StartStunnedRagdoll()` plus a `PendingHit` with `knockdown = true` (`N/NpcBase.cpp:129`), which `TakeHits` counts |
-| `painStats.knockdowns` | Same (`N/NpcBase.h:425`, `GetPainStats()` 431) |
-| `PendingHit` | `NpcBase::PendingHit { stun, knockdown, amount, attackerId, origin }` (`N/NpcBase.h:486`), guarded by `hitMutex` (495) |
-| `TakeHits` | `NpcBase::TakeHits` (`N/NpcBaseDamage.cpp:137`), called from `UpdateBrain` (`N/NpcBaseBrain.cpp:441`), not while unconscious |
-| `mind.OnDamaged` | `NpcMind::OnDamaged` (`N/Detection/NpcMind.h:153`): only for hits with an attacker or damage (`N/NpcBaseDamage.cpp:148`) |
-
-**Update, movement, animation, ragdoll**
-
-| Name in this document (2026-12-13) | Now (after the rewrite) |
-|------------------------------------|-------------------------|
-| `NpcBase::AsyncUpdate` | `N/NpcBase.cpp:400`: `TickTheController` (405), `UpdateBrain`, dead: `UpdateWhileDead` (415), `PutTheVoiceOnTheHead` (419), `StunInPlace` or `MoveThisFrame` (422, 424, stunned when `isStunned()` or `mesh->InRagdoll`), `UpdateAnimations`, `PlaceTheMesh` (432), `UpdateBodyReaction`, `UpdateReturnFromRagdoll` (441), `RefreshHitboxes` (444), `UpdateWeaponMesh` (448), `TickTheHitboxDelay` (451) |
-| `ApplyVelocity` | `N/NpcBase.cpp:618`: `desiredDirection` (a velocity, m/s), the stumble velocity while stumbling, and the controller's vertical velocity. See note 5 |
-| `desiredDirection`, `movingDirection` | Same (`N/NpcBase.h:133-134`) |
-| `UpdateAnimations(forceFullUpdate)`, `PasteAnimationPoseWithCloth` | `N/NpcBase.cpp:888`; with a reaction the paste is in `UpdateBodyReaction` (951). Also called by `UpdateWhileDead` (479) |
-| `PlaceTheMesh` | `N/NpcBase.cpp:647` (yaw from `movingDirection`) |
-| `RefreshHitboxes` (rendered or fighting) | `N/NpcBase.cpp:661` (`mesh->WasRended`, `InFight()` or an active reaction, else once per `tickIntervalDelay`) |
-| `UpdateWeaponMesh`, `weaponMesh`, `weapon` bone | `N/NpcBase.cpp:698`; `weaponMesh` `N/NpcBase.h:81` |
-| `NpcBase::FireShot(aimPoint, ...)` | `N/NpcBase.cpp:823`, called by `NpcGun` (`N/Body/NpcGun.cpp:56`) |
-| `StartStunnedRagdoll` | Same (`N/NpcBase.cpp:180`, public `N/NpcBase.h:191`) |
-| `UpdateStunnedReturn` | `N/NpcBase.cpp:204`, called from `StunInPlace` (521) |
-| `StartReturnFromRagdoll` | `N/NpcBase.cpp:233` |
-| `UpdateReturnFromRagdoll`, `returningFromRagdoll` | `N/NpcBase.cpp:299` |
-| clips `front` / `back`, `standUp.glb`, `getFromRagdollAnimation` | Same; loaded in `BodyLoadAssets` (`N/NpcBase.cpp:1010-1011`) |
-| `pelvisBlendTimer`, `animationStateSaveData` | `N/NpcBase.h:113`, `:66`; saved in `BodySerialize` (`N/NpcBase.cpp:1042, 1049`), loaded in `BodyDeserialize` (1096, 1103) |
-| `Serialize` / `Deserialize` | `N/NpcBaseSave.cpp:5`, `:34` (they call `BodySerialize` / `BodyDeserialize`, `N/NpcBase.cpp:1025`, `:1087`) |
-| `NpcBase::LoadAssets`, `mesh->CreateHitboxes(this)` | `NpcBase::LoadAssets` (`N/NpcBaseBrain.cpp`) -> `BodyLoadAssets` (`N/NpcBase.cpp:974`), `CreateHitboxes` at 1000 |
-| `Death()` | `N/NpcBase.cpp:67` |
-| `controller` (protected), `mesh`, `KnockOut()` (public) | `N/NpcBase.h:58` (`mesh` is `Entity`'s), `KnockOut` at 337; `NpcBase::KnockOut` (`N/NpcBaseDamage.cpp:242`) |
-| `controller->isCrouched` | Same; `IsCrouched()` (`N/NpcBase.h:207`) |
-| `isStunned()` | Same (`N/NpcBase.cpp:175`, not const): `returningFromRagdoll \|\| stunnedRagdoll` |
-| `NpcBody::Apply`, `npc.crouchRequested = intent.crouch` | `N/Body/NpcBody.cpp:92`, crouch order at 125 (applied on the main thread by `ApplyStance`, `N/NpcBase.cpp:873`). `intent` there is already a copy of the skill's wish |
-| `npc.speed = PaceFor(intent)` | `NpcBody::ApplyMovement` (`N/Body/NpcBody.cpp:132`, speed set at 146 and 167); `PaceFor` at 83 (`intent.speed` wins over the gait) |
-| `NpcGait::Run` / `NpcGait::Walk` | Same (`N/Body/NpcBody.h:16`); walk and run speeds `NpcProfile::walkSpeed/runSpeed` (`N/NpcTuning.h:709-710`) |
-| `LetASkillRun` only when `isStunned() == false` | `N/NpcBaseBrain.cpp:457` (call), `:527` (function). See note 2 |
-
-**Test harness (section 4.4, phase 0, test scenarios)**
-
-| Name in this document (2026-12-13) | Now (after the rewrite) |
-|------------------------------------|-------------------------|
-| `Ctx`, `World`, `Puppet`, `Scenario`, `Register` | Same (`Debug/AiTests/AiTest.h`); `Scenario` also has `watchHostile` |
-| `Kit::CleanRoom(ctx)` | `Debug/AiTests/Scenarios/ScenarioKit.h:115` |
-| `Kit::SpawnGuard(ctx, name, floor, yaw, task, profile)` | `ScenarioKit.h:56`: the last argument is the entity class name (default `npc_guard` = `NpcWatchGuardRanged`, `N/Factions/NpcWatch.cpp:38`) |
-| `Kit::SpawnTaskPoint`, `Kit::CentreOffset` | `ScenarioKit.h:69`, `:87` |
-| `RegisterAllScenarios`, `ScenarioList.cpp`, `Scenarios/Bodies.cpp` | Same |
-| tier `combat` | `combat` |
-| tier `bodies` | No scenario registers it: the body scenarios (`Bodies.cpp`, `social_body_*`) are in tier `social`. Regression filter: `combat,social` |
-| combat setup of `Combat.cpp`; bullet stand-in | `Surround` / `Appear` helpers in `Combat.cpp`; `PainRules` there already uses `Entity bullet; bullet.ClassName = "bullet";` |
-
-**Models**
-
-| Name in this document (2026-12-13) | Now (after the rewrite) |
-|------------------------------------|-------------------------|
-| `base.glb`, `guard.glb`, `mobster.glb` | Guards use `guard.glb` (`N/NpcTuning.h:703`), civilians `base.glb` (`N/NpcCivilian.cpp:7`), no class uses `mobster.glb`; the dog uses `models/enemies/dog/dog.glb` (`N/NpcDog.cpp:13`) |
-
-**Findings that need a decision before phases F and G**
-
-1. The pain ladder is gone, so section 8.3 cannot be done as written. Gun none / flinch / falter is what a bullet does today
-   (nothing to the AI), so the F2 edit of `OnDamage` is not needed. "Gun, stagger -> push of `staggerPushSpeed`" has no
-   trigger any more: when, if at all, does a bullet push the NPC? For `OnBalanceLost` the matching thing is to count a
-   knockdown the way a hit does (`PendingHit::knockdown`), not `StartPain`.
-2. A skill cannot run while the NPC is down, but a melee blow already under way goes on: `body.Apply` still runs
-   `NpcMelee::Update` (no `isStunned` check, and a knockdown does not call `Cancel`). F2 says to stop and ask.
-3. F1's `move = StumbleVelocity() + desiredDirection * keepMoveFraction` cannot be used literally: `FollowThePath` and
-   `SlowToAStop` start `desiredDirection` from `controller->GetVelocity()`, so the stumble velocity feeds back into it
-   (about 1.3 times the disturbance, and the AI's own walk mostly lost). The AI's own velocity has to be kept apart.
-4. `NpcDog` shares `NpcBase`: `UsesBodyReaction()` has to be true for guards and civilians only (mapping of `Npc` above).
-5. With `foot_l` / `foot_r` hitboxes (A3) a shot in the foot is no longer reported as `calf_*`, so `KnocksDown` does not
-   fire for it. Should the feet knock down too?
 ---
 
 ## 12. How to try it
@@ -1642,7 +1504,7 @@ that a later phase needs are the open questions listed under the table.
 **Command line** (from `source/Games/StealthAction/`, with a build of this branch):
 
 ```
-StealthAction.exe -map lvl2.bsp -reaction_debug
+StealthAction.exe -map aitest.bsp -reaction_debug
 ```
 
 `-reaction_debug` draws the probes and balance lines and turns on the keys below. They act on the NPC under the
@@ -1665,9 +1527,9 @@ StealthAction.exe -headless -no_map -reaction_look fall_dead,calf_knockdown_pron
 `-reaction_look all` films every case; the case names are the list at the end of
 `Debug/AiTests/Scenarios/Reaction.cpp` (without the `look_` prefix).
 
-**Which values to change.** The first group is in `NpcBase::BodyLoadAssets` (`Entities/Npc/NpcBase.cpp`), the joint
-limits are in the `.skmm` of the model, the rest are fields of `BodyReactionTuning` (`BodyReactionTypes.h`), changed per
-NPC kind by overriding `NpcBase::ReactionTuning()`.
+**Which values to change.** The first group is in `NpcBase::LoadAssets` (`Entities/Npc/NpcBase.cpp`), the joint
+limits are in the `.skmm` of the model, the rest are fields of `BodyReactionTuning` (`BodyReactionTypes.h`), given to
+every NPC in `NpcBase::CreateBodyReaction`.
 
 *Looser or stiffer ragdoll*
 
@@ -1747,7 +1609,7 @@ NPC kind by overriding `NpcBase::ReactionTuning()`.
 | `hitLeastStability` | 0.55 | what hits anywhere else leave of it at least |
 | `hitStabilityReferenceImpulse` | 14.5 N*s | the hit strength that costs the full amount |
 | `stabilityRegenDelay` / `Rate` | 0.6 s / 0.5 per s | how fast it recovers |
-| `NpcBase::KnocksDown` | damage over 50 | what throws it down whatever the balance says |
+| `NpcBase::ApplyPointDamage` | damage over 50 | what throws it down whatever the balance says |
 
 *Help over a railing*
 

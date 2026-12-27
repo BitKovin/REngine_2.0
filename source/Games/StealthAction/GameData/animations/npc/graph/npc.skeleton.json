@@ -1,0 +1,10 @@
+{
+	"masks": {
+		"right_arm": {
+			"clavicle_r": 1
+		},
+		"upper": {
+			"spine_01": 1
+		}
+	}
+}

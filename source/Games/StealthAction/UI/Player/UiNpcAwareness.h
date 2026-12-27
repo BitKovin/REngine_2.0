@@ -1,17 +1,16 @@
 #pragma once
 
-// What NPCs know of the player, on the HUD (NPC_AI_DESIGN.md §18.1): over a visible NPC whose awareness meter for this
-// player is rising a "?" in yellow (the first half of the meter) that turns into a red "!" in the second half, with the
-// meter itself as a thin bar under it; for NPCs off the screen within 30 m an arrow at the screen edge in the same colour.
-// A meter that holds or falls fades its marker out, and one that is full (or an NPC in combat) has none: the guards that
-// have seen the player already are not shown. The numbers shown are the meters themselves. A witness that is running to tell
-// a guard what it saw of the player has a blue "!" over its head until it has told it (on the screen only, no arrow).
+// What NPCs know of the player, on the HUD: over a visible NPC whose detection of this player is rising a "?" in yellow (up
+// to 50%) that turns into a red "!" above it, with the detection itself as a thin bar under it; for NPCs off the screen
+// within 30 m an arrow at the screen edge in the same colour. Detection that holds or falls fades its marker out, and an NPC
+// that has detected the player fully, or fights it, has none.
+//
+// A civilian who will tell a guard about the player has a blue "!", over the NPCs on the screen only. While he tells him a bar
+// under it fills up: when it is full the guard knows (NpcBase::IsWitnessAgainst).
 
 #include <UI/UiCanvas.hpp>
 #include <UI/UiImage.hpp>
 #include <UI/UiText.hpp>
-
-#include "../../Entities/Npc/Combat/CombatCoordinator.h"
 
 #include <map>
 #include <string>
@@ -23,8 +22,8 @@ class Player;
 struct AwarenessMarker
 {
 	float alpha = 0.0f;   // 0 = no marker
-	float value = 0.0f;   // the meter
-	bool red = false;     // second half of the meter
+	float value = 0.0f;   // the detection, 0..1
+	bool red = false;     // above 50%
 };
 
 // Decides which markers show: only the meters that are rising, fading out once they stop. Keeps the last value and the last
@@ -51,22 +50,18 @@ private:
 	std::map<std::string, Track> tracks;  // by NPC id
 };
 
-// The banner of the hunt for a player (NPC_AI_DESIGN.md 10.1, 18.1): Combat or Hunted, with the part of the phase's timer that
-// is left (it drains: in Combat 1 while he is fought or not yet lost, then the hold time since he was lost; in Hunting the hunt time since
-// the last sign of him). The status of the player is the director's.
-struct StatusBanner
+// The banner over the HUD: shown while NPCs fight or hunt the player.
+struct NpcStatusBanner
 {
-	bool visible = false;
-	TargetPhase phase = TargetPhase::Combat;
-	float timer = 0.0f;           // 1 to 0
-	const char* key = "";         // localisation key of the text
-};
+	const char* textKey = "";     // localisation key, empty = nobody is after him
+	bool isCombat = false;
+	float timeLeft = 0.0f;        // 1..0, until they give up the fight or the hunt
 
-class NpcStatusBanner
-{
-public:
+	static NpcStatusBanner Read(const std::string& playerId);
 
-	static StatusBanner Read(const std::string& subject, double now);
+private:
+
+	static bool InCombat(const std::string& playerId);
 };
 
 class UiNpcAwareness : public UiCanvas
@@ -84,6 +79,8 @@ private:
 	static constexpr float ArrowMargin = 70.0f;
 
 	void AddMarker(const glm::vec2& screen, const AwarenessMarker& marker, float distance);
-	void AddWitness(const glm::vec2& screen, float distance, bool besideMarker);
+	void AddWitness(const glm::vec2& screen, float tellingProgress, float distance);
+	void AddGlyph(const glm::vec2& screen, const char* text, float size, const glm::vec4& color);
+	void AddBar(const glm::vec2& screen, float value, float scale, const glm::vec4& color);
 	void AddArrow(const glm::vec2& viewport, const glm::vec2& direction, const AwarenessMarker& marker);
 };

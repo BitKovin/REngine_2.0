@@ -37,7 +37,7 @@ Renderer::Renderer()
     Instance = this;
 
     // The scene colour format follows the platform preference (RENDERING_PLAN.md 5.10).
-    MainCamera.ColorFormat = PreferLowPrecision ? TextureFormat::RGB10A2 : TextureFormat::RG11B10F;
+    MainCamera.ColorFormat = PreferLowPrecision ? TextureFormat::RGB8 : TextureFormat::RG11B10F;
 
     InitFrameBuffers(MainCamera);
     InitResolveFrameBuffers(MainCamera);

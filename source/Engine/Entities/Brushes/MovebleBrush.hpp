@@ -23,9 +23,9 @@ public:
 
 	bool open = false;
 
-	string offsetPointName = "";
-
+	// the pivot: the entity origin (the door turns around it and moves from it)
 	vec3 offsetPosition = vec3();
+	// "Turn by": how far the door has turned when fully open (pitch yaw roll, degrees, the engine's convention of angles)
 	vec3 offsetRotation = vec3();
 
 	float oldProgress = 0;
@@ -71,12 +71,16 @@ public:
 
 		time = data.GetPropertyFloat("time", time);
 
+		// "Move by" (positionOffset key): how far the door moves when open, along the world axes
 		targetLocation = data.GetPropertyVectorPosition("targetLocation");
+
+		// "Turn by" (rotationOffset key): the turn when open, around the entity origin, after the move. The entity's angles
+		// are no longer the turn; a missing key means no turn.
+		offsetRotation = data.GetPropertyVectorRotation("rotationOffset");
 
 		useLightmap = data.GetPropertyBool("useLightmap");
 
 		offsetPosition = Position;
-		offsetRotation = Rotation;
 
 	}
 

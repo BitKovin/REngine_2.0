@@ -1,0 +1,6 @@
+build/
+*.user
+*.autosave
+moc_*.cpp
+qrc_*.cpp
+ui_*.h

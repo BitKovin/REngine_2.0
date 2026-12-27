@@ -1,13 +1,16 @@
-// RainSprite - what the ground emitters (spray, far splash patches) share: the upright billboard, the texture
+// RainSprite - what the sprite emitters share: the spots of the view each one shows, the upright billboard, the texture
 // readiness test and the commit of their fs_rain_spray draw command.
 
 #pragma once
+
+#include "RainWeather.h"
 
 #include <Particle/ParticleDrawCommand.h>
 #include <AssetRegistry.h>
 #include <VertexData.h>
 
 #include <glm/glm.hpp>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -31,19 +34,33 @@ namespace RainSprite
         return inst;
     }
 
+    // Which spots of the view a drop or splash shows (rain_water.sh rainSpriteGaze): whole atlases to the right, which
+    // the repeating texture does not notice.
+    constexpr uint32_t kGazes = 64;
+    inline glm::vec4 WithGaze(glm::vec4 uv, uint32_t seed)
+    {
+        uv.x += static_cast<float>(seed % kGazes);
+        return uv;
+    }
+
+    // The same for a splash that stays where it is: its place is its seed.
+    inline uint32_t GazeAt(const glm::vec3& point)
+    {
+        return RainHash::Hash(RainHash::Cell(static_cast<int32_t>(std::floor(point.x * 32.0f)),
+                                             static_cast<int32_t>(std::floor(point.z * 32.0f))), 0x47415A45u);   // "GAZE"
+    }
+
     // AssetRegistry's cross-thread readiness signal (AssetLoadState.h): Visual means the bgfx upload landed.
     inline bool Ready(const Texture* tex)
     {
         return tex != nullptr && tex->loadState.currentTier.load(std::memory_order_acquire) == AssetLoadTier::Visual;
     }
 
-    // Hands the frame's instances to the command. The registry frees textures at a level change, so the texture is
+    // The command's texture and state for this frame. The registry frees textures at a level change, so the texture is
     // fetched by path every frame; until its upload lands nothing draws.
-    inline void Commit(ParticleDrawCommand& command, std::vector<InstanceData>& instances, const std::string& texture,
-                       const std::string& shader)
+    inline void Commit(ParticleDrawCommand& command, const std::string& texture, const std::string& shader)
     {
         Texture* tex = AssetRegistry::GetTextureFromFile(texture);
-        command.Instances = std::move(instances);
         if (!Ready(tex))
         {
             command.Instances.clear();

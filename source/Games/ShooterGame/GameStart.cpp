@@ -115,18 +115,18 @@ public:
             transport = std::make_unique<RelayTransport>("127.0.0.1", /*tcpPort=*/7777, /*udpPort=*/7778);
 #endif
 
-            std::string roomId = getRoomInput();
+            //std::string roomId = getRoomInput();
 
-            if (roomId.size() < 2)
-            {
-                transport->Host(0, /*maxClients=*/4);
-                isServer = true; // Correctly modifies the outer scope variable
-            }
-            else
-            {
-                transport->Connect(roomId, 0);
-                isServer = false; // Correctly modifies the outer scope variable
-            }
+            //if (roomId.size() < 2)
+            //{
+            //    transport->Host(0, /*maxClients=*/4);
+            //    isServer = true; // Correctly modifies the outer scope variable
+            //}
+            //else
+            //{
+            //    transport->Connect(roomId, 0);
+            //    isServer = false; // Correctly modifies the outer scope variable
+            //}
 
           
         }
@@ -137,7 +137,7 @@ public:
 
             auto enetTransport =dynamic_cast<ENetTransport*>(transport.get());
 
-            isServer = !enetTransport->TryConnectOrHost("192.168.0.100", 25666, /*maxClients=*/4);
+            //isServer = !enetTransport->TryConnectOrHost("192.168.0.100", 25666, /*maxClients=*/4);
         }
         
 

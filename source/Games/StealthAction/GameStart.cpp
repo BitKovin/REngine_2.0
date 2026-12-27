@@ -17,7 +17,8 @@
 #include "Debug/AiTests/AiTest.h"
 #include "Debug/ReactionDebugKeys.h"
 #include <BodyReaction/BodyReactionTypes.h>
-#include "Debug/AiTests/PerfCrowd.h"
+#include "Debug/AnimSelfTest.h"
+#include <AnimStudio/PreviewSession.h>
 
 #include <UI/Kit/KitPages.h>
 #include <UI/Kit/Settings/InputIconLibrary.h>
@@ -128,7 +129,8 @@ public:
         // Automated test runs (-ui_test) stay off the network: no connect, no host socket. The manager still runs as a lone server
         // (the player spawns through it) on a transport that has no socket, so nothing is sent or received.
         const bool testRun = EngineMain::MainInstance != nullptr && EngineMain::MainInstance->Arguments.count("ui_test") > 0
-            || EngineMain::MainInstance->Arguments.count("ai_test") > 0 || EngineMain::MainInstance->Arguments.count("perf_crowd") > 0;
+            || EngineMain::MainInstance->Arguments.count("ai_test") > 0 || EngineMain::MainInstance->Arguments.count("perf_crowd") > 0
+            || EngineMain::MainInstance->Arguments.count("anim_selftest") > 0 || EngineMain::MainInstance->Arguments.count("anim_preview") > 0;
         
         if (testRun)
         {
@@ -142,17 +144,20 @@ public:
             transport = std::make_unique<RelayTransport>("127.0.0.1", /*tcpPort=*/7777, /*udpPort=*/7778);
 #endif
 
-            std::string roomId = getRoomInput();
+            if (false)
+            {
+                std::string roomId = getRoomInput();
 
-            if (roomId.size() < 2)
-            {
-                transport->Host(0, /*maxClients=*/4);
-                isServer = true; // Correctly modifies the outer scope variable
-            }
-            else
-            {
-                transport->Connect(roomId, 0);
-                isServer = false; // Correctly modifies the outer scope variable
+                if (roomId.size() < 2)
+                {
+                    transport->Host(0, /*maxClients=*/4);
+                    isServer = true; // Correctly modifies the outer scope variable
+                }
+                else
+                {
+                    transport->Connect(roomId, 0);
+                    isServer = false; // Correctly modifies the outer scope variable
+                }
             }
 
           
@@ -164,14 +169,15 @@ public:
 
             auto enetTransport =dynamic_cast<ENetTransport*>(transport.get());
 
-            isServer = !enetTransport->TryConnectOrHost("192.168.0.100", 25666, /*maxClients=*/4);
+            //isServer = !enetTransport->TryConnectOrHost("192.168.0.100", 25666, /*maxClients=*/4);
         }
         
 
 #ifndef DISTRIBUTION
         BodyReaction::DebugDraw = EngineMain::MainInstance->Arguments.count("reaction_debug") > 0; // -reaction_debug: probe and balance lines
         AiTest::InitFromArguments(); // -ai_test: automated AI scenarios (Debug/AiTests)
-        AiTest::InitPerfCrowdFromArguments(); // -perf_crowd: the crowd benchmark (Debug/AiTests/PerfCrowd.h)
+        InitAnimSelfTestFromArguments();  // -anim_selftest: the checks of the animation tools (AnimStudio/SelfTest.h)
+        AnimStudio::InitPreviewFromArguments();  // -anim_preview: the preview of the animation tools
 #endif
 
         NetworkManager::BeginLevelLoad(Level::Current);

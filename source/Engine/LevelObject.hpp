@@ -4,6 +4,7 @@
 
 #include "IDrawMesh.h"
 
+#include <atomic>
 #include <vector>
 
 class LevelObject : public EObject
@@ -17,6 +18,10 @@ public:
 	//set once the object has been queued for removal from its Level; makes RemoveEntity idempotent
 	//(CloseLevel calls Dispose() -> Destroy() -> RemoveEntity() and then RemoveEntity() again)
 	bool QueuedForRemoval = false;
+
+	//true while the object is in its Level's list. Preload jobs build throwaway entities on worker threads and those have an ECS row too:
+	//a system that goes over every EntityOwner must skip rows whose owner isn't in the level, or it reads an object that is still being built
+	std::atomic<bool> InLevel{ false };
 
 	bool UpdateWhenPaused = false;
 	bool LateUpdateWhenPaused = false;

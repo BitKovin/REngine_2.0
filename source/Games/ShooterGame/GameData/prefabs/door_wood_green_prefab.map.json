@@ -3,7 +3,7 @@
     {
       "angles": [
         0,
-        110,
+        0,
         0
       ],
       "brushes": [
@@ -3250,6 +3250,9 @@
       ],
       "classname": "func_door",
       "id": "e_cabbae3d",
+      "keyvalues": {
+        "rotationOffset": "0 110 0"
+      },
       "origin": [
         0.014,
         0,

@@ -5,32 +5,6 @@
   "name": "testGraph",
   "nodes": [
     {
-      "guid": "n_56353e71",
-      "kind": "event.entity",
-      "props": {
-        "class": "Trigger",
-        "event": "OnEntered",
-        "id": "e_dede531c",
-        "name": ""
-      },
-      "symbol": "OnEnteredEDede531c",
-      "title": "On Entered (#e_dede531c)",
-      "x": -455.544892,
-      "y": -225.154995
-    },
-    {
-      "guid": "n_4d1752f5",
-      "kind": "call",
-      "props": {
-        "function": "Entity.GetName",
-        "pure": "1"
-      },
-      "symbol": "GetName",
-      "title": "Get Name",
-      "x": -254.074521,
-      "y": -141.843143
-    },
-    {
       "guid": "n_487e3058",
       "kind": "call",
       "props": {
@@ -75,20 +49,6 @@
       "title": "func_door",
       "x": 472.968169,
       "y": -99.0892587
-    },
-    {
-      "guid": "n_5860d4b0",
-      "kind": "event.entity",
-      "props": {
-        "class": "Trigger",
-        "event": "OnExited",
-        "id": "e_dede531c",
-        "name": ""
-      },
-      "symbol": "OnExitedEDede531c",
-      "title": "On Exited (#e_dede531c)",
-      "x": -530.326841,
-      "y": 11.820851
     },
     {
       "guid": "n_0443b70a",
@@ -137,38 +97,12 @@
       "y": 31.8882994
     },
     {
-      "guid": "n_08a192b1",
-      "kind": "call",
-      "props": {
-        "function": "Entity.HasTag",
-        "pure": "1",
-        "tag": "player"
-      },
-      "symbol": "HasTag",
-      "title": "Has Tag",
-      "x": -97.8730149,
-      "y": -103.629921
-    },
-    {
       "guid": "n_c8382d9b",
       "kind": "flow.branch",
       "symbol": "Branch",
       "title": "Branch",
       "x": 146.446465,
       "y": -220.483288
-    },
-    {
-      "guid": "n_71c6f8a0",
-      "kind": "call",
-      "props": {
-        "function": "Entity.HasTag",
-        "pure": "1",
-        "tag": "player"
-      },
-      "symbol": "HasTag2",
-      "title": "Has Tag",
-      "x": -358.306985,
-      "y": 126.302591
     },
     {
       "guid": "n_e41c1a9e",
@@ -215,26 +149,63 @@
       "y": -359.333398
     },
     {
-      "guid": "n_ed7fa5d2",
+      "guid": "n_4c19c344",
       "kind": "call",
       "props": {
-        "function": "Print"
+        "function": "Entity.HasTag",
+        "pure": "1",
+        "tag": "player"
       },
-      "symbol": "Print",
-      "title": "Print",
-      "x": -47.8193924,
-      "y": -224.943143
+      "symbol": "HasTag2",
+      "title": "Has Tag",
+      "x": -351,
+      "y": 115
+    },
+    {
+      "guid": "n_ad01a4de",
+      "kind": "call",
+      "props": {
+        "function": "Entity.HasTag",
+        "pure": "1",
+        "tag": "player"
+      },
+      "symbol": "HasTag",
+      "title": "Has Tag",
+      "x": -143,
+      "y": -132
+    },
+    {
+      "guid": "n_18e6967c",
+      "kind": "event.entity",
+      "props": {
+        "class": "Trigger",
+        "event": "OnEntered",
+        "id": "e_dede531c",
+        "name": ""
+      },
+      "symbol": "OnEnteredEDede531c2",
+      "title": "On Entered (#e_dede531c)",
+      "x": -494,
+      "y": -222
+    },
+    {
+      "guid": "n_a64d2821",
+      "kind": "event.entity",
+      "props": {
+        "class": "Trigger",
+        "event": "OnExited",
+        "id": "e_dede531c",
+        "name": ""
+      },
+      "symbol": "OnExitedEDede531c2",
+      "title": "On Exited (#e_dede531c)",
+      "x": -572,
+      "y": 38
     }
   ],
   "schema": 1,
   "variables": [],
   "wires": [
-    {
-      "from": "n_56353e71",
-      "fromPin": "who",
-      "to": "n_4d1752f5",
-      "toPin": "self"
-    },
     {
       "from": "n_3c88b3cf",
       "fromPin": "Entity",
@@ -272,51 +243,15 @@
       "toPin": "self"
     },
     {
-      "from": "n_56353e71",
-      "fromPin": "who",
-      "to": "n_08a192b1",
-      "toPin": "self"
-    },
-    {
       "from": "n_c8382d9b",
       "fromPin": "True",
       "to": "n_487e3058",
       "toPin": "In"
     },
     {
-      "from": "n_08a192b1",
-      "fromPin": "Result",
-      "to": "n_c8382d9b",
-      "toPin": "Condition"
-    },
-    {
-      "from": "n_71c6f8a0",
-      "fromPin": "Result",
-      "to": "n_e41c1a9e",
-      "toPin": "Condition"
-    },
-    {
       "from": "n_e41c1a9e",
       "fromPin": "True",
       "to": "n_c406b81d",
-      "toPin": "In"
-    },
-    {
-      "from": "n_5860d4b0",
-      "fromPin": "Then",
-      "to": "n_e41c1a9e",
-      "toPin": "In"
-    },
-    {
-      "from": "n_5860d4b0",
-      "fromPin": "who",
-      "to": "n_71c6f8a0",
-      "toPin": "self"
-    },
-    {
-      "from": "n_56353e71",
-      "fromPin": "Then",
-      "to": "n_c8382d9b",
       "toPin": "In"
     },
     {
@@ -332,16 +267,40 @@
       "toPin": "self"
     },
     {
-      "from": "n_ed7fa5d2",
+      "from": "n_4c19c344",
+      "fromPin": "Result",
+      "to": "n_e41c1a9e",
+      "toPin": "Condition"
+    },
+    {
+      "from": "n_ad01a4de",
+      "fromPin": "Result",
+      "to": "n_c8382d9b",
+      "toPin": "Condition"
+    },
+    {
+      "from": "n_18e6967c",
+      "fromPin": "who",
+      "to": "n_ad01a4de",
+      "toPin": "self"
+    },
+    {
+      "from": "n_18e6967c",
       "fromPin": "Then",
       "to": "n_c8382d9b",
       "toPin": "In"
     },
     {
-      "from": "n_047bcd01",
-      "fromPin": "Result",
-      "to": "n_ed7fa5d2",
-      "toPin": "text"
+      "from": "n_a64d2821",
+      "fromPin": "Then",
+      "to": "n_e41c1a9e",
+      "toPin": "In"
+    },
+    {
+      "from": "n_a64d2821",
+      "fromPin": "who",
+      "to": "n_4c19c344",
+      "toPin": "self"
     }
   ]
 }

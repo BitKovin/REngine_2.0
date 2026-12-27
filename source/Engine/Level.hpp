@@ -211,6 +211,7 @@ public:
 		for (auto entity : pendingAddLevelObjects)
 		{
 			LevelObjects.push_back(entity);
+			entity->InLevel.store(true, std::memory_order_release);
 		}
 		pendingAddLevelObjects.clear();
 	}

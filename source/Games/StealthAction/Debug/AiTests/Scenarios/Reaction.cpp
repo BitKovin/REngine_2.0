@@ -1,12 +1,14 @@
 // Tier "reaction" (Engine/BodyReaction/BODY_REACTION_DESIGN.md): the hitbox rig of the human NPCs, their ragdolls and, later, how
 // their bodies react to hits.
 
-#include "ScenarioKit.h"
+#include "../AiTest.h"
 
 #ifndef DISTRIBUTION
 
-#include "../AiTestShots.h"
+#include "../AiTestFilm.h"
 #include "../../ReactionDebugKeys.h"
+#include "../../../Entities/Npc/NpcBase.h"
+#include "../../../Entities/Npc/Combat/CombatRanged.h"
 #include "../../../Entities/Player/Player.hpp"
 #include "../../../Entities/Player/Weapons/Projectiles/Bullet.h"
 
@@ -14,7 +16,9 @@
 #include <cmath>
 #include <fstream>
 #include <functional>
+#include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -32,6 +36,103 @@ namespace AiTest
 {
 	namespace
 	{
+		// ── The stage ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+		namespace Kit
+		{
+			const glm::vec3 FarAway(300.0f, 100.0f, 300.0f);
+			const glm::vec3 CentreOffset(0.0f, 1.4f, 0.0f);   // from the floor to the point the world helpers hand out
+
+			glm::vec3 FloorOf(const glm::vec3& centre) { return centre - CentreOffset; }
+			float Flat(const glm::vec3& a, const glm::vec3& b) { return glm::length(MathHelper::XZ(a - b)); }
+			float Yaw(const glm::vec3& from, const glm::vec3& to) { return World::YawDegrees(MathHelper::XZ(to - from)); }
+
+			// An empty level with the puppet unarmed and far away. Returns the floor where it started.
+			glm::vec3 Room(Ctx& ctx)
+			{
+				const glm::vec3 start = ctx.puppet.Position();
+				ctx.world.RemoveNpcs();
+
+				glm::vec3 floor;
+				if (ctx.world.SnapToFloor(start, floor) == false)
+					ctx.Abort("the start position has no navigation grid cell");
+
+				ctx.puppet.SetLoadout(Loadout::Unarmed);
+				ctx.puppet.Park(floor + FarAway);
+				ctx.puppet.GetPlayer()->Teleport(floor + FarAway);
+				ctx.Step();   // the frame after a scene must not draw the removed NPCs
+				return floor;
+			}
+
+			// `task` is the task point the NPC starts on.
+			NpcBase& SpawnGuard(Ctx& ctx, const char* name, const glm::vec3& floor, float yaw, const std::string& task = "", const char* className = "npc_guard")
+			{
+				std::map<std::string, std::string> keys;
+				if (task.empty() == false)
+					keys["target"] = task;
+
+				NpcBase* npc = ctx.world.SpawnNpc(className, name, floor + CentreOffset, yaw, keys);
+				if (npc == nullptr)
+					ctx.Abort("could not spawn the npc %s", name);
+				return *npc;
+			}
+
+			// Walk there, wait, then go to `next`.
+			void SpawnTaskPoint(Ctx& ctx, const char* name, const glm::vec3& floor, const std::string& next, float waitTime = 0.0f)
+			{
+				if (ctx.world.SpawnEntity("nav_point", name, floor + glm::vec3(0.0f, 0.1f, 0.0f), 0.0f, { { "waitTime", std::to_string(waitTime) }, { "target", next } }) == nullptr)
+					ctx.Abort("could not spawn the task point %s", name);
+			}
+
+			// The puppet looks from `from` toward `to`.
+			void Aim(Ctx& ctx, const glm::vec3& from, const glm::vec3& to)
+			{
+				ctx.puppet.GetPlayer()->cameraRotation.y = Yaw(from, to);
+			}
+		}
+
+		// What the scenes look at inside an NPC.
+		struct NpcAccess : NpcBase
+		{
+			using NpcBase::combat;
+			using NpcBase::dead;
+			using NpcBase::returningFromRagdoll;
+			using NpcBase::speed;
+			using NpcBase::stunnedRagdollDelay;
+		};
+
+		bool GetsUp(const NpcBase& npc) { return npc.*(&NpcAccess::returningFromRagdoll); }
+
+		// A ragdoll that does not get up while the scene lasts.
+		void KnockOut(NpcBase& npc)
+		{
+			npc.StartStunnedRagdoll();
+			(npc.*(&NpcAccess::stunnedRagdollDelay)).AddDelay(600.0f);
+		}
+
+		// Stays ducked, as behind a low cover between two bursts.
+		class DuckedCombat : public CombatRanged
+		{
+		public:
+			using CombatRanged::CombatRanged;
+			bool IsDucking() override { return true; }
+		};
+
+		void MakeDuck(NpcBase& npc) { npc.*(&NpcAccess::combat) = std::make_shared<DuckedCombat>(&npc); }
+
+		// While this exists a hit does not make him look for the shooter: he goes on with what he did.
+		struct GoesOn
+		{
+			NpcBase& npc;
+			std::shared_ptr<InvestigationBase> investigation = npc.currentInvestigation;
+
+			explicit GoesOn(NpcBase& npc) : npc(npc) {}
+			~GoesOn() { npc.currentInvestigation = investigation; }
+		};
+
+		// Lets a guard run to a place: there was an explosion.
+		void MakeRunTo(NpcBase& npc, const glm::vec3& place) { npc.TryStartInvestigation(InvestigationReason::Explosion, place, ""); }
+
 		// The hitboxes of the human NPC models (the .skmm files next to them).
 		const std::vector<std::string> HitboxNames = {
 			"pelvis", "spine_01", "spine_02", "neck_01", "head",
@@ -126,7 +227,7 @@ namespace AiTest
 		void Smoke(Ctx& ctx)
 		{
 			const BoxScope boxes;
-			const glm::vec3 floor = Kit::CleanRoom(ctx);
+			const glm::vec3 floor = Kit::Room(ctx);
 			NpcBase& guard = Kit::SpawnGuard(ctx, "guard", floor, 0.0f);
 			ctx.Wait(2.0f);
 
@@ -217,7 +318,7 @@ namespace AiTest
 			const BoxScope boxes;
 			NpcBase& guard = SpawnWatchedGuard(ctx);
 
-			guard.KnockOut();
+			KnockOut(guard);
 			ctx.Wait(3.0f);
 
 			int joints = 0;
@@ -248,11 +349,11 @@ namespace AiTest
 				guard.OnPointDamage(5.0f, point, direction, bone, nullptr, nullptr);
 				ctx.Wait(0.5f);
 
-				ctx.Check(guard.IsAlive(), "the guard lives after a hit on %s", bone);
+				ctx.Check(guard.Health > 0.0f, "the guard lives after a hit on %s", bone);
 				ctx.Check(AllFinite(*guard.mesh), "its hitboxes are finite after a hit on %s", bone);
 				ctx.Check(PoseFinite(*guard.mesh), "its pose is finite after a hit on %s", bone);
 
-				ctx.Check(guard.IsKnockedDown() == false, "the hit on %s does not knock down the guard", bone);
+				ctx.Check(guard.IsOnTheGround() == false, "the hit on %s does not knock down the guard", bone);
 			}
 
 			ctx.Metric("health_after", guard.Health);
@@ -309,7 +410,7 @@ namespace AiTest
 			const glm::vec3 normal = -forward;
 			SpawnStaticBox(face + forward * 0.05f + glm::vec3(0.0f, 1.5f, 0.0f), glm::vec3(3.0f, 3.0f, 0.1f));
 
-			guard.KnockOut();
+			KnockOut(guard);
 			ctx.Wait(0.2f);
 			ctx.Check(mesh.WasRended, "the camera still sees the guard");
 
@@ -370,7 +471,7 @@ namespace AiTest
 			NpcBase& guard = SpawnWatchedGuard(ctx);
 			SkeletalMesh& mesh = *guard.mesh;
 
-			guard.KnockOut();
+			KnockOut(guard);
 			ctx.Wait(1.0f);
 
 			RagdollPeaks peaks;
@@ -400,7 +501,7 @@ namespace AiTest
 			NpcBase& guard = SpawnWatchedGuard(ctx);
 			SkeletalMesh& mesh = *guard.mesh;
 
-			guard.KnockOut();
+			KnockOut(guard);
 			ctx.Wait(1.0f);
 
 			Body* hand = mesh.FindHitboxByName("hand_r");
@@ -719,7 +820,7 @@ namespace AiTest
 			float peak = 0.0f;
 			float after = 0.0f;       // the worst angle once the hit has settled
 			float time = 0.0f;
-			for (; time < 3.0f; time += Time::DeltaTimeF)
+			for (; time < 2.5f; time += Time::DeltaTimeF)   // then the walk is over
 			{
 				frame();
 				const float angle = arm.Angle();
@@ -748,7 +849,7 @@ namespace AiTest
 
 			ctx.Check(mesh.HasSimulatedHitboxes() == false, "nothing is simulated any more");
 			ctx.Check(AllFinite(mesh), "every hitbox body is finite after the switch back");
-			ctx.Check(guard->IsAlive() && mesh.InRagdoll == false, "the guard still stands");
+			ctx.Check(guard->Health > 0.0f && mesh.InRagdoll == false, "the guard still stands");
 		}
 
 		void PoweredArmStanding(Ctx& ctx)
@@ -763,13 +864,6 @@ namespace AiTest
 
 		// ── The reaction module, with the scenario as its owner ─────────────────────────────────────────────────────
 
-		struct NpcAccess : NpcBase
-		{
-			using NpcBase::controller;
-			using NpcBase::profile;
-			using NpcBase::speed;
-		};
-
 		// What the NPC will do for its reaction, done here after the NPC's own update (BODY_REACTION_DESIGN.md 5.2).
 		struct Owner
 		{
@@ -783,7 +877,7 @@ namespace AiTest
 			int wallImpacts = 0;
 
 			explicit Owner(NpcBase& npc, const BodyReactionTuning& tuning = BodyReactionTuning())
-				: npc(npc), body(&npc, npc.mesh, npc.*(&NpcAccess::controller), BodyReactionRig(), tuning)
+				: npc(npc), body(&npc, npc.mesh, npc.controller, BodyReactionRig(), tuning)
 			{
 				body.LoadAssets();
 			}
@@ -812,7 +906,7 @@ namespace AiTest
 					}
 				}
 
-				CharacterController* controller = npc.*(&NpcAccess::controller);
+				CharacterController* controller = npc.controller;
 				if (body.MovesOwner() && controller != nullptr)
 				{
 					const glm::vec3 velocity = body.BodyVelocity();
@@ -1079,15 +1173,15 @@ namespace AiTest
 				else
 				{
 					ctx.Wait(0.001f);
-					if (outcome.falls == 0 && guard.Reaction() != nullptr && guard.Reaction()->State() == BodyReactionState::Fallen)
+					if (outcome.falls == 0 && guard.GetReaction() != nullptr && guard.GetReaction()->State() == BodyReactionState::Fallen)
 					{
 						outcome.falls = 1;
-						outcome.fall = guard.Reaction()->LastFall();
+						outcome.fall = guard.GetReaction()->LastFall();
 					}
 				}
 
 				// Only what the push and the fall do counts: a get-up moves the body by itself.
-				if (guard.ReturningFromRagdoll() == false)
+				if (GetsUp(guard) == false)
 				{
 					const glm::vec3 position = FromPhysics(pelvis->GetPosition());
 					const float past = glm::dot(position - face, forward);
@@ -1162,7 +1256,7 @@ namespace AiTest
 			const glm::vec3 face = mesh.Position + forward * 1.0f;
 			SpawnStaticBox(face + forward * 0.025f + glm::vec3(0.0f, 1.5f, 0.0f), glm::vec3(4.0f, 3.0f, 0.05f));
 
-			guard.KnockOut();
+			KnockOut(guard);
 			ctx.Wait(0.1f);
 
 			Body* hand = mesh.FindHitboxByName("hand_r");
@@ -1475,14 +1569,14 @@ namespace AiTest
 
 		const ReactiveBody& ReactionOf(Ctx& ctx, NpcBase& npc)
 		{
-			if (npc.Reaction() == nullptr)
+			if (npc.GetReaction() == nullptr)
 				ctx.Abort("the NPC has no body reaction");
-			return *npc.Reaction();
+			return *npc.GetReaction();
 		}
 
 		float FlatSpeed(const NpcBase& npc)
 		{
-			return glm::length(MathHelper::XZ(npc.GetControllerVelocity()));
+			return glm::length(MathHelper::XZ(npc.controller->GetVelocity()));
 		}
 
 		struct WalkResult
@@ -1499,7 +1593,7 @@ namespace AiTest
 		{
 			ctx.world.RemoveNpcs();
 			NpcBase& guard = Kit::SpawnGuard(ctx, "walker", from, Kit::Yaw(from, to), "walk_a");
-			const float walk = (guard.*(&NpcAccess::profile)).walkSpeed;
+			const float walk = guard.*(&NpcAccess::speed);
 			const ReactiveBody& reaction = ReactionOf(ctx, guard);
 
 			WalkResult result;
@@ -1513,12 +1607,13 @@ namespace AiTest
 
 				if (hit && hitAt < 0.0 && Kit::Flat(guard.Position, from) > 3.0f)
 				{
+					const GoesOn goesOn(guard);
 					ShootAt(guard, "spine_02", FlatRight(*guard.mesh), 10.0f);
 					hitAt = ctx.Now();
 					continue;
 				}
 
-				result.fell = result.fell || guard.IsKnockedDown() || reaction.State() == BodyReactionState::Fallen;
+				result.fell = result.fell || guard.IsOnTheGround() || reaction.State() == BodyReactionState::Fallen;
 
 				if (hitAt >= 0.0)
 				{
@@ -1596,7 +1691,7 @@ namespace AiTest
 			{
 				ctx.Wait(0.001f);
 				stumbled = stumbled || reaction.State() == BodyReactionState::Stumbling;
-				fell = fell || guard.IsKnockedDown() || reaction.State() == BodyReactionState::Fallen;
+				fell = fell || guard.IsOnTheGround() || reaction.State() == BodyReactionState::Fallen;
 				steps = std::max(steps, reaction.Balance().stepsTaken);
 				if (upright < 0.0f && stumbled && reaction.State() == BodyReactionState::Upright)
 					upright = time;
@@ -1615,18 +1710,16 @@ namespace AiTest
 			const BoxScope boxes;
 			NpcBase& guard = SpawnWatchedGuard(ctx);
 			const ReactiveBody& reaction = ReactionOf(ctx, guard);
-			const int knockdowns = guard.GetPainStats().knockdowns;
 
 			ShootAt(guard, "thigh_l", -FlatForward(*guard.mesh), 30.0f);
 			ShootAt(guard, "thigh_l", -FlatForward(*guard.mesh), 30.0f);
 			ctx.Wait(0.2f);
 			guard.PushBody(FlatRight(*guard.mesh) * 2.0f);
 
-			const bool fell = ctx.WaitUntil([&] { return guard.IsKnockedDown(); }, 2.0f);
+			const bool fell = ctx.WaitUntil([&] { return guard.IsOnTheGround(); }, 2.0f);
 			ctx.Check(fell, "two hits on a thigh and a push put it down");
 			ctx.Check(reaction.State() == BodyReactionState::Fallen, "the reaction says it is down");
-			ctx.Wait(0.5f);
-			ctx.Check(guard.GetPainStats().knockdowns == knockdowns + 1, "the AI counts one knockdown (%d)", guard.GetPainStats().knockdowns - knockdowns);
+			ctx.Check(guard.needHelpStunned, "others see that it needs help");
 		}
 
 		void PushIntoRailingOver(Ctx& ctx)
@@ -1678,7 +1771,7 @@ namespace AiTest
 					for (float time = 0.0f; time < 2.0f; time += Time::DeltaTimeF)
 					{
 						ctx.Wait(0.001f);
-						if (guard.ReturningFromRagdoll()) break;
+						if (GetsUp(guard)) break;
 						const glm::vec3 hips = FromPhysics(pelvis->GetPosition());
 						past = std::max(past, glm::dot(hips - face, direction));
 						highest = std::max(highest, hips.y - feet.y);
@@ -1734,7 +1827,7 @@ namespace AiTest
 					guard.PushBody(direction * test.speed);
 
 					const std::string label = std::to_string(number - 1) + (way > 0.0f ? " ahead" : " back");
-					if (ctx.WaitUntil([&] { return guard.ReturningFromRagdoll(); }, 8.0f) == false)
+					if (ctx.WaitUntil([&] { return GetsUp(guard); }, 8.0f) == false)
 					{
 						ctx.Check(false, "%s: it falls and gets up again", label.c_str());
 						guard.Destroy();
@@ -1746,7 +1839,7 @@ namespace AiTest
 					ctx.Info("%s: lies %.2f m past the face, %.2f m up, gets up with its feet %.2f m past it, turned %.0f", label.c_str(), glm::dot(lay - face, direction),
 						lay.y - feet.y, glm::dot(guard.mesh->Position - face, direction), guard.mesh->Rotation.y);
 					float fastest = 0.0f;
-					for (float time = 0.0f; time < 6.0f && guard.ReturningFromRagdoll(); time += Time::DeltaTimeF)
+					for (float time = 0.0f; time < 6.0f && GetsUp(guard); time += Time::DeltaTimeF)
 					{
 						ctx.Wait(0.001f);
 						const glm::vec3 pelvis = glm::vec3(guard.mesh->GetBoneMatrixWorld("pelvis")[3]);
@@ -1888,7 +1981,7 @@ namespace AiTest
 			{
 				ctx.Wait(0.001f);
 				lifted = lifted || time < 0.3f && reaction.FootPlanted(0) == false;
-				fell = fell || guard.IsKnockedDown();
+				fell = fell || guard.IsOnTheGround();
 				limped = limped || reaction.Limps();
 				lowest = std::min(lowest, DrawnBone(guard, "pelvis").y);
 				if (time > 1.0f && time < 4.0f)
@@ -1907,7 +2000,7 @@ namespace AiTest
 			ctx.Metric("weight_on_good_leg", share);
 			ctx.Metric("over_after_s", over);
 			ctx.Check(lifted && limped, "the hit foot leaves the ground and the leg is hurt");
-			ctx.Check(fell == false, "it keeps on its feet");
+			ctx.Check(fell == false, "it keeps on its feet (%s)", fell ? reaction.WhyItFell() : "");
 			ctx.Check(height - lowest > 0.04f, "the hips drop (%.2f m)", height - lowest);
 			ctx.Check(share > 0.55f, "it stands on the good leg (%.2f of the way over to it)", share);
 			ctx.Check(over > 3.0f, "for some seconds, then it is over (%.1f s)", over);
@@ -1920,17 +2013,17 @@ namespace AiTest
 			NpcBase& guard = SpawnWatchedGuard(ctx);
 			ShootSkin(guard, "calf_l", -FlatForward(*guard.mesh), 25.0f);
 			ctx.Wait(1.0f);
-			ctx.Check(guard.IsKnockedDown() == false, "one hit does not bring it down");
+			ctx.Check(guard.IsOnTheGround() == false, "one hit does not bring it down");
 			ctx.Wait(1.5f);
 			for (const char* bone : { "calf_r", "calf_l", "thigh_r" })
 			{
 				guard.Health = 100.0f;   // it shall fall, not die
-				ctx.Check(guard.IsKnockedDown() == false, "nor the next ones, until");
+				ctx.Check(guard.IsOnTheGround() == false, "nor the next ones, until");
 				ShootSkin(guard, bone, -FlatForward(*guard.mesh), 25.0f);
 				ctx.Wait(0.3f);
-				if (guard.IsKnockedDown()) break;
+				if (guard.IsOnTheGround()) break;
 			}
-			ctx.Check(ctx.WaitUntil([&] { return guard.IsKnockedDown(); }, 1.0f), "three in a row do");
+			ctx.Check(ctx.WaitUntil([&] { return guard.IsOnTheGround(); }, 1.0f), "three in a row do");
 		}
 
 		// Shot in the shin on its way, it limps on: slower, but it goes on.
@@ -1961,14 +2054,17 @@ namespace AiTest
 				ctx.Abort("it does not walk");
 
 			const float before = FlatSpeed(guard);
-			ShootSkin(guard, "calf_l", -FlatForward(*guard.mesh), 25.0f);
+			{
+				const GoesOn goesOn(guard);
+				ShootSkin(guard, "calf_l", -FlatForward(*guard.mesh), 25.0f);
+			}
 			bool fell = false;
 			ctx.Wait(1.0f);
 			const glm::vec3 from = guard.Position;
 			for (float time = 0.0f; time < 2.0f; time += Time::DeltaTimeF)
 			{
 				ctx.Wait(0.001f);
-				fell = fell || guard.IsKnockedDown();
+				fell = fell || guard.IsOnTheGround();
 			}
 			const float limping = Kit::Flat(guard.Position, from) / 2.0f;
 			ctx.Metric("walk_mps", before);
@@ -2103,6 +2199,24 @@ namespace AiTest
 			const char* why = "";
 		};
 
+		// How often a guard fired, counted from the bullets in the level.
+		struct ShotCounter
+		{
+			const NpcBase& npc;
+			std::set<std::string> bullets;
+
+			int Count()
+			{
+				for (LevelObject* object : Level::Current->LevelObjects)
+				{
+					const Bullet* bullet = dynamic_cast<Bullet*>(object);
+					if (bullet != nullptr && bullet->owner == &npc)
+						bullets.insert(bullet->Id);
+				}
+				return static_cast<int>(bullets.size());
+			}
+		};
+
 		Fighting FightUnderFire(Ctx& ctx, const glm::vec3& floor, const glm::vec3& spot, const std::vector<const char*>& hits, float gap, float damage, float seconds = 6.0f)
 		{
 			ctx.world.RemoveNpcs();
@@ -2114,8 +2228,8 @@ namespace AiTest
 			ctx.puppet.Hold(Posture::Still);
 			Kit::Aim(ctx, Kit::FloorOf(spot), floor);
 
-			const NpcFightStats* stats = guard.GetFightStats();
-			if (stats == nullptr || ctx.WaitUntil([&] { return stats->shots >= 1; }, 20.0f) == false)
+			ShotCounter counter{ guard };
+			if (ctx.WaitUntil([&] { return counter.Count() >= 1; }, 20.0f) == false)
 				ctx.Abort("the guard does not shoot");
 			const ReactiveBody& reaction = ReactionOf(ctx, guard);
 
@@ -2124,31 +2238,32 @@ namespace AiTest
 			gap *= 0.85f + 0.3f * RandomHelper::RandomFloat();
 			Fighting result;
 			size_t fired = 0;
-			int before = stats->shots;
+			int before = counter.Count();
 			glm::vec3 last = guard.Position;
 			for (float time = 0.0f; time < seconds; time += Time::DeltaTimeF)
 			{
 				while (fired < hits.size() && time >= gap * static_cast<float>(fired))
 				{
-					if (guard.IsKnockedDown()) break;
+					if (guard.IsOnTheGround()) break;
 					guard.Health = 100.0f;   // what it does is asked here, not when it dies
 					ShootSkin(guard, hits[fired], glm::normalize(MathHelper::XZ(guard.Position - ctx.puppet.Position())), damage, (RandomHelper::RandomFloat() - 0.5f) * 0.12f);
 					++fired;
 				}
 				ctx.Wait(0.001f);
-				if (guard.IsKnockedDown())
+				if (guard.IsOnTheGround())
 				{
 					result.fell = true;
 					result.why = reaction.WhyItFell();
 					break;
 				}
-				if (stats->shots > before)
+				const int shots = counter.Count();
+				if (shots > before)
 				{
 					const float off = glm::degrees(2.0f * std::acos(std::min(1.0f, std::abs(reaction.AimDisturbance().w))));
 					result.off += off;
 					result.worst = std::max(result.worst, off);
-					result.shots += stats->shots - before;
-					before = stats->shots;
+					result.shots += shots - before;
+					before = shots;
 				}
 				result.aims += guard.animator->weapon_aims ? Time::DeltaTimeF : 0.0f;
 				result.staggers += reaction.Staggers() ? Time::DeltaTimeF : 0.0f;
@@ -2286,15 +2401,14 @@ namespace AiTest
 			const BoxScope boxes;
 			NpcBase& guard = SpawnWatchedGuard(ctx);
 			const ReactiveBody& reaction = ReactionOf(ctx, guard);
-			const NpcProfile& profile = guard.*(&NpcAccess::profile);
 
-			BodyIntent wish;
-			wish.move = true;
-			wish.gait = NpcGait::Run;
-			wish.crouch = true;
-			wish.destination = Kit::FloorOf(guard.Position) + FlatRight(*guard.mesh) * 4.0f;
+			MakeRunTo(guard, guard.Position + FlatRight(*guard.mesh) * 20.0f);
+			ctx.Wait(0.2f);
+			ctx.Check(guard.*(&NpcAccess::speed) > 4.0f, "it wants to run (%.1f m/s)", guard.*(&NpcAccess::speed));
 
 			guard.PushBody(FlatRight(*guard.mesh) * 1.5f);
+			ctx.Wait(0.001f);
+			MakeDuck(guard);   // and to duck, but only now: ducked it would fall
 
 			int balancing = 0;
 			bool held = true;
@@ -2307,19 +2421,18 @@ namespace AiTest
 					continue;
 				}
 
-				++balancing;
-				guard.ApplyIntentForTests(wish);
-				held = held && guard.*(&NpcAccess::speed) <= profile.walkSpeed + 1.0e-3f && guard.CrouchRequested() == false
-					&& guard.IsCrouched() == false;
+				if (++balancing > 1)   // from the frame after the push
+					held = held && guard.*(&NpcAccess::speed) <= 2.0f && guard.controller->isCrouched == false;
 			}
 
 			ctx.Metric("balancing_frames", balancing);
-			ctx.Check(balancing > 0, "a 1.5 m/s push sets it balancing");
-			ctx.Check(held, "told to run crouched while balancing, it walks upright");
+			ctx.Check(balancing > 1 && guard.IsOnTheGround() == false, "a 1.5 m/s push sets it balancing");
+			ctx.Check(held, "while it balances it neither runs nor ducks");
 
-			guard.ApplyIntentForTests(wish);
-			ctx.Check(reaction.IsBalancing() == false && guard.*(&NpcAccess::speed) > profile.walkSpeed && guard.CrouchRequested(),
-				"once it has its balance the same wish is carried out (%.2f m/s)", guard.*(&NpcAccess::speed));
+			ctx.WaitUntil([&] { return reaction.IsActive() == false; }, 5.0f);
+			ctx.Wait(0.1f);
+			ctx.Check(guard.*(&NpcAccess::speed) > 4.0f && guard.controller->isCrouched,
+				"once it has its balance it does both again (%.2f m/s)", guard.*(&NpcAccess::speed));
 		}
 
 		void CrouchedFalls(Ctx& ctx)
@@ -2328,11 +2441,12 @@ namespace AiTest
 			NpcBase& guard = SpawnWatchedGuard(ctx);
 			const ReactiveBody& reaction = ReactionOf(ctx, guard);
 
-			(guard.*(&NpcAccess::controller))->Crouch();
+			MakeDuck(guard);
+			ctx.Wait(0.5f);
 			guard.PushBody(FlatRight(*guard.mesh) * 1.0f);
 			ctx.Wait(0.001f);
 
-			ctx.Check(guard.IsKnockedDown() && reaction.State() == BodyReactionState::Fallen, "a crouched guard pushed off balance falls");
+			ctx.Check(guard.IsOnTheGround() && reaction.State() == BodyReactionState::Fallen, "a crouched guard pushed off balance falls");
 			ctx.Check(reaction.LastFall().kind == FallKind::BalanceLost, "it lost its balance");
 		}
 
@@ -2360,18 +2474,14 @@ namespace AiTest
 			ctx.puppet.TeleportTo(Kit::FloorOf(watch));
 			ctx.puppet.Hold(Posture::Still);
 			Kit::Aim(ctx, Kit::FloorOf(watch), (floor + to) * 0.5f);
-			// Between two points as it always goes, only at the pace of a run.
-			Kit::SpawnTaskPoint(ctx, "run_a", floor, "run_b", 1.0f);
-			Kit::SpawnTaskPoint(ctx, "run_b", Kit::FloorOf(to), "run_a", 1.0f);
-			NpcBase& guard = Kit::SpawnGuard(ctx, "guard", floor, Kit::Yaw(floor, to), run ? "run_a" : "");
-			NpcProfile& profile = guard.*(&NpcAccess::profile);
-			if (run)
-				profile.walkSpeed = profile.runSpeed;
+			NpcBase& guard = Kit::SpawnGuard(ctx, "guard", floor, Kit::Yaw(floor, to));
 			ctx.Wait(0.3f);
+			if (run)
+				MakeRunTo(guard, to);
+			else
+				MakeDuck(guard);
 			if (run && ctx.WaitUntil([&] { return Kit::Flat(guard.Position, floor) > 1.0f; }, 20.0f) == false)
 				ctx.Abort("it does not run");
-
-			guard.crouchForTests = !run;
 
 			ShotOnTheGo result;
 			bool shot = false;
@@ -2383,14 +2493,15 @@ namespace AiTest
 				ctx.Wait(0.001f);
 				if (shot == false && time > at)
 				{
-					result.crouched = (guard.*(&NpcAccess::controller))->isCrouched;
+					result.crouched = guard.controller->isCrouched;
 					shot = true;
 					result.before = FlatSpeed(guard);
 					hips = DrawnBone(guard, "pelvis").y;
+					const GoesOn goesOn(guard);
 					ShootSkin(guard, bone, -FlatForward(*guard.mesh), 25.0f);
 				}
 				if (shot == false) continue;
-				result.fell = result.fell || guard.IsKnockedDown();
+				result.fell = result.fell || guard.IsOnTheGround();
 				result.finite = result.finite && AllFinite(*guard.mesh) && PoseFinite(*guard.mesh);
 				result.limped = result.limped || ReactionOf(ctx, guard).Limps();
 				result.simulated = result.simulated || guard.mesh->HasSimulatedHitboxes();
@@ -2448,9 +2559,9 @@ namespace AiTest
 				{ "pain", [](NpcBase& npc, const glm::vec3& way) { ShootSkin(npc, "spine_02", way, 25.0f); }, 0.4f, false, false },
 				{ "limp", [](NpcBase& npc, const glm::vec3& way) { ShootSkin(npc, "calf_l", way, 25.0f); }, 0.5f, false, false },
 				{ "stagger", [](NpcBase& npc, const glm::vec3& way) { npc.PushBody(way * 2.0f); }, 0.3f, false, false },
-				{ "falling", [](NpcBase& npc, const glm::vec3& way) { npc.ForceBodyFall(way, 2.0f); }, 0.25f, true, false },
-				{ "lying", [](NpcBase& npc, const glm::vec3& way) { npc.ForceBodyFall(way, 2.0f); }, 1.5f, true, false },
-				{ "getting_up", [](NpcBase& npc, const glm::vec3& way) { npc.ForceBodyFall(way, 2.0f); }, -1.0f, true, false },
+				{ "falling", [](NpcBase& npc, const glm::vec3& way) { npc.MakeBodyFall(way, 2.0f); }, 0.25f, true, false },
+				{ "lying", [](NpcBase& npc, const glm::vec3& way) { npc.MakeBodyFall(way, 2.0f); }, 1.5f, true, false },
+				{ "getting_up", [](NpcBase& npc, const glm::vec3& way) { npc.MakeBodyFall(way, 2.0f); }, -1.0f, true, false },
 				{ "dead", [](NpcBase& npc, const glm::vec3& way) { npc.Health = 1.0f; ShootSkin(npc, "spine_02", way, 25.0f); }, 1.0f, true, true },
 			};
 
@@ -2462,7 +2573,7 @@ namespace AiTest
 				moment.happens(first, way);
 				if (moment.after > 0.0f)
 					ctx.Wait(moment.after);
-				else if (ctx.WaitUntil([&] { return first.IsKnockedDown() && first.mesh->InRagdoll; }, 2.0f) == false
+				else if (ctx.WaitUntil([&] { return first.IsOnTheGround() && first.mesh->InRagdoll; }, 2.0f) == false
 					|| ctx.WaitUntil([&] { return first.isStunned() && first.mesh->InRagdoll == false; }, 15.0f) == false)
 					ctx.Abort("it does not get up");
 				else
@@ -2485,7 +2596,7 @@ namespace AiTest
 				const float hipsOff = glm::distance(DrawnBone(loaded, "pelvis"), hips), off = glm::distance(loaded.Position, stood);
 				ctx.Info("%-10s was %d, is %d; ragdoll %d, is %d; hips %.2f m off, capsule %.2f m; limps %d", moment.name, static_cast<int>(before), static_cast<int>(reaction.State()),
 					ragdoll, loaded.mesh->InRagdoll, hipsOff, off, reaction.Limps());
-				ctx.Check(loaded.mesh->InRagdoll == ragdoll && (loaded.GetBodyInfo().state == NpcBodyState::Dead) == moment.dead, "%s: down or up as it was", moment.name);
+				ctx.Check(loaded.mesh->InRagdoll == ragdoll && (loaded.*(&NpcAccess::dead)) == moment.dead, "%s: down or up as it was", moment.name);
 				ctx.Check((reaction.State() == BodyReactionState::Fallen) == moment.down, "%s: and the reaction knows it", moment.name);
 				ctx.Check(off < 0.1f && hipsOff < 0.3f, "%s: in its place (%.2f m, hips %.2f m)", moment.name, off, hipsOff);
 
@@ -2494,7 +2605,7 @@ namespace AiTest
 				if (moment.dead)
 				{
 					for (float time = 0.0f; time < 3.0f && well(); time += Time::DeltaTimeF) ctx.Step();
-					ctx.Check(finite && loaded.GetBodyInfo().state == NpcBodyState::Dead && loaded.mesh->InRagdoll, "%s: it stays a dead body", moment.name);
+					ctx.Check(finite && loaded.*(&NpcAccess::dead) && loaded.mesh->InRagdoll, "%s: it stays a dead body", moment.name);
 					continue;
 				}
 
@@ -2529,12 +2640,13 @@ namespace AiTest
 			ctx.puppet.Hold(Posture::Still);
 			Kit::Aim(ctx, Kit::FloorOf(spot), floor);
 
-			const bool swinging = ctx.WaitUntil([&] { return guard.GetBody().Melee().Phase() != MeleePhase::Idle; }, 25.0f);
+			const bool swinging = ctx.WaitUntil([&] { return guard.*(&NpcAccess::combat) && (guard.*(&NpcAccess::combat))->IsSwinging(); }, 25.0f);
 			ctx.Check(swinging, "the swordsman swings at him");
 			if (swinging == false) return;
 
 			guard.StartStunnedRagdoll();
-			ctx.Check(guard.GetBody().Melee().Phase() == MeleePhase::Idle, "going down cancels the blow");
+			ctx.Wait(0.1f);
+			ctx.Check((guard.*(&NpcAccess::combat))->IsSwinging() == false, "going down cancels the blow");
 			ctx.Check(ReactionOf(ctx, guard).State() == BodyReactionState::Fallen, "the reaction says it is down");
 		}
 
@@ -2574,7 +2686,7 @@ namespace AiTest
 				const auto flatSpine = [&] { glm::vec3 v = bone("neck_01") - bone("pelvis"); v.y = 0.0f; return glm::normalize(v); };
 				const bool started = ctx.WaitUntil([&]
 					{
-						if (guard.ReturningFromRagdoll()) return true;
+						if (GetsUp(guard)) return true;
 						lying = FromPhysics(pelvisBody->GetPosition());
 						onFront = MathHelper::GetUpVector(MathHelper::DecomposeMatrix(guard.mesh->GetBoneMatrixWorld("pelvis")).Rotation).y > 0;
 						chestUp = chest().y * chestSign;
@@ -2591,7 +2703,7 @@ namespace AiTest
 				glm::vec3 previous = pelvisBone();
 				float moved = 0.0f, highest = 0.0f, step = 0.0f, time = 0.0f, turned = 0.0f;
 
-				while (guard.ReturningFromRagdoll() && time < 10.0f)
+				while (GetsUp(guard) && time < 10.0f)
 				{
 					const glm::vec3 pelvis = pelvisBone();
 					moved = std::max(moved, glm::distance(guard.mesh->Position, place));
@@ -2636,7 +2748,7 @@ namespace AiTest
 			ctx.Wait(0.001f);
 			for (Body* body : guard.mesh->hitboxBodies)
 				Physics::SetLinearVelocity(body, direction * 2.5f * (static_cast<float>(FromPhysics(body->GetPosition()).y) - guard.mesh->Position.y));
-			if (ctx.WaitUntil([&] { return guard.ReturningFromRagdoll(); }, 10.0f) == false)
+			if (ctx.WaitUntil([&] { return GetsUp(guard); }, 10.0f) == false)
 				ctx.Abort("it does not start getting up");
 		}
 
@@ -2663,7 +2775,7 @@ namespace AiTest
 				Run run;
 				glm::vec3 last = chest();
 				int ticks = 0, simulated = 0;
-				while (guard.ReturningFromRagdoll() && run.time < 15.0f)
+				while (GetsUp(guard) && run.time < 15.0f)
 				{
 					at(run.time);
 					ctx.Wait(0.001f);
@@ -2829,11 +2941,11 @@ namespace AiTest
 
 				const float moved = glm::length(MathHelper::XZ(guard.mesh->Position - start));
 				if (press.falls)
-					ctx.Check(guard.IsKnockedDown(), "%s knocks the guard down", press.name);
+					ctx.Check(guard.IsOnTheGround(), "%s knocks the guard down", press.name);
 				else if (press.key == SDLK_F5)
-					ctx.Check(guard.Reaction() != nullptr && guard.Reaction()->Limps() && !guard.IsKnockedDown(), "%s makes the guard limp", press.name);
+					ctx.Check(guard.GetReaction() != nullptr && guard.GetReaction()->Limps() && !guard.IsOnTheGround(), "%s makes the guard limp", press.name);
 				else
-					ctx.Check(moved > press.moves && !guard.IsKnockedDown(), "%s pushes the guard (%.2f m)", press.name, moved);
+					ctx.Check(moved > press.moves && !guard.IsOnTheGround(), "%s pushes the guard (%.2f m)", press.name, moved);
 			}
 		}
 	}
@@ -3505,10 +3617,10 @@ namespace AiTest
 			void Sample(Ctx& ctx, NpcBase& guard)
 			{
 				SkeletalMesh& mesh = *guard.mesh;
-				const ReactiveBody* reaction = guard.Reaction();
-				const int down = mesh.InRagdoll || guard.ReturningFromRagdoll()
+				const ReactiveBody* reaction = guard.GetReaction();
+				const int down = mesh.InRagdoll || GetsUp(guard)
 					|| (reaction != nullptr && reaction->State() == BodyReactionState::Fallen) ? 1 : 0;
-				const int frame = std::max(0, Shots::FilmFrames() - 1);
+				const int frame = std::max(0, Film::Frames() - 1);
 
 				finite = finite && AllFinite(mesh);
 				time += Time::DeltaTimeF;
@@ -3604,14 +3716,14 @@ namespace AiTest
 				Player::Instance->Hud.SetVisible(false);
 
 			PoseWatch watch;
-			Shots::Film(directory, eye, target);
+			Film::Start(directory, eye, target);
 			for (float time = 0.0f; time < 0.5f; time += Time::DeltaTimeF)
 			{
 				ctx.Wait(0.001f);
 				watch.Sample(ctx, guard);
 			}
 
-			const int stimulusFrame = Shots::FilmFrames();
+			const int stimulusFrame = Film::Frames();
 			stimulus();
 
 			bool reacted = false, fell = false;
@@ -3624,13 +3736,13 @@ namespace AiTest
 			for (float time = 0.0f; time < seconds && quiet < 0.6f && down < downLimit; time += Time::DeltaTimeF)
 			{
 				followed += (hips() - start - followed) * (1.0f - std::exp(-6.0f * Time::DeltaTimeF));
-				Shots::MoveFilm(target + followed);
+				Film::Move(target + followed);
 				ctx.Wait(0.001f);
 				if (frame)
 					frame(time);
 				watch.Sample(ctx, guard);
 
-				const ReactiveBody* reaction = guard.Reaction();
+				const ReactiveBody* reaction = guard.GetReaction();
 				reacted = reacted || guard.mesh->HasSimulatedHitboxes() || guard.mesh->InRagdoll
 					|| (reaction != nullptr && reaction->IsActive());
 				fell = fell || guard.mesh->InRagdoll;
@@ -3638,17 +3750,17 @@ namespace AiTest
 				if (reaction != nullptr)
 					steps = std::max(steps, reaction->Balance().stepsTaken);
 
-				const bool settled = time > 1.0f && guard.mesh->InRagdoll == false && guard.ReturningFromRagdoll() == false
+				const bool settled = time > 1.0f && guard.mesh->InRagdoll == false && GetsUp(guard) == false
 					&& guard.mesh->HasSimulatedHitboxes() == false && (reaction == nullptr || reaction->IsActive() == false);
 				quiet = settled ? quiet + Time::DeltaTimeF : 0.0f;
 			}
-			Shots::StopFilm();
+			Film::Stop();
 
 			std::ofstream(directory + "/info.txt") << stimulusFrame << "\n";
 			std::ofstream(directory + "/positions.csv") << watch.positions;
 
-			ctx.Info("%d pictures in %s, the reaction starts at frame %d, %d steps, %s", Shots::FilmFrames(), directory.c_str(), stimulusFrame, steps,
-				guard.Reaction() != nullptr && fell ? guard.Reaction()->WhyItFell() : "stays up");
+			ctx.Info("%d pictures in %s, the reaction starts at frame %d, %d steps, %s", Film::Frames(), directory.c_str(), stimulusFrame, steps,
+				guard.GetReaction() != nullptr && fell ? guard.GetReaction()->WhyItFell() : "stays up");
 			ctx.Metric("fell", fell ? 1.0f : 0.0f);
 			ctx.Check(reacted, "the guard reacts");
 			watch.Report(ctx);
@@ -3848,7 +3960,7 @@ namespace AiTest
 					shot = true;
 					const bool rightSeen = glm::dot(eye - guard.Position, FlatRight(*guard.mesh)) > 0.0f;
 					ShootAt(guard, rightSeen ? "lowerarm_r" : "lowerarm_l", -FlatForward(*guard.mesh), 10.0f);
-					ctx.Info("shot at frame %d", Shots::FilmFrames() - 1);
+					ctx.Info("shot at frame %d", Film::Frames() - 1);
 				});
 			ctx.Check(shot, "it is shot on the way");
 		}

@@ -17,7 +17,11 @@
 #include <SDL2/SDL.h>
 #include <Time.hpp>
 
+#include <bgfx/bgfx.h>
+
+#include <chrono>
 #include <fstream>
+#include <iterator>
 #include <sstream>
 
 #include <algorithm>
@@ -159,6 +163,55 @@ namespace RainLookTest
             }
         }
 
+        // -rain_perf <frames>: once -rain_wait frames have passed, times that many frames and logs mean / median / 99th
+        // percentile. frame = wall time from frame to frame, gpu = the whole frame's GPU time, sys = RainSystem's
+        // AsyncUpdate, the rest its parts. -rain_off spawns no rain, for the game's own time.
+        void Perf(int frames, int since, const RainSystem* rain)
+        {
+            static const char* const names[] = { "frame", "gpu", "sys", "cover", "drops_upd", "drops_pre", "splash_upd", "splash_pre",
+                                                 "layer_upd", "patch", "spray" };
+            constexpr size_t kinds = std::size(names);
+            static std::vector<float> values[kinds];
+            static auto last = std::chrono::steady_clock::now();
+            const auto now = std::chrono::steady_clock::now();
+            const float wall = std::chrono::duration<float, std::milli>(now - last).count();
+            last = now;
+            if (since <= 0 || since > frames)
+                return;
+
+            const bgfx::Stats* gpu = bgfx::getStats();
+            values[0].push_back(wall);
+            values[1].push_back(gpu->gpuTimerFreq > 0 ? static_cast<float>(1000.0 * static_cast<double>(gpu->gpuTimeEnd - gpu->gpuTimeBegin)
+                                                                         / static_cast<double>(gpu->gpuTimerFreq)) : 0.0f);
+            if (rain != nullptr)
+            {
+                const RainStats& s = rain->stats;
+                const float parts[] = { s.systemMs, s.coverMs, s.updateMs, s.preFinalizeMs, s.splashUpdateMs, s.splashPreFinalizeMs,
+                                        s.layerUpdateMs, s.patchUpdateMs, s.sprayUpdateMs };
+                static_assert(std::size(parts) + 2 == kinds);
+                for (size_t i = 0; i < std::size(parts); ++i)
+                    values[i + 2].push_back(parts[i]);
+            }
+            if (since < frames)
+                return;
+
+            std::ostringstream line;
+            line.precision(3);
+            line << std::fixed << "rain_perf: " << frames << " frames";
+            for (size_t i = 0; i < kinds; ++i)
+            {
+                std::vector<float>& v = values[i];
+                if (v.empty())
+                    continue;
+                std::sort(v.begin(), v.end());
+                double sum = 0.0;
+                for (const float x : v)
+                    sum += x;
+                line << " | " << names[i] << " " << sum / static_cast<double>(v.size()) << " / " << v[v.size() / 2] << " / " << v[v.size() * 99 / 100];
+            }
+            Logger::Log(line.str());
+        }
+
         // Comma-separated names of the post effects active on the main camera's post stack (RENDERING_PLAN.md 5.9).
         std::string PostList()
         {
@@ -202,8 +255,9 @@ namespace RainLookTest
             return;
 
         // AA smears thin streaks and hides noise, so every rain look test runs with FXAA and MSAA off. Runtime
-        // only, the same path VideoSettingsData::ApplyToEngine uses; GameSettings.cfg is never written.
-        static bool aaOffDone = false;
+        // only, the same path VideoSettingsData::ApplyToEngine uses; GameSettings.cfg is never written. -rain_aa keeps
+        // the player's settings.
+        static bool aaOffDone = Has(args, "rain_aa");
         if (!aaOffDone && EngineMain::MainInstance->MainRenderer != nullptr)
         {
             EngineMain::MainInstance->MainRenderer->MultiSampleCount = 0;
@@ -236,7 +290,6 @@ namespace RainLookTest
         const bool roundtrip = Has(args, "rain_roundtrip");
         const bool freeze = Has(args, "rain_freeze");
         const bool floatCheck = Has(args, "rain_floatcheck");
-        const bool additive = Has(args, "rain_additive");
         const double fixedTime = std::atof(ArgOr(args, "rain_time", "-1").c_str());
         const std::string poplogFile = ArgOr(args, "rain_poplog", "");
 
@@ -248,6 +301,20 @@ namespace RainLookTest
         // Frame 5: -rain_fps <n> limits the frame rate.
         if (frame == 5 && Has(args, "rain_fps"))
             Time::SetTargetFrameRate(std::atof(ArgOr(args, "rain_fps", "60").c_str()));
+
+        const int perf = std::atoi(ArgOr(args, "rain_perf", "0").c_str());
+        if (perf > 0)
+        {
+            Perf(perf, frame - wait, RainSystem::Instance);
+            if (quitAtEnd && frame == wait + perf + 5)
+            {
+                SDL_Event quit{};
+                quit.type = SDL_QUIT;
+                SDL_PushEvent(&quit);
+            }
+        }
+        if (Has(args, "rain_off"))
+            return;
 
         // Frame 5: spawn the rain entity if the level did not.
         if (frame == 5 && Has(args, "rain_spawnkey"))
@@ -276,7 +343,6 @@ namespace RainLookTest
         rain->debug.fixedTime = Has(args, "rain_timestart") && settling ? std::atof(ArgOr(args, "rain_timestart", "0").c_str())
                                                                         : fixedTime;
         rain->debug.floatCheck = floatCheck;
-        rain->debug.additive = additive;
         rain->debug.nearBand = !Has(args, "rain_nodrops");   // shows the distant sheets alone
         // The shot line is logged before this frame's particle update, so the probes have to run on the frame
         // before it to be reported by it.
@@ -302,6 +368,9 @@ namespace RainLookTest
 
             // -rain_move <m/s> walks from frame 60 on along the horizontal camera forward, turned by
             // -rain_movedir <deg> (90 or -90 walks sideways). Starts at -rain_pos, else where the player stands.
+            // Timed at the speed the game runs at (-rain_perf), else at 60 frames a second whatever that is.
+            static double walkSeconds = 0.0;
+            walkSeconds = frame <= 60 ? 0.0 : walkSeconds + (Has(args, "rain_perf") ? static_cast<double>(Time::DeltaTimeF) : 1.0 / 60.0);
             const auto walked = [&args]()
             {
                 const float speed = static_cast<float>(std::atof(ArgOr(args, "rain_move", "0").c_str()));
@@ -313,7 +382,7 @@ namespace RainLookTest
                 const float a = glm::radians(dir);
                 fwd = glm::normalize(fwd);
                 const glm::vec3 turned(fwd.x * std::cos(a) + fwd.z * std::sin(a), 0.0f, fwd.z * std::cos(a) - fwd.x * std::sin(a));
-                return turned * speed * static_cast<float>((frame - 60) / 60.0);
+                return turned * speed * static_cast<float>(walkSeconds);
             };
             if (Has(args, "rain_pos"))
             {
@@ -344,7 +413,8 @@ namespace RainLookTest
             {
                 // By frames since the textures arrived, where the shot's wait also starts: two runs look the same way
                 // on the shot frame.
-                turnYaw = std::atof(args["rain_turn"][0].c_str()) * (frame - texReadyFrame - 50) / 60.0;
+                turnYaw = std::atof(args["rain_turn"][0].c_str())
+                          * (Has(args, "rain_perf") ? walkSeconds : (frame - texReadyFrame - 50) / 60.0);
                 // -rain_rot re-seeds the yaw every frame and needs the whole turn on top; without it only the step.
                 Player::Instance->cameraRotation.y += static_cast<float>(Has(args, "rain_rot") ? turnYaw : turnYaw - turnYawLast);
                 turnYawLast = turnYaw;
@@ -419,7 +489,7 @@ namespace RainLookTest
         }
 
         // Frame texReadyFrame + wait: screenshot and one stats line.
-        if (frame == texReadyFrame + wait)
+        if (frame == texReadyFrame + wait && perf <= 0)
         {
             Screenshot::Request(file);
             const glm::vec3 cam = Camera::position;
@@ -505,7 +575,7 @@ namespace RainLookTest
             Logger::Log(dg + " slope " + std::to_string(rain->Cover().Slope().x) + "," + std::to_string(rain->Cover().Slope().y));
         }
 
-        if (quitAtEnd && frame == texReadyFrame + wait + 20)
+        if (quitAtEnd && perf <= 0 && frame == texReadyFrame + wait + 20)
         {
             SDL_Event quit{};
             quit.type = SDL_QUIT;

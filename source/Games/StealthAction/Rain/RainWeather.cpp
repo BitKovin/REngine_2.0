@@ -36,17 +36,19 @@ namespace
         return glm::vec2(speed * std::sin(rad), speed * std::cos(rad));
     }
 
-    // 3 octaves of value noise (lacunarity 2, gain 0.5), normalised back to about [0, 1].
-    float Fbm3(const glm::vec2& p)
-    {
-        return (0.5f * ValueNoise(p) + 0.25f * ValueNoise(p * 2.0f) + 0.125f * ValueNoise(p * 4.0f)) / 0.875f;
-    }
+    // The density sheet's two kinds of gust, each drifting downwind at its own speed, so their pattern keeps changing.
+    constexpr float kFrontSize = 26.0f;      // m, about half the distance between two fronts
+    constexpr float kSquallSize = 9.0f;      // m
+    constexpr float kFrontSpeed = 1.0f;      // m/s in calm air; rain is carried by the wind higher up
+    constexpr float kFrontWind = 0.75f;      // and this much more per m/s of wind at the ground
+    constexpr float kSquallSpeed = 1.6f;     // x the fronts' speed
+    constexpr float kSheetReach = 1.6f;      // how far gustiness 1 takes the sheet from its mean, before the clamp
 }
 
 void RainWeather::Update(float dt, const RainProfile& p, bool frozen, double fixedTime)
 {
     held = fixedTime >= 0.0;
-    step = held || frozen ? 0.0 : static_cast<double>(dt);
+    step = held || frozen ? 0.0 : static_cast<double>(dt) * p.speed;
     time = held ? fixedTime : time + step;   // held: look-test determinism, the rain time never advances
 
     // Fade toward the goal; fadeRate 0 means at once.
@@ -69,9 +71,13 @@ void RainWeather::Update(float dt, const RainProfile& p, bool frozen, double fix
     windSpeed = p.windSpeed;
     gustiness = p.gustiness;
 
-    const glm::vec2 wind = BaseWind();
-    sheetOffset = glm::dvec2(Advance(sheetOffset.x, wind.x), Advance(sheetOffset.y, wind.y));
-    fallen = Advance(fallen, FallSpeed(MedianDiameter()));
+    const glm::vec2 drift = WindOf(windDir, kFrontSpeed + kFrontWind * windSpeed);
+    frontOffset = glm::dvec2(Advance(frontOffset.x, drift.x), Advance(frontOffset.y, drift.y));
+    squallOffset = glm::dvec2(Advance(squallOffset.x, kSquallSpeed * drift.x), Advance(squallOffset.y, kSquallSpeed * drift.y));
+    const float fall = FallSpeed(MedianDiameter());
+    streakLength = std::max(std::clamp(fall * p.exposure, p.lenMin, p.lenMax), 0.01f);
+    fallen = Advance(fallen, fall, streakLength);
+    fallenMetres = Advance(fallenMetres, fall);
 }
 
 double RainWeather::Advance(double phase, double rate, double per) const
@@ -79,9 +85,13 @@ double RainWeather::Advance(double phase, double rate, double per) const
     return held ? time * rate / per : phase + step * rate / per;
 }
 
-const glm::dvec2& RainWeather::SheetOffset() const { return sheetOffset; }
+const glm::dvec2& RainWeather::SheetOffset() const { return frontOffset; }
 
 double RainWeather::Fallen() const { return fallen; }
+
+double RainWeather::FallenMetres() const { return fallenMetres; }
+
+float RainWeather::StreakLength() const { return streakLength; }
 
 float RainWeather::Presence() const { return glm::smoothstep(0.0f, kFaintIntensity, Intensity()); }
 
@@ -103,7 +113,17 @@ float RainWeather::DensityFraction() const
 {
     if (!IsOn())
         return 0.0f;
-    return std::clamp(density * std::sqrt(RainRate() / 50.0f), 0.0f, 1.0f);
+    // Art scale: slower than the rate, so light rain still has drops to see. Heavy rain (kHeavyIntensity) is the anchor.
+    static const float heavy = RateOf(kHeavyIntensity);
+    return std::clamp(kFullDensity * std::sqrt(heavy / 50.0f) * std::pow(RainRate() / heavy, 0.35f), 0.0f, 1.0f);
+}
+
+float RainWeather::DensityShare() const { return std::clamp(density / kFullDensity, 0.0f, 1.0f); }
+
+float RainWeather::WidthGain() const
+{
+    static const float heavy = DiameterOf(RateOf(kHeavyIntensity));
+    return std::pow(std::max(1.0f, heavy / MedianDiameter()), 1.6f);
 }
 
 glm::vec2 RainWeather::BaseWind() const { return WindOf(windDir, windSpeed); }
@@ -134,9 +154,11 @@ float RainWeather::FallSpeed(float dMm)
 
 float RainWeather::Sheet(const glm::vec2& h) const
 {
-    // The sheet scrolls with the base wind; 60 m is the wavelength the design fixes (RAIN_DESIGN.md 5.3).
-    const glm::vec2 q = (h - glm::vec2(sheetOffset)) / 60.0f;
-    return std::clamp(1.0f + gustiness * (Fbm3(q) - 0.5f), kSheetMin, kSheetMax);
+    const float noise = 0.6f * ValueNoise((h - glm::vec2(frontOffset)) / kFrontSize)
+                      + 0.4f * ValueNoise((h - glm::vec2(squallOffset)) / kSquallSize);
+    // Value noise hardly ever gets near 0 or 1: the smoothstep makes clear gusts and lulls of it.
+    const float gust = 2.0f * glm::smoothstep(0.25f, 0.75f, noise) - 1.0f;
+    return 1.0f + std::min(kSheetReach * gustiness, kSheetMax - 1.0f) * gust;
 }
 
 void RainWeather::Start(float seconds)

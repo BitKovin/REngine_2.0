@@ -15,8 +15,6 @@ class weapon_crucifix : public WeaponOffhand
 {
 public:
 
-	bool CanBlockOrParry() const override { return true; }
-
 	SkeletalMesh* viewmodel;
 	SkeletalMesh* arms;
 

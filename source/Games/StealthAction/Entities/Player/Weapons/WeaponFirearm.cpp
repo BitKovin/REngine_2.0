@@ -8,8 +8,7 @@
 #include "WeaponFireFlash.h"
 #include <AiPerception/AiPerceptionSystem.h>
 #include <AiPerception/Observer.h>
-#include "../../Npc/NpcBase.h"
-#include "../../Npc/Detection/NpcSounds.h"
+#include "../../Npc/Investigations/NpcAlert.h"
 
 WeaponFirearm::WeaponFirearm(const FirearmParams& initialParams)
 	: params(initialParams)
@@ -568,8 +567,10 @@ void WeaponFirearm::FireSingleBullet(const vec3& startLoc, const vec4& gridOffse
 void WeaponFirearm::NotifyNpcs()
 {
 
-	// Walls muffle the shot (NPC_AI_DESIGN.md 5.4).
-	NpcSounds::Emit(NpcSoundType::Gunshot, owner->Position, Player::Instance->Id, params.npcNotifyRadius);
+	NpcAlert::Send(InvestigationReason::WeaponFire, owner->Position, Player::Instance->Id, owner->Position, params.npcNotifyRadius);
+
+	// Only the old enemies (NpcHumanBase) hear this.
+	AiPerceptionSystem::EmitSoundAt(owner->Position, params.npcNotifyRadius, (int)InvestigationReason::WeaponFire, Player::Instance->Id);
 }
 
 void WeaponFirearm::AsyncUpdate()

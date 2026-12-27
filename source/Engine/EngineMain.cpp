@@ -64,6 +64,7 @@
 
 #include <Ecs/Ecs.h>
 #include <Ecs/Integration/LevelThreadPoolAdapter.h>
+#include <Particle/SoftShadowSystem.h>
 
 #include <UI/Reflection/UiElementRegistry.h>
 #include <UI/Editor/UiEditor.h>
@@ -378,6 +379,7 @@ void EngineMain::Init(std::vector<std::string> args)
     // ctx.ParallelFor ran on the game thread.
     static LevelThreadPoolAdapter ecsThreadPool;
     EcsScheduler::SetThreadPool(&ecsThreadPool);
+    SoftShadows::RegisterSystem();
     EcsScheduler::Finalize();
 
     Logger::Info("init");
@@ -406,6 +408,11 @@ void EngineMain::Init(std::vector<std::string> args)
     Logger::Info("initPhys");
 
     FileSystemEngine::Init();
+
+    // The animation preview is made of dark greys. The usual format has few steps there, and fewer in blue than in the
+    // other colours, which gives them a tint; this one has 10 bits for each.
+    if (Arguments.count("anim_preview"))
+        Renderer::PreferLowPrecision = true;
 
     MainRenderer = new Renderer();
 

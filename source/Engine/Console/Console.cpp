@@ -313,6 +313,8 @@ void Console::Execute(const std::string& input)
         return;
     }
     tokens.erase(tokens.begin());
+    const size_t afterName = trimmedInput.find(' ');
+    m_argumentText = afterName == std::string::npos ? std::string() : trimmedInput.substr(afterName + 1);
     try
     {
         it->second.func(tokens);

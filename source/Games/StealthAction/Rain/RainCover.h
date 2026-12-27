@@ -10,6 +10,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <deque>
 #include <unordered_map>
 #include <vector>
 
@@ -103,9 +104,12 @@ public:
     bool CoarseCurtainOpen(int32_t ix, int32_t iz) const;   // known hit, not steep/ceiling, and the 4 neighbours land within kCoarseCurtainStep
     bool  IsSheltered(const glm::vec3& p) const;   // unknown -> true; else Hit && landY > p.y + 0.05
     float FreeRadius(int32_t ix, int32_t iz) const;   // splash spread radius (m), computed on demand (RAIN_DESIGN.md 8)
-    // True when all cells within `radius` cells of (ix, iz) are known, static, hard, level ground on the centre
+    // True when all cells within `radius` cells of (ix, iz) are known, static, level ground, hard or soft, on the centre
     // sample's plane with no edge among them: a far splash patch may stand there. newestKnown = the latest knownAt.
     bool OpenGround(int32_t ix, int32_t iz, int radius, const RainCoverSample*& centre, float& newestKnown) const;
+    // The same from the coarse cascade, for the quarter of cell (ix, iz) towards (sideX, sideZ), each -1 or 1: the cell
+    // and its three neighbours on that side. A step or gap narrower than a coarse cell can be missed.
+    bool OpenGroundCoarse(int32_t ix, int32_t iz, int sideX, int sideZ, const RainCoverSample*& centre, float& newestKnown) const;
     const RainEdgeSamples* EdgeSamples(int32_t ix, int32_t iz) const;   // nullptr = not an edge cell or not traced yet
     float SubFreeRadius(int32_t ix, int32_t iz, int quadrant) const;    // spread radius of one edge sub-sample (m)
     static int EdgeQuadrant(int32_t ix, int32_t iz, const glm::vec2& h);   // quadrant of a rain-space point in the cell
@@ -115,6 +119,9 @@ public:
     static uint64_t CellKey(int32_t ix, int32_t iz);   // packed cell id, keys per-frame caches
     static bool IsSplashCapable(const RainCoverSample& s);   // known, hit, static, not steep/ceiling, surface != RS_NONE
     static bool IsHard(uint8_t surface) { return surface == RS_DRY || surface == RS_PING || surface == RS_GRATE; }
+    static bool IsSoft(uint8_t surface) { return surface == RS_SOFT || surface == RS_FOLIAGE; }
+    static bool IsGround(uint8_t surface) { return IsHard(surface) || IsSoft(surface); }   // neither water nor cloth
+    int SmallVersion() const { return smallVersion; }   // goes up whenever a mid or coarse slot is written
     float OutdoorFactor() const;                   // smoothed open-sky fraction around the camera
 
     // stats for the menu
@@ -140,7 +147,7 @@ public:
     int Generation() const { return generation; }   // goes up with every grid that takes over
 
     int maxTracesPerFrame = 1500;
-    float maxTraceMs = 2.0f;
+    float maxTraceMs = 2.0f;      // a frame's most, reached at low frame rates only
 
     // Copied from the old Rain.cpp surface rules.
     static bool IsSkipSurface(const Physics::HitResult& hit);
@@ -149,8 +156,14 @@ public:
 private:
     using Clock = std::chrono::steady_clock;
 
-    // What the grid in the making may spend on traces a frame.
-    static constexpr float kBuildMs = 0.8f;
+    // Shares of the time, so the cover costs the same per second at any frame rate, with limits per frame (ms).
+    static constexpr float kFillShare = 0.5f, kFillMsMin = 0.3f;         // the ground around the camera is still unknown
+    static constexpr float kSettledShare = 0.06f, kSettledMsMin = 0.04f; // after that
+    static constexpr float kBuildShare = 0.1f, kBuildMsMin = 0.08f, kBuildMsMax = 0.8f;   // the grid in the making
+    static constexpr float kSettledRadius = 40.0f;   // m known around the camera, past the near drops
+    static constexpr float kRecheck = 0.1f;          // s between looks at the small cascades while the camera stands
+    static constexpr int   kRetraceChecks = 64;      // cells over movable things looked at per frame
+    static constexpr int   kPruneCells = 16;
 
     // Mid cascade fill budget: at most this many mid cell traces per frame (RAIN_DESIGN.md 11, phase 3a).
     static constexpr int kMidTracesPerFrame = 48;
@@ -159,7 +172,10 @@ private:
     static constexpr int   kCoarseTracesPerFrame = 16;
     static constexpr float kCoarseRadius = 3.5f;
 
-    void FillFinePass(const glm::vec2& camH, const glm::vec2* viewForward, double now, Clock::time_point deadline);
+    void ScanWindow(int32_t cx, int32_t cz, const glm::vec2* viewForward, double now, Clock::time_point deadline);
+    void RetraceMovable(int32_t cx, int32_t cz, double now, Clock::time_point deadline);
+    void Changed(int32_t ix, int32_t iz);
+    void FillEdges(int32_t cx, int32_t cz, double now, Clock::time_point deadline);
     // One sweep through the fill order for the grid in the making, resumed every frame until it has been through.
     void SweepFine(int32_t cx, int32_t cz, double now, Clock::time_point deadline);
     void FillCell(int32_t ix, int32_t iz, float traceTop, float traceBottom, double now, int& traces);
@@ -172,12 +188,11 @@ private:
     bool NeedsTrace(const RainCoverSample& slot, int32_t ix, int32_t iz, double now) const;   // also when the slot holds another cell
     void TraceSample(int32_t ix, int32_t iz, const glm::vec2& h, float traceTop, float traceBottom, double now,
                      RainCoverSample& out, int& traces) const;   // one column: the down trace and the ceiling check
-    // Sub-samples of the edge cells, from the offset `from` on until the deadline; returns where it stopped.
-    size_t FillEdgePass(int32_t cx, int32_t cz, double now, size_t from, Clock::time_point deadline);
     float KnownStamp() const { return static_cast<float>(coverTime) - knownBack; }   // knownAt of a cell found now
     void FillEdgeSamples(int32_t ix, int32_t iz, float traceTop, float traceBottom, double now, int& traces);
     void PruneEdgeSamples(int32_t cx, int32_t cz);   // drop the edge samples of cells that left the torus window
     bool IsEdgeCell(int32_t ix, int32_t iz) const;
+    float MeasureFreeRadius(int32_t ix, int32_t iz, const RainCoverSample& own) const;
     bool NeighbourPlanar(int32_t ix, int32_t iz, const RainCoverSample& p) const;   // known hit on p's plane
     static bool PlanarWith(const RainCoverSample& p, const RainCoverSample& q);   // q lies on p's plane
 
@@ -186,11 +201,24 @@ private:
     bool aimed = false;
     int generation = 1;
     float knownBack = 0.0f;   // the grid in the making stamps its cells as long known, so none fades in when it takes over
-    size_t fineSwept = 0;     // how far the grid in the making has got through the fill order: first the cells ...
-    size_t edgeSwept = 0;     // ... then the edge cells
+    size_t fineSwept = 0;     // how far the grid in the making has got through the fill order
+
+    // ScanWindow: the camera cell it runs for and how far it has got, the view cone's own pass apart.
+    bool scanStarted = false;
+    int32_t scanX = 0, scanZ = 0;
+    size_t scanned = 0, coneScanned = 0;
 
     // Torus of N x N slots around the camera cell; each slot keeps the absolute ix, iz it holds.
     RainCoverSample slots[N][N];
+    // Per slot: whether edge samples exist for its cell, whether the cell waits in edgeQueue, and its free radius
+    // (< 0 = not measured since the last change around it).
+    std::vector<uint8_t> hasEdge = std::vector<uint8_t>(size_t{ N } * N, 0);
+    std::vector<uint8_t> edgeQueued = std::vector<uint8_t>(size_t{ N } * N, 0);
+    mutable std::vector<float> freeRadii = std::vector<float>(size_t{ N } * N, -1.0f);
+    std::deque<glm::ivec2> edgeQueue;         // cells to look at for edges: something changed next to them
+    std::vector<glm::ivec2> movable;          // cells over things that can move ...
+    std::vector<glm::ivec2> movableEdges;     // ... and edges
+    size_t movableAt = 0, movableEdgeAt = 0;
 
     // Static samples are cached for the level's lifetime, so returning to a place costs no traces.
     std::unordered_map<uint64_t, RainCoverSample> staticCache;
@@ -211,7 +239,11 @@ private:
     int tracesLastFrame = 0;
     double coverTime = 0.0;
     float fineKnownR = 0.0f, midKnownR = 0.0f, coarseKnownR = 0.0f;
-    float outdoor = 1.0f;
+    float outdoor = 1.0f, outdoorTarget = 1.0f;
+    int smallVersion = 0;
+    float sinceSmall = 0.0f;
+    glm::ivec2 midCell = glm::ivec2(0);
+    int32_t pruneX = 0, pruneZ = 0;
     double lastNow = 0.0;
     bool hasLastNow = false;
 };

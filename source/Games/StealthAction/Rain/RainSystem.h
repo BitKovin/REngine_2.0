@@ -27,7 +27,6 @@ struct RainDebugFlags
     bool floatCheck = false;   // look test: trace every splash record and drop end back to its surface
     // The probes cost more than a frame of rain, so the look test asks for them on a single frame only.
     bool floatProbe = false;
-    bool additive = false;   // look test: drops and splashes draw additive instead of alpha (temporary comparison aid, not saved)
 };
 
 struct RainStats
@@ -41,13 +40,13 @@ struct RainStats
     std::atomic<int> splashes{ 0 };
     std::atomic<int> splashInstances{ 0 };
     std::atomic<int> instances{ 0 };
-    std::atomic<float> updateMs{ 0.0f };
-    std::atomic<float> preFinalizeMs{ 0.0f };
+    std::atomic<float> updateMs{ 0.0f };          // the drops' Update: which blocks have their turn
+    std::atomic<float> preFinalizeMs{ 0.0f };     // the longest of the drops' early jobs
     std::atomic<float> splashUpdateMs{ 0.0f };
     std::atomic<float> splashPreFinalizeMs{ 0.0f };
     std::atomic<float> cardUpdateMs{ 0.0f };
     std::atomic<float> farUpdateMs{ 0.0f };
-    std::atomic<float> systemMs{ 0.0f };          // the whole of RainSystem::AsyncUpdate
+    std::atomic<float> systemMs{ 0.0f };          // the whole of RainSystem::AsyncUpdate, the only part others wait for
     std::atomic<float> coverMs{ 0.0f };           // cover traces, the grid in the making included
     std::atomic<int> spray{ 0 };              // ground spray puffs drawn
     std::atomic<int> patches{ 0 };            // far splash patch quads drawn
@@ -131,6 +130,7 @@ public:
 
     float Intensity() const;
     RainDropEmitter* Drops() const { return drops; }
+    RainSplashEmitter* Splashes() const { return splashes; }
     RainCardEmitter* Cards() const { return cards; }
     RainCardEmitter* FarCards() const { return farCards; }
     bool IsSheltered(const glm::vec3& p) const;
@@ -145,7 +145,9 @@ public:
     const RainWeather& Weather() const;
     const RainCover& Cover() const;
     bool CoverChanging() const { return nextCover != nullptr; }
-    RainLightCache& LightCache();   // cleared each AsyncUpdate, filled by the emitters' Update
+    RainLightCache& LightCache();   // cleared each AsyncUpdate, filled by the emitters' Update and jobs
+    // Once per AsyncUpdate, from a mesh's PreFinalize: the traces run beside the others' then, and nobody reads the cover.
+    void UpdateCoverIfDue();
 
 private:
     void UpdateCover();   // fills the drawn grid and, after a change of slant or trace range, the one to take over
@@ -162,6 +164,7 @@ private:
     std::unique_ptr<RainCover> cover;       // the drawn grid, too large to live in the object
     std::unique_ptr<RainCover> nextCover;   // only while the drawn one no longer fits the rain
     std::unique_ptr<RainCover> oldCover;    // taken over from, being emptied
+    bool coverDue = false;                  // not updated yet since the last AsyncUpdate
     double buildStart = 0;                  // cover time the grid in the making was started at
     float buildSeconds = 1.5f;              // how long the last one took
     RainDropEmitter* drops = nullptr;

@@ -89,7 +89,7 @@ namespace ReactionDebugKeys
 		if (hard)
 			npc->PushBody(direction * 4.0f);
 		if (fall)
-			npc->ForceBodyFall(direction, 2.0f);
+			npc->MakeBodyFall(direction, 2.0f);
 		if (calf)
 			ShootCalf(*npc, direction);
 	}

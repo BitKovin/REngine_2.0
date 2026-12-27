@@ -17,11 +17,6 @@ protected:
 	// Result of the trace fired in AsyncUpdate, consumed in LateUpdate.
 	Physics::HitResult asyncHit;
 
-	// NPCs this bullet has already pinned down with a near miss.
-	std::vector<std::string> suppressedNpcIds;
-
-	void SuppressNearbyNpcs();
-
 public:
 
 	Entity* damageCauser = nullptr;
@@ -38,7 +33,6 @@ public:
 	float MaxDistance = 100;
 
 	Entity* owner = nullptr;
-	std::string OwnerId; // who fired it, to look up (the pointer above may be dangling once the shooter is gone)
 
 	ParticleSystem* trail;
 

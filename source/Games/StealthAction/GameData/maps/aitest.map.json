@@ -8557,6 +8557,124 @@
         0.75,
         -4.25
       ]
+    },
+    {
+      "brushes": [
+        {
+          "faces": [
+            {
+              "id": 0,
+              "loop": [
+                0,
+                3,
+                2,
+                1
+              ],
+              "texture": "dev/grey"
+            },
+            {
+              "id": 1,
+              "loop": [
+                4,
+                5,
+                6,
+                7
+              ],
+              "texture": "dev/grey"
+            },
+            {
+              "id": 2,
+              "loop": [
+                0,
+                4,
+                7,
+                3
+              ],
+              "texture": "dev/grey"
+            },
+            {
+              "id": 3,
+              "loop": [
+                1,
+                2,
+                6,
+                5
+              ],
+              "texture": "dev/grey"
+            },
+            {
+              "id": 4,
+              "loop": [
+                0,
+                1,
+                5,
+                4
+              ],
+              "texture": "dev/grey"
+            },
+            {
+              "id": 5,
+              "loop": [
+                3,
+                7,
+                6,
+                2
+              ],
+              "texture": "dev/grey"
+            }
+          ],
+          "id": "b_f99d61ac",
+          "vertices": [
+            [
+              -7,
+              0.5,
+              4
+            ],
+            [
+              -7,
+              0.5,
+              6
+            ],
+            [
+              -6.5,
+              0.5,
+              6
+            ],
+            [
+              -6.5,
+              0.5,
+              4
+            ],
+            [
+              -7,
+              3,
+              4
+            ],
+            [
+              -7,
+              3,
+              6
+            ],
+            [
+              -6.5,
+              3,
+              6
+            ],
+            [
+              -6.5,
+              3,
+              4
+            ]
+          ]
+        }
+      ],
+      "classname": "interactable_door",
+      "id": "interactable_door_w2t5pb",
+      "origin": [
+        -6.75,
+        1.75,
+        6
+      ]
     }
   ],
   "prefabInstances": [],

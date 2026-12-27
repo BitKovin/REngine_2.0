@@ -1,0 +1,18 @@
+{
+	"functions": {
+		"Arms": {
+			"n_hold": {
+				"clip": "pistol_idle"
+			}
+		}
+	},
+	"nodes": {
+		"n_gaze": {
+			"fade": 0.1
+		},
+		"n_move": {
+			"arrows.Stand+Scared>Crouch.time": 0.15
+		}
+	},
+	"parent": "guard.animgraph.json"
+}

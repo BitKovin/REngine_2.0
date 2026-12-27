@@ -525,34 +525,32 @@ void PlayerHudView::RefreshUse(Player* player)
 	}
 }
 
-// The hunt for this player: a banner and the timer of the phase (the same reading the tests probe).
+// The banner while NPCs fight or hunt this player, with the time until they give up.
 void PlayerHudView::RefreshStatus(Player* player)
 {
-	const StatusBanner banner = NpcStatusBanner::Read(player->Id, Time::GameTime);
+	const NpcStatusBanner banner = NpcStatusBanner::Read(player->Id);
+	const std::string key = banner.textKey;
 
-	const int phase = banner.visible ? static_cast<int>(banner.phase) : -1;
-	if (phase != lastStatusPhase)
+	if (key != lastStatusKey)
 	{
-		lastStatusPhase = phase;
+		lastStatusKey = key;
+
+		if (key.empty() == false)
+			SetVar("statusText", Localisation::GetString(key));
 
 		if (status != nullptr)
-			status->SetAttribute("visible", banner.visible ? "true" : "false");
-
-		if (banner.visible)
 		{
-			SetVar("statusText", Localisation::GetString(banner.key));
-
-			if (status != nullptr)
-				status->SetClass("combat", banner.phase == TargetPhase::Combat);
+			status->SetClass("combat", banner.isCombat);
+			status->SetAttribute("visible", key.empty() ? "false" : "true");
 		}
 	}
 
-	const float timer = std::round(banner.timer * 100.0f) / 100.0f;
-	if (banner.visible && timer != lastStatusTimer && statusBar != nullptr)
+	const float timeLeft = std::round(banner.timeLeft * 100.0f) / 100.0f;
+	if (key.empty() == false && timeLeft != lastStatusTime && statusBar != nullptr)
 	{
 		char value[16];
-		std::snprintf(value, sizeof(value), "%.2f", timer);
+		std::snprintf(value, sizeof(value), "%.2f", timeLeft);
 		statusBar->SetAttribute("value", value);
-		lastStatusTimer = timer;
+		lastStatusTime = timeLeft;
 	}
 }

@@ -83,7 +83,10 @@ void RainSystem::AsyncUpdate()
     }
     frameProfile.visibility *= weather.Presence();
 
-    UpdateCover();
+    // This frame's rain falls on the cover of the last one. Only the first frame has none yet.
+    coverDue = cover->Aimed();
+    if (!coverDue)
+        UpdateCover();
     lightCache.Clear();
     drops->SetLook(frameProfile.LookOrDefault());
     splashes->SetLook(frameProfile.LookOrDefault());
@@ -95,6 +98,13 @@ void RainSystem::AsyncUpdate()
 
     ParticleSystem::AsyncUpdate();
     stats.systemMs = MsSince(t0);
+}
+
+void RainSystem::UpdateCoverIfDue()
+{
+    if (coverDue)
+        UpdateCover();
+    coverDue = false;
 }
 
 void RainSystem::UpdateCover()
@@ -236,7 +246,7 @@ RainLightCache& RainSystem::LightCache() { return lightCache; }
 bool RainSystem::TexturesReady() const
 {
     return drops->TextureReady() && splashes->TextureReady() && spray->TextureReady() && patches->TextureReady()
-           && cards->TextureReady() && farCards->TextureReady();
+           && cards->TextureReady() && farCards->TextureReady() && layers->TextureReady();
 }
 
 REGISTER_ENTITY(RainSystem, "rain")

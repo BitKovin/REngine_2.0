@@ -293,6 +293,7 @@ Level* Level::OpenLevel(string filePath)
 	if (gamestart)
 	{
 		Current->LevelObjects.insert(Current->LevelObjects.begin(), gamestart);
+		gamestart->InLevel.store(true, std::memory_order_release);
 	}
 	
 
@@ -657,6 +658,8 @@ void Level::RemovePendingEntities()
 	{
 
 		if (entity == nullptr) continue;
+
+		entity->InLevel.store(false, std::memory_order_release);
 
 		auto it = std::find(LevelObjects.begin(), LevelObjects.end(), entity);
 		if (it != LevelObjects.end())

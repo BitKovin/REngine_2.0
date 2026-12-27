@@ -4,6 +4,7 @@
 #pragma once
 
 #include <Particle/ParticleEmitter.h>
+#include "RainDrawCommand.h"
 
 #include "RainDropEmitter.h"   // RainLanding
 
@@ -16,11 +17,18 @@ class RainSystem;
 class RainSplashEmitter : public ParticleEmitter
 {
 public:
+    // A puff on soft ground: life (s) and size, x a crown's. The far patches match its strength.
+    static constexpr float kPuffLife = 0.2f;
+    static constexpr float kPuffSize = 1.2f;
+
     explicit RainSplashEmitter(RainSystem* owner);
 
-    void Update(float dt) override;                        // game thread: landings -> splash records, publish
+    // Appends the quads of one splash as it looks now. The drop emitter calls it when a landing's block has its turn.
+    void Build(const RainLanding& landing, std::vector<InstanceData>& out) const;
+
+    void Update(float dt) override;
     void PreFinalizeEarlyJobs(std::vector<std::function<void()>>&) override {}
-    void PreFinalize() override;                           // build instances from the published records
+    void PreFinalize() override;                           // gathers the visible blocks' splashes
     void FinalizeFrameData() override;                     // texture + commit to splashCommand
     void CollectDrawCommands(std::vector<IDrawCommand*>& out) override { out.push_back(&splashCommand); }
 
@@ -28,30 +36,12 @@ public:
     bool TextureReady() const;                             // the look's atlas texture is uploaded: safe to draw with
 
 private:
-    // One atlas quad, fully resolved in Update (age, side, alpha, cell) - PreFinalize only places it.
-    struct SplashRecord
-    {
-        glm::vec3 point;
-        glm::vec3 normal;
-        glm::vec3 radiance;    // lit, before fog
-        float side = 0.0f;     // m
-        float alpha = 0.0f;    // final, visibility and life fade applied
-        float angle = 0.0f;    // flat quads: rotation around the normal, rad
-        bool flat = false;
-        bool mid = false;      // from a mid-ring slot instead of a landed drop (RAIN_DESIGN.md 8.2 "Mid")
-        uint8_t row = 0;
-        uint8_t col = 0;       // flipbook frame or variant
-    };
-
-    // Look test: trace every record published this frame back to the surface it claims to land on.
-    void CheckFloating(const std::vector<SplashRecord>& records) const;
+    // Look test: trace every splash back to the surface it claims to land on.
+    void CheckFloating() const;
 
     RainSystem* owner = nullptr;
 
-    std::vector<SplashRecord> building;    // filled by Update on the game thread
-    std::vector<SplashRecord> published;   // read by PreFinalize under particlesMutex
-    std::vector<SplashRecord> scratch;     // PreFinalize swaps it with published, so the records are never copied
     std::vector<InstanceData> instances;
 
-    ParticleDrawCommand splashCommand;     // ParticleEmitter::drawCommand is private; we own ours
+    RainDrawCommand splashCommand;     // ParticleEmitter::drawCommand is private; we own ours
 };

@@ -67063,7 +67063,7 @@
     {
       "angles": [
         0,
-        105,
+        0,
         0
       ],
       "brushes": [
@@ -67719,6 +67719,7 @@
       "classname": "func_door",
       "id": "e16",
       "keyvalues": {
+        "rotationOffset": "0 105 0",
         "targetname": "door_r_1"
       },
       "origin": [
@@ -67730,7 +67731,7 @@
     {
       "angles": [
         0,
-        -105,
+        0,
         0
       ],
       "brushes": [
@@ -68386,6 +68387,7 @@
       "classname": "func_door",
       "id": "e17",
       "keyvalues": {
+        "rotationOffset": "0 -105 0",
         "targetname": "door_r_1"
       },
       "origin": [

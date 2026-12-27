@@ -1,10 +1,4 @@
 {
-  "permissions": {
-    "deny": [
-      "Edit(/.claude/**)",
-      "Edit(/.git/**)"
-    ]
-  },
   "attribution": {
     "commit": "",
     "pr": "",

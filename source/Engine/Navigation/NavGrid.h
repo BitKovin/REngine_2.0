@@ -12,7 +12,8 @@
 //
 // Cells are CellSize metres across. A cell sits where the centre of a grid square lies on the navmesh, at the
 // navmesh floor height there; a square with several floors (a bridge, the storeys of a building) has several
-// cells. Each cell has up to 8 links to neighbouring cells that can be walked to directly (checked against the
+// cells. A doorway or a corridor can be so narrow that no centre lies in it: there the cell sits beside the
+// centre, in the middle of the way. Each cell has up to 8 links to neighbouring cells that can be walked to directly (checked against the
 // navmesh, so a thin wall or a drop between two cells breaks the link; stairs and ramps keep it).
 //
 // The grid is built once after the navmesh (NavGrid::Build) and cached next to the navmesh file. It is only read
@@ -25,7 +26,7 @@ public:
 
     struct Cell
     {
-        glm::vec3 floor{};                  // Centre of the cell, on the navmesh floor
+        glm::vec3 floor{};                  // Centre of the cell (beside it in a narrow place), on the navmesh floor
         int32_t link[LinkCount] = { -1, -1, -1, -1, -1, -1, -1, -1 }; // Neighbour cell index per direction, -1 = none
     };
 
@@ -61,6 +62,7 @@ private:
     static uint64_t ColumnKey(int ix, int iz);
     static void BuildColumns();
     static bool BuildFromNavMesh();
+    static void RemoveCellsBesideTheWay(int firstNarrowCell);
     static bool LoadCache(const std::string& path, uint32_t version, uint32_t polyCount);
     static void SaveCache(const std::string& path, uint32_t version, uint32_t polyCount);
 };

@@ -908,6 +908,7 @@ void SkeletalMesh::ClearHitboxes()
 	hitboxConstraints.clear();
 	inactiveHitboxes.clear();
 	hitboxBindingsDirty = true;
+	hitboxShapeBindingsDirty = true;
 }
 
 void SkeletalMesh::CreateHitbox(Entity* owner,HitboxData data)
@@ -1681,6 +1682,75 @@ void SkeletalMesh::SetHitboxMotor(const hashed_string& bone, const quat& targetR
 		ApplyHitboxMotor(*binding);
 }
 
+void SkeletalMesh::RefreshHitboxShapeBindings()
+{
+	const uint64_t generation = model ? model->loadState.generation.load(std::memory_order_acquire) : 0;
+	if (!hitboxShapeBindingsDirty && hitboxShapeModel == model && hitboxShapeModelGeneration == generation
+		&& hitboxShapeSourceCount == metaData.hitboxes.size())   // metaData is public
+		return;
+
+	hitboxShapeBindings.clear();
+	hitboxShapeBindingsDirty = false;
+	hitboxShapeModel = model;
+	hitboxShapeModelGeneration = generation;
+	hitboxShapeSourceCount = metaData.hitboxes.size();
+
+	if (model == nullptr) return;
+
+	for (const HitboxData& data : metaData.hitboxes)
+	{
+		HitboxShapeBinding binding;
+		binding.bone = hashed_string(data.boneName);
+
+		auto bone = model->boneInfoMap.find(binding.bone);
+		if (bone == model->boneInfoMap.end()) continue;
+
+		binding.boneId = bone->second.id;
+		binding.inverseOffset = inverse(bone->second.offset);
+		binding.center = data.position;
+		binding.halfAxes = glm::mat3_cast(MathHelper::GetRotationQuaternion(data.rotation));
+		for (int axis = 0; axis < 3; ++axis)
+			binding.halfAxes[axis] *= data.size[axis] * 0.5f;
+
+		hitboxShapeBindings.push_back(binding);
+	}
+}
+
+void SkeletalMesh::GetHitboxShapes(std::vector<HitboxShape>& out)
+{
+	out.clear();
+
+	std::lock_guard<std::recursive_mutex> lock(hitboxMutex);
+	RefreshHitboxShapeBindings();
+	if (hitboxShapeBindings.empty()) return;
+
+	const mat4 world = GetWorldMatrix();
+
+	for (const HitboxShapeBinding& binding : hitboxShapeBindings)
+	{
+		if (binding.boneId < 0 || binding.boneId >= static_cast<int>(boneTransforms.size())) continue;
+		if (!inactiveHitboxes.empty() && inactiveHitboxes.contains(binding.bone)) continue;
+
+		const mat4 bone = world * boneTransforms[binding.boneId] * binding.inverseOffset;
+
+		// Without the scale, like the bodies that UpdateHitboxes places: hitboxes are given in metres.
+		mat3 rotation = mat3(bone);
+		bool valid = true;
+		for (int axis = 0; axis < 3; ++axis)
+		{
+			const float length = glm::length(rotation[axis]);
+			if (!(length > 1e-8f) || !std::isfinite(length)) { valid = false; break; }
+			rotation[axis] /= length;
+		}
+		if (!valid) continue;
+		if (glm::determinant(rotation) < 0.0f) rotation = -rotation;
+
+		HitboxShape& shape = out.emplace_back();
+		shape.center = vec3(bone[3]) + rotation * binding.center;
+		shape.halfAxes = rotation * binding.halfAxes;
+	}
+}
+
 bool SkeletalMesh::IsHitboxActive(const hashed_string& bone) const
 {
 	std::lock_guard<std::recursive_mutex> lock(const_cast<std::recursive_mutex&>(hitboxMutex));
@@ -2080,6 +2150,16 @@ void SkeletalMesh::SaveMetaToFile()
 	string metaFilePath = filePath + ".skmm";
 
 	json jsonData = json(metaData);
+
+	// Slots and montages are edited in Anim Studio; the mesh does not have them, so they stay as the file has them.
+	{
+		std::ifstream before(metaFilePath, std::ios::in | std::ios::binary);
+		const json old = before ? json::parse(before, nullptr, false) : json();
+		if (old.is_object())
+			for (const char* key : { "slots", "montages" })
+				if (old.contains(key)) jsonData[key] = old[key];
+	}
+
 	string content = jsonData.dump(4);
 
 	try {
@@ -2147,6 +2227,7 @@ void SkeletalMesh::LoadMetaFromFile(const std::string& path)
 	}
 
 	metaData = data;
+	hitboxShapeBindingsDirty = true;
 }
 
 AnimationData* SkeletalMesh::GetAnimationDataFromName(std::string name)

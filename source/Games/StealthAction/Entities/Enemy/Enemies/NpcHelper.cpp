@@ -49,6 +49,17 @@ bool NpcHelper::CheckParry(vec3 npcForward, Entity* entity)
 
 }
 
+vec3 NpcHelper::GetVelocity(Entity* entity)
+{
+	if (Player* player = dynamic_cast<Player*>(entity))
+		return player->controller.GetVelocity();
+
+	if (entity->LeadBody)
+		return FromPhysics(entity->LeadBody->GetLinearVelocity());
+
+	return vec3();
+}
+
 bool NpcHelper::CheckBlock(vec3 npcForward, Entity* entity)
 {
 	Player* player = dynamic_cast<Player*>(entity);

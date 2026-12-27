@@ -605,7 +605,7 @@ public:
 
 		bikeMesh = new SkeletalMesh(this);
 		bikeMesh->Visible = false;
-		Drawables.push_back(bikeMesh);
+		//Drawables.push_back(bikeMesh);
 		armsMesh = new SkeletalMesh(this);
 		Drawables.push_back(armsMesh);
 

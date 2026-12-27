@@ -3,6 +3,9 @@
 
 #pragma once
 
+#include "RainDrawCommand.h"
+#include "RainDropEmitter.h"   // RainLanding
+
 #include <Particle/ParticleEmitter.h>
 
 #include <glm/glm.hpp>
@@ -45,6 +48,7 @@ private:
     RainSystem* owner = nullptr;
     std::string dropletTexture;
 
+    std::vector<RainLanding> landings;
     std::vector<Puff> building;    // filled by Update on the game thread
     std::vector<Puff> published;   // read by PreFinalize under particlesMutex
     std::vector<Puff> scratch;     // PreFinalize swaps it with published, so the puffs are never copied
@@ -52,6 +56,6 @@ private:
     std::vector<InstanceData> wispInstances;
     float updateMs = 0.0f;
 
-    ParticleDrawCommand dropletCommand;
-    ParticleDrawCommand wispCommand;
+    RainDrawCommand dropletCommand;
+    RainDrawCommand wispCommand;
 };

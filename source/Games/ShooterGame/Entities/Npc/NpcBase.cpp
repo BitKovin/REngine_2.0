@@ -115,6 +115,7 @@ NpcBase::NpcBase()
 	Health = 100;
 
 	mesh->UpdatePoseOnlyWhenRendered = true;
+	mesh->softShadowSettings.enabled = true;
 
 	animator = std::make_unique<NpcAnimatorBase>(this);
 

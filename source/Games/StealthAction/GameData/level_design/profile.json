@@ -1,0 +1,140 @@
+{
+  "game": "StealthAction",
+  "genre": "immersive_sim",
+  "body": {
+    "height": 1.8,
+    "eye": 1.6,
+    "radius": 0.4,
+    "crouch": 1.1,
+    "people": 1.75
+  },
+  "movement": {
+    "walk": 6,
+    "run": 7,
+    "step": 0.4,
+    "jump_height": 1.33,
+    "jump_length": 4.7,
+    "mantle": 2.5,
+    "drop": 8,
+    "slope": 45,
+    "ladders": true,
+    "crouch_passages": true
+  },
+  "camera": {
+    "kind": "first_person",
+    "fov": 65
+  },
+  "roles": {
+    "guard": {
+      "class": "npc_guard",
+      "model": "models/npc/guard.glb",
+      "about": "gunman"
+    },
+    "civilian": {
+      "class": "npc_civilian"
+    },
+    "patrol_point": {
+      "class": "nav_point"
+    },
+    "player_start": {
+      "class": "info_player_start"
+    },
+    "light": {
+      "class": "light_point"
+    },
+    "alarm": {
+      "class": "alarm_point"
+    },
+    "key": {
+      "class": "item_key_red",
+      "keys": {
+        "modelscale": "0.03125"
+      },
+      "about": "key for the lock \"red\"; the others: item_key_blue, _green, _secret, _special"
+    },
+    "bouncer": {
+      "class": "npc_guard_melee",
+      "about": "guard without a gun; leaves strangers alone on legal ground"
+    },
+    "bandit": {
+      "class": "npc_bandit",
+      "about": "gunman of the mob; attacks every stranger it recognises, also on legal ground"
+    },
+    "target": {
+      "class": "npc_civilian",
+      "about": "the person to kill; the game has no class of its own for it yet"
+    },
+    "exit": {
+      "class": "logic_level_end",
+      "trigger": {
+        "class": "triggerOnce",
+        "target_key": "target"
+      },
+      "about": "ends the level when the player walks in"
+    }
+  },
+  "door": {
+    "class": "func_door",
+    "turn_key": "rotationOffset",
+    "move_key": "targetLocation",
+    "keys": {
+      "time": "0.6"
+    },
+    "trigger": {
+      "class": "trigger",
+      "target_key": "target",
+      "keys": {
+        "onEnterAction": "open",
+        "onExitAction": "close"
+      }
+    },
+    "locked_trigger": {
+      "class": "trigger_key_multi",
+      "target_key": "target",
+      "lock_key": "requiredKeys",
+      "keys": {
+        "onEnterAction": "open",
+        "onExitAction": "close"
+      }
+    },
+    "bolt_trigger": {
+      "class": "trigger",
+      "target_key": "target",
+      "keys": {
+        "onEnterAction": "open"
+      }
+    }
+  },
+  "ladder": {
+    "class": "trigger_ladder"
+  },
+  "zones": {
+    "restricted": {
+      "class": "area_zone",
+      "keys": {
+        "type": "restricted"
+      }
+    },
+    "hostile": {
+      "class": "area_zone",
+      "keys": {
+        "type": "hostile"
+      }
+    }
+  },
+  "assumed": [
+    "movement.slope",
+    "movement.drop"
+  ],
+  "light": {
+    "class": "light_point",
+    "color_key": "color",
+    "brightness_key": "brightness",
+    "radius_key": "radius"
+  },
+  "scale": {
+    "space": 1.5,
+    "openings": 1.3,
+    "furniture": 1
+  }
+}

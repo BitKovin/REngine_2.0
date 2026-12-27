@@ -26,7 +26,7 @@ namespace
     };
 
     // Slab heights switch because they set the drops' train spacing: blending them would make every drop race.
-    const std::array<Value, 42> kValues = { {
+    const std::array<Value, 52> kValues = { {
         { "v", &RainProfile::version, 0, 1000000 },
         { "look", &RainProfile::look },
         { "i", &RainProfile::intensity, 0, 1 },
@@ -40,6 +40,10 @@ namespace
         { "lmax", &RainProfile::lenMax, 0, 10 },
         { "da", &RainProfile::dropAlpha, 0, 1 },
         { "dw", &RainProfile::dropWidth, 0, 20 },
+        { "wb", &RainProfile::waterBright, 0, 4 },
+        { "wr", &RainProfile::waterRim, 0, 1 },
+        { "day", &RainProfile::dayStrength, 0, 2 },
+        { "spd", &RainProfile::speed, 0, 5 },
         { "spl", &RainProfile::splashes },
         { "spa", &RainProfile::splashAlpha, 0, 4 },
         { "spz", &RainProfile::splashSize, 0, 10 },
@@ -55,7 +59,13 @@ namespace
         { "msp", &RainProfile::midSplashes, 0, 2 },
         { "ca", &RainProfile::cardAlpha, 0, 4 },
         { "fa", &RainProfile::farAlpha, 0, 4 },
+        { "cd", &RainProfile::closeDensity, 0, 2 },
+        { "cw", &RainProfile::closeWidth, 0, 20 },
+        { "ng", &RainProfile::nearGain, 0, 20 },
         { "dg", &RainProfile::distGain, 0, 20 },
+        { "ds", &RainProfile::distSpeed, 0.1, 10 },
+        { "hz", &RainProfile::distHaze, 0, 50 },
+        { "hm", &RainProfile::hazeMotion, 0, 1 },
         { "dm", &RainProfile::distantMode, 0, 1 },
         { "la", &RainProfile::layerAlpha, 0, 4 },
         { "bd", &RainProfile::bokehDensity, 0, 10 },
@@ -186,15 +196,17 @@ RainProfile RainProfile::Preset(const std::string& name)
     RainProfile p;
     if (name == "drizzle")
     {
-        p.intensity = 0.15f; p.windSpeed = 1.5f; p.gustiness = 0.2f; p.look = "fine"; p.exposure = 0.05f;
+        p.intensity = 0.15f; p.windSpeed = 1.5f; p.gustiness = 0.2f; p.look = "fine"; p.exposure = 0.09f;
+        p.visibility = 0.5f; p.closeDensity = 0.5f; p.closeWidth = 1.8f; p.nearGain = 1.0f; p.distHaze = 6.9f;
     }
     else if (name == "light")
     {
-        p.intensity = 0.35f; p.windSpeed = 2.0f; p.gustiness = 0.25f; p.look = "fine";
+        p.intensity = 0.35f; p.windSpeed = 2.0f; p.gustiness = 0.25f; p.look = "fine"; p.visibility = 0.42f;
+        p.closeDensity = 1.0f; p.closeWidth = 2.8f; p.nearGain = 1.2f; p.distHaze = 11.1f;
     }
     else if (name == "moderate")
     {
-        p.intensity = 0.55f; p.windSpeed = 3.0f; p.gustiness = 0.3f; p.look = "spray";
+        p.intensity = 0.55f; p.windSpeed = 3.0f; p.gustiness = 0.3f; p.look = "spray"; p.closeWidth = 3.2f;
     }
     else if (name == "heavy")
     {

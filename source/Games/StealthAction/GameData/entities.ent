@@ -171,6 +171,7 @@ same as func_group but isn't part of visibility
         <string key="targetname" name="Name" />
         <target key="target" name="Start Task" />
         <string key="squad" name="Squad">NPCs with the same squad name know each other.</string>
+        <boolean key="noticeTrespass" name="Notice Trespassing" value="1">Whether it minds a stranger where he may not be: it asks him to leave and tells a guard when he stays. Off: trespassing is nothing to it.</boolean>
         <string key="classname" name="Classname" value="npc_civilian">A townsperson: panics and runs from danger, tells a guard what it saw.</string>
         <angles key="angles" name="Pitch Yaw Roll" value="0 0 0">Full rotation: Pitch Yaw Roll in degrees.</angles>
         <integer key="spawnflags" name="Spawnflags" value="0">Bitmask of spawning flags.</integer>
@@ -277,10 +278,18 @@ same as func_group but isn't part of visibility
 
     <group name="func_door" color="0.8 0.8 0.2">
         <string key="targetname" name="Name" />
-        <real3 key="targetLocation" name="Target Location" value="0 0 0" />
-        <string key="rotationPointName" name="rotationPointName" />
+        <positionOffset key="targetLocation" name="Move by" value="0 0 0">How far the door moves when it opens, along the world axes.</positionOffset>
+        <rotationOffset key="rotationOffset" name="Turn by" value="0 0 0">How far the door turns when it opens: pitch yaw roll in degrees, around the entity origin, after the move. The entity angles are not the turn.</rotationOffset>
         <real key="time" name="Time" value="1" />
         <string key="classname" name="Classname" value="func_door">The classname of the entity.</string>
+    </group>
+
+    <group name="interactable_door" color="0.8 0.6 0.2">
+A door the player and NPCs open. It turns around the entity origin (put it at the hinge) and opens away from the one who opens it.
+        <string key="targetname" name="Name" />
+        <target key="target" name="Paired Door">Another interactable_door that opens and closes together with this one. Setting it on one of the two is enough.</target>
+        <real key="openAngle" name="Open Angle" value="90">How far the door turns when it opens, in degrees, the same to both sides.</real>
+        <string key="classname" name="Classname" value="interactable_door">The classname of the entity.</string>
     </group>
     <point name="transformPoint" color="0 0 0" box="-3 -3 -3 3 3 3">
         <angles key="angles" name="Rotation" value="0 0 0" />
