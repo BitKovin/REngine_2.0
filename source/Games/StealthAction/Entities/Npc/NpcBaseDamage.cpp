@@ -29,6 +29,38 @@ namespace
 
 	// The stun when the clip cannot be measured (none by that name on the model).
 	constexpr float StunFallbackTime = 1.0f;
+
+	// What a bullet or a blast does to the standing body, and how hard a blast throws the whole NPC.
+	constexpr float ReactionImpulseBase = 4.0f;        // N*s of any such hit...
+	constexpr float ReactionFullDamage = 10.0f;        // ...of at least this damage, a pellet has less
+	constexpr float ReactionImpulsePerDamage = 0.35f;  // N*s more per point of damage
+	constexpr float ExplosionPushPerDamage = 0.06f;    // m/s per point of damage
+	constexpr float ExplosionPushMax = 6.0f;           // m/s
+}
+
+void NpcBase::OnReactionHit(const std::string& bone, vec3 point, vec3 direction, float damage, Entity* weapon)
+{
+	if (!reaction || dead) return;
+
+	// Blades, fire and the rest keep their animations.
+	const NpcBodyCause cause = CauseOf(weapon);
+	if (cause != NpcBodyCause::Gun && cause != NpcBodyCause::Explosion) return;
+	if (glm::length(direction) < 0.001f) return;
+
+	const vec3 along = glm::normalize(direction);
+	reaction->Hit({ bone, point, along * (ReactionImpulseBase * std::min(1.0f, damage / ReactionFullDamage) + damage * ReactionImpulsePerDamage) });
+
+	if (cause == NpcBodyCause::Explosion && glm::length(MathHelper::XZ(along)) > 0.001f)
+		reaction->Push(glm::normalize(MathHelper::XZ(along)) * std::min(ExplosionPushMax, damage * ExplosionPushPerDamage));
+}
+
+// The AI takes a lost balance as a knockdown.
+void NpcBase::OnBalanceLost(const FallRequest& fall)
+{
+	PendingHit down;
+	down.knockdown = true;
+	std::lock_guard<std::mutex> lock(hitMutex);
+	pendingHits.push_back(std::move(down));
 }
 
 // A blade that arrives from the front while the guard is up is stopped; the third one, or one heavy blow, breaks the guard and
@@ -80,7 +112,7 @@ void NpcBase::OnDamage(float Damage, Entity* DamageCauser, Entity* Weapon)
 		return;
 	}
 
-	// A bullet does nothing to the body but the ragdoll of a calf shot or a heavy one (KnocksDown); a blade, a blast or a blow stuns.
+	// What a bullet does is up to the body reaction, or the ragdoll of a heavy one (KnocksDown); a blade, a blast or a blow stuns.
 	PendingHit hit;
 	hit.stun = lastDamageCause != NpcBodyCause::Gun && Damage >= PainDamage;
 	hit.amount = Damage;

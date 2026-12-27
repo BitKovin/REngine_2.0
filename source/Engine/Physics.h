@@ -812,6 +812,22 @@ public:
 		bodyInterface->ActivateBody(body->GetID());
 	}
 
+	// The same with the rotation as a quaternion.
+	static void MoveKinematic(Body* body, vec3 pos, quat rot)
+	{
+		if (!body) return;
+
+		bodyInterface->MoveKinematic(body->GetID(), ToPhysics(pos), ToPhysics(rot), Time::DeltaTimeF);
+		bodyInterface->ActivateBody(body->GetID());
+	}
+
+	static void SetFriction(Body* body, float friction)
+	{
+		if (!body) return;
+
+		bodyInterface->SetFriction(body->GetID(), friction);
+	}
+
 	static void UpdatePendingBodyExitsEnters();
 
 	static void SimulateWorldNoContacts()
@@ -957,6 +973,13 @@ public:
 	// Update the motor target every frame (childTransformRelParent = child transform in parent space)
 	static void UpdateSwingTwistMotor(TwoBodyConstraint* constraint, const quat& childTransformRelParent, const float& strength);
 
+	static bool HasMotorOn(TwoBodyConstraint* constraint);
+
+	// The same with the torque limit given in N*m (swing and twist), the motors holding the target only when `on`, with a
+	// spring of `frequencyHz`.
+	static void UpdateSwingTwistMotor(TwoBodyConstraint* constraint, const quat& childTransformRelParent, float maxTorque, bool on,
+		const vec3& limitsDegrees, float frequencyHz = 20.0f);
+
 
 
 	// Bodies of `layer` whose bounds overlap the box (broadphase only, no shape test), appended to `out`. Thread-safe
@@ -979,6 +1002,34 @@ public:
 	{
 
 		bodyInterface->ActivateBody(body->GetID());
+	}
+
+	// What a hitbox body is made with (CreateHitBoxBody).
+	static constexpr float HitBoxAngularDamping = 10.0f;
+
+	static void SetAngularDamping(Body* body, float damping)
+	{
+		if (body->GetMotionPropertiesUnchecked() != nullptr)
+			body->GetMotionPropertiesUnchecked()->SetAngularDamping(damping);
+	}
+
+	static float BodyMass(const Body* body)
+	{
+		const JPH::MotionProperties* motion = body->GetMotionPropertiesUnchecked();
+		return motion != nullptr && motion->GetInverseMassUnchecked() > 0.0f ? 1.0f / motion->GetInverseMassUnchecked() : 0.0f;
+	}
+
+	// Takes the share `share` (0..1) of the turning of `child` relative to `parent` about their swing-twist joint, with
+	// equal and opposite impulses on what hangs on either side of it (childSide, parentSide; each moved as one piece, so
+	// no other joint is affected). A side with a body that is not dynamic stays. Does not wake sleeping bodies.
+	static void DampJoint(const Body* parent, const Body* child, const TwoBodyConstraint* joint,
+		std::span<Body* const> parentSide, std::span<Body* const> childSide, float share);
+
+	// N*m a swing-twist joint resists turning with while its motor is off.
+	static void SetJointFriction(TwoBodyConstraint* constraint, float torque)
+	{
+		if (constraint != nullptr && constraint->GetSubType() == JPH::EConstraintSubType::SwingTwist)
+			static_cast<JPH::SwingTwistConstraint*>(constraint)->SetMaxFrictionTorque(torque);
 	}
 
 	static void SetGravityFactor(const Body* body, float factor)

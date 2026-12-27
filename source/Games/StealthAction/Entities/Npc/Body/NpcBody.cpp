@@ -92,6 +92,16 @@ float NpcBody::PaceFor(const BodyIntent& intent) const
 void NpcBody::Apply(const BodyIntent& requested, float dt, double now)
 {
 	BodyIntent intent = requested;
+
+	// While it catches its balance, or limps, it neither runs nor crouches. The skill's own wish stays, so it goes on after.
+	if (npc.reaction && (npc.reaction->IsBalancing() || npc.reaction->Limps()))
+	{
+		if (intent.gait == NpcGait::Run)
+			intent.gait = NpcGait::Walk;
+		intent.speed = std::min(intent.speed, profile->walkSpeed);
+		intent.crouch = false;
+	}
+
 	melee.Update(npc, intent, now);
 
 	if (intent.action.empty() == false || melee.Busy())

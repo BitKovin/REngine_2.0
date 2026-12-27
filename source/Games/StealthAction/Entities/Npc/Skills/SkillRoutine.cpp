@@ -77,7 +77,7 @@ void RoutineSkill::Update(NpcContext& context)
 		intent.acceptRadius = task.AcceptanceRadius;
 		intent.gait = NpcGait::Walk;
 
-		if (context.body.Arrived() && (weaponUp && task.HidesWeapon) == false)
+		if (context.body.ArrivedAt(task.TargetLocation) && (weaponUp && task.HidesWeapon) == false)
 			npc.Task_TargetReached();
 
 		return;

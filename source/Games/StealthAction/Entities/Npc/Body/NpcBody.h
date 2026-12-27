@@ -133,6 +133,8 @@ public:
 
 	// The last destination was reached (never true in the first frames after a new destination).
 	bool Arrived() const { return moving && settleFrames == 0 && reachedNow; }
+	// The same for one place: a destination that has just changed is not taken for reached because the last one was.
+	bool ArrivedAt(const vec3& place) const { return Arrived() && glm::distance(place, destination) < 0.05f; }
 	bool IsMoving() const { return moving; }
 
 	bool Glancing(double now) const { return now < glanceUntil; }

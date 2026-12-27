@@ -7,6 +7,8 @@
 class NpcGuardBase : public NpcBase
 {
 public:
+	bool UsesBodyReaction() const override { return true; }
+
 	NpcGuardBase();
 };
 

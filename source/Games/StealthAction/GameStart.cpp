@@ -15,6 +15,8 @@
 #include <Helpers/StringHelper.h>
 #include <Logger.hpp>
 #include "Debug/AiTests/AiTest.h"
+#include "Debug/ReactionDebugKeys.h"
+#include <BodyReaction/BodyReactionTypes.h>
 #include "Debug/AiTests/PerfCrowd.h"
 
 #include <UI/Kit/KitPages.h>
@@ -167,6 +169,7 @@ public:
         
 
 #ifndef DISTRIBUTION
+        BodyReaction::DebugDraw = EngineMain::MainInstance->Arguments.count("reaction_debug") > 0; // -reaction_debug: probe and balance lines
         AiTest::InitFromArguments(); // -ai_test: automated AI scenarios (Debug/AiTests)
         AiTest::InitPerfCrowdFromArguments(); // -perf_crowd: the crowd benchmark (Debug/AiTests/PerfCrowd.h)
 #endif
@@ -281,6 +284,9 @@ public:
 
         Input::AddAction("debug_ui_toggle")->AddKeyboardKey(SDL_KeyCode::SDLK_F2);
 
+        if (EngineMain::MainInstance->Arguments.count("reaction_debug") > 0)
+            ReactionDebugKeys::Register();
+
         Input::AddAction("ui_confirm")->AddKeyboardKey(SDL_KeyCode::SDLK_RETURN)->AddButton(GamepadButton::A);
         Input::AddAction("ui_cancel")->AddKeyboardKey(SDL_KeyCode::SDLK_ESCAPE)->AddButton(GamepadButton::B)->AddKeyboardKey(SDL_GetScancodeFromKey(SDLK_AC_BACK));
         Input::AddAction("ui_down")->AddKeyboardKey(SDL_KeyCode::SDLK_DOWN)->AddButton(GamepadButton::DPadDown);
@@ -351,6 +357,7 @@ public:
         UpdatePaused();
         Gore::UpdateLookTest();
         RainLookTest::Update();
+        ReactionDebugKeys::Update();
         Gore::GibPool::Tick();   // spawns the queued gibs (outside the ECS tick groups)
         Gore::ChunkPool::Tick();   // spawns the queued meat chunks (outside the ECS tick groups)
 

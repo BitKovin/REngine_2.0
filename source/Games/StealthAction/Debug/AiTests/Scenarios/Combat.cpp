@@ -1224,7 +1224,7 @@ namespace AiTest
 			if (player != nullptr) player->cameraRotation.y = World::YawDegrees(to - from);
 		}
 
-		// What a hit does to a guard (17.8): a bullet in the calf, or any hit of over 50 damage, throws it down; any other bullet does nothing to
+		// What a hit does to a guard (17.8): any hit of over 50 damage throws it down; a bullet in the calf makes it limp; no bullet stuns
 		// the body; a blow (a blade, a blast) plays the whole stun clip once, and a second blow while it plays does not start it again.
 		void PainRules(Ctx& ctx)
 		{
@@ -1254,8 +1254,8 @@ namespace AiTest
 			const glm::vec3 forward(0.0f, 0.0f, 1.0f);
 
 			guards[0]->OnPointDamage(10.0f, guards[0]->Position, forward, "calf_l", nullptr, &bullet);
-			ctx.Check(ctx.WaitUntil([&] { return guards[0]->IsKnockedDown(); }, 1.0f), "a bullet in the calf throws the guard down");
-			ctx.Check(ctx.WaitUntil([&] { return guards[0]->GetPainStats().knockdowns == 1; }, 1.0f), "and counts as a knockdown");
+			ctx.Check(ctx.WaitUntil([&] { return guards[0]->Reaction() != nullptr && guards[0]->Reaction()->Limps(); }, 0.5f), "a bullet in the calf makes the guard limp");
+			ctx.Check(guards[0]->IsKnockedDown() == false && guards[0]->GetPainStats().knockdowns == 0, "and does not throw it down by itself");
 
 			guards[1]->OnPointDamage(20.0f, guards[1]->Position, forward, "spine_02", nullptr, &bullet);
 			ctx.Wait(1.0f);

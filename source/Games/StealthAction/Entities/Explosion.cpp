@@ -11,6 +11,7 @@
 #include <Entities/Enemy/EnemyFire.h>
 #include <Entities/SoundPlayer.h>
 #include "Npc/Detection/NpcSounds.h"
+#include "ReactionImpulse.h"
 #include <SoundSystem/FmodEventInstance.h>
 
 // ---------------------------------------------------------------------------
@@ -335,7 +336,7 @@ void Explosion::Start()
 
         hit.entity->OnRadialDamage(damage, Position, damageCauser, this);
 
-        if (hit.hitbody != nullptr)
+        if (TakesRawImpulse(hit.hitbody))
         {
             Physics::AddImpulse(hit.hitbody,
                 normalize(hit.position - Position) * damage * 10.0f);

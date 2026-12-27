@@ -4,6 +4,7 @@
 #ifndef DISTRIBUTION
 
 #include <EngineMain.h>
+#include <SDL2/SDL_timer.h>
 #include <Camera.h>
 #include <DebugDraw.hpp>
 #include <Logger.hpp>
@@ -18,6 +19,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <map>
+#include <random>
 #include <string>
 
 namespace AiTest
@@ -52,6 +54,30 @@ namespace AiTest
 			// measures the movement the same way the trace's speed column does.
 			std::map<std::string, glm::vec3> g_lastPositions;
 			std::map<std::string, glm::vec3> g_velocities;
+
+			// The film being taken (Film / StopFilm).
+			struct FilmState
+			{
+				bool active = false;
+				std::string directory;
+				glm::vec3 eye = glm::vec3(0.0f);
+				glm::vec3 target = glm::vec3(0.0f);
+				int step = 0;
+				int frames = 0;
+				float nextPicture = 0.0f;   // scenario seconds left until the next picture
+			};
+
+			FilmState g_film;
+
+			void RenderFrame()
+			{
+				EngineMain* engine = EngineMain::MainInstance;
+				if (engine == nullptr) return;
+
+				PaceRender();
+				engine->Render();
+				engine->FinishRender();
+			}
 
 			// The command line does not change while the game runs: the options are read once, at the first step.
 			void ReadOptions()
@@ -191,8 +217,71 @@ namespace AiTest
 			}
 		}
 
+		void Film(const std::string& directory, const glm::vec3& eye, const glm::vec3& target)
+		{
+			std::error_code ec;
+			std::filesystem::create_directories(directory, ec);
+			for (const auto& entry : std::filesystem::directory_iterator(directory, ec))
+			{
+				if (ec) break;
+				if (entry.path().extension() == ".png")
+					std::filesystem::remove(entry.path(), ec);
+			}
+
+			g_film = FilmState();
+			g_film.active = true;
+			g_film.directory = directory;
+			g_film.eye = eye;
+			g_film.target = target;
+		}
+
+		float StepLength()
+		{
+			if (g_film.active == false)
+				return StepSeconds;
+
+			const auto& arguments = EngineMain::MainInstance->Arguments;
+			const auto fps = arguments.find("look_fps");
+			if (fps == arguments.end() || fps->second.empty())
+				return StepSeconds;
+
+			const auto jitter = arguments.find("look_jitter");
+			const float share = jitter != arguments.end() && jitter->second.empty() == false ? static_cast<float>(std::atof(jitter->second[0].c_str())) : 0.25f;
+			static std::mt19937 random(1);
+			return std::uniform_real_distribution<float>(1.0f - share, 1.0f + share)(random) / std::max(10.0f, static_cast<float>(std::atof(fps->second[0].c_str())));
+		}
+
+		void MoveFilm(const glm::vec3& target)
+		{
+			g_film.eye += target - g_film.target;
+			g_film.target = target;
+		}
+
+		void StopFilm()
+		{
+			if (g_film.active == false) return;
+			g_film.active = false;
+
+			// The last pictures are written while later frames are rendered.
+			for (int i = 0; i < 3; i++)
+				RenderFrame();
+		}
+
+		int FilmFrames()
+		{
+			return g_film.frames;
+		}
+
 		bool AimCamera(const Ctx& ctx)
 		{
+			if (g_film.active)
+			{
+				Camera::position = g_film.eye;
+				Camera::rotation = MathHelper::FindLookAtRotation(g_film.eye, g_film.target);
+				Camera::FOV = 45.0f;
+				return true;
+			}
+
 			if (g_read == false)
 			{
 				g_read = true;
@@ -318,8 +407,33 @@ namespace AiTest
 			return true;
 		}
 
+		void PaceRender()
+		{
+			static Uint64 last = 0;
+			const Uint64 since = SDL_GetTicks64() - last;
+			if (since < 34)
+				SDL_Delay(static_cast<Uint32>(34 - since));
+			last = SDL_GetTicks64();
+		}
+
 		void Take(const Ctx& ctx)
 		{
+			if (g_film.active)
+			{
+				// What is drawn lags the game: the first steps only render, or picture 0 would miss what the camera just turned to.
+				const int step = g_film.step++;
+				g_film.nextPicture -= Time::DeltaTimeF;
+				if (step >= 3 && g_film.nextPicture < 0.001f)
+				{
+					g_film.nextPicture = std::max(0.0f, g_film.nextPicture + 1.0f / 15.0f);
+					char frame[32];
+					snprintf(frame, sizeof(frame), "/frame_%04d.png", g_film.frames++);
+					Screenshot::Request(g_film.directory + frame);
+				}
+				RenderFrame();
+				return;
+			}
+
 			char name[256];
 			snprintf(name, sizeof(name), "%s/%s_run%d_t%05.1f.png", Directory, ctx.scenarioName, ctx.seed, g_shotTime);
 

@@ -118,6 +118,25 @@ struct AnimationPose
 		roj::BoneNode* rootNode,
 		const AnimationPose& pose);
 
+	// Model-space matrix of every bone of the pose (bones the pose lacks use the identity, like GetModelSpaceTransform).
+	static void GetModelSpaceTransforms(roj::BoneNode* rootNode, const AnimationPose& pose,
+		std::unordered_map<hashed_string, glm::mat4>& out);
+
+	// Turns upper (e.g. thigh) and middle (calf) so that end (foot) reaches targetPosition (model space), bending in the plane
+	// the input pose bends in. End keeps its model-space rotation (a planted foot keeps its angle) unless endModelRotation is
+	// given. weight 0..1. Does nothing when middle is not the skeleton child of upper or end not the child of middle.
+	static void ApplyTwoBoneIKInPlace(roj::BoneNode* rootNode, AnimationPose& pose,
+		const hashed_string& upper, const hashed_string& middle, const hashed_string& end,
+		const glm::vec3& targetPosition, float weight, const glm::quat* endModelRotation = nullptr);
+
+	// Sets the model-space rotation of the listed bones (slerped from the current one by weights[bone], 1 when missing),
+	// keeping every bone's local translation and scale, so no bone gets longer. When rootBone is not empty, that bone gets
+	// rootModelTransform as its whole model transform instead. Bones not listed keep their local transform and follow.
+	static void SetModelRotationsInPlace(roj::BoneNode* rootNode, AnimationPose& pose,
+		const std::unordered_map<hashed_string, glm::quat>& modelRotations,
+		const std::unordered_map<hashed_string, float>& weights,
+		const hashed_string& rootBone, const glm::mat4& rootModelTransform);
+
 	void SetBoneTransform(hashed_string bone, mat4 transform)
 	{
 		boneTransforms[bone] = transform;
@@ -207,6 +226,38 @@ struct HitboxData
 	NLOHMANN_DEFINE_TYPE_INTRUSIVE_WITH_DEFAULT(HitboxData, boneName, size, rotation, position, damageMultiplier, parentBone, twistParameters, constraintRotation, mass)
 };
 
+// Keeps a ragdoll in one piece and on its own side of the walls (SkeletalMesh::CorrectRagdollBodies). Off until a game
+// turns it on.
+struct RagdollCorrectionSettings
+{
+	bool enabled = false;
+	float jointGapTolerance = 0.02f;   // m of joint separation that is left alone
+	float gapPatience = 0.0f;          // s a gap under twice the tolerance may last before it is corrected
+	float wallMargin = 0.03f;          // m kept between a corrected body and the wall
+	bool fixTunnelling = true;         // a chain root went through a wall since its last good position
+	bool fixLimbsThroughWalls = true;  // a body is on the other side of a wall from its joint
+	bool fixStretch = true;            // a joint came apart
+	bool renderWithoutStretch = true;  // the drawn ragdoll takes rotations from the bodies, lengths from the skeleton
+	// A root that comes to rest this high over the ground is propped on its limbs (face down on its knees), which floor
+	// grip alone can hold for good; it is pushed along the ground, away from the rest of the body, until it lies. 0: never.
+	float proppedHeight = 0.0f;        // m
+	float proppedPushSpeed = 1.0f;     // m/s
+	// Folded legs can hold a knee up for good in a body lying on its back. The foot of such a leg is slid along the floor
+	// down the body until the knee is below raisedKneeTarget, for 1.5 s at most and once in a fall. When both knees
+	// are up the second foot starts 0.2 s after the first. 0: never.
+	float raisedKneeHeight = 0.0f;     // m over the ground
+	float raisedKneeTarget = 0.2f;     // m
+	float raisedKneeSpeed = 0.75f;     // m/s
+	// The hitboxes it looks at: the feet (left, right; their parents are the calves) and one high on the trunk.
+	std::string leftFootBone = "foot_l";
+	std::string rightFootBone = "foot_r";
+	std::string chestBone = "spine_02";
+};
+
+// How a hitbox body of a standing mesh moves. Kinematic: with the animation. Powered: simulated, its joint motor pulls it
+// towards a target pose. Limp: simulated, motor off.
+enum class HitboxMode : uint8_t { Kinematic, Powered, Limp };
+
 struct SkeletalMeshMetaData
 {
 	vector<HitboxData> hitboxes;
@@ -243,13 +294,47 @@ private:
 		vec3 angularVelocity = vec3(0.0f);
 		bool active = true;              // false: the body is out of the physics world (SetHitboxesActive)
 		bool constraintInWorld = true;   // false: the constraint is out of the physics world
+		int parent = -1;                  // the binding of the parent hitbox
+		float halfThickness = 0.0f;       // the smallest half size of the box
+		float apartFor = 0.0f;            // s its joint has stayed open past the gap tolerance
+		float proppedFor = 0.0f;          // s a root has stayed propped up (RagdollCorrectionSettings::proppedHeight)
+		float kneeUpFor = 0.0f;           // s a foot's knee has stayed up (RagdollCorrectionSettings::raisedKneeHeight)
+		float kneeSlidFor = 0.0f;         // s since the foot began to be slid to bring it down; 0: not yet
+		bool kneeSlideOver = false;       // its slide is done for this fall
+		float kneePush = 0.0f;            // m/s given to it, raised while the joints let it move slower than asked
+		float heldFriction = -1.0f;       // the floor friction taken from this leg part while it is slid
+		quat restRelative = quat(1.0f, 0.0f, 0.0f, 0.0f);   // rotation relative to the parent in the rest pose
+		vec3 lastGoodPosition = vec3(0.0f);   // the centre of mass of a root body when it last moved through no wall
+		bool hasLastGood = false;
+		HitboxMode mode = HitboxMode::Kinematic;
+		quat motorTarget = quat(1.0f, 0.0f, 0.0f, 0.0f);   // the last SetHitboxMotor values
+		float motorTorque = 0.0f;                          // N*m
+		float motorFrequency = 20.0f;                      // Hz
+		vec3 jointLimits = vec3(0.0f);                     // the .skmm twistParameters: twist min, max, swing cone (degrees)
 	};
 	std::vector<HitboxBinding> hitboxBindings;
+	std::vector<int> bindingOrder;        // indices into hitboxBindings, every parent before its children
+	// The bodies joined to each other on the two sides of the joint of hitboxBindings[joint] (the child).
+	void SplitAtJoint(int joint, std::vector<Body*>& parentSide, std::vector<Body*>& childSide) const;
+	double hitboxesPlacedAt = 0.0;        // game time of the last kinematic placement (UpdateHitboxes)
+
+	// The velocities noted at a placement are news for the next frame only: a mesh nobody sees may have been placed
+	// seconds ago, and what it did then says nothing about what it does now.
+	bool HitboxVelocitiesAreOld() const;
 	bool hitboxBindingsDirty = true;
 	const roj::SkinnedModel* bindingModel = nullptr;
 	uint64_t bindingModelGeneration = 0;
 
 	void RefreshHitboxBindings();
+
+	// Pulls the simulated bodies back through walls and back onto their joints (RagdollCorrection).
+	void CorrectRagdollBodies();
+	void PushProppedRoot(int index);
+	void SlideRaisedKnees(float deltaTime);
+	static void GiveBackFriction(HitboxBinding& binding);
+
+	HitboxBinding* FindHitboxBinding(const hashed_string& bone);
+	void ApplyHitboxMotor(const HitboxBinding& binding);
 
 	double blendStartTime = 0;
 	double blendEndTime = 0;
@@ -351,6 +436,38 @@ public:
 
 	bool InRagdoll = false;
 	float RagdollPoseFollowStrength = 0;
+	int CountJointMotorsOn();   // joints whose motor is driving them (the tests read it)
+
+	RagdollCorrectionSettings RagdollCorrection;
+
+	// Single hitboxes of a standing mesh turned into simulated bodies and back. Not saved: after a load all are kinematic.
+	void SetHitboxMode(const hashed_string& bone, HitboxMode mode);   // ignored while InRagdoll
+	HitboxMode GetHitboxMode(const hashed_string& bone) const;
+	bool HasSimulatedHitboxes() const;
+	// Motor of the joint where `bone` is the child: target = rotation relative to its hitbox parent's bone, max torque in N*m,
+	// frequency of its spring in Hz (what hangs on the child makes the real one several times slower). In a ragdoll it works
+	// on every joint; no torque turns it off.
+	void SetHitboxMotor(const hashed_string& bone, const quat& targetRelative, float maxTorque, float frequency = 20.0f);
+
+	// How a ragdoll of this mesh moves, set by StartRagdoll. The defaults leave the bodies and joints as they are made.
+	float RagdollAngularDamping = -1.0f;   // of every body; negative: the hitbox bodies' own (Physics::HitBoxAngularDamping)
+	// Friction of the joints, what stops a loose limb swinging: a share of the largest torque the weight hanging below the
+	// joint can put on it, so it never holds a posture up.
+	float RagdollJointFriction = 0.0f;
+	// Damping of the joints of dead, knocked-down and limp bodies (per second; 0: none): each physics step takes the
+	// share 1 - exp(-damping * dt) of the turning of a part relative to its parent, with equal and opposite impulses on
+	// the two. The pair keeps its momentum and a body at rest is not touched.
+	float RagdollJointDamping = 0.0f;
+
+	// Applies RagdollJointDamping and RagdollCorrection.raisedKneeHeight of every mesh. Once before each physics step, on
+	// the game thread.
+	static void StepRagdolls(float deltaTime);
+	// A knee is being brought down (RagdollCorrectionSettings::raisedKneeHeight), or is about to be.
+	bool RaisedKneeSlidePending();
+
+	// Solver iterations of the hitbox bodies and their joints. 0: the physics default. Set before CreateHitboxes.
+	int RagdollVelocitySteps = 0;
+	int RagdollPositionSteps = 0;
 
 	bool UpdateRagdollPose = false;
 

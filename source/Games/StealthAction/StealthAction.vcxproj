@@ -374,6 +374,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Debug\AiTests\AiTestShots.cpp" />
+    <ClCompile Include="Debug\ReactionDebugKeys.cpp" />
     <ClCompile Include="Entities\Enemy\Debuff.cpp" />
     <ClCompile Include="Entities\Enemy\Debuffs\DisbalanceDebuff.cpp" />
     <ClCompile Include="Entities\Enemy\Debuffs\PoiseBreakDebuff.cpp" />
@@ -449,6 +450,7 @@
     <ClCompile Include="Debug\AiTests\Scenarios\Factions.cpp" />
     <ClCompile Include="Debug\AiTests\Scenarios\Infighting.cpp" />
     <ClCompile Include="Debug\AiTests\Scenarios\Panic.cpp" />
+    <ClCompile Include="Debug\AiTests\Scenarios\Reaction.cpp" />
     <ClCompile Include="Debug\AiTests\Scenarios\Tasks.cpp" />
     <ClCompile Include="Entities\Npc\Skills\SkillTendBody.cpp" />
     <ClCompile Include="Entities\Npc\Skills\SkillRaiseAlarm.cpp" />
@@ -613,6 +615,7 @@
     <ClInclude Include="Ai\NpcTasks\TaskState.h" />
     <ClInclude Include="Debug\AiTests\AiTest.h" />
     <ClInclude Include="Debug\AiTests\AiTestShots.h" />
+    <ClInclude Include="Debug\ReactionDebugKeys.h" />
     <ClInclude Include="Debug\AiTests\PerfCrowd.h" />
     <ClInclude Include="Entities\Npc\NpcPerf.h" />
     <ClInclude Include="Debug\AiTests\Scenarios\ScenarioKit.h" />
@@ -624,6 +627,7 @@
     <ClInclude Include="Entities\Enviroment\Door.h" />
     <ClInclude Include="Entities\Enemy\IEnemy.h" />
     <ClInclude Include="Entities\Explosion.h" />
+    <ClInclude Include="Entities\ReactionImpulse.h" />
     <ClInclude Include="Entities\NpcSimulationManager.h" />
     <ClInclude Include="Entities\Npc\Ai\TaskPairedAction.h" />
     <ClInclude Include="Entities\Npc\Ai\TaskPhasedAction.h" />

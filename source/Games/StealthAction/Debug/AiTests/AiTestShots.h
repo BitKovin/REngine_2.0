@@ -26,6 +26,10 @@
 
 #ifndef DISTRIBUTION
 
+#include <string>
+
+#include <glm/glm.hpp>
+
 namespace AiTest
 {
 	class Ctx;
@@ -43,6 +47,20 @@ namespace AiTest
 		// Takes the picture AimCamera announced: asks Screenshot for the next presented frame and renders it, since nothing is
 		// rendered during a scenario otherwise. Clears the debug marks afterwards, so they show in the picture frame only.
 		void Take(const Ctx& ctx);
+
+		// A film of one reaction, to judge how it looks (-reaction_look, Scenarios/Reaction.cpp): until StopFilm the camera
+		// stays at `eye` looking at `target`, every step is rendered and every other one is saved as frame_0000.png and so
+		// on in `directory`, 15 pictures a second.
+		void Film(const std::string& directory, const glm::vec3& eye, const glm::vec3& target);
+		void MoveFilm(const glm::vec3& target);   // the camera goes along and keeps its angle
+		void StopFilm();
+		// The length of the next game step. A film can run at the uneven frame times of real play instead of the fixed step of
+		// the tests, which hides what shakes only then: -look_fps <frames a second> [-look_jitter <share>, default 0.25].
+		float StepLength();
+		int FilmFrames();   // pictures asked for so far
+		// Sleeps until a thirtieth of a second has passed since the last call. A film renders no faster than that: it has no
+		// use for a graphics card running flat out. The fixed steps of the game are not touched.
+		void PaceRender();
 	}
 }
 

@@ -20,6 +20,8 @@
 
 #include "Animators/NpcAnimatorBase.h"
 
+#include <BodyReaction/ReactiveBody.h>
+
 #include <AiPerception/AiPerceptionSystem.h>
 #include <AiPerception/Observer.h>
 #include <AiPerception/ObservationTarget.h>
@@ -108,7 +110,22 @@ protected:
 private:
 
 	vec3 ragdollPelvisWorldPos = vec3();
-	float pelvisBlendTimer = 0.0f;
+	float pelvisBlendTimer = 0.0f;               // no longer read, old save files hold it
+	float ragdollBlendTime = 0.8f;              // how long the lying pose takes to turn into the clip
+	mat4 ragdollPelvisModel = glm::identity<mat4>(); // the pelvis on the ground, in the mesh space it gets up in
+
+	// The physical reaction of a standing NPC to hits and pushes (Engine/BodyReaction/), null for the kinds without one.
+	std::unique_ptr<ReactiveBody> reaction;
+	BodyReactionTuning reactionTuning;
+	AnimationPose animatedPose;          // the animator's pose of this frame, the reaction works on top of it
+	AnimationPose reactionPose;
+	bool animatedPoseFresh = false;
+	vec3 ownVelocity = vec3();           // the AI's own velocity while a stumble moves the body as well
+	bool keepsOwnVelocity = false;
+
+	void CreateReaction();
+	void UpdateBodyReaction();
+	vec3 OwnVelocity() const;
 
 public:
 
@@ -162,9 +179,20 @@ public:
 
 	bool isStunned();
 
+	// Physical reaction (BODY_REACTION_DESIGN.md): only the kinds that say so have one.
+	virtual bool UsesBodyReaction() const { return false; }
+	virtual BodyReactionTuning ReactionTuning() const { return {}; }
+	virtual BodyReactionRig ReactionRig() const { return {}; }
+	const ReactiveBody* Reaction() const { return reaction.get(); }
+
+	// Throws a standing NPC off balance (m/s, horizontal): a shove by a weapon.
+	void ForceBodyFall(const vec3& direction, float speed) { if (reaction && !dead) reaction->ForceFall(direction, speed); }
+	void PushBody(const vec3& velocity) { if (reaction && !dead) reaction->Push(velocity); }
+
 	void StartStunnedRagdoll();
 	void UpdateStunnedReturn();
 
+	bool HasRoomToStand(const vec3& feet, const vec3& pelvisPos);
 	void StartReturnFromRagdoll();
 	void UpdateReturnFromRagdoll();
 
@@ -418,6 +446,9 @@ public:
 #ifndef DISTRIBUTION
 	// The AI tests only: an NPC of a faction that has no class of its own (a neutral stranger).
 	void SetFactionForTests(const std::string& faction) { profile.faction = faction; ApplyProfile(); }
+	// A wish applied as a skill's is, after its own this frame.
+	void ApplyIntentForTests(const BodyIntent& intent) { body.Apply(intent, Time::DeltaTimeF, Time::GameTime); }
+	bool crouchForTests = false;             // it crouches whatever its brain asks for
 #endif
 
 protected:
@@ -427,10 +458,20 @@ protected:
 
 	void LoadAssets();
 	void UpdateBrain();
-	// A shot in the calf, or a hit of over 50 damage, throws it down (the ragdoll); every other hit by a gun does nothing to the body.
-	bool KnocksDown(const std::string& bone, float damage) const { return profile.knockedDown && (bone == "calf_l" || bone == "calf_r" || damage > 50.0f); }
+	// A hit of over 50 damage throws it down (the ragdoll). A shot in the calf or the foot does so only to an NPC without a body
+	// reaction: with one the leg gives way, and it falls when it cannot catch itself.
+	bool KnocksDown(const std::string& bone, float damage) const
+	{
+		const bool shin = bone == "calf_l" || bone == "calf_r" || bone == "foot_l" || bone == "foot_r";
+		return profile.knockedDown && (damage > 50.0f || shin && reaction == nullptr);
+	}
 	vec3 ComputeFacing(const vec3& moveDirection, float dt);
 	void UpdateWeaponPosture();
+
+	// What a hit does to the standing body, on the main thread.
+	virtual void OnReactionHit(const std::string& bone, vec3 point, vec3 direction, float damage, Entity* weapon);
+	// It lost its balance and is a ragdoll now (on the NPC's own thread).
+	virtual void OnBalanceLost(const FallRequest& fall);
 
 private:
 

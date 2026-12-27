@@ -163,25 +163,21 @@ static std::shared_ptr<const SkeletonTopology> FindOrBuildTopology(roj::BoneNode
 	auto topo = std::make_shared<SkeletonTopology>();
 	topo->traversal.reserve(256);
 
-	std::unordered_map<hashed_string, hashed_string> tempParent;
-	std::function<void(roj::BoneNode*, const hashed_string*)> build =
-		[&](roj::BoneNode* n, const hashed_string* parent) {
+	// Parents are kept by index: two nodes can share a name (a mesh object called like a bone), and a parent looked up
+	// by name would then be the other node's.
+	std::function<void(roj::BoneNode*, int)> build =
+		[&](roj::BoneNode* n, int parent) {
 		if (!n) return;
+		const int index = static_cast<int>(topo->traversal.size());
 		topo->traversal.push_back(n->name);
-		if (parent) tempParent[n->name] = *parent;
-		for (auto& c : n->children) build(const_cast<roj::BoneNode*>(&c), &n->name);
+		topo->parentIndex.push_back(parent);
+		for (auto& c : n->children) build(const_cast<roj::BoneNode*>(&c), index);
 		};
-	build(rootNode, nullptr);
+	build(rootNode, -1);
 
 	const int N = (int)topo->traversal.size();
 	topo->indexMap.reserve(N * 2);
 	for (int i = 0; i < N; ++i) topo->indexMap[topo->traversal[i]] = i;
-
-	topo->parentIndex.assign(N, -1);
-	for (int i = 0; i < N; ++i) {
-		auto pit = tempParent.find(topo->traversal[i]);
-		if (pit != tempParent.end()) topo->parentIndex[i] = topo->indexMap[pit->second];
-	}
 
 	// subtreeEnd[i] starts as i, then each node pushes its own subtreeEnd up
 	// to its parent. Walking indices high-to-low guarantees a node's own
@@ -977,5 +973,179 @@ void AnimationPose::ApplyAdditiveInPlace(const hashed_string& startBoneName, roj
 			local.scale *= glm::mix(glm::vec3(1.0f), change.scale, weight);
 		}
 		it->second = ComposeBone(local);
+	}
+}
+
+// ---- Model-space edits ------------------------------------------------------------------------------------
+
+namespace
+{
+	glm::mat4 LocalMatrix(const AnimationPose& pose, const hashed_string& bone)
+	{
+		auto it = pose.boneTransforms.find(bone);
+		return it != pose.boneTransforms.end() ? it->second : glm::mat4(1.0f);
+	}
+
+	// Model-space matrix of every bone of the topology (preorder: parents first).
+	void ModelTransforms(const SkeletonTopology& topo, const AnimationPose& pose, std::vector<glm::mat4>& out)
+	{
+		const int count = static_cast<int>(topo.traversal.size());
+		out.resize(static_cast<size_t>(count));
+		for (int i = 0; i < count; ++i)
+		{
+			const glm::mat4 local = LocalMatrix(pose, topo.traversal[i]);
+			const int parent = topo.parentIndex[i];
+			out[static_cast<size_t>(i)] = parent < 0 ? local : out[static_cast<size_t>(parent)] * local;
+		}
+	}
+
+	// The bone's local transform with a new rotation; translation and scale stay, so the bone keeps its length.
+	void SetLocalRotation(AnimationPose& pose, const hashed_string& bone, const glm::quat& rotation)
+	{
+		AnimationPose::BoneTRS local = AnimationPose::DecomposeBone(LocalMatrix(pose, bone));
+		local.rotation = glm::normalize(rotation);
+		pose.boneTransforms[bone] = AnimationPose::ComposeBone(local);
+	}
+}
+
+void AnimationPose::GetModelSpaceTransforms(roj::BoneNode* rootNode, const AnimationPose& pose,
+	std::unordered_map<hashed_string, glm::mat4>& out)
+{
+	out.clear();
+	if (!rootNode)
+		return;
+
+	const SkeletonTopology* topo = GetOrBuildTopology(rootNode);
+	thread_local std::vector<glm::mat4> model;
+	ModelTransforms(*topo, pose, model);
+
+	out.reserve(model.size());
+	for (size_t i = 0; i < model.size(); ++i)
+		out[topo->traversal[i]] = model[i];
+}
+
+void AnimationPose::ApplyTwoBoneIKInPlace(roj::BoneNode* rootNode, AnimationPose& pose,
+	const hashed_string& upper, const hashed_string& middle, const hashed_string& end,
+	const glm::vec3& targetPosition, float weight, const glm::quat* endModelRotation)
+{
+	weight = glm::clamp(weight, 0.0f, 1.0f);
+	if (!rootNode || weight <= 0.0f)
+		return;
+
+	const SkeletonTopology* topo = GetOrBuildTopology(rootNode);
+	auto upperIt = topo->indexMap.find(upper);
+	auto middleIt = topo->indexMap.find(middle);
+	auto endIt = topo->indexMap.find(end);
+	if (upperIt == topo->indexMap.end() || middleIt == topo->indexMap.end() || endIt == topo->indexMap.end())
+		return;
+
+	const int upperIndex = upperIt->second;
+	const int middleIndex = middleIt->second;
+	const int endIndex = endIt->second;
+	if (topo->parentIndex[middleIndex] != upperIndex || topo->parentIndex[endIndex] != middleIndex)
+		return;
+
+	thread_local std::vector<glm::mat4> model;
+	ModelTransforms(*topo, pose, model);
+
+	const glm::vec3 a = glm::vec3(model[upperIndex][3]);
+	const glm::vec3 b = glm::vec3(model[middleIndex][3]);
+	const glm::vec3 c = glm::vec3(model[endIndex][3]);
+
+	const float upperLength = glm::length(b - a);
+	const float lowerLength = glm::length(c - b);
+	const float targetDistance = glm::length(targetPosition - a);
+	if (upperLength < 0.0001f || lowerLength < 0.0001f || targetDistance < 0.0001f)
+		return;
+
+	// Never quite straight and never quite folded, so the knee keeps a side to bend to.
+	const float reach = glm::clamp(targetDistance, glm::abs(upperLength - lowerLength) + 0.001f,
+		upperLength + lowerLength - 0.001f);
+	const glm::vec3 toTarget = (targetPosition - a) / targetDistance;
+
+	// The bend direction: the part of the upper bone that is off the line to the target, with the limb first swung from its
+	// own line onto that one. Without the swing a nearly straight leg whose foot moves forward would bend backwards.
+	const glm::quat swing = glm::length(c - a) > 0.0001f ? glm::rotation(glm::normalize(c - a), toTarget)
+		: glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+	const glm::vec3 swungUpper = swing * (b - a);
+	glm::vec3 bend = swungUpper - glm::dot(swungUpper, toTarget) * toTarget;
+	if (glm::length(bend) < 0.0001f)
+		bend = glm::cross(glm::cross(toTarget, c - a), toTarget);
+	const float bendLength = glm::length(bend);
+	if (bendLength < 0.000001f)
+		return;
+	bend /= bendLength;
+
+	const float cosUpper = glm::clamp((upperLength * upperLength + reach * reach - lowerLength * lowerLength)
+		/ (2.0f * upperLength * reach), -1.0f, 1.0f);
+	const glm::vec3 newB = a + upperLength * (cosUpper * toTarget + sqrtf(glm::max(0.0f, 1.0f - cosUpper * cosUpper)) * bend);
+	const glm::vec3 newC = a + reach * toTarget;
+
+	const glm::quat upperRotation = DecomposeBone(model[upperIndex]).rotation;
+	const glm::quat middleRotation = DecomposeBone(model[middleIndex]).rotation;
+	const glm::quat endRotation = DecomposeBone(model[endIndex]).rotation;
+
+	const glm::quat turnUpper = glm::rotation(glm::normalize(b - a), glm::normalize(newB - a));
+	const glm::quat turnMiddle = glm::rotation(glm::normalize(turnUpper * (c - b)), glm::normalize(newC - newB));
+
+	const glm::quat newUpper = glm::slerp(upperRotation, glm::normalize(turnUpper * upperRotation), weight);
+	const glm::quat newMiddle = glm::slerp(middleRotation, glm::normalize(turnMiddle * turnUpper * middleRotation), weight);
+	const glm::quat newEnd = glm::slerp(endRotation, endModelRotation ? *endModelRotation : endRotation, weight);
+
+	const int upperParent = topo->parentIndex[upperIndex];
+	const glm::quat parentRotation = upperParent < 0 ? glm::quat(1.0f, 0.0f, 0.0f, 0.0f)
+		: DecomposeBone(model[upperParent]).rotation;
+
+	SetLocalRotation(pose, upper, glm::inverse(parentRotation) * newUpper);
+	SetLocalRotation(pose, middle, glm::inverse(newUpper) * newMiddle);
+	SetLocalRotation(pose, end, glm::inverse(newMiddle) * newEnd);
+}
+
+void AnimationPose::SetModelRotationsInPlace(roj::BoneNode* rootNode, AnimationPose& pose,
+	const std::unordered_map<hashed_string, glm::quat>& modelRotations,
+	const std::unordered_map<hashed_string, float>& weights,
+	const hashed_string& rootBone, const glm::mat4& rootModelTransform)
+{
+	if (!rootNode)
+		return;
+
+	const SkeletonTopology* topo = GetOrBuildTopology(rootNode);
+	const int count = static_cast<int>(topo->traversal.size());
+	thread_local std::vector<glm::mat4> model;
+	model.resize(static_cast<size_t>(count));
+
+	for (int i = 0; i < count; ++i)
+	{
+		const hashed_string& bone = topo->traversal[i];
+		const int parent = topo->parentIndex[i];
+		const glm::mat4 local = LocalMatrix(pose, bone);
+		model[i] = parent < 0 ? local : model[parent] * local;
+
+		// A node that shares its name with a later one does not own the pose entry: writing it would break that bone.
+		if (topo->indexMap.at(bone) != i)
+			continue;
+
+		const bool isRoot = !rootBone.empty() && bone == rootBone;
+		if (isRoot)
+		{
+			model[i] = rootModelTransform;
+		}
+		else
+		{
+			auto listed = modelRotations.find(bone);
+			if (listed == modelRotations.end())
+				continue;
+
+			auto weight = weights.find(bone);
+			BoneTRS transform = DecomposeBone(model[i]);
+			transform.rotation = glm::slerp(transform.rotation, listed->second,
+				weight == weights.end() ? 1.0f : glm::clamp(weight->second, 0.0f, 1.0f));
+			model[i] = ComposeBone(transform);
+		}
+
+		glm::mat4 newLocal = parent < 0 ? model[i] : glm::inverse(model[parent]) * model[i];
+		if (!isRoot)
+			newLocal[3] = local[3];
+		pose.boneTransforms[bone] = newLocal;
 	}
 }

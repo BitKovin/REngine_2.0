@@ -41,7 +41,13 @@ static std::string GetPlatformRendererFolder()
     std::string renderer;
     switch (bgfx::getRendererType())
     {
+#if defined(_WIN32)
+    // The no-op renderer runs no shader, but reads each one's header: it takes the Direct3D 12 ones, so that a run
+    // without a GPU (-renderapi noop) starts.
+    case bgfx::RendererType::Noop:       renderer = "dx12/";    break;
+#else
     case bgfx::RendererType::Noop:       renderer = "noop/";    break;
+#endif
     case bgfx::RendererType::Agc:        renderer = "agc/";     break;
     case bgfx::RendererType::Direct3D11: renderer = "dx11/";    break;
     case bgfx::RendererType::Direct3D12: renderer = "dx12/";    break;

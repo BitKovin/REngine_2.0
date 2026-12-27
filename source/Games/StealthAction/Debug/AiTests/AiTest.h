@@ -5,7 +5,7 @@
 //
 //   StealthAction.exe -headless -no_map -ai_test [filter ...] [-ai_runs N]
 //
-// A filter is a scenario name, a tier ("sense", "stealth", "social", "bodies", "combat", "civilians", "factions", "powers", "infighting", "tasks")
+// A filter is a scenario name, a tier ("sense", "stealth", "social", "bodies", "combat", "civilians", "factions", "powers", "infighting", "tasks", "reaction")
 // or "all" (the default).
 // The results go to SaveData/ai_tests/: summary.log, result.json and one trace_<scenario>.csv per scenario.
 // run_ai_tests.ps1 (next to this file) is the wrapper that also sets the process exit code.
@@ -317,8 +317,9 @@ namespace AiTest
 
 	void Register(const Scenario& scenario);
 	void RegisterAllScenarios();
+	void RegisterReactionLook();   // the film cases of -reaction_look (Scenarios/Reaction.cpp)
 
-	// Reads -ai_test from the command line and installs the frame hook. No-op when the flag is absent.
+	// Reads -ai_test or -reaction_look from the command line and installs the frame hook. No-op when neither is given.
 	void InitFromArguments();
 	bool IsActive();
 }

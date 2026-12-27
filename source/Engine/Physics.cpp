@@ -647,6 +647,8 @@ Body* Physics::CreateHitBoxBody(Entity* owner, SkeletalMesh* mesh, string hitbox
 	auto box_settings = JPH::BoxShapeSettings();
 	box_settings.SetEmbedded();
 	box_settings.mHalfExtent = ToPhysics(Size) * 0.5f;
+	// A thin box (a hand) cannot have the usual rounded edge: Jolt refuses a radius larger than the smallest half size.
+	box_settings.mConvexRadius = std::min(JPH::cDefaultConvexRadius, box_settings.mHalfExtent.ReduceMin());
 
 	// 2) Rotate and translate the box in shape-local space
 	auto geo_settings = JPH::RotatedTranslatedShapeSettings(
@@ -680,7 +682,7 @@ Body* Physics::CreateHitBoxBody(Entity* owner, SkeletalMesh* mesh, string hitbox
 	bcs.mMassPropertiesOverride.mMass = Mass;
 	bcs.mFriction = 0.9f;
 
-	bcs.mAngularDamping = 10;
+	bcs.mAngularDamping = HitBoxAngularDamping;
 
 	BodyData* props = new BodyData{ group, mask, true, owner, hitboxName, mesh };
 	bcs.mUserData = reinterpret_cast<uintptr_t>(props);
@@ -762,6 +764,14 @@ TwoBodyConstraint* Physics::CreateRagdollConstraint(Body* parent,
 
 }
 
+bool Physics::HasMotorOn(TwoBodyConstraint* constraint)
+{
+	if (constraint == nullptr || constraint->GetSubType() != EConstraintSubType::SwingTwist) return false;
+
+	const SwingTwistConstraint* st = static_cast<const SwingTwistConstraint*>(constraint);
+	return st->GetEnabled() && (st->GetSwingMotorState() != EMotorState::Off || st->GetTwistMotorState() != EMotorState::Off);
+}
+
 void Physics::ConfigureSwingTwistMotor(TwoBodyConstraint* constraint, float frequencyHz, float damping, float max_torque)
 {
 
@@ -793,6 +803,99 @@ void Physics::ConfigureSwingTwistMotor(TwoBodyConstraint* constraint, float freq
 	// reset warm start so previous impulses aren't applied to the new config.
 	st->ResetWarmStart();
 
+}
+
+namespace
+{
+	// cross(r, v) as a matrix.
+	glm::mat3 CrossMatrix(const vec3& r)
+	{
+		return glm::mat3(vec3(0.0f, r.z, -r.y), vec3(-r.z, 0.0f, r.x), vec3(r.y, -r.x, 0.0f));
+	}
+
+	// Bodies taken as one rigid piece. One that holds a body that is not dynamic cannot be moved.
+	struct RigidSide
+	{
+		float inverseMass = 0.0f;
+		glm::mat3 inverseInertia = glm::mat3(0.0f);
+		RVec3 centre = RVec3::sZero();
+		bool movable = true;
+
+		explicit RigidSide(std::span<Body* const> bodies)
+		{
+			float mass = 0.0f;
+			Vec3 moment = Vec3::sZero();
+			for (const Body* body : bodies)
+			{
+				if (!body->IsDynamic()) { movable = false; centre = body->GetCenterOfMassPosition(); return; }
+
+				const float own = 1.0f / body->GetMotionProperties()->GetInverseMass();
+				mass += own;
+				moment += own * Vec3(body->GetCenterOfMassPosition() - bodies[0]->GetCenterOfMassPosition());
+			}
+			centre = bodies[0]->GetCenterOfMassPosition() + moment / mass;
+
+			glm::mat3 inertia(0.0f);
+			for (const Body* body : bodies)
+			{
+				const JPH::Mat44 own = body->GetInverseInertia();
+				const glm::mat3 ownInverse(FromPhysics(own.GetColumn3(0)), FromPhysics(own.GetColumn3(1)), FromPhysics(own.GetColumn3(2)));
+				const glm::mat3 arm = CrossMatrix(FromPhysics(Vec3(body->GetCenterOfMassPosition() - centre)));
+				inertia += inverse(ownInverse) - arm * arm * (1.0f / body->GetMotionProperties()->GetInverseMass());
+			}
+
+			inverseMass = 1.0f / mass;
+			inverseInertia = inverse(inertia);
+		}
+
+		// An impulse at `point` and an angular impulse, as a change of the velocities of the whole piece.
+		void Push(std::span<Body* const> bodies, const RVec3& point, const vec3& impulse, const vec3& angularImpulse) const
+		{
+			if (!movable) return;
+
+			const Vec3 velocity = ToPhysics(impulse * inverseMass);
+			const Vec3 turning = ToPhysics(inverseInertia * (angularImpulse + cross(FromPhysics(Vec3(point - centre)), impulse)));
+			for (Body* body : bodies)
+			{
+				body->SetLinearVelocityClamped(body->GetLinearVelocity() + velocity + turning.Cross(Vec3(body->GetCenterOfMassPosition() - centre)));
+				body->SetAngularVelocityClamped(body->GetAngularVelocity() + turning);
+			}
+		}
+	};
+}
+
+void Physics::DampJoint(const Body* parent, const Body* child, const TwoBodyConstraint* joint,
+	std::span<Body* const> parentSide, std::span<Body* const> childSide, float share)
+{
+	if (joint->GetSubType() != EConstraintSubType::SwingTwist) return;
+
+	const vec3 turning = FromPhysics(child->GetAngularVelocity() - parent->GetAngularVelocity());
+	if (dot(turning, turning) < 1e-10f) return;
+
+	const RigidSide above(parentSide);
+	const RigidSide below(childSide);
+	if (!above.movable && !below.movable) return;
+
+	const auto* swingTwist = static_cast<const SwingTwistConstraint*>(joint);
+	const RVec3 pivot = child->GetCenterOfMassTransform() * swingTwist->GetLocalSpacePosition2();
+
+	glm::mat3 angular = below.inverseInertia + above.inverseInertia;
+
+	// The two stay joined at the pivot: an impulse there keeps their velocities at it equal.
+	const glm::mat3 belowArm = CrossMatrix(FromPhysics(Vec3(pivot - below.centre)));
+	const glm::mat3 aboveArm = CrossMatrix(FromPhysics(Vec3(pivot - above.centre)));
+	const glm::mat3 point = glm::mat3(below.inverseMass + above.inverseMass)
+		- belowArm * below.inverseInertia * belowArm - aboveArm * above.inverseInertia * aboveArm;
+	const glm::mat3 coupling = -(belowArm * below.inverseInertia + aboveArm * above.inverseInertia);
+	const glm::mat3 pointInverse = inverse(point);
+
+	angular -= transpose(coupling) * pointInverse * coupling;
+
+	const vec3 angularImpulse = inverse(angular) * (turning * share);
+	const vec3 pointImpulse = -(pointInverse * (coupling * angularImpulse));
+
+	below.Push(childSide, pivot, -pointImpulse, -angularImpulse);
+	above.Push(parentSide, pivot, pointImpulse, angularImpulse);
 }
 
 void Physics::UpdateSwingTwistMotor(TwoBodyConstraint* constraint,
@@ -827,8 +930,6 @@ void Physics::UpdateSwingTwistMotor(TwoBodyConstraint* constraint,
 	st->GetSwingMotorSettings().SetTorqueLimits(-maxTorque, maxTorque);
 	st->GetTwistMotorSettings().SetTorqueLimits(-maxTorque, maxTorque);
 
-	st->GetTwistMotorSettings().mSpringSettings.mStiffness = 1000 * strength;
-
 	// Optional: completely disable motors if strength == 0
 	if (strength <= 0.0f) {
 		st->SetSwingMotorState(EMotorState::Off);
@@ -839,6 +940,69 @@ void Physics::UpdateSwingTwistMotor(TwoBodyConstraint* constraint,
 		st->SetTwistMotorState(EMotorState::Position);
 	}
 
+}
+
+void Physics::UpdateSwingTwistMotor(TwoBodyConstraint* constraint,
+	const quat& childTransformRelParent,
+	float maxTorque,
+	bool on,
+	const vec3& limitsDegrees,
+	float frequencyHz)
+{
+	if (constraint == nullptr) return;
+	if (constraint->GetSubType() != EConstraintSubType::SwingTwist) return;
+
+	SwingTwistConstraint* st = static_cast<SwingTwistConstraint*>(constraint);
+
+	Quat targetRel = ToPhysics(childTransformRelParent);
+
+	const bool valid = std::isfinite(targetRel.GetX()) && std::isfinite(targetRel.GetY()) &&
+		std::isfinite(targetRel.GetZ()) && std::isfinite(targetRel.GetW()) && targetRel.LengthSq() > 1e-6f;
+
+	// A powered joint has to hold the animation's pose, which the ragdoll's limits need not allow (an arm raised to aim):
+	// they are widened just far enough for the target, and are the ragdoll's again with the motor off.
+	float twistMin = DegreesToRadians(limitsDegrees.x);
+	float twistMax = DegreesToRadians(limitsDegrees.y);
+	float cone = DegreesToRadians(limitsDegrees.z);
+	if (on && valid)
+	{
+		const Quat target = st->GetConstraintToBody1().Conjugated() * targetRel.Normalized() * st->GetConstraintToBody2();
+		Quat swing, twist;
+		target.GetSwingTwist(swing, twist);
+		if (swing.GetW() < 0.0f) swing = -swing;
+		if (twist.GetW() < 0.0f) twist = -twist;
+
+		const float margin = DegreesToRadians(10.0f);
+		const float swingAngle = 2.0f * ACos((std::min)(1.0f, swing.GetW()));
+		const float twistAngle = 2.0f * ATan2(twist.GetX(), twist.GetW());
+		cone = (std::min)(JPH_PI, (std::max)(cone, swingAngle + margin));
+		twistMin = (std::max)(-JPH_PI, (std::min)(twistMin, twistAngle - margin));
+		twistMax = (std::min)(JPH_PI, (std::max)(twistMax, twistAngle + margin));
+	}
+	st->SetTwistMinAngle(twistMin);
+	st->SetTwistMaxAngle(twistMax);
+	st->SetNormalHalfConeAngle(cone);
+	st->SetPlaneHalfConeAngle(cone);
+
+	if (valid)
+		st->SetTargetOrientationBS(targetRel.Normalized());
+
+	st->GetSwingMotorSettings().SetTorqueLimits(-maxTorque, maxTorque);
+	st->GetTwistMotorSettings().SetTorqueLimits(-maxTorque, maxTorque);
+
+	// Stiffer than the spring of the ragdoll's pose follow (ConfigureSwingTwistMotor): at 10 Hz the head and the neck hang
+	// more than 10 degrees under their target and never settle. What makes a hit part weak is the torque limit. With the
+	// motor off the joint gets the ragdoll's spring back.
+	for (MotorSettings* motor : { &st->GetSwingMotorSettings(), &st->GetTwistMotorSettings() })
+	{
+		motor->mSpringSettings.mMode = ESpringMode::FrequencyAndDamping;
+		motor->mSpringSettings.mFrequency = on ? frequencyHz : 10.0f;
+		motor->mSpringSettings.mDamping = 2.0f;
+	}
+
+	const EMotorState state = on ? EMotorState::Position : EMotorState::Off;
+	st->SetSwingMotorState(state);
+	st->SetTwistMotorState(state);
 }
 
 void Physics::AddImpulse(const Body* body, vec3 impulse)

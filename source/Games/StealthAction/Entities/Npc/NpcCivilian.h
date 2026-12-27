@@ -6,5 +6,7 @@
 class NpcCivilian : public NpcBase
 {
 public:
+	bool UsesBodyReaction() const override { return true; }
+
 	NpcCivilian();
 };

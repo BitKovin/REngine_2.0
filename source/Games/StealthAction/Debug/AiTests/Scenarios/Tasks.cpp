@@ -126,7 +126,8 @@ namespace AiTest
 			switch (how)
 			{
 			case Gone::Dies: a.Kill(NpcBodyCause::Blade); break;
-			case Gone::KnockedOut: a.KnockOut(); break;
+			// Hidden: b comes to look at the noise of the fall, and a civilian that finds a body flees instead of taking the point.
+			case Gone::KnockedOut: a.SetBodyHidden(true); a.KnockOut(); break;
 			case Gone::Destroyed: a.Destroy(); break;
 			}
 
@@ -137,20 +138,24 @@ namespace AiTest
 				ctx.Check(a.GetTaskStateRef().TaskName.empty(), "and a holds no task any more (%s)", a.GetTaskStateRef().TaskName.c_str());
 
 
-			// A body that lies in the chair is in the way of the one that comes for it: it gets there, it does not sit down on it.
-			if (how == Gone::Dies)
+			// A body that lies there is in the way of the one that comes for the point: it gets there, it cannot use it.
+			if (how != Gone::Destroyed)
 				ctx.Check(ctx.WaitUntil([&] { return Flat(b.Position, floor) < 1.5f; }, 15.0f), "b walks up to the point (%.1f m, %s)", Flat(b.Position, floor), Stage(b).c_str());
 			else
 				ctx.Check(WaitStage(ctx, b, held, 15.0f), "b has it (%s)", Stage(b).c_str());
 
 			if (how == Gone::Dies || how == Gone::Destroyed) return;
 
-			// The others come back: the point is b's, a waits for its turn.
+			// It comes back: the point is b's, a waits for its turn.
 			ctx.Wait(3.0f);
-			if (how == Gone::KnockedOut) a.WakeUp();
+			a.WakeUp();
+			a.SetBodyHidden(false);
 
 			ctx.Check(ctx.WaitUntil([&] { return a.CanAct() && Waits(a); }, 15.0f), "a is back and waits for its turn (%s)", Stage(a).c_str());
-			ctx.Check(ctx.HoldsFor([&] { return InTask(a) == false && InTask(b); }, 6.0f), "and never takes it from b");
+			ctx.Check(WaitStage(ctx, b, held, 15.0f), "b has it, now that nobody lies there (%s)", Stage(b).c_str());
+			// On its feet it tells b what happened: both stop for the talk, and b goes back to the point.
+			ctx.Check(ctx.HoldsFor([&] { return InTask(a) == false; }, 8.0f), "and never takes it from b");
+			ctx.Check(InTask(b) && Waits(a), "b has it after their talk (a: %s, b: %s)", Stage(a).c_str(), Stage(b).c_str());
 		}
 
 		void ReleaseChairDeath(Ctx& ctx) { Release(ctx, "task_chair", Gone::Dies); }
@@ -747,6 +752,23 @@ namespace AiTest
 			ctx.Check(longest <= (length / walk + 3.0) * 1.5 + 3.0, "and about what the pace says (%.1f s for %.0f m and three waits)", longest, length);
 		}
 
+		// Points without a wait: the NPC goes on to the next one at once, also from a point it already stands on.
+		void PatrolWithoutWaits(Ctx& ctx)
+		{
+			const glm::vec3 floor = Room(ctx);
+			const glm::vec3 far = Away(ctx, floor, 6.0f, 0.0f);
+
+			Kit::SpawnTaskPoint(ctx, "near_point", floor, "far_point", 0.0f);
+			Kit::SpawnTaskPoint(ctx, "far_point", far, "near_point", 0.0f);
+			NpcBase& guard = Kit::SpawnGuard(ctx, "guard", floor, 0.0f, "near_point");
+
+			for (int lap = 1; lap <= 2; ++lap)
+			{
+				ctx.Check(ctx.WaitUntil([&] { return Flat(guard.Position, far) < 1.0f; }, 15.0f), "lap %d: it walks to the far point (%.1f m away, %s)", lap, Flat(guard.Position, far), Stage(guard).c_str());
+				ctx.Check(ctx.WaitUntil([&] { return Flat(guard.Position, floor) < 1.0f; }, 15.0f), "lap %d: and back (%.1f m away, %s)", lap, Flat(guard.Position, floor), Stage(guard).c_str());
+			}
+		}
+
 		// A chain that ends at a target that is not there, or at itself: the NPC stays at the last point and goes back to it after an interruption.
 		void ChainEnd(Ctx& ctx, const char* target)
 		{
@@ -841,6 +863,7 @@ namespace AiTest
 			{ "tasks_save_load_old_save", SaveLoadOldSave },
 			{ "tasks_patrol_resumes_at_the_right_point", PatrolResumesAtTheRightPoint },
 			{ "tasks_patrol_three_laps", PatrolThreeLaps },
+			{ "tasks_patrol_without_waits", PatrolWithoutWaits },
 			{ "tasks_chain_end_missing_target", ChainEndMissingTarget },
 			{ "tasks_chain_end_self_target", ChainEndSelfTarget },
 			{ "tasks_wary_does_not_smoke", WaryDoesNotSmoke }

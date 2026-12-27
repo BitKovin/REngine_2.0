@@ -124,6 +124,8 @@ void NpcBase::Start()
 	mesh->UpdateHitboxes();
 	mesh->UpdateHitboxes();
 
+	CreateReaction();
+
 	pathFollow.allowPartialPath = true;
 
 	context = std::make_unique<NpcContext>(NpcContext{ *this, mind, body, profile });

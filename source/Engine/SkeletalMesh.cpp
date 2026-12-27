@@ -6,6 +6,13 @@
 #include "Logger.hpp"
 #include "Cloth/BoneCloth.h"
 
+namespace
+{
+	// The meshes that have hitbox bodies.
+	std::mutex jointDampingMutex;
+	std::vector<SkeletalMesh*> meshesWithHitboxes;
+}
+
 SkeletalMesh::SkeletalMesh(Entity* owner) : StaticMesh(owner)
 {
 	CastDetailShadows = true;
@@ -655,16 +662,94 @@ float SkeletalMesh::GetHitboxDamageMultiplier(string boneName)
 	return 1.0f;
 }
 
+void SkeletalMesh::StepRagdolls(float deltaTime)
+{
+	std::lock_guard<std::mutex> list(jointDampingMutex);
+	std::vector<Body*> parentSide, childSide;
+
+	for (SkeletalMesh* mesh : meshesWithHitboxes)
+	{
+		const bool damped = mesh->RagdollJointDamping > 0.0f;
+		const bool knees = mesh->InRagdoll && mesh->RagdollCorrection.enabled && mesh->RagdollCorrection.raisedKneeHeight > 0.0f
+			&& !EngineMain::MainInstance->SimulatingGameTicks;
+		if (!damped && !knees) continue;
+
+		std::lock_guard<std::recursive_mutex> lock(mesh->hitboxMutex);
+		mesh->RefreshHitboxBindings();
+
+		if (knees)
+			mesh->SlideRaisedKnees(deltaTime);
+		if (!damped) continue;
+
+		const float share = 1.0f - std::exp(-mesh->RagdollJointDamping * deltaTime);
+
+		for (const int index : mesh->bindingOrder)
+		{
+			const HitboxBinding& binding = mesh->hitboxBindings[index];
+			if (binding.parent < 0 || !binding.active || binding.constraint == nullptr || !binding.constraintInWorld) continue;
+			if (!mesh->InRagdoll && binding.mode != HitboxMode::Limp) continue;
+
+			const HitboxBinding& parent = mesh->hitboxBindings[binding.parent];
+			if (!parent.active || (!parent.body->IsActive() && !binding.body->IsActive())) continue;
+
+			mesh->SplitAtJoint(index, parentSide, childSide);
+			Physics::DampJoint(parent.body, binding.body, binding.constraint, parentSide, childSide, share);
+		}
+	}
+}
+
+void SkeletalMesh::SplitAtJoint(int joint, std::vector<Body*>& parentSide, std::vector<Body*>& childSide) const
+{
+	parentSide.clear();
+	childSide.clear();
+
+	const auto held = [this](const HitboxBinding& binding)
+	{
+		return binding.active && binding.parent >= 0 && binding.constraint != nullptr && binding.constraintInWorld
+			&& hitboxBindings[binding.parent].active;
+	};
+
+	int top = joint;
+	while (held(hitboxBindings[top]))
+		top = hitboxBindings[top].parent;
+
+	// The parents come before their children.
+	std::vector<char> side(hitboxBindings.size(), 0);   // 1: the parent's, 2: the child's
+	for (const int index : bindingOrder)
+	{
+		const HitboxBinding& binding = hitboxBindings[index];
+		if (index == joint) side[index] = 2;
+		else if (index == top) side[index] = 1;
+		else if (held(binding)) side[index] = side[binding.parent];
+
+		if (side[index] == 1) parentSide.push_back(binding.body);
+		if (side[index] == 2) childSide.push_back(binding.body);
+	}
+}
+
 void SkeletalMesh::StartRagdoll()
 {
-
-	InRagdoll = true;
-
 	std::lock_guard<std::recursive_mutex> lock(hitboxMutex);
 	RefreshHitboxBindings();
 
-	for (const HitboxBinding& binding : hitboxBindings)
+	// A mesh nobody sees is placed only now and then. Bodies placed frames ago are first put where the pose is now; what
+	// they moved with is old news.
+	const bool velocitiesAreOld = HitboxVelocitiesAreOld();
+	if (velocitiesAreOld && !InRagdoll)
+		UpdateHitboxes();
+
+	InRagdoll = true;
+
+	for (HitboxBinding& binding : hitboxBindings)
 	{
+		binding.hasLastGood = false;   // where it was in an earlier fall says nothing about this one
+		binding.proppedFor = 0.0f;
+		binding.kneeUpFor = 0.0f;
+		binding.kneeSlidFor = 0.0f;
+		binding.kneeSlideOver = false;
+		binding.kneePush = 0.0f;
+		GiveBackFriction(binding);
+
 		if (!binding.active) continue;
 
 		Body* hitbox = binding.body;
@@ -677,13 +762,20 @@ void SkeletalMesh::StartRagdoll()
 			(BodyType::GroupCollisionTest | BodyType::HitBox) & ~BodyType::CharacterCapsule
 		);
 
-		const vec3 linearVel = binding.linearVelocity;
-		const vec3 angularVel = binding.angularVelocity;
+		Physics::SetGravityFactor(hitbox, 1.0f);   // a powered part may have been held against its weight
+
+		const vec3 linearVel = velocitiesAreOld ? vec3(0.0f) : binding.linearVelocity;
+		const vec3 angularVel = velocitiesAreOld ? vec3(0.0f) : binding.angularVelocity;
+		const bool wasSimulated = binding.mode != HitboxMode::Kinematic;   // it has its own velocity already
 
 		if (binding.constraint != nullptr && binding.constraintInWorld)
 		{
 			binding.constraint->SetEnabled(true);
 		}
+
+		// A powered joint goes into the ragdoll with the ragdoll's motor spring.
+		if (wasSimulated && binding.constraint != nullptr)
+			Physics::UpdateSwingTwistMotor(binding.constraint, binding.motorTarget, binding.motorTorque, false, binding.jointLimits);
 
 		if (EngineMain::MainInstance->SimulatingGameTicks == false)
 		{
@@ -691,8 +783,11 @@ void SkeletalMesh::StartRagdoll()
 			if (JPH::isfinite(ToPhysics(linearVel).LengthSq()) && JPH::isfinite(ToPhysics(angularVel).LengthSq()))
 			{
 				Physics::Activate(hitbox);
-				Physics::SetLinearVelocity(hitbox, linearVel);
-				Physics::SetAngularVelocity(hitbox, angularVel);
+				if (!wasSimulated)
+				{
+					Physics::SetLinearVelocity(hitbox, linearVel);
+					Physics::SetAngularVelocity(hitbox, angularVel);
+				}
 			}
 
 		}
@@ -700,6 +795,48 @@ void SkeletalMesh::StartRagdoll()
 
 	}
 
+	// Loose ragdolls: little damping, and joints that are braked by friction rather than held by springs.
+	if (RagdollAngularDamping >= 0.0f)
+	{
+		for (const HitboxBinding& binding : hitboxBindings)
+			Physics::SetAngularDamping(binding.body, RagdollAngularDamping);
+	}
+
+	if (RagdollJointFriction > 0.0f)
+	{
+		// The mass below each joint and where it lies: a hip holds a leg, a wrist a hand.
+		std::vector<float> mass(hitboxBindings.size(), 0.0f);
+		std::vector<vec3> moment(hitboxBindings.size(), vec3(0.0f));
+		for (auto index = bindingOrder.rbegin(); index != bindingOrder.rend(); ++index)
+		{
+			const HitboxBinding& binding = hitboxBindings[*index];
+			const float own = Physics::BodyMass(binding.body);
+			mass[*index] += own;
+			moment[*index] += own * FromPhysics(binding.body->GetCenterOfMassPosition());
+			if (binding.parent >= 0)
+			{
+				mass[binding.parent] += mass[*index];
+				moment[binding.parent] += moment[*index];
+			}
+
+			if (binding.constraint == nullptr || binding.constraint->GetSubType() != JPH::EConstraintSubType::SwingTwist || mass[*index] <= 0.0f)
+				continue;
+			const auto* joint = static_cast<const JPH::SwingTwistConstraint*>(binding.constraint);
+			const vec3 pivot = FromPhysics(binding.body->GetCenterOfMassTransform() * joint->GetLocalSpacePosition2());
+			const float lever = length(moment[*index] / mass[*index] - pivot);
+			Physics::SetJointFriction(binding.constraint, RagdollJointFriction * mass[*index] * 9.81f * lever);
+		}
+	}
+}
+
+int SkeletalMesh::CountJointMotorsOn()
+{
+	std::lock_guard<std::recursive_mutex> lock(hitboxMutex);
+
+	int on = 0;
+	for (const auto& [bone, constraint] : hitboxConstraints)
+		on += Physics::HasMotorOn(constraint) ? 1 : 0;
+	return on;
 }
 
 void SkeletalMesh::StopRagdoll()
@@ -709,9 +846,20 @@ void SkeletalMesh::StopRagdoll()
 	std::lock_guard<std::recursive_mutex> lock(hitboxMutex);
 	RefreshHitboxBindings();
 
+	for (HitboxBinding& binding : hitboxBindings)
+		GiveBackFriction(binding);
+
 	// Inactive hitboxes get this state when they are turned back on (SetHitboxesActive).
-	for (const HitboxBinding& binding : hitboxBindings)
+	for (HitboxBinding& binding : hitboxBindings)
 	{
+		binding.mode = HitboxMode::Kinematic;
+
+		// Also the inactive ones: a powered part later counts on the values the body and joint were made with.
+		if (RagdollAngularDamping >= 0.0f)
+			Physics::SetAngularDamping(binding.body, Physics::HitBoxAngularDamping);
+		if (RagdollJointFriction > 0.0f)
+			Physics::SetJointFriction(binding.constraint, 0.0f);
+
 		if (!binding.active) continue;
 
 		Physics::SetMotionType(binding.body, JPH::EMotionType::Kinematic);
@@ -730,6 +878,11 @@ void SkeletalMesh::StopRagdoll()
 
 void SkeletalMesh::ClearHitboxes()
 {
+	{
+		std::lock_guard<std::mutex> list(jointDampingMutex);
+		std::erase(meshesWithHitboxes, this);
+	}
+
 	std::lock_guard<std::recursive_mutex> lock(hitboxMutex);
 
 	// Constraints that are out of the physics world must go back in before they are destroyed.
@@ -759,9 +912,15 @@ void SkeletalMesh::ClearHitboxes()
 
 void SkeletalMesh::CreateHitbox(Entity* owner,HitboxData data)
 {
+	{
+		std::lock_guard<std::mutex> list(jointDampingMutex);
+		if (std::find(meshesWithHitboxes.begin(), meshesWithHitboxes.end(), this) == meshesWithHitboxes.end())
+			meshesWithHitboxes.push_back(this);
+	}
+
 	std::lock_guard<std::recursive_mutex> lock(hitboxMutex);
 
-	Body* body = Physics::CreateHitBoxBody(owner, this, data.boneName, data.position, MathHelper::GetRotationQuaternion(data.rotation), data.size);
+	Body* body = Physics::CreateHitBoxBody(owner, this, data.boneName, data.position, MathHelper::GetRotationQuaternion(data.rotation), data.size, data.mass);
 
 	defaultBoneScale[data.boneName] = MathHelper::DecomposeMatrix(GetBoneMatrixWorld(data.boneName)).Scale;
 
@@ -822,9 +981,37 @@ void SkeletalMesh::CreateHitboxes(Entity* owner)
 
 	}
 
+	// Ragdoll joints hold better with more solver iterations than the rest of the world needs.
+	if (RagdollVelocitySteps > 0 || RagdollPositionSteps > 0)
+	{
+		for (auto& constraint : hitboxConstraints)
+		{
+			if (RagdollVelocitySteps > 0) constraint.second->SetNumVelocityStepsOverride(RagdollVelocitySteps);
+			if (RagdollPositionSteps > 0) constraint.second->SetNumPositionStepsOverride(RagdollPositionSteps);
+		}
+
+		for (Body* body : hitboxBodies)
+		{
+			if (RagdollVelocitySteps > 0) body->GetMotionProperties()->SetNumVelocityStepsOverride(RagdollVelocitySteps);
+			if (RagdollPositionSteps > 0) body->GetMotionProperties()->SetNumPositionStepsOverride(RagdollPositionSteps);
+		}
+	}
+
 	animator.ApplyBonePoseArray(oldPose.boneTransforms); //restoring old pose just in case
 
+	std::lock_guard<std::recursive_mutex> bindingsLock(hitboxMutex);
+
 	hitboxBindingsDirty = true;   // the constraints exist now
+	RefreshHitboxBindings();
+
+	// The bodies still lie in the rest pose: what a joint folds back to when a limb is caught behind a corner.
+	for (HitboxBinding& binding : hitboxBindings)
+	{
+		if (binding.parent < 0) continue;
+
+		const quat parentRotation = FromPhysics(hitboxBindings[binding.parent].body->GetRotation());
+		binding.restRelative = inverse(parentRotation) * FromPhysics(binding.body->GetRotation());
+	}
 }
 
 void SkeletalMesh::ApplyImpulseToAllHitboxes(vec3 impulse, bool scaleWithMass)
@@ -924,15 +1111,574 @@ void SkeletalMesh::RefreshHitboxBindings()
 			{
 				binding.active = previous.active;
 				binding.constraintInWorld = previous.constraintInWorld;
+				binding.restRelative = previous.restRelative;
+				binding.lastGoodPosition = previous.lastGoodPosition;
+				binding.hasLastGood = previous.hasLastGood;
+				binding.mode = previous.mode;
+				binding.motorTarget = previous.motorTarget;
+				binding.motorTorque = previous.motorTorque;
 			}
 		}
 		binding.active = binding.active && !inactiveHitboxes.contains(boneName);
+
+		for (const HitboxData& data : metaData.hitboxes)
+		{
+			if (hashed_string(data.boneName) != boneName) continue;
+
+			binding.halfThickness = 0.5f * std::min(data.size.x, std::min(data.size.y, data.size.z));
+			binding.jointLimits = data.twistParameters;
+
+			for (size_t j = 0; !data.parentBone.empty() && j < hitboxBodies.size(); ++j)
+			{
+				if (Physics::GetBodyData(hitboxBodies[j])->hitboxName == data.parentBone)
+					binding.parent = static_cast<int>(j);
+			}
+			break;
+		}
+	}
+
+	// Roots first, then the children of what is already listed.
+	bindingOrder.clear();
+	for (size_t i = 0; i < bindings.size(); ++i)
+	{
+		if (bindings[i].parent < 0)
+			bindingOrder.push_back(static_cast<int>(i));
+	}
+	for (size_t listed = 0; listed < bindingOrder.size(); ++listed)
+	{
+		for (size_t i = 0; i < bindings.size(); ++i)
+		{
+			if (bindings[i].parent == bindingOrder[listed])
+				bindingOrder.push_back(static_cast<int>(i));
+		}
 	}
 
 	hitboxBindings = std::move(bindings);
 	hitboxBindingsDirty = false;
 	bindingModel = model;
 	bindingModelGeneration = generation;
+}
+
+namespace
+{
+	// What is left of a velocity after the part that goes into a surface with this normal is taken out.
+	vec3 WithoutIntoSurface(const vec3& velocity, const vec3& normal)
+	{
+		const float into = dot(velocity, normal);
+		return into < 0.0f ? velocity - into * normal : velocity;
+	}
+
+	void MoveBody(Body* body, const vec3& offset)
+	{
+		Physics::SetBodyPositionAndRotation(body, FromPhysics(body->GetPosition()) + offset, FromPhysics(body->GetRotation()));
+	}
+
+	// Turns a body about a point of the world, its velocities with it.
+	void TurnBody(Body* body, const vec3& pivot, const quat& turn, const vec3& surfaceNormal)
+	{
+		const vec3 position = FromPhysics(body->GetPosition());
+		const quat rotation = FromPhysics(body->GetRotation());
+		const vec3 velocity = turn * FromPhysics(body->GetLinearVelocity());
+		const vec3 angularVelocity = turn * FromPhysics(body->GetAngularVelocity());
+
+		Physics::SetBodyPositionAndRotation(body, pivot + turn * (position - pivot), normalize(turn * rotation));
+		Physics::SetLinearVelocity(body, WithoutIntoSurface(velocity, surfaceNormal));
+		Physics::SetAngularVelocity(body, angularVelocity);
+	}
+}
+
+void SkeletalMesh::GiveBackFriction(HitboxBinding& binding)
+{
+	if (binding.heldFriction < 0.0f) return;
+
+	Physics::SetFriction(binding.body, binding.heldFriction);
+	binding.heldFriction = -1.0f;
+}
+
+bool SkeletalMesh::RaisedKneeSlidePending()
+{
+	std::lock_guard<std::recursive_mutex> lock(hitboxMutex);
+
+	for (const HitboxBinding& binding : hitboxBindings)
+	{
+		if (!binding.kneeSlideOver && (binding.kneeSlidFor > 0.0f || binding.kneeUpFor > 0.0f))
+			return true;
+	}
+	return false;
+}
+
+void SkeletalMesh::SlideRaisedKnees(float deltaTime)
+{
+	const auto find = [this](const std::string& name) -> int
+	{
+		const hashed_string wanted(name);
+		for (size_t i = 0; i < hitboxBindings.size(); ++i)
+		{
+			if (hitboxBindings[i].active && hashed_string(Physics::GetBodyData(hitboxBindings[i].body)->hitboxName) == wanted)
+				return static_cast<int>(i);
+		}
+		return -1;
+	};
+	// Where the joint of a binding with its parent is.
+	const auto pivot = [](const HitboxBinding& binding)
+	{
+		const auto* joint = static_cast<const JPH::SwingTwistConstraint*>(binding.constraint);
+		return FromPhysics(JPH::Vec3(binding.body->GetCenterOfMassTransform() * joint->GetLocalSpacePosition2()));
+	};
+	const auto jointed = [this](int index)
+	{
+		if (index < 0) return false;
+		const HitboxBinding& binding = hitboxBindings[index];
+		return binding.parent >= 0 && binding.constraintInWorld && binding.constraint != nullptr
+			&& binding.constraint->GetSubType() == JPH::EConstraintSubType::SwingTwist && !binding.body->IsKinematic()
+			&& hitboxBindings[binding.parent].active;
+	};
+	const auto heightOver = [](const vec3& point)
+	{
+		const auto floor = Physics::LineTrace(point, point - vec3(0.0f, 2.0f, 0.0f), BodyType::World | BodyType::MainBody);
+		return floor.hasHit ? point.y - floor.position.y : 2.0f;
+	};
+
+	const int chest = find(RagdollCorrection.chestBone);
+	const int feet[2] = { find(RagdollCorrection.leftFootBone), find(RagdollCorrection.rightFootBone) };
+	int calves[2], thighs[2];
+	for (int side = 0; side < 2; ++side)
+	{
+		calves[side] = jointed(feet[side]) ? hitboxBindings[feet[side]].parent : -1;
+		thighs[side] = jointed(calves[side]) ? hitboxBindings[calves[side]].parent : -1;
+		if (!jointed(thighs[side])) return;
+	}
+	if (chest < 0) return;
+
+	const Body* root = hitboxBindings[hitboxBindings[thighs[0]].parent].body;
+	if (!root->IsActive()) return;
+	const vec3 middle = FromPhysics(root->GetCenterOfMassPosition());
+	const vec3 up = FromPhysics(hitboxBindings[chest].body->GetCenterOfMassPosition()) - middle;
+	const vec3 right = pivot(hitboxBindings[thighs[1]]) - pivot(hitboxBindings[thighs[0]]);
+	const vec3 front = cross(up, right);
+
+	// Lying still on its back.
+	const bool lying = dot(front, front) > 0.0f && normalize(front).y > 0.5f
+		&& length(FromPhysics(root->GetLinearVelocity())) < 0.5f && heightOver(middle) < 0.4f;
+
+	vec3 down(-up.x, 0.0f, -up.z);
+	if (dot(down, down) < 0.0001f) return;
+	down = normalize(down);
+	const float speed = RagdollCorrection.raisedKneeSpeed;
+
+	for (int side = 0; side < 2; ++side)
+	{
+		HitboxBinding& foot = hitboxBindings[feet[side]];
+		if (foot.kneeSlidFor > 0.0f) foot.kneeSlidFor += deltaTime;
+		if (foot.kneeSlideOver) continue;
+
+		const float knee = heightOver(pivot(hitboxBindings[calves[side]]));
+		if (foot.kneeSlidFor == 0.0f)
+		{
+			// Given a moment to come down by itself.
+			foot.kneeUpFor = lying && knee > RagdollCorrection.raisedKneeHeight ? foot.kneeUpFor + deltaTime : 0.0f;
+			if (foot.kneeUpFor < 0.1f) continue;
+
+			// The legs do not move as one: the second starts a little after the first.
+			const float other = hitboxBindings[feet[1 - side]].kneeSlidFor;
+			if (other > 0.0f && other < 0.2f) continue;
+			foot.kneeSlidFor = deltaTime;
+		}
+
+		const bool done = knee < RagdollCorrection.raisedKneeTarget || foot.kneeSlidFor >= 1.5f;
+		if (done) foot.kneeSlideOver = true;
+
+		// The joints take from a speed that is set: a foot that moves slower than asked is given more.
+		const float moving = dot(FromPhysics(foot.body->GetLinearVelocity()), down);
+		foot.kneePush = glm::clamp(foot.kneePush + glm::min(15.0f * deltaTime, 1.0f) * (speed - moving), speed, speed * 3.0f);
+
+		// The lower leg swings about its knee, the foot at the speed set and the calf, half way up, at half of it: a calf
+		// moved as fast as the foot drags the knee, and the whole body after it. Neither grips the floor meanwhile: a
+		// gripping foot holds the knee up.
+		const vec3 push = done ? vec3(0.0f) : down * foot.kneePush;
+		for (const int part : { feet[side], calves[side] })
+		{
+			HitboxBinding& leg = hitboxBindings[part];
+			if (done)
+			{
+				GiveBackFriction(leg);
+			}
+			else if (leg.heldFriction < 0.0f)
+			{
+				leg.heldFriction = leg.body->GetFriction();
+				Physics::SetFriction(leg.body, 0.0f);
+			}
+
+			Physics::Activate(leg.body);
+			const float part_of_push = part == feet[side] ? 1.0f : 0.5f;
+			Physics::SetLinearVelocity(leg.body, vec3(push.x * part_of_push, FromPhysics(leg.body->GetLinearVelocity()).y, push.z * part_of_push));
+		}
+	}
+}
+
+void SkeletalMesh::CorrectRagdollBodies()
+{
+	RefreshHitboxBindings();
+
+	const auto simulated = [](const HitboxBinding& binding)
+	{
+		return binding.active && (binding.constraint == nullptr || binding.constraintInWorld) && !binding.body->IsKinematic();
+	};
+
+	bool awake = false;
+	for (const HitboxBinding& binding : hitboxBindings)
+		awake = awake || (simulated(binding) && binding.body->IsActive());
+	if (!awake) return;
+
+	// A body and every simulated body that hangs below it.
+	thread_local std::vector<int> subtree;
+	thread_local std::vector<bool> below;
+	const auto collectSubtree = [&](int top)
+	{
+		below.assign(hitboxBindings.size(), false);
+		subtree.clear();
+
+		for (int index : bindingOrder)
+		{
+			const int parent = hitboxBindings[index].parent;
+			below[index] = index == top || (parent >= 0 && below[parent]);
+
+			if (below[index] && simulated(hitboxBindings[index]))
+				subtree.push_back(index);
+		}
+	};
+
+	for (int index : bindingOrder)
+	{
+		HitboxBinding& binding = hitboxBindings[index];
+		if (!simulated(binding)) continue;
+
+		Body* body = binding.body;
+
+		if (binding.parent < 0)
+		{
+			if (RagdollCorrection.proppedHeight > 0.0f)
+				PushProppedRoot(index);
+
+			if (!RagdollCorrection.fixTunnelling) continue;
+
+			const vec3 center = FromPhysics(body->GetCenterOfMassPosition());
+
+			if (binding.hasLastGood)
+			{
+				const auto hit = Physics::LineTrace(binding.lastGoodPosition, center, BodyType::World);
+				if (hit.hasHit)
+				{
+					// The root went through a wall: the whole ragdoll goes back to the side it came from.
+					const vec3 offset = hit.position + hit.normal * (RagdollCorrection.wallMargin + binding.halfThickness) - center;
+
+					collectSubtree(index);
+					for (int moved : subtree)
+					{
+						Body* other = hitboxBindings[moved].body;
+						const vec3 velocity = FromPhysics(other->GetLinearVelocity());
+
+						MoveBody(other, offset);
+						Physics::SetLinearVelocity(other, WithoutIntoSurface(velocity, hit.normal));
+
+						if (hitboxBindings[moved].constraint)
+							hitboxBindings[moved].constraint->ResetWarmStart();
+					}
+					continue;
+				}
+			}
+
+			binding.lastGoodPosition = center;
+			binding.hasLastGood = true;
+			continue;
+		}
+
+		const HitboxBinding& parentBinding = hitboxBindings[binding.parent];
+		if (!parentBinding.active || binding.constraint == nullptr) continue;
+		if (binding.constraint->GetSubType() != JPH::EConstraintSubType::SwingTwist) continue;
+
+		const auto* joint = static_cast<const JPH::SwingTwistConstraint*>(binding.constraint);
+		Body* parent = parentBinding.body;
+
+		// Where the joint is on the parent: the side of the wall the limb belongs on.
+		const vec3 pivot = FromPhysics(parent->GetCenterOfMassTransform() * joint->GetLocalSpacePosition1());
+		bool changed = false;
+
+		if (RagdollCorrection.fixLimbsThroughWalls)
+		{
+			const vec3 center = FromPhysics(body->GetCenterOfMassPosition());
+			const auto hit = Physics::LineTrace(pivot, center, BodyType::World);
+			const vec3 toBody = center - pivot;
+
+			if (hit.hasHit && dot(toBody, hit.normal) < 0.0f)
+			{
+				// Mirror the limb to the joint's side of the wall.
+				const vec3 mirrored = toBody - 2.0f * dot(toBody, hit.normal) * hit.normal;
+				const quat turn = glm::rotation(normalize(toBody), normalize(mirrored));
+
+				collectSubtree(index);
+				for (int moved : subtree)
+					TurnBody(hitboxBindings[moved].body, pivot, turn, hit.normal);
+
+				// Still through (a corner): fold it back to how it lies in the rest pose.
+				if (Physics::LineTrace(pivot, FromPhysics(body->GetCenterOfMassPosition()), BodyType::World).hasHit)
+				{
+					const quat target = FromPhysics(parent->GetRotation()) * binding.restRelative;
+					const quat fold = normalize(target * inverse(FromPhysics(body->GetRotation())));
+
+					for (int moved : subtree)
+						TurnBody(hitboxBindings[moved].body, pivot, fold, hit.normal);
+				}
+
+				changed = true;
+			}
+		}
+
+		if (RagdollCorrection.fixStretch)
+		{
+			const vec3 onChild = FromPhysics(body->GetCenterOfMassTransform() * joint->GetLocalSpacePosition2());
+			const vec3 gap = onChild - pivot;
+			const float distance = length(gap);
+
+			// A small gap that only passes is left to the joint solver: correcting it at once can set a loose limb on the
+			// floor against its own joint. One that stays, or a wide one, is corrected.
+			const float tolerance = RagdollCorrection.jointGapTolerance;
+			if (distance < 0.8f * tolerance)
+				binding.apartFor = 0.0f;
+			else if (distance > tolerance)
+				binding.apartFor += Time::DeltaTimeF;
+			const bool due = binding.apartFor >= RagdollCorrection.gapPatience || distance > 2.0f * tolerance;
+
+			if (distance > tolerance && distance > 0.0001f && due)
+			{
+				// Brought a little inside the tolerance: a wedged limb is pushed out again by the next step, and ends at it.
+				const vec3 correction = -gap * (1.0f - 0.85f * tolerance / distance);
+				const vec3 center = FromPhysics(body->GetCenterOfMassPosition());
+
+				// A body is not carried down into the floor it lies on, where nothing would push it out again.
+				const auto overFloor = [&](const HitboxBinding& moved, const vec3& from)
+				{
+					vec3 shift = correction;
+					if (shift.y < 0.0f && Physics::LineTrace(from, from + vec3(0.0f, shift.y - moved.halfThickness, 0.0f), BodyType::World).hasHit)
+						shift.y = 0.0f;
+					return shift;
+				};
+
+				// Not through a wall: the wall check of a later frame folds such a limb.
+				if (Physics::LineTrace(center, center + overFloor(binding, center), BodyType::World).hasHit == false)
+				{
+					const vec3 gapDirection = gap / distance;
+					const vec3 parentVelocity = FromPhysics(parent->GetPointVelocity(ToPhysics(pivot)));
+
+					collectSubtree(index);
+					for (int moved : subtree)
+					{
+						Body* other = hitboxBindings[moved].body;
+						vec3 velocity = FromPhysics(other->GetLinearVelocity());
+
+						const vec3 shift = overFloor(hitboxBindings[moved], FromPhysics(other->GetCenterOfMassPosition()));
+
+						const float away = dot(velocity - parentVelocity, gapDirection);
+						if (away > 0.0f)
+							velocity -= away * gapDirection;
+
+						MoveBody(other, shift);
+						Physics::SetLinearVelocity(other, velocity);
+					}
+
+					// What the floor keeps the child from coming down, the parent comes up: a limb lying on the floor
+					// would otherwise stay apart from the one above it.
+					const float held = overFloor(binding, center).y - correction.y;
+					if (held > 0.0f && simulated(parentBinding))
+						MoveBody(parent, vec3(0.0f, held, 0.0f));
+
+					changed = true;
+				}
+			}
+		}
+
+		if (changed)
+			binding.constraint->ResetWarmStart();
+	}
+}
+
+void SkeletalMesh::PushProppedRoot(int index)
+{
+	HitboxBinding& binding = hitboxBindings[index];
+	Body* body = binding.body;
+
+	const vec3 center = FromPhysics(body->GetCenterOfMassPosition());
+	// A prop counts as ground: a body slumped on one is resting on it, not propped on its own knees.
+	const auto floor = Physics::LineTrace(center, center - vec3(0.0f, 2.0f, 0.0f), BodyType::World | BodyType::MainBody);
+	const float height = floor.hasHit ? center.y - floor.position.y : 0.0f;
+
+	// Much higher than that it is not resting on its own limbs: it hangs, or it is still on the way down.
+	if (height <= RagdollCorrection.proppedHeight || height > 2.5f * RagdollCorrection.proppedHeight)
+	{
+		binding.proppedFor = 0.0f;
+		return;
+	}
+
+	const vec3 velocity = FromPhysics(body->GetLinearVelocity());
+	if (binding.proppedFor > 0.0f || length(velocity) < 0.4f)
+		binding.proppedFor += Time::DeltaTimeF;
+
+	// Given a moment to come down by itself, and given up on if pushing does not help.
+	if (binding.proppedFor < 0.25f || binding.proppedFor > 1.5f) return;
+
+	float total = 0.0f;
+	vec3 weighted(0.0f);
+	for (const HitboxBinding& other : hitboxBindings)
+	{
+		if (!other.active || other.body->IsKinematic()) continue;
+
+		const float mass = Physics::BodyMass(other.body);
+		total += mass;
+		weighted += mass * FromPhysics(other.body->GetCenterOfMassPosition());
+	}
+	if (total <= 0.0f) return;
+
+	vec3 away = center - weighted / total;
+	away.y = 0.0f;
+	if (dot(away, away) < 0.0001f) return;
+
+	const vec3 push = normalize(away) * RagdollCorrection.proppedPushSpeed;
+	Physics::SetLinearVelocity(body, vec3(push.x, velocity.y, push.z));
+}
+
+SkeletalMesh::HitboxBinding* SkeletalMesh::FindHitboxBinding(const hashed_string& bone)
+{
+	for (HitboxBinding& binding : hitboxBindings)
+	{
+		if (hashed_string(Physics::GetBodyData(binding.body)->hitboxName) == bone)
+			return &binding;
+	}
+
+	return nullptr;
+}
+
+void SkeletalMesh::ApplyHitboxMotor(const HitboxBinding& binding)
+{
+	if (binding.constraint == nullptr) return;
+
+	const bool on = binding.mode == HitboxMode::Powered;
+	Physics::UpdateSwingTwistMotor(binding.constraint, binding.motorTarget, binding.motorTorque, on, binding.jointLimits, binding.motorFrequency);
+
+	if (on && binding.motorTorque > 0.0f)
+		Physics::Activate(binding.body);   // a sleeping body would not follow a new target
+}
+
+void SkeletalMesh::SetHitboxMode(const hashed_string& bone, HitboxMode mode)
+{
+	std::lock_guard<std::recursive_mutex> lock(hitboxMutex);
+
+	if (InRagdoll) return;
+
+	RefreshHitboxBindings();
+
+	HitboxBinding* binding = FindHitboxBinding(bone);
+	if (binding == nullptr || !binding->active || binding->mode == mode) return;
+
+	Body* body = binding->body;
+	const HitboxMode previous = binding->mode;
+	binding->mode = mode;
+
+	if (mode == HitboxMode::Kinematic)
+	{
+		Physics::SetMotionType(body, JPH::EMotionType::Kinematic);
+		Physics::SetCollisionMask(body, BodyType::None);
+		Physics::SetObjectLayer(body, Layers::TRACE_ONLY);
+		Physics::SetLinearVelocity(body, vec3(0.0f));
+		Physics::SetAngularVelocity(body, vec3(0.0f));
+
+		if (binding->constraint != nullptr && binding->constraintInWorld)
+			binding->constraint->SetEnabled(false);
+		ApplyHitboxMotor(*binding);   // motor off, the ragdoll's joint limits again
+		Physics::SetGravityFactor(body, 1.0f);
+
+		// With nothing simulated left the kinematic bodies are teleported again: none may keep the velocity that moved it.
+		if (!HasSimulatedHitboxes())
+		{
+			for (const HitboxBinding& other : hitboxBindings)
+			{
+				if (!other.active) continue;
+
+				Physics::SetLinearVelocity(other.body, vec3(0.0f));
+				Physics::SetAngularVelocity(other.body, vec3(0.0f));
+			}
+		}
+		return;
+	}
+
+	if (previous == HitboxMode::Kinematic)
+	{
+		Physics::SetObjectLayer(body, Layers::MOVING);
+		Physics::SetMotionType(body, JPH::EMotionType::Dynamic);
+		body->SetMotionType(JPH::EMotionType::Dynamic);
+		Physics::SetCollisionMask(body, (BodyType::GroupCollisionTest | BodyType::HitBox) & ~BodyType::CharacterCapsule);
+		Physics::Activate(body);
+
+		// It goes on as the animation moved it.
+		const bool velocitiesAreOld = HitboxVelocitiesAreOld();
+		const vec3 linearVelocity = velocitiesAreOld ? vec3(0.0f) : binding->linearVelocity;
+		const vec3 angularVelocity = velocitiesAreOld ? vec3(0.0f) : binding->angularVelocity;
+		if (JPH::isfinite(ToPhysics(linearVelocity).LengthSq()) && JPH::isfinite(ToPhysics(angularVelocity).LengthSq()))
+		{
+			Physics::SetLinearVelocity(body, linearVelocity);
+			Physics::SetAngularVelocity(body, angularVelocity);
+		}
+
+		if (binding->constraint != nullptr && binding->constraintInWorld)
+			binding->constraint->SetEnabled(true);
+	}
+
+	ApplyHitboxMotor(*binding);
+}
+
+HitboxMode SkeletalMesh::GetHitboxMode(const hashed_string& bone) const
+{
+	std::lock_guard<std::recursive_mutex> lock(const_cast<std::recursive_mutex&>(hitboxMutex));
+
+	const HitboxBinding* binding = const_cast<SkeletalMesh*>(this)->FindHitboxBinding(bone);
+	return binding != nullptr ? binding->mode : HitboxMode::Kinematic;
+}
+
+bool SkeletalMesh::HasSimulatedHitboxes() const
+{
+	std::lock_guard<std::recursive_mutex> lock(const_cast<std::recursive_mutex&>(hitboxMutex));
+
+	for (const HitboxBinding& binding : hitboxBindings)
+	{
+		if (binding.active && binding.mode != HitboxMode::Kinematic)
+			return true;
+	}
+
+	return false;
+}
+
+void SkeletalMesh::SetHitboxMotor(const hashed_string& bone, const quat& targetRelative, float maxTorque, float frequency)
+{
+	std::lock_guard<std::recursive_mutex> lock(hitboxMutex);
+
+	RefreshHitboxBindings();
+
+	HitboxBinding* binding = FindHitboxBinding(bone);
+	if (binding == nullptr) return;
+
+	binding->motorTarget = targetRelative;
+	binding->motorTorque = maxTorque;
+	binding->motorFrequency = frequency;
+
+	if (!binding->active) return;
+
+	if (InRagdoll)
+	{
+		Physics::UpdateSwingTwistMotor(binding->constraint, targetRelative, maxTorque, maxTorque > 0.0f, binding->jointLimits, frequency);
+		if (maxTorque > 0.0f)
+			Physics::Activate(binding->body);
+	}
+	else if (binding->mode != HitboxMode::Kinematic)
+		ApplyHitboxMotor(*binding);
 }
 
 bool SkeletalMesh::IsHitboxActive(const hashed_string& bone) const
@@ -961,6 +1707,7 @@ void SkeletalMesh::SetHitboxesActive(std::span<const hashed_string> bones, bool 
 		{
 			Physics::RemoveBodyFromWorld(binding.body);
 			binding.active = false;
+			binding.mode = HitboxMode::Kinematic;
 			inactiveHitboxes.insert(name);
 			continue;
 		}
@@ -1026,10 +1773,16 @@ void SkeletalMesh::SetHitboxesActive(std::span<const hashed_string> bones, bool 
 		else if (!binding.constraintInWorld && shouldBeInWorld)
 		{
 			Physics::AddConstraintToWorld(binding.constraint);
-			binding.constraint->SetEnabled(InRagdoll);
+			binding.constraint->SetEnabled(InRagdoll || binding.mode != HitboxMode::Kinematic);
 			binding.constraintInWorld = true;
 		}
 	}
+}
+
+bool SkeletalMesh::HitboxVelocitiesAreOld() const
+{
+	// Half a frame of slack: the game time of the last frame's placement is one frame behind, give or take rounding.
+	return Time::GameTime - hitboxesPlacedAt > Time::DeltaTimeF * 1.5f;
 }
 
 void SkeletalMesh::UpdateHitboxes()
@@ -1041,6 +1794,9 @@ void SkeletalMesh::UpdateHitboxes()
 		// hitboxMutex before animationsMutex, like CreateHitbox.
 		std::lock_guard<std::recursive_mutex> hitboxLock(hitboxMutex);
 		std::lock_guard<std::recursive_mutex> lock(animationsMutex);
+
+		if (RagdollCorrection.enabled && Time::DeltaTimeF > 0.0f && !EngineMain::MainInstance->SimulatingGameTicks)
+			CorrectRagdollBodies();
 
 		if (hitboxConstraints.size() > 0)
 		{
@@ -1157,7 +1913,43 @@ void SkeletalMesh::UpdateHitboxes()
 
 		}
 
-		ApplyWorldSpaceBoneTransforms(pose);
+		if (RagdollCorrection.enabled && RagdollCorrection.renderWithoutStretch && model != nullptr)
+		{
+			// Only the rotations come from the bodies (the root body gives its whole transform): a joint the physics pulled
+			// apart does not stretch the drawn body.
+			RefreshHitboxBindings();
+
+			hashed_string rootBone;
+			for (int index : bindingOrder)
+			{
+				const HitboxBinding& binding = hitboxBindings[index];
+				if (binding.active && binding.parent < 0)
+				{
+					rootBone = hashed_string(Physics::GetBodyData(binding.body)->hitboxName);
+					break;
+				}
+			}
+
+			const mat4 toModel = inverse(GetWorldMatrix());
+			std::unordered_map<hashed_string, quat> modelRotations;
+			mat4 rootModel = mat4(1.0f);
+
+			for (const auto& [bone, worldMatrix] : pose)
+			{
+				if (bone == rootBone)
+					rootModel = toModel * worldMatrix;
+				else
+					modelRotations[bone] = AnimationPose::DecomposeBone(toModel * worldMatrix).rotation;
+			}
+
+			AnimationPose current = GetAnimationPoseRef();
+			AnimationPose::SetModelRotationsInPlace(GetRootNode(), current, modelRotations, {}, rootBone, rootModel);
+			PasteAnimationPose(current);
+		}
+		else
+		{
+			ApplyWorldSpaceBoneTransforms(pose);
+		}
 
 		return;
 	}
@@ -1166,11 +1958,25 @@ void SkeletalMesh::UpdateHitboxes()
 
 	RefreshHitboxBindings();
 
+	// Simulated bodies are left to the physics; the kinematic ones then move with a velocity, which the joints of the
+	// simulated ones feel.
+	const bool simulated = HasSimulatedHitboxes();
+
+	if (simulated && RagdollCorrection.enabled && Time::DeltaTimeF > 0.0f && !EngineMain::MainInstance->SimulatingGameTicks)
+		CorrectRagdollBodies();
+
 	mat4 world = GetWorldMatrix();
+
+	// A mesh nobody sees may be placed only every few seconds: the move made since then took that long, not the one
+	// frame just run.
+	const float sincePlaced = static_cast<float>(Time::GameTime - hitboxesPlacedAt);
+	const bool old = HitboxVelocitiesAreOld();
+	const float moveTime = old ? sincePlaced : Time::DeltaTimeF;
+	hitboxesPlacedAt = Time::GameTime;
 
 	for (HitboxBinding& binding : hitboxBindings)
 	{
-		if (!binding.active) continue;
+		if (!binding.active || binding.mode != HitboxMode::Kinematic) continue;
 
 		Body* body = binding.body;
 
@@ -1196,17 +2002,21 @@ void SkeletalMesh::UpdateHitboxes()
 		quat oldRot = FromPhysics(body->GetRotation());
 		quat newRot = boneTrans.RotationQuaternion;
 
-		vec3 linearVelocity = (newPos - oldPos) / Time::DeltaTimeF;
+		vec3 linearVelocity = (newPos - oldPos) / moveTime;
 
 		quat deltaRot = newRot * glm::inverse(oldRot);
 		deltaRot = glm::normalize(deltaRot);
 
-		vec3 angularVelocity = (2.0f / Time::DeltaTimeF) * vec3(deltaRot.x, deltaRot.y, deltaRot.z);
+		vec3 angularVelocity = (2.0f / moveTime) * vec3(deltaRot.x, deltaRot.y, deltaRot.z);
 
 		binding.linearVelocity = linearVelocity;
 		binding.angularVelocity = angularVelocity;
 
-		Physics::SetBodyPositionAndRotationNoActivation(body, boneTrans.Position, boneTrans.RotationQuaternion);
+		// Placed frames ago it is put there at once: a move over one step would throw what hangs on it.
+		if (simulated && !old && Time::DeltaTimeF > 0.0f)
+			Physics::MoveKinematic(body, boneTrans.Position, boneTrans.RotationQuaternion);
+		else
+			Physics::SetBodyPositionAndRotationNoActivation(body, boneTrans.Position, boneTrans.RotationQuaternion);
 	}
 
 }

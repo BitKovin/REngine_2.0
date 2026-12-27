@@ -33,7 +33,19 @@ void NpcBase::Serialize(json& target)
 }
 void NpcBase::Deserialize(json& source)
 {
+	// A loaded NPC starts with nothing simulated; one that was saved as a ragdoll or getting up is down.
+	if (reaction)
+		reaction->Reset();
+
 	BodyDeserialize(source);
+
+	if (reaction)
+	{
+		if (dead || isStunned())
+			reaction->EnterFallen();
+		animatedPose = mesh->GetAnimationPose();
+		animatedPoseFresh = false;
+	}
 
 	if (source.contains("npcBrain") == false) return;
 

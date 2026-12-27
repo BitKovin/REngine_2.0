@@ -195,6 +195,9 @@
     <ClCompile Include="Debug\AiTests\Scenarios\Panic.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="Debug\AiTests\Scenarios\Reaction.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="Debug\AiTests\Scenarios\Tasks.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -636,6 +639,9 @@
     <ClCompile Include="Debug\AiTests\AiTestShots.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="Debug\ReactionDebugKeys.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Entities\Player\Player.hpp">
@@ -938,6 +944,9 @@
     <ClInclude Include="Entities\Explosion.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="Entities\ReactionImpulse.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="Entities\Pickup\PickupBase.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -1053,6 +1062,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Debug\AiTests\AiTestShots.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Debug\ReactionDebugKeys.h">
       <Filter>Header Files</Filter>
     </ClInclude>
   </ItemGroup>

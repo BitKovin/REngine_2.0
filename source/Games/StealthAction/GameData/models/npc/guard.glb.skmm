@@ -61,7 +61,7 @@
                 "z": 0.0
             },
             "damageMultiplier": 1.0,
-            "mass": 5.0,
+            "mass": 11.0,
             "parentBone": "",
             "position": {
                 "x": 0.0,
@@ -92,7 +92,7 @@
                 "z": -95.0
             },
             "damageMultiplier": 1.0,
-            "mass": 5.0,
+            "mass": 14.0,
             "parentBone": "spine_01",
             "position": {
                 "x": 0.11599999666213989,
@@ -123,7 +123,7 @@
                 "z": -85.0
             },
             "damageMultiplier": 1.0,
-            "mass": 5.0,
+            "mass": 10.0,
             "parentBone": "pelvis",
             "position": {
                 "x": 0.032999999821186066,
@@ -154,7 +154,7 @@
                 "z": 140.0
             },
             "damageMultiplier": 1.0,
-            "mass": 15.0,
+            "mass": 2.2,
             "parentBone": "spine_02",
             "position": {
                 "x": -0.20000000298023224,
@@ -185,7 +185,7 @@
                 "z": -140.0
             },
             "damageMultiplier": 1.0,
-            "mass": 15.0,
+            "mass": 2.2,
             "parentBone": "spine_02",
             "position": {
                 "x": 0.20000000298023224,
@@ -216,7 +216,7 @@
                 "z": 0.0
             },
             "damageMultiplier": 1.0,
-            "mass": 5.0,
+            "mass": 1.4,
             "parentBone": "upperarm_r",
             "position": {
                 "x": -0.25,
@@ -247,7 +247,7 @@
                 "z": 0.0
             },
             "damageMultiplier": 1.0,
-            "mass": 5.0,
+            "mass": 1.4,
             "parentBone": "upperarm_l",
             "position": {
                 "x": 0.25,
@@ -278,7 +278,7 @@
                 "z": 90.0
             },
             "damageMultiplier": 1.0,
-            "mass": 5.0,
+            "mass": 8.0,
             "parentBone": "pelvis",
             "position": {
                 "x": 0.23999999463558197,
@@ -296,7 +296,7 @@
                 "z": 0.20000000298023224
             },
             "twistParameters": {
-                "x": 0.0,
+                "x": -25.0,
                 "y": 90.0,
                 "z": 30.0
             }
@@ -309,7 +309,7 @@
                 "z": 90.0
             },
             "damageMultiplier": 1.0,
-            "mass": 5.0,
+            "mass": 8.0,
             "parentBone": "pelvis",
             "position": {
                 "x": -0.23999999463558197,
@@ -327,7 +327,7 @@
                 "z": 0.20000000298023224
             },
             "twistParameters": {
-                "x": 0.0,
+                "x": -25.0,
                 "y": 90.0,
                 "z": 30.0
             }
@@ -340,7 +340,7 @@
                 "z": 90.0
             },
             "damageMultiplier": 1.0,
-            "mass": 15.0,
+            "mass": 3.5,
             "parentBone": "thigh_r",
             "position": {
                 "x": 0.25,
@@ -358,7 +358,7 @@
                 "z": 0.15000000596046448
             },
             "twistParameters": {
-                "x": -80.0,
+                "x": -155.0,
                 "y": 0.0,
                 "z": 0.0
             }
@@ -371,7 +371,7 @@
                 "z": -90.0
             },
             "damageMultiplier": 1.0,
-            "mass": 15.0,
+            "mass": 3.5,
             "parentBone": "thigh_l",
             "position": {
                 "x": -0.25,
@@ -389,7 +389,7 @@
                 "z": 0.15000000596046448
             },
             "twistParameters": {
-                "x": -80.0,
+                "x": -155.0,
                 "y": 0.0,
                 "z": 0.0
             }
@@ -402,10 +402,10 @@
                 "z": -85.0
             },
             "damageMultiplier": 5.0,
-            "mass": 5.0,
+            "mass": 2.0,
             "parentBone": "spine_02",
             "position": {
-                "x": 0.17000000178813934,
+                "x": 0.04645,
                 "y": -0.039000000804662704,
                 "z": 0.0
             },
@@ -415,7 +415,7 @@
                 "z": 10.0
             },
             "size": {
-                "x": 0.24899999797344208,
+                "x": 0.0929,
                 "y": 0.25200000405311584,
                 "z": 0.20000000298023224
             },
@@ -423,6 +423,161 @@
                 "x": -70.0,
                 "y": 70.0,
                 "z": 25.0
+            }
+        },
+        {
+            "boneName": "head",
+            "constraintRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": -90.0
+            },
+            "damageMultiplier": 5.0,
+            "mass": 4.5,
+            "parentBone": "neck_01",
+            "position": {
+                "x": 0.1071,
+                "y": -0.0249,
+                "z": 0.0
+            },
+            "rotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "size": {
+                "x": 0.22,
+                "y": 0.22,
+                "z": 0.2
+            },
+            "twistParameters": {
+                "x": -50.0,
+                "y": 50.0,
+                "z": 40.0
+            }
+        },
+        {
+            "boneName": "hand_l",
+            "constraintRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": -90.0
+            },
+            "damageMultiplier": 1.0,
+            "mass": 0.5,
+            "parentBone": "lowerarm_l",
+            "position": {
+                "x": 0.0849,
+                "y": -0.0035,
+                "z": 0.0015
+            },
+            "rotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "size": {
+                "x": 0.17,
+                "y": 0.05,
+                "z": 0.09
+            },
+            "twistParameters": {
+                "x": -30.0,
+                "y": 30.0,
+                "z": 45.0
+            }
+        },
+        {
+            "boneName": "hand_r",
+            "constraintRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": -90.0
+            },
+            "damageMultiplier": 1.0,
+            "mass": 0.5,
+            "parentBone": "lowerarm_r",
+            "position": {
+                "x": -0.0849,
+                "y": 0.0034,
+                "z": 0.0033
+            },
+            "rotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "size": {
+                "x": 0.17,
+                "y": 0.05,
+                "z": 0.09
+            },
+            "twistParameters": {
+                "x": -30.0,
+                "y": 30.0,
+                "z": 45.0
+            }
+        },
+        {
+            "boneName": "foot_l",
+            "constraintRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": -90.0
+            },
+            "damageMultiplier": 1.0,
+            "mass": 1.0,
+            "parentBone": "calf_l",
+            "position": {
+                "x": -0.0361,
+                "y": -0.0804,
+                "z": 0.0042
+            },
+            "rotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "size": {
+                "x": 0.09,
+                "y": 0.1764,
+                "z": 0.1
+            },
+            "twistParameters": {
+                "x": -15.0,
+                "y": 15.0,
+                "z": 45.0
+            }
+        },
+        {
+            "boneName": "foot_r",
+            "constraintRotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": -90.0
+            },
+            "damageMultiplier": 1.0,
+            "mass": 1.0,
+            "parentBone": "calf_r",
+            "position": {
+                "x": 0.0361,
+                "y": 0.0804,
+                "z": -0.0042
+            },
+            "rotation": {
+                "x": 0.0,
+                "y": 0.0,
+                "z": 0.0
+            },
+            "size": {
+                "x": 0.09,
+                "y": 0.1764,
+                "z": 0.1
+            },
+            "twistParameters": {
+                "x": -15.0,
+                "y": 15.0,
+                "z": 45.0
             }
         }
     ]

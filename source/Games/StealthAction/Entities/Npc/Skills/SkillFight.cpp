@@ -333,6 +333,9 @@ bool FightSkill::Shoot(NpcContext& context, const NpcOrder& order, const std::st
 
 	if (BurstIsReady(fight, traits, now) == false) return false;
 
+	// Thrown off its feet it only catches itself; pain and a limp do not stop it.
+	if (context.npc.Reaction() != nullptr && context.npc.Reaction()->Staggers()) return false;
+
 	const vec3 aimPoint = context.npc.AimPointAt(*target, fight.gun.bulletSpeed);
 
 	if (TurnedToAimPoint(context, aimPoint) == false) return false;
