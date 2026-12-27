@@ -9,6 +9,7 @@
 #include "../../Player.hpp"
 
 #include "../../../Enemy/IEnemy.h"
+#include "../../../ReactionImpulse.h"
 REGISTER_ENTITY(Bullet, "bullet")
 
 Bullet::Bullet()
@@ -173,7 +174,8 @@ void Bullet::TargetHit(Physics::HitResult hit)
 	}
 
 	vec3 forward = MathHelper::GetForwardVector(Rotation);
-	Physics::AddImpulseAtLocation(hit.hitbody, forward * (Damage + 3) * 10.0f, hit.position);
+	if (TakesRawImpulse(hit.hitbody))
+		Physics::AddImpulseAtLocation(hit.hitbody, forward * BulletImpulse(hit.hitbody, Damage), hit.position);
 
 }
 

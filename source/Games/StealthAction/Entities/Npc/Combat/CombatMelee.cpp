@@ -87,7 +87,7 @@ void CombatMelee::AttackTarget()
 
 bool CombatMelee::CanReachTarget() const
 {
-	return GetTargetDistance() < swingRange + 0.3f && IsTargetInFront(25.0f);
+	return GetTargetDistance() < swingRange + 0.3f && IsTargetInFront(25.0f) && owner->IsStaggering() == false;
 }
 
 void CombatMelee::StartSwing(const std::string& animation)

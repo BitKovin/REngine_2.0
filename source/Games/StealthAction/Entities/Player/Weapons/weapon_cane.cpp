@@ -7,6 +7,8 @@
 #include <SoundSystem/FmodEventInstance.h>
 #include "../../Enemy/IEnemy.h"
 #include <Logger.hpp>
+#include "../../ReactionImpulse.h"
+#include "../../Npc/NpcBase.h"
 
 
 class weapon_cane : public WeaponOffhand
@@ -35,6 +37,7 @@ public:
 	bool grabSpaceClearApplied = false;        // ensures the "make room" nudge only fires once per grab
 	const float grabCrowdedTolerance = 0.15f;  // how far short of target counts as "not enough room"
 	const float grabClearPushForce = 6.0f;     // impulse for the one-time nudge — tune against your existing knockback values
+	const float pushSpeedPerImpulse = 0.005f;  // m/s of stumble per N*s of push (the cane's 720 N*s: 3.6 m/s)
 
 	bool thrown = false;
 
@@ -286,7 +289,8 @@ public:
 		if (!grabSpaceClearApplied && grabTargetBody != nullptr && length(idealPos - resolvedPos) > grabCrowdedTolerance)
 		{
 			vec3 pushDir = normalize(idealPos - Player::Instance->Position);
-			Physics::AddImpulse(grabTargetBody, pushDir * grabClearPushForce);
+			if (TakesRawImpulse(grabTargetBody))
+				Physics::AddImpulse(grabTargetBody, pushDir * grabClearPushForce);
 			grabSpaceClearApplied = true;
 		}
 
@@ -351,7 +355,8 @@ public:
 			if (hit.entity != nullptr)
 			{
 				hit.entity->OnPointDamage(damage, hit.position, MathHelper::GetForwardVector(Camera::rotation), hit.hitboxName, Player::Instance, this);
-				Physics::AddImpulseAtLocation(hit.hitbody, MathHelper::GetForwardVector(Camera::rotation) * damage * 10.0f, hit.position);
+				if (TakesRawImpulse(hit.hitbody))
+					Physics::AddImpulseAtLocation(hit.hitbody, MathHelper::GetForwardVector(Camera::rotation) * damage * 10.0f, hit.position);
 			}
 
 			if (enemy != nullptr)
@@ -448,8 +453,17 @@ public:
 
 				if (hitMesh)
 				{
-					hitMesh->ApplyImpulseToAllHitboxes(impulseToApply * 0.01f, true);
-					Physics::AddImpulse(bodyToPush, impulseToApply * 0.25f);
+					// A standing NPC is thrown off balance by its own reaction; a ragdoll is thrown as a body.
+					NpcBase* npc = dynamic_cast<NpcBase*>(Physics::GetBodyData(bodyToPush)->OwnerEntity);
+					if (npc != nullptr && hitMesh->InRagdoll == false)
+					{
+						npc->PushBody(MathHelper::XZ(impulseToApply) * pushSpeedPerImpulse);
+					}
+					else
+					{
+						hitMesh->ApplyImpulseToAllHitboxes(impulseToApply * 0.01f, true);
+						Physics::AddImpulse(bodyToPush, impulseToApply * 0.25f);
+					}
 				}
 				else
 				{

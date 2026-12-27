@@ -246,7 +246,7 @@ void CombatRanged::Suppress()
 
 bool CombatRanged::IsReadyToShoot(const vec3& point)
 {
-	if (aimDelay.Wait() || attackDelay.Wait()) return false;
+	if (aimDelay.Wait() || attackDelay.Wait() || owner->IsStaggering()) return false;
 	if (length(owner->controller->GetVelocity()) > 3.3f) return false;
 
 	const vec3 forward = MathHelper::GetForwardVector(owner->mesh->Rotation);
@@ -303,7 +303,7 @@ void CombatRanged::SpawnBullet(const vec3& point)
 	Bullet* bullet = (Bullet*)Entity::Spawn("bullet");
 	bullet->LoadAssets();
 	bullet->Position = owner->weaponMesh->Position;
-	bullet->Rotation = MathHelper::FindLookAtRotation(vec3(), point - owner->Position);
+	bullet->Rotation = MathHelper::FindLookAtRotation(vec3(), owner->GetReaction()->AimDisturbance() * (point - owner->Position)); // a hit on his arm throws the shot off
 	bullet->Speed = bulletSpeed;
 	bullet->OwnerTag = owner->GetFractionTag();
 	bullet->Damage = 5;

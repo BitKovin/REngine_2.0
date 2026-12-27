@@ -4,6 +4,7 @@
 #   .\run_ai_tests.ps1 -Filter chase,squad     tiers or scenario names
 #   .\run_ai_tests.ps1 -Runs 5                 repeat each scenario (random generators are not seedable)
 #   .\run_ai_tests.ps1 -Exe path\to\StealthAction.exe
+#   .\run_ai_tests.ps1 -NoRender              no GPU work (-renderapi noop); the scenarios never look at pixels
 #
 # Results: SaveData/ai_tests/summary.log, result.json, trace_<scenario>.csv. Exit code 1 when a scenario failed.
 
@@ -11,7 +12,8 @@ param(
 	[string[]]$Filter = @("all"),
 	[int]$Runs = 1,
 	[int]$TimeoutSeconds = 1800,
-	[string]$Exe = ""
+	[string]$Exe = "",
+	[switch]$NoRender
 )
 
 $gameDir = Resolve-Path (Join-Path $PSScriptRoot "..\..")
@@ -35,6 +37,7 @@ if (Test-Path $resultDir) { Remove-Item (Join-Path $resultDir "*") -Force -Error
 
 # The game runs from its own folder so that GameData is found (staged copies of new data files only appear after a relink).
 $arguments = @("-headless", "-no_map", "-ai_test", ($Filter -join ","), "-ai_runs", "$Runs")
+if ($NoRender) { $arguments += @("-renderapi", "noop") }
 Write-Host "$Exe $($arguments -join ' ')"
 
 $process = Start-Process -FilePath $Exe -ArgumentList $arguments -WorkingDirectory $gameDir -PassThru -WindowStyle Hidden

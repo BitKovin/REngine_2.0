@@ -1,4 +1,5 @@
 #include "AiTest.h"
+#include "AiTestFilm.h"
 
 #ifndef DISTRIBUTION
 
@@ -83,9 +84,9 @@ namespace AiTest
 
 		EngineMain* engine = EngineMain::MainInstance;
 
-		puppet.Update(StepSeconds);
+		const float dt = Film::StepLength();
+		puppet.Update(dt);
 
-		const float dt = StepSeconds;
 		Time::DeltaTimeF = dt;
 		Time::DeltaTime = static_cast<double>(dt);
 		Time::DeltaTimeFNoTimeScale = dt;
@@ -95,7 +96,9 @@ namespace AiTest
 
 		// SimulatingGameTicks stays off: the player (and so its observation target) does not update while it is on.
 		engine->RunGameStep();
+		Film::AimCamera();   // the player pointed it in the game step
 		engine->RunFinishFrame();
+		Film::TakePicture();
 
 		// The perception system updates a quarter of its observers per frame, chosen by the frame counter.
 		++engine->frame;
@@ -489,11 +492,17 @@ namespace AiTest
 		if (engine == nullptr || g_active) return;
 
 		const auto argument = engine->Arguments.find("ai_test");
-		if (argument == engine->Arguments.end()) return;
+		const auto look = engine->Arguments.find("reaction_look");
+		if (argument == engine->Arguments.end() && look == engine->Arguments.end()) return;
 
 		g_active = true;
 
-		RegisterAllScenarios();
+		// The film cases are not tests of their own: they exist only when -reaction_look asks for them.
+		const bool filming = argument == engine->Arguments.end();
+		if (filming)
+			RegisterReactionLook();
+		else
+			RegisterAllScenarios();
 
 		int runs = 1;
 		const auto runsArgument = engine->Arguments.find("ai_runs");
@@ -502,7 +511,24 @@ namespace AiTest
 
 		for (const Scenario& scenario : Registry())
 		{
-			if (Matches(scenario, argument->second) == false) continue;
+			if (filming)
+			{
+				// A case is named without the "look_" its scenario has.
+				std::vector<std::string> names;
+				for (const std::string& value : look->second)
+				{
+					size_t start = 0;
+					while (start <= value.size())
+					{
+						const size_t end = std::min(value.find(',', start), value.size());
+						const std::string name = value.substr(start, end - start);
+						names.push_back(name == "all" ? name : "look_" + name);
+						start = end + 1;
+					}
+				}
+				if (Matches(scenario, names) == false) continue;
+			}
+			else if (Matches(scenario, argument->second) == false) continue;
 
 			for (int run = 1; run <= runs; ++run)
 				g_queue.push_back({ scenario, run });
@@ -510,7 +536,24 @@ namespace AiTest
 
 		Logger::Log("ai_test: %d scenario runs queued", static_cast<int>(g_queue.size()));
 
-		engine->FrameHook = []() { return Frame(); };
+		if (filming == false)
+		{
+			engine->FrameHook = []() { return Frame(); };
+			return;
+		}
+
+		// A film has one picture size whatever the window was.
+		engine->FrameHook = [sized = false]() mutable
+		{
+			if (sized == false)
+			{
+				sized = true;
+				SDL_SetWindowFullscreen(EngineMain::MainInstance->Window, 0);
+				SDL_SetWindowSize(EngineMain::MainInstance->Window, 1280, 720);
+			}
+			Film::PaceRender();   // the loading frames are rendered too
+			return Frame();
+		};
 	}
 }
 

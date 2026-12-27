@@ -135,6 +135,9 @@
     <ClCompile Include="Debug\AiTests\Scenarios\Npc.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="Debug\AiTests\Scenarios\Reaction.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="Entities\Player\Player.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -205,6 +208,12 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Debug\AiTests\AiTestRunner.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Debug\AiTests\AiTestFilm.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Debug\ReactionDebugKeys.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Debug\AiTests\AiTestWorld.cpp">
@@ -740,6 +749,12 @@
     <ClInclude Include="Debug\AiTests\AiTest.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="Debug\AiTests\AiTestFilm.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Debug\ReactionDebugKeys.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="UI\Player\UiNpcAwareness.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -876,6 +891,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Entities\Explosion.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Entities\ReactionImpulse.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="Entities\Pickup\PickupBase.h">

@@ -1,6 +1,7 @@
 #include "CaneProjectile.h"
 
 #include "../../Player.hpp"
+#include "../../../ReactionImpulse.h"
 
 REGISTER_ENTITY(CaneProjectile, "caneProjectile")
 
@@ -33,7 +34,8 @@ void CaneProjectile::DamageEntity()
 		bodyToPush = hit.hitbody;
 		impulseToApply = forward * (Damage) * 12.0f;
 
-		Physics::AddImpulse(bodyToPush, impulseToApply*0.04f);
+		if (TakesRawImpulse(bodyToPush))
+			Physics::AddImpulse(bodyToPush, impulseToApply*0.04f);
 
 	}
 

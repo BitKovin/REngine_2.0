@@ -374,6 +374,7 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="Debug\AnimSelfTest.cpp" />
+    <ClCompile Include="Debug\ReactionDebugKeys.cpp" />
     <ClCompile Include="Debug\NpcAnimRival.cpp" />
     <ClCompile Include="Entities\Enemy\Debuff.cpp" />
     <ClCompile Include="Entities\Enemy\Debuffs\DisbalanceDebuff.cpp" />
@@ -402,6 +403,7 @@
     <ClCompile Include="Entities\Npc\NpcGuardHybrid.cpp" />
     <ClCompile Include="Entities\Npc\NpcGuardMelee.cpp" />
     <ClCompile Include="Debug\AiTests\Scenarios\Npc.cpp" />
+    <ClCompile Include="Debug\AiTests\Scenarios\Reaction.cpp" />
     <ClCompile Include="Entities\Npc\States\NpcJob.cpp" />
     <ClCompile Include="Entities\Npc\Investigations\TrespasserInvestigation.cpp" />
     <ClCompile Include="Entities\Npc\Combat\Arresting.cpp" />
@@ -533,6 +535,7 @@
     <ClCompile Include="Entities\VideoInWorldTest.cpp" />
     <ClCompile Include="GameStart.cpp" />
     <ClCompile Include="Debug\AiTests\AiTestRunner.cpp" />
+    <ClCompile Include="Debug\AiTests\AiTestFilm.cpp" />
     <ClCompile Include="Debug\AiTests\AiTestWorld.cpp" />
     <ClCompile Include="Debug\AiTests\AiTestProbe.cpp" />
     <ClCompile Include="Debug\AiTests\Scenarios\ScenarioList.cpp" />
@@ -634,8 +637,10 @@
   <ItemGroup>
     <ClInclude Include="Ai\NpcTasks\TaskState.h" />
     <ClInclude Include="Debug\AnimSelfTest.h" />
+    <ClInclude Include="Debug\ReactionDebugKeys.h" />
     <ClInclude Include="Debug\NpcAnimRival.h" />
     <ClInclude Include="Debug\AiTests\AiTest.h" />
+    <ClInclude Include="Debug\AiTests\AiTestFilm.h" />
     <ClInclude Include="Entities\Enemy\Debuff.h" />
     <ClInclude Include="Entities\Enemy\DebuffFactory.h" />
     <ClInclude Include="Entities\Enemy\Enemies\NpcHumanBase.h" />
@@ -646,6 +651,7 @@
     <ClInclude Include="Entities\Enviroment\InteractableDoor.h" />
     <ClInclude Include="Entities\Enemy\IEnemy.h" />
     <ClInclude Include="Entities\Explosion.h" />
+    <ClInclude Include="Entities\ReactionImpulse.h" />
     <ClInclude Include="Entities\NpcSimulationManager.h" />
     <ClInclude Include="Entities\Npc\Ai\TaskPairedAction.h" />
     <ClInclude Include="Entities\Npc\Ai\TaskPhasedAction.h" />

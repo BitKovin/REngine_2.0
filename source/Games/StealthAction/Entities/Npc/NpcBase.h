@@ -14,6 +14,8 @@
 
 #include "Animators/NpcAnimatorBase.h"
 
+#include <BodyReaction/ReactiveBody.h>
+
 #include <AiPerception/AiPerceptionSystem.h>
 #include <AiPerception/Observer.h>
 #include <AiPerception/ObservationTarget.h>
@@ -232,8 +234,23 @@ private:
 
 	std::shared_ptr<InvestigationBase> CreateInvestigationFromReason(InvestigationReason reason);
 
-	vec3 ragdollPelvisWorldPos = vec3();
-	float pelvisBlendTimer = 0.0f;
+	mat4 ragdollPelvisModel = mat4(1.0f); // the pelvis on the ground, seen from where he gets up
+	float ragdollBlendTime = 0.8f; // how long he takes from lying into the get up animation
+
+	// ── Body reaction ──
+	std::unique_ptr<ReactiveBody> reaction;
+	AnimationPose animatedPose; // what the animator wants, before his body has a say in it
+	bool hasNewAnimatedPose = false;
+
+	vec3 walkVelocity = vec3(); // how he wants to walk
+	bool isCarriedByBody = false; // his body moves him, not his walk
+
+	void CreateBodyReaction();
+	void ReactToHit(float damage, const vec3& point, const vec3& direction, const string& bone, Entity* weapon);
+	void UpdateBodyReaction();
+
+	void SetWalkVelocity(const vec3& velocity);
+	vec3 GetWalkVelocity() const;
 
 public:
 
@@ -320,12 +337,24 @@ public:
 	void OnDamage(float Damage, Entity* DamageCauser = nullptr, Entity* Weapon = nullptr);
 
 	bool isStunned();
+	bool IsOnTheGround() const { return stunnedRagdoll || returningFromRagdoll; } // a ragdoll, or getting up again
 
 	void Stun(); // his swing was parried, or a blow hit him: he can't do anything until the stun animation is over
+
+	// ── Body reaction (Engine/BodyReaction) ───────────────────────────────────────────────────────────────────────
+	// His body reacts to bullets and pushes by itself: it winces, limps, staggers, or falls (StartStunnedRagdoll).
+	void PushBody(const vec3& velocity) { if (dead == false) reaction->Push(velocity); } // m/s, the horizontal part
+	void MakeBodyFall(const vec3& direction, float speed) { if (dead == false) reaction->ForceFall(direction, speed); }
+
+	bool IsStaggering() const { return reaction && reaction->Staggers(); } // catches himself, he can't attack
+	bool HasToWatchHisStep() const { return reaction && (reaction->IsBalancing() || reaction->MovesOwner()); } // finds his feet or limps: can't run, crouch or stay seated
+
+	const ReactiveBody* GetReaction() const { return reaction.get(); }
 
 	void StartStunnedRagdoll();
 	void UpdateStunnedReturn();
 
+	bool HasRoomToStand(const vec3& feet, const vec3& pelvisPos);
 	void StartReturnFromRagdoll();
 	void UpdateReturnFromRagdoll();
 

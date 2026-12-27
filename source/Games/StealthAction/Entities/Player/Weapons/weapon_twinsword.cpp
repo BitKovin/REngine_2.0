@@ -5,6 +5,7 @@
 #include <Animation.h>
 #include <SoundSystem/FmodEventInstance.h>
 #include "../../Enemy/IEnemy.h"
+#include "../../ReactionImpulse.h"
 #include <ParticleSystems/particle_system_meleeTrail.hpp>
 
 
@@ -377,7 +378,8 @@ public:
 				this
 			);
 
-			Physics::AddImpulseAtLocation(hit.hitbody, MathHelper::GetForwardVector(Camera::rotation) * (Damage + 2) * 14.0f, hit.position);
+			if (TakesRawImpulse(hit.hitbody))
+				Physics::AddImpulseAtLocation(hit.hitbody, MathHelper::GetForwardVector(Camera::rotation) * (Damage + 2) * 14.0f, hit.position);
 
 			pendingAttack = false; // stop re-tracing once an entity is hit
 		}

@@ -11,6 +11,7 @@
 #include <Time.hpp>
 #include "Screenshot.h"
 #include <Physics.h>
+#include "SkeletalMesh.hpp"
 #include <SoundSystem/SoundManager.hpp>
 #include <Particle/ParticleEmitter.h>
 #include <DebugDraw.hpp>
@@ -934,7 +935,10 @@ void EngineMain::GameUpdate()
     {
         ZoneScopedN("Physics");
         if (Paused == false)
+        {
+            SkeletalMesh::StepRagdolls(Time::DeltaTimeF);
             Physics::Simulate();
+        }
     }
 
     {

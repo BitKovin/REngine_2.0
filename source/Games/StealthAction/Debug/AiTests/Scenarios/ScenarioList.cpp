@@ -7,10 +7,12 @@
 namespace AiTest
 {
 	void RegisterNpcScenarios();
+	void RegisterReactionScenarios();
 
 	void RegisterAllScenarios()
 	{
 		RegisterNpcScenarios();
+		RegisterReactionScenarios();
 	}
 }
 

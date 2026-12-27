@@ -44,6 +44,7 @@
 #include "Combat/CombatRanged.h"
 #include "Combat/CivilianCombat.h"
 
+#include <limits>
 #include <tracy/tracy/Tracy.hpp>
 
 #include "../../Gore/GoreSkeletalMesh.h"
@@ -209,6 +210,8 @@ void NpcBase::Start()
 	mesh->Position = Position - vec3(0, controller->height / 2.0f, 0);
 	mesh->Rotation = Rotation;
 
+	CreateBodyReaction();
+
 	pathFollow.allowPartialPath = true;
 
 }
@@ -220,6 +223,9 @@ void NpcBase::Death()
 	if (dead) return;
 
 	needToInvestigateBody = true;
+
+	reaction->Reset();
+	reaction->EnterFallen(); // a ragdoll from here on
 
 	//mesh->ClearHitboxes();
 	DoInterpolatedAnimationUpdate();
@@ -283,6 +289,8 @@ void NpcBase::ApplyPointDamage(float Damage, vec3 Point, vec3 Direction, string 
 
 	Entity::OnPointDamage(Damage, Point, Direction, bone, DamageCauser, Weapon);
 
+	ReactToHit(Damage, Point, Direction, bone, Weapon);
+
 	StealthGore::OnNpcPointDamage(this, Damage, Point, Direction, bone, DamageCauser, Weapon, wasAliveBeforeHit);
 
 	if (mesh->GetHitboxDamageMultiplier(bone) > 1.1f && false)
@@ -290,7 +298,7 @@ void NpcBase::ApplyPointDamage(float Damage, vec3 Point, vec3 Direction, string 
 		Time::AddTimeScaleEffect(0.3f, 0.15f, true, "hit_slow");
 	}
 
-	if (bone == "calf_l" || bone == "calf_r" || Damage > 50)
+	if (Damage > 50) // a leg that is shot gives way by itself (ReactToHit)
 	{
 		StartStunnedRagdoll();
 	}
@@ -370,13 +378,15 @@ void NpcBase::StartStunnedRagdoll()
 
 	if (dead)return;
 
+	reaction->EnterFallen();
+
 	if (stunnedRagdoll == false)
 	{
-		mesh->RagdollPoseFollowStrength = 0.5f;
+		mesh->RagdollPoseFollowStrength = 0.0f; // limp: holding the pose made him fall stiff and springy
 		DoInterpolatedAnimationUpdate();
 		mesh->StartRagdoll();
+		reaction->Brace();
 		stunnedRagdoll = true;
-		pelvisBlendTimer = 0;
 	}
 
 	getFromRagdollAnimation->SetAnimationPaused(true);
@@ -416,20 +426,37 @@ void NpcBase::UpdateStunnedReturn()
 
 }
 
+// Whether a standing body fits with its feet there, on ground about as high, with nothing between it and the lying one.
+bool NpcBase::HasRoomToStand(const vec3& feet, const vec3& pelvisPos)
+{
+	const float radius = controller->radius - 0.05f;
+	const vec3 lowest = feet + vec3(0, controller->radius + 0.05f, 0);
+	const vec3 highest = feet + vec3(0, controller->height - controller->radius, 0);
+	// From the middle both ways: a trace does not report what it already touches and moves away from.
+	const vec3 middle = (lowest + highest) * 0.5f;
+	if (Physics::SphereTrace(middle, lowest, radius, BodyType::World, {}, { this }, true).hasHit) return false;
+	if (Physics::SphereTrace(middle, highest, radius, BodyType::World, {}, { this }, true).hasHit) return false;
+
+	const float groundReach = 0.3f;
+	if (Physics::LineTrace(lowest, feet - vec3(0, groundReach, 0), BodyType::World).hasHit == false) return false;
+
+	const vec3 overPelvis = pelvisPos + vec3(0, 0.1f, 0);
+	return Physics::LineTrace(overPelvis, vec3(feet.x, overPelvis.y, feet.z), BodyType::World).hasHit == false;
+}
+
 void NpcBase::StartReturnFromRagdoll()
 {
 
-
-
-	vec3 pelvisPos = MathHelper::DecomposeMatrix(mesh->GetBoneMatrixWorld("pelvis")).Position;
-	vec3 pelvisRot = MathHelper::DecomposeMatrix(mesh->GetBoneMatrixWorld("pelvis")).Rotation;
-	vec3 spinePos = MathHelper::DecomposeMatrix(mesh->GetBoneMatrixWorld("spine_03")).Position;
-
 	mesh->UpdateHitboxes();
+
+	// Everything about the body on the ground is read before anything moves.
+	const mat4 oldPelvisWorld = mesh->GetBoneMatrixWorld("pelvis");
+	const vec3 pelvisPos = vec3(oldPelvisWorld[3]);
+	const vec3 neckPos = vec3(mesh->GetBoneMatrixWorld("neck_01")[3]);
 
 	ragdollPose = mesh->GetAnimationPose();
 
-	bool onFront = MathHelper::GetUpVector(MathHelper::DecomposeMatrix(mesh->GetBoneMatrixWorld("pelvis")).Rotation).y > 0;
+	bool onFront = MathHelper::GetUpVector(MathHelper::DecomposeMatrix(oldPelvisWorld).Rotation).y > 0;
 
 	getFromRagdollAnimation->PlayAnimation(onFront ? "front" : "back", false, 0);
 
@@ -438,36 +465,71 @@ void NpcBase::StartReturnFromRagdoll()
 		Logger::Error("GetFromRagdoll animation not found!");
 		assert(false);
 	}
-		
 
-	auto pelvisTransformWorld = MathHelper::DecomposeMatrix(mesh->GetBoneMatrixWorld("pelvis"));
+	getFromRagdollAnimation->Update(0.0f);
 
+	std::unordered_map<hashed_string, mat4> firstFrame;
+	AnimationPose::GetModelSpaceTransforms(mesh->GetRootNode(), getFromRagdollAnimation->GetAnimationPose(), firstFrame);
+	const vec3 firstPelvis = vec3(firstFrame["pelvis"][3]);
 
-	Position = pelvisTransformWorld.Position + vec3(0, 1.0f, 0);
+	// Faces the way the spine lies, and stands where the clip's first frame puts its pelvis over the one on the ground.
+	const float yaw = onFront ? MathHelper::FindLookAtRotation(pelvisPos, neckPos).y
+		: MathHelper::FindLookAtRotation(neckPos, pelvisPos).y;
+
+	mesh->Position = vec3(0);
+
+	const auto ground = Physics::LineTrace(pelvisPos, pelvisPos - vec3(0, 2.0f, 0), BodyType::World);
+	// The controller's ground cast (CharacterController::CheckGroundAt) holds a standing body this far over the floor.
+	const float standingClearance = 0.03f;
+	const float feetHeight = ground.hasHit ? ground.position.y + standingClearance : pelvisPos.y - 0.15f;
+
+	const auto feetFor = [&](float turn, const vec3& shift)
+	{
+		mesh->Rotation = vec3(0, yaw + turn, 0);
+		const vec3 pelvisOffset = vec3(mesh->GetWorldMatrix() * vec4(firstPelvis, 1.0f));
+		return vec3(pelvisPos.x - pelvisOffset.x, feetHeight, pelvisPos.z - pelvisOffset.z) + shift;
+	};
+
+	// Lying against or over something, that place can be inside it. Then the lying body turns and slides, as little as it
+	// can, to where a standing one has room; with no such place around it gets up where it lies.
+	float bestTurn = 0.0f, bestCost = 0.0f;
+	vec3 bestShift = vec3(0);
+	if (HasRoomToStand(feetFor(0.0f, vec3(0)), pelvisPos) == false)
+	{
+		const float costPerDegree = 0.5f / 90.0f;   // a quarter turn looks as bad as sliding half a metre
+		bestCost = std::numeric_limits<float>::max();
+		for (int turnStep = -6; turnStep < 6; ++turnStep)
+		{
+			const float turn = turnStep * 30.0f;
+			for (int slide = 0; slide <= 24; ++slide)
+			{
+				const float distance = slide == 0 ? 0.0f : 0.2f * static_cast<float>(1 + (slide - 1) / 8);
+				const float cost = std::abs(turn) * costPerDegree + distance;
+				if (cost >= bestCost) continue;
+
+				const vec3 shift = MathHelper::GetForwardVector(vec3(0, 45.0f * static_cast<float>(slide % 8), 0)) * distance;
+				if (HasRoomToStand(feetFor(turn, shift), pelvisPos) == false) continue;
+
+				bestTurn = turn;
+				bestShift = shift;
+				bestCost = cost;
+			}
+		}
+		if (bestCost == std::numeric_limits<float>::max())
+			bestCost = 0.0f;
+	}
+	ragdollBlendTime = 0.8f + 0.6f * bestCost;
+	const vec3 meshPos = feetFor(bestTurn, bestShift);
+
+	Position = meshPos + vec3(0, controller->height / 2.0f, 0);
 	controller->SetPosition(Position);
+	// Placed every frame while it lay there, the capsule has gathered a fall speed that would drive it into the ground,
+	// and a step smoothing offset (from being snapped back up to standing height) that would sink the mesh under it.
+	controller->SetVelocity(vec3(0));
+	controller->UpdateSmoothPosition(1.0f);
+	mesh->Position = meshPos;
 
-	float oldRot = mesh->Rotation.y;
-
-	if (onFront)
-	{
-		mesh->Rotation = vec3(0, MathHelper::FindLookAtRotation(pelvisPos, spinePos).y, 0);
-	}
-	else
-	{
-		mesh->Rotation = vec3(0, MathHelper::FindLookAtRotation(spinePos, pelvisPos).y, 0);
-	}
-
-
-
-	auto pelvisTransform = MathHelper::DecomposeMatrix(ragdollPose.boneTransforms["pelvis"]);
-
-	pelvisTransform.Position = vec3(0, 3.0f, 0);
-	pelvisTransform.RotationQuaternion = MathHelper::GetRotationQuaternion(vec3(0, oldRot - mesh->Rotation.y, 0)) * pelvisTransform.RotationQuaternion;
-
-	ragdollPose.boneTransforms["pelvis"] = pelvisTransform.ToMatrix();
-
-	ragdollPelvisWorldPos = pelvisPos;
-	pelvisBlendTimer = 0.0f;
+	ragdollPelvisModel = glm::inverse(mesh->GetWorldMatrix()) * oldPelvisWorld;
 
 	mesh->StopRagdoll();
 
@@ -490,6 +552,7 @@ void NpcBase::UpdateReturnFromRagdoll()
 		{
 			returningFromRagdoll = false;
 			stunnedRagdoll = false;
+			reaction->OnStoodUp();
 		}
 		return;
 	}
@@ -497,40 +560,136 @@ void NpcBase::UpdateReturnFromRagdoll()
 
 	auto meshPose = mesh->GetAnimationPose();
 
-	getFromRagdollAnimation->Update(1.0f);
+	getFromRagdollAnimation->Update(reaction->GetUpPace());   // it waits for a body that falls behind
 
-	float blendInTime = 1.0;
+	const float blendInTime = ragdollBlendTime;
 	float blendOutTime = 0.7f;
 
-	float lerpProgressFromStart = 1.0f - ((blendInTime - getFromRagdollAnimation->GetAnimationTime()) / blendInTime);
-
-	lerpProgressFromStart = saturate(lerpProgressFromStart);
+	const float blendIn = glm::smoothstep(0.0f, 1.0f, getFromRagdollAnimation->GetAnimationTime() / blendInTime);
 
 	auto animationPose = getFromRagdollAnimation->GetAnimationPose();
 
-	auto newPose = AnimationPose::Lerp(animationPose, ragdollPose, 1.0 - lerpProgressFromStart);
+	auto newPose = AnimationPose::Lerp(ragdollPose, animationPose, blendIn);
+
+	// The pelvis is blended in model space: its local transforms hang on two different root transforms.
+	std::unordered_map<hashed_string, mat4> clipModel;
+	AnimationPose::GetModelSpaceTransforms(mesh->GetRootNode(), animationPose, clipModel);
+
+	const auto lying = MathHelper::DecomposeMatrix(ragdollPelvisModel);
+	auto pelvis = MathHelper::DecomposeMatrix(clipModel["pelvis"]);
+	pelvis.Position = mix(lying.Position, pelvis.Position, blendIn);
+	pelvis.RotationQuaternion = glm::slerp(lying.RotationQuaternion, pelvis.RotationQuaternion, blendIn);
+
+	AnimationPose::SetModelRotationsInPlace(mesh->GetRootNode(), newPose, {}, {}, "pelvis", pelvis.ToMatrix());
+
+	// Turning a limb from the one pose into the other swings it through an arc that can dip into the floor: a hand or a
+	// foot is never taken lower than it is at either end of the blend.
+	if (blendIn < 1.0f)
+	{
+		auto startPose = ragdollPose;
+		AnimationPose::SetModelRotationsInPlace(mesh->GetRootNode(), startPose, {}, {}, "pelvis", ragdollPelvisModel);
+
+		std::unordered_map<hashed_string, mat4> startModel;
+		std::unordered_map<hashed_string, mat4> blendedModel;
+		AnimationPose::GetModelSpaceTransforms(mesh->GetRootNode(), startPose, startModel);
+		AnimationPose::GetModelSpaceTransforms(mesh->GetRootNode(), newPose, blendedModel);
+
+		static const char* limbs[4][3] = { { "thigh_l", "calf_l", "foot_l" }, { "thigh_r", "calf_r", "foot_r" },
+			{ "upperarm_l", "lowerarm_l", "hand_l" }, { "upperarm_r", "lowerarm_r", "hand_r" } };
+		for (const auto& limb : limbs)
+		{
+			const hashed_string end(limb[2]);
+			const float lowest = std::min(startModel[end][3].y, clipModel[end][3].y);
+			vec3 target = vec3(blendedModel[end][3]);
+			if (target.y >= lowest) continue;
+
+			target.y = lowest;
+			AnimationPose::ApplyTwoBoneIKInPlace(mesh->GetRootNode(), newPose, limb[0], limb[1], limb[2], target, 1.0f);
+		}
+	}
 
 	float lerpProgressFromEnd = ((blendOutTime - (getFromRagdollAnimation->GetAnimationDuration() - getFromRagdollAnimation->GetAnimationTime())) / blendOutTime);
 
 	newPose = AnimationPose::Lerp(meshPose, newPose, 1.0f - lerpProgressFromEnd);
 
+	// So far that is what it wants to do. The body does it with its muscles, and what is in its way or hits it shows.
+	reaction->GetUpWith(newPose, getFromRagdollAnimation->GetAnimationDuration() - getFromRagdollAnimation->GetAnimationTime(), Time::DeltaTimeF);
+
 	mesh->PasteAnimationPose(newPose);
 
-	if (pelvisBlendTimer < 1.0f)
-	{
-		pelvisBlendTimer += Time::DeltaTimeF;
-		float t = saturate(pelvisBlendTimer / 1.0f);
-
-		vec3 animPelvisWorldPos = MathHelper::DecomposeMatrix(mesh->GetBoneMatrixWorld("pelvis")).Position;
-
-		vec3 targetPelvisWorldPos = mix(ragdollPelvisWorldPos, animPelvisWorldPos, t);
-
-		mesh->Position += targetPelvisWorldPos - animPelvisWorldPos;
-	}
-	
 
 }
 
+
+// ── Body reaction (Engine/BodyReaction): what hits and pushes do to his body ──
+
+void NpcBase::CreateBodyReaction()
+{
+	reaction = std::make_unique<ReactiveBody>(this, mesh, controller, BodyReactionRig(), BodyReactionTuning());
+	reaction->LoadAssets();
+	animatedPose = mesh->GetAnimationPose();
+}
+
+// Bullets and explosions only. A sword plays the stun animation instead.
+void NpcBase::ReactToHit(float damage, const vec3& point, const vec3& direction, const string& bone, Entity* weapon)
+{
+	if (dead || weapon == nullptr || length(direction) < 0.001f) return;
+
+	const bool isBullet = weapon->ClassName == "bullet";
+	const bool isExplosion = weapon->ClassName == "explosion";
+
+	if (isBullet == false && isExplosion == false) return;
+
+	const vec3 along = normalize(direction);
+	const float impulse = 4.0f * std::min(1.0f, damage / 10.0f) + damage * 0.35f; // a shotgun pellet has less than a bullet
+
+	reaction->Hit({ bone, point, along * impulse });
+
+	if (isExplosion)
+		PushBody(MathHelper::Normalized(MathHelper::XZ(along)) * std::min(6.0f, damage * 0.06f));
+}
+
+// Shows the animation, or what the body makes of it.
+void NpcBase::UpdateBodyReaction()
+{
+	reaction->SetCrouched(controller->isCrouched);
+	reaction->SetWalk(walkVelocity);
+	reaction->SetGun(weaponMesh->Visible, animator->weapon_aims);
+
+	AnimationPose bodyPose;
+
+	if (reaction->Update(animatedPose, Time::DeltaTimeF, bodyPose))
+		mesh->PasteAnimationPose(bodyPose);
+	else if (hasNewAnimatedPose)
+		mesh->PasteAnimationPose(animatedPose);
+
+	hasNewAnimatedPose = false;
+
+	for (const BodyReactionEvent& event : reaction->TakeEvents())
+	{
+		if (event.type != BodyReactionEventType::FallRequested) continue;
+
+		StartStunnedRagdoll();
+		reaction->ApplyFallKick(event.fall);
+	}
+}
+
+// Every frame, how he wants to walk. While he staggers his body carries him along, and his own walk is only a part of that.
+void NpcBase::SetWalkVelocity(const vec3& velocity)
+{
+	walkVelocity = velocity;
+	isCarriedByBody = reaction->MovesOwner();
+
+	vec3 move = isCarriedByBody ? reaction->BodyVelocity() : walkVelocity;
+	move.y = controller->GetVelocity().y;
+
+	controller->SetVelocity(move);
+}
+
+vec3 NpcBase::GetWalkVelocity() const
+{
+	return isCarriedByBody ? walkVelocity : MathHelper::XZ(controller->GetVelocity());
+}
 
 void NpcBase::Destroy()
 {
@@ -672,7 +831,7 @@ void NpcBase::AsyncUpdate()
 
 	VoiceSoundPlayer->Velocity = controller->GetVelocity();
 
-	vec3 curMove = MathHelper::XZ(controller->GetVelocity());
+	vec3 curMove = GetWalkVelocity();
 
 	bool lockAtTarget = false;
 
@@ -693,13 +852,13 @@ void NpcBase::AsyncUpdate()
 			UpdateStunnedReturn();
 		}
 
-		controller->SetVelocity(vec3(0, controller->GetVelocity().y, 0));
+		SetWalkVelocity(vec3());
 	}
 	else if (IsPlayingRootMotionAnimation())
 	{
 		ZoneScopedN("RootMotion");
 
-		controller->SetVelocity(vec3(0, controller->GetVelocity().y, 0));
+		SetWalkVelocity(vec3());
 
 		if (lockAtTarget && combat->IsSwinging())
 		{
@@ -726,12 +885,7 @@ void NpcBase::AsyncUpdate()
 			5.0f
 		);
 
-		float gravity = controller->GetVelocity().y;
-
-		vec3 move = desiredDirection;
-		move.y = gravity;
-
-		controller->SetVelocity(move);
+		SetWalkVelocity(desiredDirection);
 	}
 	else
 	{
@@ -764,7 +918,7 @@ void NpcBase::AsyncUpdate()
 			{
 				vec3 newMove = normalize(dir) * speed;
 
-				vec3 curMove = MathHelper::XZ(controller->GetVelocity());
+				vec3 curMove = GetWalkVelocity();
 
 				desiredDirection = MathHelper::Interp(
 					curMove,
@@ -785,7 +939,7 @@ void NpcBase::AsyncUpdate()
 		{
 			ZoneScopedN("Idle Movement");
 
-			vec3 curMove = MathHelper::XZ(controller->GetVelocity());
+			vec3 curMove = GetWalkVelocity();
 
 			desiredDirection = MathHelper::Interp(
 				curMove,
@@ -835,13 +989,7 @@ void NpcBase::AsyncUpdate()
 
 		{
 			ZoneScopedN("Apply Velocity");
-
-			float gravity = controller->GetVelocity().y;
-
-			vec3 move = desiredDirection;
-			move.y = gravity;
-
-			controller->SetVelocity(move);
+			SetWalkVelocity(desiredDirection);
 		}
 	}
 
@@ -867,6 +1015,11 @@ void NpcBase::AsyncUpdate()
 	}
 
 	{
+		ZoneScopedN("UpdateBodyReaction");
+		UpdateBodyReaction();
+	}
+
+	{
 		ZoneScopedN("UpdateReturnFromRagdoll");
 		UpdateReturnFromRagdoll();
 	}
@@ -874,7 +1027,7 @@ void NpcBase::AsyncUpdate()
 	{
 		ZoneScopedN("UpdateHitboxes");
 
-		if (mesh->WasRended)
+		if (mesh->WasRended || reaction->IsActive())
 		{
 			mesh->UpdateHitboxes();
 		}
@@ -1469,6 +1622,9 @@ void NpcBase::UpdateSpeed()
 
 	if (state == panic)
 		speed = panic->GetSpeed();
+
+	if (HasToWatchHisStep())
+		speed = std::min(speed, 2.0f);
 }
 
 // Before he does something about a target he only looks at it.
@@ -1533,7 +1689,7 @@ void NpcBase::UpdateCrouch()
 {
 	if (controller->onGround == false || isStunned() || mesh->InRagdoll) return;
 
-	if (combat->IsDucking())
+	if (combat->IsDucking() && HasToWatchHisStep() == false)
 		controller->Crouch();
 	else
 		controller->UnCrouch();
@@ -1625,13 +1781,16 @@ void NpcBase::UpdateAnimations(bool forceFullUpdate)
 	if (EngineMain::MainInstance->SimulatingGameTicks)
 		mesh->WasRended = false;
 
+	if (dead == false && reaction->IsActive() && reaction->State() != BodyReactionState::Fallen)
+		forceFullUpdate = true; // his body follows the animation, seen or not
+
 	if (mesh->WasRended || forceFullUpdate)
 	{
 		animator->UpdatePose = mesh->WasRended && mesh->InRagdoll == false || forceFullUpdate;
 
 		if (controller != nullptr)
 		{
-			const vec3 velocity = controller->GetVelocity();
+			const vec3 velocity = isCarriedByBody ? walkVelocity * reaction->WalkShare() : controller->GetVelocity(); // the legs only show his own walk
 
 			animator->movementSpeed = length(velocity);
 
@@ -1646,7 +1805,15 @@ void NpcBase::UpdateAnimations(bool forceFullUpdate)
 
 		auto pose = animator->GetResultPose();
 
-		mesh->PasteAnimationPose(pose);
+		if (dead)
+		{
+			mesh->PasteAnimationPose(pose);
+		}
+		else
+		{
+			animatedPose = pose; // UpdateBodyReaction shows it
+			hasNewAnimatedPose = true;
+		}
 
 		for (const AnimationEvent& event : animator->PullAnimationEvents())
 			combat->OnAnimationEvent(event);
@@ -1670,7 +1837,25 @@ void NpcBase::LoadAssets()
 	//mesh->Transparent = true;
 
 	mesh->LoadMetaFromFile("GameData/models/npc/base.glb.skmm");
+	// A ragdoll gets more solver iterations than the rest of the world, so its joints hold under hard hits.
+	mesh->RagdollVelocitySteps = 10;
+	mesh->RagdollPositionSteps = 4;
+	// A loose, heavy body: the joints have no springs and no friction, so nothing holds a posture up. What keeps loose
+	// limbs from swinging on and on is damping of the joints, which slows no fall. It is light, so a limb swings free and a
+	// leg goes to and fro from the hip a few times. The bodies themselves are hardly damped.
+	mesh->RagdollAngularDamping = 0.5f;
+	mesh->RagdollJointDamping = 2.0f;
+	mesh->RagdollCorrection.enabled = true;
+	// On its back a body can rest with a knee standing on its folded leg.
+	mesh->RagdollCorrection.raisedKneeHeight = 0.25f;
+	// A loose leg on the floor is often a little over 2 cm apart for a moment, which the drawn pose does not show.
+	mesh->RagdollCorrection.gapPatience = 0.5f;
+	// Lying, the pelvis is about 0.15 m up, on a folded leg up to 0.26 m; over this it is stuck face down on its knees.
+	mesh->RagdollCorrection.proppedHeight = 0.29f;
 	mesh->CreateHitboxes(this);
+	// The body slides a little on the floor: with full grip one that fell on its face stays propped on its knees.
+	for (Body* part : mesh->hitboxBodies)
+		Physics::SetFriction(part, 0.5f);
 
 	weaponMesh->LoadFromFile("GameData/models/weapons/glock.glb");
 	weaponMesh->TexturesLocation = "GameData/models/weapons/glock.glb/";
@@ -2030,8 +2215,7 @@ void NpcBase::Serialize(json& target)
 
 	StealthGore::Serialize(this, target);
 
-	SERIALIZE_FIELD(target, ragdollPelvisWorldPos);
-	SERIALIZE_FIELD(target, pelvisBlendTimer);
+	SERIALIZE_FIELD(target, ragdollPelvisModel);
 
 	SERIALIZE_FIELD(target, pathFollow.acceptanceRadius);
 	SERIALIZE_FIELD(target, pathFollow.CalculatedTargetLocation);
@@ -2121,6 +2305,8 @@ void NpcBase::Serialize(json& target)
 void NpcBase::Deserialize(json& source)
 {
 
+	reaction->Reset(); // a stagger or a limp is not saved
+
 	Entity::Deserialize(source);
 
 	DESERIALIZE_FIELD(source, Rotation);
@@ -2135,8 +2321,7 @@ void NpcBase::Deserialize(json& source)
 
 	StealthGore::Deserialize(this, source);
 
-	DESERIALIZE_FIELD(source, ragdollPelvisWorldPos);
-	DESERIALIZE_FIELD(source, pelvisBlendTimer);
+	DESERIALIZE_FIELD(source, ragdollPelvisModel);
 
 	DESERIALIZE_FIELD(source, pathFollow.acceptanceRadius);
 	DESERIALIZE_FIELD(source, pathFollow.CalculatedTargetLocation);
@@ -2254,6 +2439,12 @@ void NpcBase::Deserialize(json& source)
 	DESERIALIZE_FIELD(source, stunnedRagdoll);
 	DESERIALIZE_FIELD(source, stunnedRagdollDelay);
 	DESERIALIZE_FIELD(source, returningFromRagdoll);
+
+	if (dead || stunnedRagdoll || returningFromRagdoll)
+		reaction->EnterFallen();
+
+	animatedPose = mesh->GetAnimationPose();
+	hasNewAnimatedPose = false;
 
 	AnimationState taskAnimationState;
 	DESERIALIZE_FIELD(source, taskAnimationState);
@@ -2429,6 +2620,10 @@ void NpcBase::UpdateTask()
 	bool actualDoingTask = DoingTask;
 
 	if (isStunned())
+		actualDoingTask = false;
+
+	// Pushed off a chair or a post he has to be free to take a step. He goes on with the job after that.
+	if (HasToWatchHisStep() && (taskState.HasToLockPosition || taskState.TaskStage.empty()))
 		actualDoingTask = false;
 
 

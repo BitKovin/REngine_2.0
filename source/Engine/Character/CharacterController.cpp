@@ -457,12 +457,13 @@ void CharacterController::Update(float deltaTime)
 		SetVelocity(applyVelocity);
 
 		// -------------------------------
-		// 6) If still attached, update local attach point and platform velocity
+		// 6) If attached, update local attach point and platform velocity (of the body it stands on now, not the one it left:
+		//    the next update reads the point as local to the new one, and would move the character by what lies between the two)
 		// -------------------------------
-		if (lastStandingOnBodyPtr)
+		if (currentBase)
 		{
-			vec3 basePos = FromPhysics(lastStandingOnBodyPtr->GetPosition());
-			glm::quat baseRot = FromPhysics(lastStandingOnBodyPtr->GetRotation());
+			vec3 basePos = FromPhysics(currentBase->GetPosition());
+			glm::quat baseRot = FromPhysics(currentBase->GetRotation());
 			vec3 charPos = FromPhysics(body->GetPosition());
 
 			baseLocalAttachPoint = glm::inverse(baseRot) * (charPos - basePos);
@@ -470,8 +471,8 @@ void CharacterController::Update(float deltaTime)
 			prevBaseRotation = baseRot;
 			prevBasePosition = basePos;
 
-			vec3 linearVel = FromPhysics(lastStandingOnBodyPtr->GetLinearVelocity());
-			vec3 angularVel = FromPhysics(lastStandingOnBodyPtr->GetAngularVelocity());
+			vec3 linearVel = FromPhysics(currentBase->GetLinearVelocity());
+			vec3 angularVel = FromPhysics(currentBase->GetAngularVelocity());
 			vec3 worldOffset = baseRot * baseLocalAttachPoint;
 			lastPlatformVelocity = linearVel + glm::cross(angularVel, worldOffset);
 		}
