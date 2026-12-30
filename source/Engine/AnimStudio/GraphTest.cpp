@@ -25,6 +25,19 @@ namespace AnimStudio
 
 		constexpr float Step = 1.0f / 60.0f;
 
+		// A class of the game's own: the variable is a member, and reaches the graph by itself.
+		class PacedInstance : public AnimInstance
+		{
+		public:
+
+			float pace = 0.0f;
+			int asked = 0;
+
+		protected:
+
+			void BeforeUpdate(float, const glm::mat4&) override { ++asked; Set("pace", pace); }
+		};
+
 		class Test
 		{
 		public:
@@ -48,6 +61,7 @@ namespace AnimStudio
 				Load();
 				Clips();
 				Variables();
+				DerivedClass();
 				OtherModel();
 				OtherClips();
 				Spaces();
@@ -246,6 +260,27 @@ namespace AnimStudio
 				std::string all;
 				for (const AnimMistake& mistake : broken->mistakes) all += "; " + mistake.field + ": " + mistake.message;
 				check(broken->mistakes.size() == 8, "variable_mistakes", Text("%d of 8 wrong ones are explained%s", static_cast<int>(broken->mistakes.size()), all.c_str()));
+			}
+
+			void DerivedClass()
+			{
+				json own = file;
+				own.erase("functions");
+				own["variables"] = json::parse(R"([ { "name": "pace", "type": "float", "default": 1.5 } ])");
+				own["graph"] = json::parse(R"({ "output": "clip", "nodes": [ { "id": "clip", "type": "PlayClip", "clip": "idle", "rate": "pace" } ] })");
+
+				PacedInstance anim;
+				anim.pace = 2.0f;
+				anim.Update(Step);
+				const bool waits = anim.asked == 0;        // there is no graph yet
+				anim.Use(AnimGraphAsset::Read(own, folder, "derived"));
+
+				AnimInstance& base = anim;                  // whoever only knows the base class updates it too
+				const auto rate = [&base]() { base.Update(Step); return base.Value(base.Node(0)->place.inputs.back().expression).AsFloat(); };
+				const bool first = rate() == 2.0f;
+				anim.pace = 0.5f;
+				const bool follows = rate() == 0.5f && anim.asked == 2;
+				check(waits && first && follows, "derived_class", Text("BeforeUpdate waits for a graph %d, its member is read in the same update %d, and follows %d", waits, first, follows));
 			}
 
 			// The graph is tied to no model: the same file runs on another one with its own bones and clips.

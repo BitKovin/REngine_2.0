@@ -261,6 +261,10 @@ void WeaponFirearm::Update()
 	if (Input::GetAction("attack")->Holding() && CanAttack() && !attackDelay.Wait())
 		PerformAttack();
 
+	// After the attack, so the gun already starts moving on the frame of the shot.
+	recoilKick.Update(Time::DeltaTimeF, params.recoilKickDistance, params.recoilKickOutTime, params.recoilKickReturnTime);
+	recoilKickLeft.Update(Time::DeltaTimeF, params.recoilKickDistance, params.recoilKickOutTime, params.recoilKickReturnTime);
+
 	// Buffer the key press: Pressed() is a single-frame event, and CanReload()
 	// can be false on exactly that frame (e.g. CanAttack() is still blocked by
 	// the delay a shot just added), which used to swallow the press entirely.
@@ -398,6 +402,8 @@ void WeaponFirearm::PerformAttack()
 	}
 	else
 		viewmodel->PlayAnimation(params.fireAnimation, false, params.fireAnimInterpInTime);
+
+	(fireLeft ? recoilKickLeft : recoilKick).Fire();
 
 	// muzzle selection
 	mat4 boneMat = (akimbo && fireLeft ? viewmodelLeft : viewmodel)->GetBoneMatrixWorld(params.boneMuzzle);
@@ -655,7 +661,9 @@ void WeaponFirearm::LateUpdate()
 
 	offset.x += akimboDistanceProgress * -0.020f;
 
-	viewmodel->Position = Position + (mat3)Camera::GetRotationMatrix() * offset;
+	const vec3 kickDirection = -MathHelper::GetForwardVector(Camera::finalizedRotation);
+
+	viewmodel->Position = Position + (mat3)Camera::GetRotationMatrix() * offset + kickDirection * recoilKick.offset;
 	viewmodel->Rotation = Rotation;
 	if (params.hasRecoilModelOffset) viewmodel->Rotation.x += recoilModelOffset;
 	viewmodel->Visible = owner != nullptr && owner->InThirdPerson() == false;
@@ -672,7 +680,7 @@ void WeaponFirearm::LateUpdate()
 
 		viewmodelLeft->Visible = viewmodel->Visible;
 		armsLeft->Visible = arms->Visible;
-		viewmodelLeft->Position = Position + (mat3)Camera::GetRotationMatrix() * (offset * vec3(-1, 1, 1));
+		viewmodelLeft->Position = Position + (mat3)Camera::GetRotationMatrix() * (offset * vec3(-1, 1, 1)) + kickDirection * recoilKickLeft.offset;
 		viewmodelLeft->Rotation = Rotation;
 		if (params.hasRecoilModelOffset) viewmodelLeft->Rotation.x += recoilModelOffset;
 		armsLeft->Position = viewmodelLeft->Position;
@@ -782,6 +790,9 @@ void WeaponFirearm::UpdateDebugUI()
 	ImGui::Begin((std::string("WeaponFirearm:") + ClassName).c_str());
 
 	ImGui::DragFloat3("offset", &params.weaponOffset.x, 0.002f, -1.0f, 1.0f);
+	ImGui::DragFloat("kick distance", &params.recoilKickDistance, 0.002f, 0.0f, 0.5f);
+	ImGui::DragFloat("kick out time", &params.recoilKickOutTime, 0.002f, 0.0f, 0.5f);
+	ImGui::DragFloat("kick return time", &params.recoilKickReturnTime, 0.005f, 0.0f, 1.0f);
 
 	ImGui::End();
 }

@@ -62,6 +62,10 @@ struct FirearmParams
 	float recoilModelInterpIn = 2.0f;
 	float recoilModelInterpOut = 7.0f;
 	bool hasRandomRecoilStrength = false;
+	// Procedural kick back of the viewmodel on each shot, added on top of the fire animation.
+	float recoilKickDistance = 0.0f;    // how far back the gun travels, in world units. 0 = off
+	float recoilKickOutTime = 0.05f;    // seconds to get there
+	float recoilKickReturnTime = 0.12f; // seconds to come back
 	CameraShake recoilShake = CameraShake(
 		0.13f, 0.5f,
 		vec3(0.0f, 0.0f, -0.1f),
@@ -102,6 +106,45 @@ struct FirearmParams
 
 };
 
+// Kick back of one viewmodel. A shot eases the gun from wherever it is now out to
+// the full distance, then eases it back to rest. The position never jumps, so a
+// new shot can safely interrupt the previous kick.
+struct RecoilKick
+{
+	float offset = 0.0f; // current distance back from the rest position
+
+	void Fire()
+	{
+		startOffset = offset;
+		time = 0.0f;
+	}
+
+	void Update(float deltaTime, float distance, float outTime, float returnTime)
+	{
+		if (time < 0.0f)
+			return; // at rest
+
+		time += deltaTime;
+
+		if (time < outTime)
+			offset = startOffset + (distance - startOffset) * Ease(time / outTime);
+		else if (time < outTime + returnTime)
+			offset = distance * (1.0f - Ease((time - outTime) / returnTime));
+		else
+		{
+			offset = 0.0f;
+			time = -1.0f;
+		}
+	}
+
+private:
+	float startOffset = 0.0f;
+	float time = -1.0f; // seconds since the last shot, negative = at rest
+
+	// Smoothstep: starts and ends with zero speed.
+	static float Ease(float t) { return t * t * (3.0f - 2.0f * t); }
+};
+
 class WeaponFirearm : public Weapon {
 public:
 
@@ -122,6 +165,9 @@ public:
 	SoundPlayer* fireSoundPlayer = nullptr;
 	float activeSpread = 0.0f;
 	float recoilModelOffset = 0.0f;
+	// One per hand, so akimbo guns kick independently
+	RecoilKick recoilKick;
+	RecoilKick recoilKickLeft;
 
 	SkeletalMesh* thirdPersonModel = nullptr;
 	float weaponAim = 0.0f;

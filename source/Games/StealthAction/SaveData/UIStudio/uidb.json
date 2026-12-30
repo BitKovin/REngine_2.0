@@ -210,6 +210,27 @@
       "host": {
         "kind": "viewport"
       },
+      "id": "document:ui/hud/player_hud.xml",
+      "kind": "document",
+      "name": "ui/hud/player_hud.xml",
+      "parameters": [],
+      "requiredCapabilities": [],
+      "scenarios": [],
+      "sourceRefs": [
+        {
+          "kind": "document",
+          "path": "ui/hud/player_hud.xml"
+        }
+      ],
+      "supportsLiveCapture": false
+    },
+    {
+      "animationScenarios": [],
+      "category": "Documents",
+      "description": "Layout document",
+      "host": {
+        "kind": "viewport"
+      },
       "id": "document:ui/kit/components/Card.xml",
       "kind": "document",
       "name": "ui/kit/components/Card.xml",
@@ -367,6 +388,195 @@
         {
           "kind": "document",
           "path": "ui/kit/focus_pointer.xml"
+        }
+      ],
+      "supportsLiveCapture": false
+    },
+    {
+      "animationScenarios": [],
+      "category": "Documents",
+      "description": "Layout document",
+      "host": {
+        "kind": "viewport"
+      },
+      "id": "document:ui/kit/pages/confirm.xml",
+      "kind": "document",
+      "name": "ui/kit/pages/confirm.xml",
+      "parameters": [],
+      "requiredCapabilities": [],
+      "scenarios": [],
+      "sourceRefs": [
+        {
+          "kind": "document",
+          "path": "ui/kit/pages/confirm.xml"
+        }
+      ],
+      "supportsLiveCapture": false
+    },
+    {
+      "animationScenarios": [],
+      "category": "Documents",
+      "description": "Layout document",
+      "host": {
+        "kind": "viewport"
+      },
+      "id": "document:ui/kit/pages/confirm_changes.xml",
+      "kind": "document",
+      "name": "ui/kit/pages/confirm_changes.xml",
+      "parameters": [],
+      "requiredCapabilities": [],
+      "scenarios": [],
+      "sourceRefs": [
+        {
+          "kind": "document",
+          "path": "ui/kit/pages/confirm_changes.xml"
+        }
+      ],
+      "supportsLiveCapture": false
+    },
+    {
+      "animationScenarios": [],
+      "category": "Documents",
+      "description": "Layout document",
+      "host": {
+        "kind": "viewport"
+      },
+      "id": "document:ui/kit/pages/input.xml",
+      "kind": "document",
+      "name": "ui/kit/pages/input.xml",
+      "parameters": [],
+      "requiredCapabilities": [],
+      "scenarios": [],
+      "sourceRefs": [
+        {
+          "kind": "document",
+          "path": "ui/kit/pages/input.xml"
+        }
+      ],
+      "supportsLiveCapture": false
+    },
+    {
+      "animationScenarios": [],
+      "category": "Documents",
+      "description": "Layout document",
+      "host": {
+        "kind": "viewport"
+      },
+      "id": "document:ui/kit/pages/pause.xml",
+      "kind": "document",
+      "name": "ui/kit/pages/pause.xml",
+      "parameters": [],
+      "requiredCapabilities": [],
+      "scenarios": [],
+      "sourceRefs": [
+        {
+          "kind": "document",
+          "path": "ui/kit/pages/pause.xml"
+        }
+      ],
+      "supportsLiveCapture": false
+    },
+    {
+      "animationScenarios": [],
+      "category": "Documents",
+      "description": "Layout document",
+      "host": {
+        "kind": "viewport"
+      },
+      "id": "document:ui/kit/pages/rebind.xml",
+      "kind": "document",
+      "name": "ui/kit/pages/rebind.xml",
+      "parameters": [],
+      "requiredCapabilities": [],
+      "scenarios": [],
+      "sourceRefs": [
+        {
+          "kind": "document",
+          "path": "ui/kit/pages/rebind.xml"
+        }
+      ],
+      "supportsLiveCapture": false
+    },
+    {
+      "animationScenarios": [],
+      "category": "Documents",
+      "description": "Layout document",
+      "host": {
+        "kind": "viewport"
+      },
+      "id": "document:ui/kit/pages/saveload.xml",
+      "kind": "document",
+      "name": "ui/kit/pages/saveload.xml",
+      "parameters": [],
+      "requiredCapabilities": [],
+      "scenarios": [],
+      "sourceRefs": [
+        {
+          "kind": "document",
+          "path": "ui/kit/pages/saveload.xml"
+        }
+      ],
+      "supportsLiveCapture": false
+    },
+    {
+      "animationScenarios": [],
+      "category": "Documents",
+      "description": "Layout document",
+      "host": {
+        "kind": "viewport"
+      },
+      "id": "document:ui/kit/pages/settings.xml",
+      "kind": "document",
+      "name": "ui/kit/pages/settings.xml",
+      "parameters": [],
+      "requiredCapabilities": [],
+      "scenarios": [],
+      "sourceRefs": [
+        {
+          "kind": "document",
+          "path": "ui/kit/pages/settings.xml"
+        }
+      ],
+      "supportsLiveCapture": false
+    },
+    {
+      "animationScenarios": [],
+      "category": "Documents",
+      "description": "Layout document",
+      "host": {
+        "kind": "viewport"
+      },
+      "id": "document:ui/kit/pages/sound.xml",
+      "kind": "document",
+      "name": "ui/kit/pages/sound.xml",
+      "parameters": [],
+      "requiredCapabilities": [],
+      "scenarios": [],
+      "sourceRefs": [
+        {
+          "kind": "document",
+          "path": "ui/kit/pages/sound.xml"
+        }
+      ],
+      "supportsLiveCapture": false
+    },
+    {
+      "animationScenarios": [],
+      "category": "Documents",
+      "description": "Layout document",
+      "host": {
+        "kind": "viewport"
+      },
+      "id": "document:ui/kit/pages/video.xml",
+      "kind": "document",
+      "name": "ui/kit/pages/video.xml",
+      "parameters": [],
+      "requiredCapabilities": [],
+      "scenarios": [],
+      "sourceRefs": [
+        {
+          "kind": "document",
+          "path": "ui/kit/pages/video.xml"
         }
       ],
       "supportsLiveCapture": false
@@ -3129,6 +3339,73 @@
         }
       },
       {
+        "kind": "keyframes",
+        "line": 97,
+        "name": "kit-dropdown-open",
+        "path": "ui/kit/styles/kit.css",
+        "stops": [
+          {
+            "offset": 0.0,
+            "properties": [
+              "opacity",
+              "transform"
+            ]
+          },
+          {
+            "offset": 1.0,
+            "properties": [
+              "opacity",
+              "transform"
+            ]
+          }
+        ],
+        "tracks": [
+          {
+            "offsets": [
+              0.0,
+              1.0
+            ],
+            "property": "opacity"
+          },
+          {
+            "offsets": [
+              0.0,
+              1.0
+            ],
+            "property": "transform"
+          }
+        ]
+      },
+      {
+        "kind": "keyframes",
+        "line": 96,
+        "name": "kit-tab-spin",
+        "path": "ui/kit/styles/kit.css",
+        "stops": [
+          {
+            "offset": 0.0,
+            "properties": [
+              "transform"
+            ]
+          },
+          {
+            "offset": 1.0,
+            "properties": [
+              "transform"
+            ]
+          }
+        ],
+        "tracks": [
+          {
+            "offsets": [
+              0.0,
+              1.0
+            ],
+            "property": "transform"
+          }
+        ]
+      },
+      {
         "kind": "animatable-property",
         "name": "background-color"
       },
@@ -4279,6 +4556,14 @@
     ],
     "documents": [
       {
+        "component": false,
+        "imports": [],
+        "path": "ui/hud/player_hud.xml",
+        "styleSheets": [
+          "ui/hud/player_hud.css"
+        ]
+      },
+      {
         "component": true,
         "imports": [],
         "path": "ui/kit/components/Card.xml",
@@ -4321,7 +4606,94 @@
         "styleSheets": []
       },
       {
-        "path": "ui/kit/focus_pointer.xml"
+        "component": false,
+        "imports": [],
+        "path": "ui/kit/focus_pointer.xml",
+        "styleSheets": [
+          "ui/theme.css",
+          "ui/kit/styles/kit.css"
+        ]
+      },
+      {
+        "component": false,
+        "imports": [],
+        "path": "ui/kit/pages/confirm.xml",
+        "styleSheets": [
+          "ui/theme.css",
+          "ui/kit/styles/kit.css"
+        ]
+      },
+      {
+        "component": false,
+        "imports": [],
+        "path": "ui/kit/pages/confirm_changes.xml",
+        "styleSheets": [
+          "ui/theme.css",
+          "ui/kit/styles/kit.css"
+        ]
+      },
+      {
+        "component": false,
+        "imports": [],
+        "path": "ui/kit/pages/input.xml",
+        "styleSheets": [
+          "ui/theme.css",
+          "ui/kit/styles/kit.css"
+        ]
+      },
+      {
+        "component": false,
+        "imports": [],
+        "path": "ui/kit/pages/pause.xml",
+        "styleSheets": [
+          "ui/theme.css",
+          "ui/kit/styles/kit.css"
+        ]
+      },
+      {
+        "component": false,
+        "imports": [],
+        "path": "ui/kit/pages/rebind.xml",
+        "styleSheets": [
+          "ui/theme.css",
+          "ui/kit/styles/kit.css"
+        ]
+      },
+      {
+        "component": false,
+        "imports": [],
+        "path": "ui/kit/pages/saveload.xml",
+        "styleSheets": [
+          "ui/theme.css",
+          "ui/kit/styles/kit.css"
+        ]
+      },
+      {
+        "component": false,
+        "imports": [],
+        "path": "ui/kit/pages/settings.xml",
+        "styleSheets": [
+          "ui/theme.css",
+          "ui/kit/styles/kit.css"
+        ]
+      },
+      {
+        "component": false,
+        "imports": [],
+        "path": "ui/kit/pages/sound.xml",
+        "styleSheets": [
+          "ui/theme.css",
+          "ui/kit/styles/kit.css"
+        ]
+      },
+      {
+        "component": false,
+        "imports": [],
+        "path": "ui/kit/pages/video.xml",
+        "styleSheets": [
+          "ui/theme.css",
+          "ui/kit/styles/kit.css"
+        ]
       },
       {
         "path": "ui/kit/tests/CycleA.xml"
@@ -4668,6 +5040,152 @@
     ],
     "inputActions": [
       {
+        "gamepadButtons": [
+          102
+        ],
+        "keys": [],
+        "label": "attack",
+        "mouseButtons": [
+          0
+        ],
+        "name": "attack",
+        "promptResolvable": {
+          "input-gamepad": true,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [
+          101
+        ],
+        "keys": [],
+        "label": "attack2",
+        "mouseButtons": [
+          1
+        ],
+        "name": "attack2",
+        "promptResolvable": {
+          "input-gamepad": true,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [],
+        "keys": [
+          "S"
+        ],
+        "label": "backward",
+        "mouseButtons": [],
+        "name": "backward",
+        "promptResolvable": {
+          "input-gamepad": false,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [],
+        "keys": [
+          "Left Ctrl"
+        ],
+        "label": "block",
+        "mouseButtons": [],
+        "name": "block",
+        "promptResolvable": {
+          "input-gamepad": false,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [],
+        "keys": [
+          "V"
+        ],
+        "label": "cameraView",
+        "mouseButtons": [],
+        "name": "cameraView",
+        "promptResolvable": {
+          "input-gamepad": false,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [],
+        "keys": [],
+        "label": "click",
+        "mouseButtons": [
+          0
+        ],
+        "name": "click",
+        "promptResolvable": {
+          "input-gamepad": false,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [],
+        "keys": [
+          "C"
+        ],
+        "label": "crouch",
+        "mouseButtons": [],
+        "name": "crouch",
+        "promptResolvable": {
+          "input-gamepad": false,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [
+          9
+        ],
+        "keys": [
+          "Left Shift"
+        ],
+        "label": "dash",
+        "mouseButtons": [],
+        "name": "dash",
+        "promptResolvable": {
+          "input-gamepad": true,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [],
+        "keys": [
+          "F2"
+        ],
+        "label": "debug_ui_toggle",
+        "mouseButtons": [],
+        "name": "debug_ui_toggle",
+        "promptResolvable": {
+          "input-gamepad": false,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [],
+        "keys": [
+          "W"
+        ],
+        "label": "forward",
+        "mouseButtons": [],
+        "name": "forward",
+        "promptResolvable": {
+          "input-gamepad": false,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
         "gamepadButtons": [],
         "keys": [
           "F11"
@@ -4675,7 +5193,342 @@
         "label": "fullscreen",
         "mouseButtons": [],
         "name": "fullscreen",
-        "promptResolvable": {}
+        "promptResolvable": {
+          "input-gamepad": false,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [
+          12
+        ],
+        "keys": [],
+        "label": "gridDown",
+        "mouseButtons": [],
+        "name": "gridDown",
+        "promptResolvable": {
+          "input-gamepad": true,
+          "input-mouse": false,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [
+          13
+        ],
+        "keys": [],
+        "label": "gridLeft",
+        "mouseButtons": [],
+        "name": "gridLeft",
+        "promptResolvable": {
+          "input-gamepad": true,
+          "input-mouse": false,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [
+          14
+        ],
+        "keys": [],
+        "label": "gridRight",
+        "mouseButtons": [],
+        "name": "gridRight",
+        "promptResolvable": {
+          "input-gamepad": true,
+          "input-mouse": false,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [
+          11
+        ],
+        "keys": [],
+        "label": "gridUp",
+        "mouseButtons": [],
+        "name": "gridUp",
+        "promptResolvable": {
+          "input-gamepad": true,
+          "input-mouse": false,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [],
+        "keys": [
+          "E"
+        ],
+        "label": "interact",
+        "mouseButtons": [],
+        "name": "interact",
+        "promptResolvable": {
+          "input-gamepad": false,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [
+          11
+        ],
+        "keys": [
+          "Tab"
+        ],
+        "label": "inventory",
+        "mouseButtons": [],
+        "name": "inventory",
+        "promptResolvable": {
+          "input-gamepad": true,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [
+          0
+        ],
+        "keys": [
+          "Space"
+        ],
+        "label": "jump",
+        "mouseButtons": [],
+        "name": "jump",
+        "promptResolvable": {
+          "input-gamepad": true,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [],
+        "keys": [
+          "Q"
+        ],
+        "label": "lastSlot",
+        "mouseButtons": [],
+        "name": "lastSlot",
+        "promptResolvable": {
+          "input-gamepad": false,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [],
+        "keys": [
+          "A"
+        ],
+        "label": "left",
+        "mouseButtons": [],
+        "name": "left",
+        "promptResolvable": {
+          "input-gamepad": false,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [
+          4
+        ],
+        "keys": [
+          "Escape",
+          "AC Back"
+        ],
+        "label": "pause",
+        "mouseButtons": [],
+        "name": "pause",
+        "promptResolvable": {
+          "input-gamepad": true,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [],
+        "keys": [
+          "F7"
+        ],
+        "label": "qLoad",
+        "mouseButtons": [],
+        "name": "qLoad",
+        "promptResolvable": {
+          "input-gamepad": false,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [],
+        "keys": [
+          "F6"
+        ],
+        "label": "qSave",
+        "mouseButtons": [],
+        "name": "qSave",
+        "promptResolvable": {
+          "input-gamepad": false,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [
+          3
+        ],
+        "keys": [
+          "R"
+        ],
+        "label": "reload",
+        "mouseButtons": [],
+        "name": "reload",
+        "promptResolvable": {
+          "input-gamepad": true,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [],
+        "keys": [
+          "F3"
+        ],
+        "label": "reload_shaders",
+        "mouseButtons": [],
+        "name": "reload_shaders",
+        "promptResolvable": {
+          "input-gamepad": false,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [],
+        "keys": [
+          "D"
+        ],
+        "label": "right",
+        "mouseButtons": [],
+        "name": "right",
+        "promptResolvable": {
+          "input-gamepad": false,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [],
+        "keys": [
+          "1"
+        ],
+        "label": "slot1",
+        "mouseButtons": [],
+        "name": "slot1",
+        "promptResolvable": {
+          "input-gamepad": false,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [],
+        "keys": [
+          "2"
+        ],
+        "label": "slot2",
+        "mouseButtons": [],
+        "name": "slot2",
+        "promptResolvable": {
+          "input-gamepad": false,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [],
+        "keys": [
+          "3"
+        ],
+        "label": "slot3",
+        "mouseButtons": [],
+        "name": "slot3",
+        "promptResolvable": {
+          "input-gamepad": false,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [],
+        "keys": [
+          "4"
+        ],
+        "label": "slot4",
+        "mouseButtons": [],
+        "name": "slot4",
+        "promptResolvable": {
+          "input-gamepad": false,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [],
+        "keys": [
+          "5"
+        ],
+        "label": "slot5",
+        "mouseButtons": [],
+        "name": "slot5",
+        "promptResolvable": {
+          "input-gamepad": false,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [],
+        "keys": [
+          "6"
+        ],
+        "label": "slot6",
+        "mouseButtons": [],
+        "name": "slot6",
+        "promptResolvable": {
+          "input-gamepad": false,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [],
+        "keys": [
+          "F"
+        ],
+        "label": "slotMelee",
+        "mouseButtons": [],
+        "name": "slotMelee",
+        "promptResolvable": {
+          "input-gamepad": false,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [],
+        "keys": [
+          "T"
+        ],
+        "label": "slotTest",
+        "mouseButtons": [],
+        "name": "slotTest",
+        "promptResolvable": {
+          "input-gamepad": false,
+          "input-mouse": true,
+          "input-touch": false
+        }
       },
       {
         "gamepadButtons": [],
@@ -4685,7 +5538,108 @@
         "label": "test",
         "mouseButtons": [],
         "name": "test",
-        "promptResolvable": {}
+        "promptResolvable": {
+          "input-gamepad": false,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [
+          1
+        ],
+        "keys": [
+          "Escape",
+          "AC Back"
+        ],
+        "label": "ui_cancel",
+        "mouseButtons": [],
+        "name": "ui_cancel",
+        "promptResolvable": {
+          "input-gamepad": true,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [
+          0
+        ],
+        "keys": [
+          "Return"
+        ],
+        "label": "ui_confirm",
+        "mouseButtons": [],
+        "name": "ui_confirm",
+        "promptResolvable": {
+          "input-gamepad": true,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [
+          3
+        ],
+        "keys": [],
+        "label": "ui_context",
+        "mouseButtons": [
+          1
+        ],
+        "name": "ui_context",
+        "promptResolvable": {
+          "input-gamepad": true,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [
+          12
+        ],
+        "keys": [
+          "Down"
+        ],
+        "label": "ui_down",
+        "mouseButtons": [],
+        "name": "ui_down",
+        "promptResolvable": {
+          "input-gamepad": true,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [
+          13
+        ],
+        "keys": [
+          "Left"
+        ],
+        "label": "ui_left",
+        "mouseButtons": [],
+        "name": "ui_left",
+        "promptResolvable": {
+          "input-gamepad": true,
+          "input-mouse": true,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [
+          14
+        ],
+        "keys": [
+          "Right"
+        ],
+        "label": "ui_right",
+        "mouseButtons": [],
+        "name": "ui_right",
+        "promptResolvable": {
+          "input-gamepad": true,
+          "input-mouse": true,
+          "input-touch": false
+        }
       },
       {
         "gamepadButtons": [
@@ -4695,7 +5649,11 @@
         "label": "ui_tab_next",
         "mouseButtons": [],
         "name": "ui_tab_next",
-        "promptResolvable": {}
+        "promptResolvable": {
+          "input-gamepad": true,
+          "input-mouse": false,
+          "input-touch": false
+        }
       },
       {
         "gamepadButtons": [
@@ -4705,7 +5663,27 @@
         "label": "ui_tab_prev",
         "mouseButtons": [],
         "name": "ui_tab_prev",
-        "promptResolvable": {}
+        "promptResolvable": {
+          "input-gamepad": true,
+          "input-mouse": false,
+          "input-touch": false
+        }
+      },
+      {
+        "gamepadButtons": [
+          11
+        ],
+        "keys": [
+          "Up"
+        ],
+        "label": "ui_up",
+        "mouseButtons": [],
+        "name": "ui_up",
+        "promptResolvable": {
+          "input-gamepad": true,
+          "input-mouse": true,
+          "input-touch": false
+        }
       }
     ],
     "kitComponents": [

@@ -17,5 +17,5 @@ inline float BulletImpulse(const Body* body, float damage)
 {
 	const BodyData* data = Physics::GetBodyData(body);
 	const bool person = data != nullptr && data->OwnerSkeletalMesh != nullptr;
-	return person ? 4.0f + damage * 0.8f : (damage + 3.0f) * 10.0f;
+	return person ? 3.0f + damage * 7.8f : (damage + 3.0f) * 10.0f;
 }

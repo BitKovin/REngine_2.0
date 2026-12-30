@@ -135,11 +135,11 @@ struct LaunchTuning
 	static constexpr float ThrowAfterHitSpeedScale = 0.8f;   // what is left of its speed after each enemy it hits: it goes on to the next
 	static constexpr float ThrowVictimSpeed = 8.0f;   // m/s: how fast the enemy it hits is knocked back
 	static constexpr float ThrowVictimUpSpeed = 3.0f;   // m/s: ...and up
-	static constexpr float ThrowHitStopTime = 0.06f;  // s (real time)
+	static constexpr float ThrowHitStopTime = 0.0f;  // s (real time)
 	// Aim help: it is thrown exactly at the enemy nearest the aim within this angle.
 	static constexpr float ThrowAssistDegrees = 14.0f;  // tap
-	static constexpr float ThrowAimedAssistDegrees = 7.0f;   // hold: the player aims
-	static constexpr float ThrowAssistRange = 20.0f;  // m
+	static constexpr float ThrowAimedAssistDegrees = 11.0f;   // hold: the player aims
+	static constexpr float ThrowAssistRange = 30.0f;  // m
 
 	// What a throw gives the player, with one dash and the double jump.
 	static constexpr float FinishPlayerHealth = 15.0f;
@@ -147,7 +147,7 @@ struct LaunchTuning
 	// ── Kick (PlayerKick): the finisher ──────────────────────────────────────
 	// F only does something with a finishable enemy in reach. Tap: thrown where the player looks, the player keeps moving.
 	// Hold: the pause below, to aim.
-	static constexpr float KickRange = 3.0f;   // m: camera to the target's body
+	static constexpr float KickRange = 4.5f;   // m: camera to the target's body
 	static constexpr float KickConeDegrees = 35.0f;  // half angle around the crosshair
 	static constexpr float KickDistanceWeight = 0.35f;  // target choice: 0 = only the angle counts, higher prefers near targets
 	static constexpr float KickPressBuffer = 0.2f;   // s: a press this early (no target yet, or still recovering) still counts
@@ -177,9 +177,9 @@ struct LaunchTuning
 	static constexpr float KickBlockedTraceRadius = 0.25f;  // m: radius of that check
 	static constexpr float KickSlamMinDown = 0.75f;  // 0..1, the downward part of the aim (0.75 = 49 degrees down)
 	static constexpr float KickSelfSpeed = 16.8f;  // m/s
-	static constexpr float KickHitStopTime = 0.08f;  // s (real time) of hit-stop on impact
+	static constexpr float KickHitStopTime = 0.1f;  // s (real time) of hit-stop on impact
 	static constexpr float KickHitStopScale = 0.05f;  // time scale during the hit-stop
-	static constexpr float KickHitStopBlendOut = 0.03f;  // s (real time) back to full speed
+	static constexpr float KickHitStopBlendOut = 0.05f;  // s (real time) back to full speed
 	static constexpr float KickShakeDegrees = 3.5f;   // camera thump on impact (pitch)
 	static constexpr float KickShakeTime = 0.3f;   // s
 

@@ -1,6 +1,6 @@
 {
   "RepoRoot": ".",
-  "GameName": "StealthAction",
+  "GameName": "ShooterGame",
   "LogDirectory": "BuildLogs",
   "Parallel": false,
   "MaxParallelism": 2,
@@ -135,6 +135,6 @@
     "Bundles": true,
     "MenuMap": "",
     "LevelOrder": [],
-    "BundleMinMb": 1
+    "BundleMinMb": 5
   }
 }

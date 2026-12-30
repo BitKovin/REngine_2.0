@@ -125,6 +125,8 @@ void AnimInstance::Update(float delta, const glm::mat4& place)
 {
 	if (graph == nullptr) return;
 
+	BeforeUpdate(std::max(0.0f, delta), place);
+
 	++number;
 	deltaTime = std::max(0.0f, delta);
 	sincePose += deltaTime;

@@ -39,13 +39,18 @@ public:
         params.recoilModelInterpIn = 2.0f;
         params.recoilModelInterpOut = 7.0f;
         params.hasRandomRecoilStrength = true;
+
+        params.recoilKickDistance = 0.04f;
+		params.recoilKickOutTime = 0.05f;
+		params.recoilKickReturnTime = 0.14f;
+
         params.recoilShake = CameraShake(
             0.13f,
             0.5f,
             vec3(0.0f, 0.0f, -0.1f),
             vec3(0.0f, 0.0f, 3.4f),
             vec3(-2, 0.6f, 0.0f),
-            vec3(-1.0f, 6.f, 0.0f),
+            vec3(-1.0f, 3.f, 0.0f),
             0.5f,
             CameraShake::ShakeType::SingleWave
         );

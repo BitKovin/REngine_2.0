@@ -98,7 +98,7 @@ class AnimInstance
 public:
 
 	AnimInstance();
-	~AnimInstance();
+	virtual ~AnimInstance();
 	AnimInstance(const AnimInstance&) = delete;
 	AnimInstance& operator=(const AnimInstance&) = delete;
 
@@ -194,6 +194,12 @@ public:
 	// For the editor. False when there is no such variable or the value does not fit.
 	bool SetJson(std::string_view variable, const nlohmann::json& value);
 	nlohmann::json GetJson(std::string_view variable) const;
+
+protected:
+
+	// For a derived class that keeps the variables of its graph as members: Update calls it first, with what it was given,
+	// and it Sets them. Not called while there is no graph.
+	virtual void BeforeUpdate(float deltaTime, const glm::mat4& world) {}
 
 private:
 

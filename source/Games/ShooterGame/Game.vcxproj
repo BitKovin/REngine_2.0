@@ -469,6 +469,7 @@
     <ClCompile Include="Entities\Player\Weapons\weapon_cane.cpp" />
     <ClCompile Include="Entities\Player\Weapons\weapon_cannon.cpp" />
     <ClCompile Include="Entities\Player\Weapons\weapon_lefthand_empty.cpp" />
+    <ClCompile Include="Entities\Player\Weapons\weapon_lmg.cpp" />
     <ClCompile Include="Entities\Player\Weapons\weapon_mpsd.cpp" />
     <ClCompile Include="Entities\Player\Weapons\weapon_pistol.cpp" />
     <ClCompile Include="Entities\Player\Weapons\weapon_pistol_silent.cpp" />

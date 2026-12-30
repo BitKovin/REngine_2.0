@@ -10,6 +10,9 @@
 #include <set>
 #include <stdexcept>
 
+#include <Level.hpp>
+#include <EngineMain.h>
+
 namespace FileSystemEngine
 {
     static std::vector<std::shared_ptr<IFileSystem>> g_fileSystems;
@@ -70,6 +73,15 @@ namespace FileSystemEngine
             return g_fileSystems.front()->ReadSaveFile(path).value_or(std::string{});
         }
 
+#ifndef DISTRIBUTION 
+
+        if (Level::ChangingLevel == false && EngineMain::MainInstance->LoadingFrames == 0)
+        {
+            assert(false && "ReadFile called outside of level load. This is not allowed because it can cause stutter and other issues.");
+        }
+
+#endif
+
         // Standard VFS cascade lookup
         for (auto& fs : g_fileSystems) {
             auto res = fs->ReadFile(path);
@@ -80,6 +92,16 @@ namespace FileSystemEngine
 
     std::vector<uint8_t> ReadFileBinary(const std::string& path) {
         std::lock_guard<std::mutex> lock(g_fsMutex);
+
+#ifndef DISTRIBUTION 
+
+        if (Level::ChangingLevel == false && EngineMain::MainInstance->LoadingFrames == 0)
+        {
+			assert(false && "ReadFileBinary called outside of level load. This is not allowed because it can cause stutter and other issues.");
+        }
+
+#endif
+
         if (g_fileSystems.empty()) return {};
 
         if (path.find("SaveData/") == 0) {

@@ -159,9 +159,10 @@ NpcBase::AsyncUpdate                              (worker thread, as today)
   UpdateAnimations()
     anim.speed = ...; anim.crouched = ...         the NPC writes the variables
     anim.Update(dt, mesh->GetWorldMatrix())       every frame, also off screen
-        1. event graph (rscript)
-        2. nodes: rules, states, clip times, weights, root motion
-        3. listeners: notifies and montage ends
+        1. BeforeUpdate: a derived class writes its variables
+        2. event graph (rscript)
+        3. nodes: rules, states, clip times, weights, root motion
+        4. listeners: notifies and montage ends
     if (rendered or forced)
         pose = anim.GetPose()                     nodes make the pose, only now
         body reaction, or paste it on the mesh

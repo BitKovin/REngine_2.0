@@ -34,7 +34,7 @@ public:
             vec3(0.0f, 0.0f, -0.2f),          // positionAmplitude
             vec3(0.0f, 0.0f, 6.4f),           // positionFrequency
             vec3(-1.00f, 0.30f, 0.0f),            // rotationAmplitude
-            vec3(20.0f, 28.8f, 0.0f),         // rotationFrequency
+            vec3(08.0f, 08.8f, 0.0f),         // rotationFrequency
             1.2f,                             // falloff
             CameraShake::ShakeType::SingleWave// shakeType
         );

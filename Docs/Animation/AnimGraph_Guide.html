@@ -37,15 +37,17 @@ footer{margin-top:64px;padding-top:16px;border-top:1px solid var(--line);color:v
 <a class="top" href="#p2">2. Make the animation instance</a>
 <a href="#steps">Five steps</a>
 <a href="#entity">A complete entity</a>
-<a href="#own-class">Your own animation class</a>
+<a href="#own-class">A child class with its variables in C++</a>
 <a class="top" href="#p3">3. Use it</a>
 <a href="#variables">Variables</a>
 <a href="#montages">Montages and single clips</a>
 <a href="#notifies">Notifies</a>
 <a href="#other">Other things you will need</a>
 <a class="top" href="#p4">4. Root motion</a>
+<a href="#rm-rules">What moves the character</a>
+<a href="#rm-blend">How it blends</a>
 <a href="#rm-game">Walking: the game moves the character</a>
-<a href="#rm-montage">Attacks: take the movement out of the montage</a>
+<a href="#rm-montage">Attacks: the montage moves the character</a>
 <a class="top" href="#p5">5. When something is wrong</a>
 <a href="#missing">Not there yet</a>
 <a class="top" href="#p6">6. AnimInstance at a glance</a>
@@ -260,43 +262,79 @@ anim.Play(<span class="s">&quot;sword_combo&quot;</span>);                      
 
 REGISTER_ENTITY(Sentry, <span class="s">&quot;sentry&quot;</span>)</code></pre></div>
 
-<h2 id="own-class">Your own animation class</h2>
-<p>When several entities animate alike, put the instance and its variables into a class of their own, as you would write a C++ parent for an Anim Blueprint. The entity then only says what it does, and the names of the variables stand in one place.</p>
+<h2 id="own-class">A child class with its variables in C++</h2>
+<p>To have the variables as members that C++ writes directly, derive a class from <code>AnimInstance</code>, as you would write a C++ parent for an Anim Blueprint. The child is an instance itself: it is loaded, updated and played like one. The graph still declares the variables. A member does not create one, it fills the one with its name.</p>
+<ol>
+<li><b>Derive</b> from <code>AnimInstance</code> and give it a public member for every variable the game sets.</li>
+<li><b>Override <code>BeforeUpdate</code></b> and <code>Set</code> every member there. <code>Update</code> calls it first, also when it is called through an <code>AnimInstance&amp;</code>. It is what <code>NativeUpdateAnimation</code> is in Unreal.</li>
+<li><b>Own the child</b> in the entity, write its members, and call <code>Update</code> as before.</li>
+</ol>
 <div class="code"><button type="button">Copy</button><pre><code><span class="k">#pragma</span> once
 
-<span class="k">#include</span> &lt;SkeletalMesh.hpp&gt;
 <span class="k">#include</span> &lt;MathHelper.hpp&gt;
 <span class="k">#include</span> &lt;AnimGraph/AnimInstance.h&gt;
 
 ANIM_ENUM(WeaponPose, Holstered, Held, Ready, Aimed, Sword);    <span class="c">// the entries of the variable &quot;weapon&quot;</span>
 
-<span class="k">class</span> GuardAnimation
+<span class="c">// The instance of guard.animgraph.json. Its public members are the variables of the graph.</span>
+<span class="k">class</span> GuardAnimInstance : <span class="k">public</span> AnimInstance
 {
 <span class="k">public</span>:
 
-	<span class="c">// What the guard does. The entity fills it in.</span>
-	vec3 velocity = vec3(0);
-	<span class="k">bool</span> crouched = <span class="k">false</span>, scared = <span class="k">false</span>;
+	<span class="c">// Write them from C++ at any time, also before Load. Every Update hands them to the graph.</span>
+	vec3 velocity = vec3(0);                          <span class="c">// becomes speed, moveForward and moveRight</span>
+	<span class="k">bool</span> crouched = <span class="k">false</span>, scared = <span class="k">false</span>, blocking = <span class="k">false</span>;
 	WeaponPose weapon = WeaponPose::Holstered;
+	<span class="k">float</span> aimYaw = 0.0f, aimPitch = 0.0f;             <span class="c">// degrees</span>
+	<span class="k">float</span> gazeYaw = 0.0f, gazePitch = 0.0f;
 
-	AnimInstance anim;
-
-	<span class="k">bool</span> Load() { <span class="k">return</span> anim.Load(<span class="s">&quot;GameData/animations/npc/graph/guard.animgraph.json&quot;</span>); }
-
-	<span class="k">void</span> Update(SkeletalMesh&amp; mesh, <span class="k">float</span> deltaTime)
+	<span class="k">bool</span> Load(<span class="k">const</span> std::string&amp; model = <span class="s">&quot;&quot;</span>)
 	{
-		<span class="k">const</span> vec3 moves = MathHelper::XZ(velocity);
-		anim.Set(<span class="s">&quot;speed&quot;</span>, glm::length(moves));
-		anim.Set(<span class="s">&quot;moveForward&quot;</span>, glm::dot(moves, MathHelper::GetForwardVector(mesh.Rotation)));
-		anim.Set(<span class="s">&quot;moveRight&quot;</span>, glm::dot(moves, MathHelper::GetRightVector(mesh.Rotation)));
-		anim.Set(<span class="s">&quot;crouched&quot;</span>, crouched);
-		anim.Set(<span class="s">&quot;scared&quot;</span>, scared);
-		anim.Set(<span class="s">&quot;weapon&quot;</span>, weapon);
+		<span class="k">return</span> AnimInstance::Load(<span class="s">&quot;GameData/animations/npc/graph/guard.animgraph.json&quot;</span>, model);
+	}
 
-		anim.Update(deltaTime, mesh.GetWorldMatrix());
-		<span class="k">if</span> (mesh.WasRended) mesh.PasteAnimationPose(anim.GetPose().ToAnimationPose());
+<span class="k">protected</span>:
+
+	<span class="c">// Update calls this first, before the graph reads anything. world is what Update was given.</span>
+	<span class="k">void</span> BeforeUpdate(<span class="k">float</span> deltaTime, <span class="k">const</span> glm::mat4&amp; world) <span class="k">override</span>
+	{
+		<span class="c">// Where the character faces, and its right side.</span>
+		<span class="k">const</span> vec3 ahead = glm::normalize(glm::mat3(world) * vec3(0, 0, 1));
+		<span class="k">const</span> vec3 right = glm::normalize(glm::mat3(world) * vec3(-1, 0, 0));
+
+		<span class="k">const</span> vec3 moves = MathHelper::XZ(velocity);
+		Set(<span class="s">&quot;speed&quot;</span>, glm::length(moves));
+		Set(<span class="s">&quot;moveForward&quot;</span>, glm::dot(moves, ahead));
+		Set(<span class="s">&quot;moveRight&quot;</span>, glm::dot(moves, right));
+		Set(<span class="s">&quot;crouched&quot;</span>, crouched);
+		Set(<span class="s">&quot;scared&quot;</span>, scared);
+		Set(<span class="s">&quot;blocking&quot;</span>, blocking);
+		Set(<span class="s">&quot;weapon&quot;</span>, weapon);
+		Set(<span class="s">&quot;aimYaw&quot;</span>, aimYaw);
+		Set(<span class="s">&quot;aimPitch&quot;</span>, aimPitch);
+		Set(<span class="s">&quot;gazeYaw&quot;</span>, gazeYaw);
+		Set(<span class="s">&quot;gazePitch&quot;</span>, gazePitch);
 	}
 };</code></pre></div>
+<div class="code"><button type="button">Copy</button><pre><code>GuardAnimInstance anim;                           <span class="c">// a member of the entity, in place of AnimInstance anim</span>
+
+anim.Load();                                      <span class="c">// in LoadAssets</span>
+
+anim.velocity = controller-&gt;GetVelocity();        <span class="c">// in Update: plain members, in place of the Set calls</span>
+anim.weapon = WeaponPose::Aimed;
+anim.aimPitch = -10.0f;
+
+anim.Update(Time::DeltaTimeF, mesh-&gt;GetWorldMatrix());    <span class="c">// the rest as with any AnimInstance</span>
+<span class="k">if</span> (mesh-&gt;WasRended) mesh-&gt;PasteAnimationPose(anim.GetPose().ToAnimationPose());
+
+anim.Play(<span class="s">&quot;sword_combo&quot;</span>);</code></pre></div>
+<ul>
+<li>A new variable goes into two places: the graph, and the class (member and <code>Set</code>). A name the graph does not have is written to the log once.</li>
+<li>The member wins. It reaches the graph in every <code>Update</code>, with its starting value too, so the default in the file and an <code>anim.Set</code> of the same variable from outside are overwritten.</li>
+<li><code>BeforeUpdate</code> is not called while no graph is loaded, so nothing is lost or logged then.</li>
+<li>It runs on the thread that calls <code>Update</code>. With <code>AsyncUpdate</code> it may only touch what that thread may.</li>
+<li>An <code>ANIM_ENUM</code> stands outside of classes and functions. Define each one in one header only.</li>
+</ul>
 <p><code>guard.animgraph.json</code> is the example graph that comes with StealthAction. Open it to see layers, aiming, functions and slots together.</p>
 
 <h1 class="part" id="p3">3. Use it</h1>
@@ -314,7 +352,7 @@ anim.Set(<span class="s">&quot;weapon&quot;</span>, WeaponPose::Aimed);       <s
 <tr><td><code>enum</code></td><td>The entry as text, or an <code>ANIM_ENUM</code>. Entries are matched by name, so their order may differ.</td></tr>
 <tr><td><code>clip</code>, <code>blend space</code></td><td>The name as text</td></tr>
 </tbody></table></div>
-<p>A name the graph does not have, or a value of another type, is written to the log once and changes nothing. Values set before <code>Load</code> are lost, and the log says so.</p>
+<p>A name the graph does not have, or a value of another type, is written to the log once and changes nothing. Values set before <code>Load</code> are lost, and the log says so. To have them as plain members, see <a href="#own-class">the child class</a>.</p>
 
 <h2 id="montages">Montages and single clips</h2>
 <p>A state is for what follows from values, such as walking or crouching. A montage is for what the game starts at a moment. It plays in a slot, over whatever comes into that slot, and replaces what played there before.</p>
@@ -342,6 +380,7 @@ anim.OnMontageEnd([<span class="k">this</span>](<span class="k">const</span> Mon
 <tr><td><code>loop</code></td><td>false</td><td>From the end back to the start</td></tr>
 <tr><td><code>hold</code></td><td>false</td><td>Stays on the last frame until it is stopped</td></tr>
 <tr><td><code>mirrored</code></td><td>false</td><td>Left and right swapped</td></tr>
+<tr><td><code>rootMotion</code></td><td>true</td><td>The bone <code>root</code> of the montage moves the character, see <a href="#p4">part 4</a>. False: it plays in place.</td></tr>
 </tbody></table></div>
 <p>A handle can be copied and kept. When its montage is over, or its character is gone, it answers "not playing" and does nothing. <code>OnMontageEnd</code> comes once for every <code>Play</code>, also when it could not start; <code>reason</code> says why.</p>
 <p>The order of the fields in <code>{ .section = ..., .speed = ... }</code> has to be the one of the table.</p>
@@ -363,7 +402,7 @@ anim.OnNotifyRange(<span class="s">&quot;can_combo&quot;</span>,                
 
 <h2 id="other">Other things you will need</h2>
 <div class="tw"><table><thead><tr><th>You want to</th><th>Do this</th></tr></thead><tbody>
-<tr><td>Move a character by force</td><td><code>anim.Teleported()</code>. Nothing eases in from the pose before.</td></tr>
+<tr><td>Move a character by force</td><td><code>anim.Teleported()</code>. Nothing eases in from the pose before, and root motion not pulled yet is dropped.</td></tr>
 <tr><td>Run a graph on another model</td><td><code>anim.Load(path, "GameData/models/npc/mobster.glb")</code>. Bones are matched by name, and clips it lacks come from the graph's own model.</td></tr>
 <tr><td>Change the graph of a character</td><td><code>Load</code> again. Variables that you set keep their values, and nodes with the same id go on where they were.</td></tr>
 <tr><td>Make a variant of a graph</td><td><b>New child of ...</b> in Anim Studio. A child changes values of its parent or overrides whole functions, and is loaded like any other graph.</td></tr>
@@ -373,119 +412,61 @@ anim.OnNotifyRange(<span class="s">&quot;can_combo&quot;</span>,                
 </tbody></table></div>
 
 <h1 class="part" id="p4">4. Root motion</h1>
-<div class="note"><p><b>Graphs have no root motion of their own yet.</b> There is no <code>anim.PullRootMotion()</code>. A clip that moves its <code>root</code> bone moves the mesh away from the entity, and it jumps back when the clip ends. <code>SkeletalMesh::PullRootMotion()</code> does not help, because it only knows clips that the mesh plays itself with <code>PlayAnimation</code>.</p></div>
-<p>There are two ways with what is there today: the first for walking, the second for a few attacks.</p>
+<p>A clip can lunge, step back or turn by moving the bone <code>root</code>. In a montage that movement goes to the character, as in Unreal. The graph never shows the bone moved: <code>Update</code> takes the way out of the pose and collects it, and <code>PullRootMotion</code> hands it to your code, which moves the entity.</p>
+<div class="code"><button type="button">Copy</button><pre><code>anim.Update(deltaTime, mesh-&gt;GetWorldMatrix());              <span class="c">// the matrix: so that it comes out in the world</span>
+
+<span class="k">const</span> MathHelper::Transform moved = anim.PullRootMotion();   <span class="c">// everything since the last call</span>
+Position += moved.Position;                                  <span class="c">// metres</span>
+Rotation += moved.Rotation;                                  <span class="c">// degrees</span></code></pre></div>
+<p>Added to <code>Position</code> like this, the character goes through walls. One with a controller moves through the controller, as <a href="#rm-montage">the sentry below</a> does.</p>
+
+<h2 id="rm-rules">What moves the character</h2>
+<ul>
+<li>Only montages, and clips started with <code>PlayClip</code>. A clip that the graph plays itself, in a state or a blend space, keeps <code>root</code> where it is at rest, and its movement is dropped. Walking stays the job of the game.</li>
+<li>The bone has to be called <code>root</code>.</li>
+<li>It is on for every montage. The <b>Root motion</b> box of a montage in Anim Studio turns it off, and <code>{ .rootMotion = false }</code> does that for one <code>Play</code>. The montage then plays in place.</li>
+<li>Pull in every frame, not only while you think something plays: a montage still moves while it blends out. What is not pulled adds up.</li>
+<li>Give <code>Update</code> the world matrix of the mesh. Without it, <code>Position</code> is seen from the model.</li>
+<li>A jump (<code>JumpTo</code>, another section) and <code>Teleported()</code> move nothing. With <code>FollowClock</code> the character goes as far as the clock went.</li>
+<li>It works the same off screen: while something moves the root, <code>Update</code> works the pose out by itself.</li>
+<li>The preview of Anim Studio lets the ground go by under the character. It does not show turning.</li>
+</ul>
+
+<h2 id="rm-blend">How it blends</h2>
+<p>The way is kept beside the pose and mixed like the bone <code>root</code> would be: every node gives it the share that it gives that bone.</p>
+<div class="tw"><table><thead><tr><th>Node</th><th>Root motion</th></tr></thead><tbody>
+<tr><td>Slot</td><td>The montage takes over from its input by its weight, also a montage that does not move. From one montage to the next it crosses over.</td></tr>
+<tr><td>State Machine, Blend By Bool, Enum, Int</td><td>Goes over from one to the other in the blend time, with Inertia too</td></tr>
+<tr><td>Blend, Blend Multi</td><td>By their weights</td></tr>
+<tr><td>Layered Blend</td><td>By how much of <code>root</code> a layer covers. A layer on the upper body changes nothing.</td></tr>
+<tr><td>Apply Additive, an additive montage</td><td>That of the pose below stays</td></tr>
+<tr><td>Mirror</td><td>Left and right swapped</td></tr>
+</tbody></table></div>
+<p>A montage that blends out counts by its weight, so the character goes a little less far than the clip. Where it has to go the whole way, let the clip stand still at its end for the time of the blend.</p>
 
 <h2 id="rm-game">Walking: the game moves the character</h2>
 <p>This is what the example does. The controller moves the entity, the graph gets the speed, and the blend space picks and mixes clips that walk on the spot. The feet fit when each point of the blend space lies at the speed its clip was made for. In Anim Studio, right-click a point and choose <b>Place all by walking speed</b>.</p>
 
-<h2 id="rm-montage">Attacks: take the movement out of the montage</h2>
-<p>In <code>base.glb</code> the clips <code>sword_attack_main</code> (1.55 m), <code>sword_kick</code> (2.16 m), <code>sword_attack_break</code> (3.36 m) and <code>stun</code> (1.08 m backwards) move the <code>root</code> bone. This helper reads that movement from the clip a slot plays and holds the bone in place, so that the entity can go the way instead. It is example code: it is not part of the engine and has not been tried in the game yet.</p>
-<div class="code"><button type="button">Copy</button><pre><code><span class="k">#pragma</span> once
-
-<span class="k">#include</span> &lt;algorithm&gt;
-<span class="k">#include</span> &lt;string&gt;
-
-<span class="k">#include</span> &lt;AnimGraph/AnimInstance.h&gt;
-
-<span class="c">// The movement of the bone &quot;root&quot; in what plays in one slot of a graph.</span>
-<span class="k">class</span> SlotRootMotion
-{
-<span class="k">public</span>:
-
-	explicit SlotRootMotion(std::string slot, std::string bone = <span class="s">&quot;root&quot;</span>) : slot(std::move(slot)), bone(std::move(bone)) {}
-
-	<span class="c">// Right after Play, and after every Update. How far the character went since the last call, seen from the character:</span>
-	<span class="c">// z is ahead, metres.</span>
-	BoneTransform Pull(<span class="k">const</span> AnimInstance&amp; anim)
-	{
-		<span class="k">const</span> AnimGraphAsset* graph = anim.Graph();
-		<span class="k">if</span> (graph == <span class="k">nullptr</span>) <span class="k">return</span> {};
-		<span class="k">const</span> <span class="k">auto</span> found = std::find(graph-&gt;slots.begin(), graph-&gt;slots.end(), slot);
-		<span class="k">const</span> <span class="k">int</span> root = graph-&gt;skeleton-&gt;FindBone(bone);
-		<span class="k">if</span> (found == graph-&gt;slots.end() || root &lt; 0) <span class="k">return</span> {};
-
-		<span class="k">const</span> AnimInstance::SlotPlay&amp; play = anim.Slot(static_cast&lt;<span class="k">int</span>&gt;(found - graph-&gt;slots.begin()));
-		<span class="k">if</span> (play.over || play.clip &lt; 0)
-		{
-			id = 0;
-			<span class="k">return</span> {};
-		}
-
-		<span class="k">const</span> <span class="k">auto</span> at = [&amp;](<span class="k">float</span> time) { <span class="k">return</span> graph-&gt;skeleton-&gt;Sample(play.clip, time, <span class="k">false</span>).GetModel(root); };
-		<span class="k">const</span> BoneTransform now = at(play.clipTime);
-
-		<span class="c">// The first call, another clip and a jump to another section only set where it begins.</span>
-		BoneTransform step;
-		<span class="k">if</span> (play.id == id &amp;&amp; play.clip == clip &amp;&amp; play.cuts == cuts)
-		{
-			<span class="k">if</span> (play.clipTime &gt;= time) step = Between(last, now);
-			<span class="k">else</span> <span class="k">if</span> (play.loops)
-			{
-				<span class="k">const</span> BoneTransform end = Between(last, at(graph-&gt;skeleton-&gt;clips[clip].length)), begin = Between(at(0.0f), now);
-				step.position = end.position + end.rotation * begin.position;
-				step.rotation = glm::normalize(end.rotation * begin.rotation);
-			}
-		}
-
-		id = play.id, clip = play.clip, cuts = play.cuts, time = play.clipTime, last = now;
-		<span class="k">return</span> step;
-	}
-
-	<span class="c">// The bone stays where it is in the rest pose: the entity has gone the way already.</span>
-	<span class="k">void</span> Hold(Pose&amp; pose) <span class="k">const</span>
-	{
-		<span class="k">const</span> <span class="k">int</span> root = pose.skeleton-&gt;FindBone(bone);
-		<span class="k">if</span> (root &gt;= 0) pose.local[root] = pose.skeleton-&gt;rest[root];
-	}
-
-<span class="k">private</span>:
-
-	std::string slot, bone;
-	<span class="k">unsigned</span> id = 0, cuts = 0;
-	<span class="k">int</span> clip = -1;
-	<span class="k">float</span> time = 0.0f;
-	BoneTransform last;
-
-	<span class="k">static</span> BoneTransform Between(<span class="k">const</span> BoneTransform&amp; from, <span class="k">const</span> BoneTransform&amp; to)
-	{
-		<span class="k">const</span> glm::quat back = glm::inverse(from.rotation);
-		<span class="k">return</span> { back * (to.position - from.position), glm::normalize(back * to.rotation) };
-	}
-};</code></pre></div>
-<h3>In the sentry</h3>
-<p>Add the helper as a member and replace <code>Attack</code> and <code>Update</code>. The animation now goes first, because it says how far the character moves.</p>
-<div class="code"><button type="button">Copy</button><pre><code>SlotRootMotion rootMotion{ <span class="s">&quot;Action&quot;</span> };          <span class="c">// a member</span>
-
-<span class="k">void</span> Attack()
-{
-	<span class="k">if</span> (attack.IsPlaying()) <span class="k">return</span>;
-	attack = anim.Play(<span class="s">&quot;sword_combo&quot;</span>);
-	rootMotion.Pull(anim);                      <span class="c">// it begins here</span>
-}
-
-<span class="k">void</span> Update() <span class="k">override</span>
+<h2 id="rm-montage">Attacks: the montage moves the character</h2>
+<p>In <code>base.glb</code> the clips <code>sword_attack_main</code> (1.55 m), <code>sword_kick</code> (2.16 m), <code>sword_attack_break</code> (3.36 m) and <code>stun</code> (1.08 m backwards) move <code>root</code>, so the sentry's <code>sword_combo</code> goes forward. Replace its <code>Update</code> with this one. The engine part is covered by the self-test; no game uses it yet.</p>
+<div class="code"><button type="button">Copy</button><pre><code><span class="k">void</span> Update() <span class="k">override</span>
 {
 	<span class="k">const</span> <span class="k">float</span> dt = Time::DeltaTimeF;
 	<span class="k">if</span> (dt &lt;= 0.0f) <span class="k">return</span>;
 	<span class="k">const</span> <span class="k">bool</span> scared = Time::GameTime &lt; scaredUntil;
 
-	<span class="c">// 1. Tell the graph, and let time go on.</span>
+	<span class="c">// 1. Tell the graph, and let time go on. This goes first now: it says how far the montage goes.</span>
 	<span class="k">const</span> vec3 moves = attack.IsPlaying() ? vec3(0) : MathHelper::XZ(controller-&gt;GetVelocity());
 	anim.Set(<span class="s">&quot;moveForward&quot;</span>, glm::dot(moves, MathHelper::GetForwardVector(mesh-&gt;Rotation)));
 	anim.Set(<span class="s">&quot;moveRight&quot;</span>, glm::dot(moves, MathHelper::GetRightVector(mesh-&gt;Rotation)));
 	anim.Set(<span class="s">&quot;scared&quot;</span>, scared);
 	anim.Update(dt, mesh-&gt;GetWorldMatrix());
 
-	<span class="c">// 2. The montage moves the character while it plays, the patrol otherwise.</span>
-	<span class="k">const</span> BoneTransform step = rootMotion.Pull(anim);
-	vec3 velocity = vec3(0);
-	<span class="k">if</span> (attack.IsPlaying())
-	{
-		velocity = MathHelper::XZ(MathHelper::TransformVector(step.position, MathHelper::GetRotationQuaternion(mesh-&gt;Rotation))) / dt;
-		mesh-&gt;Rotation.y += MathHelper::ToYawPitchRoll(step.rotation).y;
-	}
-	<span class="k">else</span> <span class="k">if</span> (scared == <span class="k">false</span>) velocity = Patrol();
+	<span class="c">// 2. The sentry's own way, and that of the montage on top.</span>
+	vec3 velocity = attack.IsPlaying() || scared ? vec3(0) : Patrol();
+	<span class="k">const</span> MathHelper::Transform moved = anim.PullRootMotion();
+	velocity += MathHelper::XZ(moved.Position) / dt;
+	mesh-&gt;Rotation.y += moved.Rotation.y;
 
 	<span class="c">// 3. Through the controller, so that walls stop it.</span>
 	velocity.y = controller-&gt;GetVelocity().y;
@@ -494,23 +475,9 @@ anim.OnNotifyRange(<span class="s">&quot;can_combo&quot;</span>,                
 	Position = controller-&gt;GetSmoothPosition();
 	mesh-&gt;Position = Position - vec3(0, controller-&gt;height / 2.0f, 0);
 
-	<span class="c">// 4. Show it, with the root bone held in place.</span>
-	<span class="k">if</span> (mesh-&gt;WasRended)
-	{
-		Pose pose = anim.GetPose();
-		rootMotion.Hold(pose);
-		mesh-&gt;PasteAnimationPose(pose.ToAnimationPose());
-	}
+	<span class="c">// 4. Show it.</span>
+	<span class="k">if</span> (mesh-&gt;WasRended) mesh-&gt;PasteAnimationPose(anim.GetPose().ToAnimationPose());
 }</code></pre></div>
-<h3>What to know about it</h3>
-<ul>
-<li>It counts movement until the montage begins to blend out. Leave the clip some time to stand still at its end.</li>
-<li>On the frame of a cut, where the montage goes on with another clip or jumps to a section, there is no movement.</li>
-<li>It does not know <code>.mirrored</code>, a <b>Mirror</b> node behind the slot, or playing backwards.</li>
-<li><code>Hold</code> expects that all other clips keep <code>root</code> where it is in the rest pose. In <code>base.glb</code> they do.</li>
-<li>Look At and IK nodes with a target in the world see the place of the frame before, as the animation is updated before the character moves.</li>
-<li>Only slots are covered. Root motion from states and blend spaces needs support in the engine.</li>
-</ul>
 
 <h1 class="part" id="p5">5. When something is wrong</h1>
 <p>Mistakes are written to the log with <code>[anim]</code> in front, once each, and with the name that was probably meant. A node with a mistake passes its input through, so the character still moves.</p>
@@ -521,13 +488,13 @@ anim.OnNotifyRange(<span class="s">&quot;can_combo&quot;</span>,                
 <tr><td>"no slot ..."</td><td>The graph has no <b>Slot</b> node of that name. A slot listed in the model is not enough.</td></tr>
 <tr><td>A montage plays, but nothing shows</td><td>The slot lies on a branch that is not shown, or a layer behind it covers it.</td></tr>
 <tr><td>A state does not switch</td><td>Open the graph in Anim Studio, click the arrow and read the parts of the rule in the panel.</td></tr>
-<tr><td>The mesh slides away and jumps back</td><td>The clip has root motion. See <a href="#p4">part 4</a>.</td></tr>
+<tr><td>An attack with root motion plays on the spot</td><td>Nothing calls <code>PullRootMotion</code> or adds what it gives to the entity, the montage has <b>Root motion</b> off, the bone is not called <code>root</code>, or the clip plays in a state. See <a href="#p4">part 4</a>.</td></tr>
+<tr><td>Root motion goes the wrong way</td><td><code>Update</code> got no world matrix.</td></tr>
 <tr><td>Feet slide while walking</td><td>The points of the blend space do not lie at the speeds of their clips.</td></tr>
 </tbody></table></div>
 
 <h2 id="missing">Not there yet</h2>
 <ul>
-<li>Root motion inside of graphs (part 4)</li>
 <li>Saving a running character. After loading a game, set the variables again; montages do not go on.</li>
 <li>Foot IK and foot locking</li>
 <li>Triggers that stay true until a rule uses them. Use a bool, or play a montage.</li>
@@ -540,8 +507,10 @@ anim.OnNotifyRange(<span class="s">&quot;can_combo&quot;</span>,                
 <tr><td><code>Use(graph)</code></td><td>The same with a graph from <code>AnimGraphAsset::Load</code></td></tr>
 <tr><td><code>Set(name, value)</code>, <code>Get&lt;T&gt;(name)</code>, <code>Has(name)</code></td><td>The variables</td></tr>
 <tr><td><code>Update(deltaTime, world)</code></td><td>One frame. Calls the listeners at its end.</td></tr>
+<tr><td><code>BeforeUpdate(deltaTime, world)</code></td><td>For a <a href="#own-class">child class</a> to override: <code>Update</code> calls it first</td></tr>
 <tr><td><code>GetPose()</code></td><td>The pose of this frame, worked out when it is asked for</td></tr>
-<tr><td><code>Teleported()</code></td><td>The next pose does not ease in</td></tr>
+<tr><td><code>PullRootMotion()</code></td><td>How montages have moved the character since the last call</td></tr>
+<tr><td><code>Teleported()</code></td><td>The next pose does not ease in, and root motion not pulled is dropped</td></tr>
 <tr><td><code>Play(montage, settings)</code>, <code>PlayClip(clip, settings)</code></td><td>Starts something in a slot and returns a handle</td></tr>
 <tr><td><code>Stop(name, blendOut)</code>, <code>StopSlot(slot, blendOut)</code></td><td>Blends it out</td></tr>
 <tr><td><code>IsPlaying(name)</code>, <code>IsSlotBusy(slot)</code>, <code>PlayingIn(slot)</code></td><td>What plays now</td></tr>

@@ -1,16 +1,58 @@
 [
   {
+    "Name": "windows",
+    "Success": true,
+    "DurationSeconds": 364.0176549,
+    "LogFilePath": "F:\\Git\\SdlWasmEngine\\BuildLogs\\windows.log",
+    "ErrorMessage": null
+  },
+  {
+    "Name": "bake",
+    "Success": false,
+    "DurationSeconds": 89.3244743,
+    "LogFilePath": "F:\\Git\\SdlWasmEngine\\BuildLogs\\bake.log",
+    "ErrorMessage": "1 map manifest(s) failed: test2.bsp (timed out after 20 s) \u2014 see F:\\Git\\SdlWasmEngine\\BuildLogs\\bake.log"
+  },
+  {
+    "Name": "windows-rebuild",
+    "Success": true,
+    "DurationSeconds": 111.1784334,
+    "LogFilePath": "F:\\Git\\SdlWasmEngine\\BuildLogs\\windows-rebuild.log",
+    "ErrorMessage": null
+  },
+  {
     "Name": "gamedata",
     "Success": true,
-    "DurationSeconds": 29.2449563,
+    "DurationSeconds": 32.2563726,
     "LogFilePath": "F:\\Git\\SdlWasmEngine\\BuildLogs\\gamedata.log",
     "ErrorMessage": null
   },
   {
+    "Name": "gamedata-copy",
+    "Success": true,
+    "DurationSeconds": 4.9412435,
+    "LogFilePath": "F:\\Git\\SdlWasmEngine\\BuildLogs\\gamedata-copy.log",
+    "ErrorMessage": null
+  },
+  {
+    "Name": "linux",
+    "Success": false,
+    "DurationSeconds": 0.1997836,
+    "LogFilePath": "F:\\Git\\SdlWasmEngine\\BuildLogs\\linux.log",
+    "ErrorMessage": "Exit code 1 \u2014 see F:\\Git\\SdlWasmEngine\\BuildLogs\\linux.log"
+  },
+  {
     "Name": "emscripten",
     "Success": true,
-    "DurationSeconds": 86.3670624,
+    "DurationSeconds": 548.8490465,
     "LogFilePath": "F:\\Git\\SdlWasmEngine\\BuildLogs\\emscripten.log",
+    "ErrorMessage": null
+  },
+  {
+    "Name": "windows-gdk",
+    "Success": true,
+    "DurationSeconds": 281.1990287,
+    "LogFilePath": "F:\\Git\\SdlWasmEngine\\BuildLogs\\windows-gdk.log",
     "ErrorMessage": null
   }
 ]
