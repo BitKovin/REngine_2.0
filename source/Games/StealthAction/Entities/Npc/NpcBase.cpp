@@ -125,7 +125,8 @@ NpcBase::NpcBase()
 	ClassName = "npc_base";
 	SaveGame = true;
 
-	Health = 100;
+	Health = 200;
+	MaxHealth = 200;
 
 	mesh->UpdatePoseOnlyWhenRendered = true;
 	mesh->softShadowSettings.enabled = true;
@@ -1363,7 +1364,8 @@ Crime NpcBase::GetSeenCrime(const std::shared_ptr<ObservationTarget>& seen) cons
 
 float NpcBase::GetFocusSpeed(const std::shared_ptr<ObservationTarget>& seen) const
 {
-	if (seen->HasTag("suspicious") && distance(Position, seen->position) < 10) // crouches near him
+	if ((seen->HasTag("suspicious") && distance(Position, seen->position) < 7)
+		|| distance(Position, seen->position) < 2.5) // crouches near him
 		return 0.35f; // 2 seconds to focusLimit
 
 	return 0.0f;
