@@ -43,7 +43,6 @@ namespace AnimStudio
 	namespace
 	{
 		constexpr float StepSeconds = 1.0f / 60.0f;
-		constexpr float MinSide = 0.1f;        // a box of the physics has a 5 cm rounding
 		constexpr float FieldOfView = 34.0f;   // narrow, so that a part near the camera keeps its shape
 		constexpr float HitSeconds = 0.8f;     // how long a push or a shot is shown
 		const glm::vec4 Clay(0.76f, 0.76f, 0.77f, 1.0f);
@@ -437,7 +436,10 @@ namespace AnimStudio
 			const glm::vec3 point = BodyPose(body).ToModel(g->grab.local);
 			const glm::vec3 centreOfMass = FromPhysics(body->GetCenterOfMassPosition());
 			const glm::vec3 velocity = FromPhysics(body->GetLinearVelocity()) + glm::cross(FromPhysics(body->GetAngularVelocity()), point - centreOfMass);
-			const float mass = 1.0f / std::max(0.001f, body->GetMotionProperties()->GetInverseMass());
+			const HitboxData* part = FindData(g->grab.bone);
+			const HitboxData* parent = part ? FindData(part->parentBone) : nullptr;
+			const float mass = 1.0f / std::max(0.001f, body->GetMotionProperties()->GetInverseMass())
+				+ (parent ? parent->mass : 0.0f);   // a hand alone is too light to lift the arm
 
 			// Towards the target at a speed that closes the distance in a tenth of a second.
 			const glm::vec3 impulse = ((g->grab.target - point) * 10.0f - velocity) * mass * 0.5f;
@@ -495,8 +497,8 @@ namespace AnimStudio
 				}
 
 				if (seen.insert(part.boneName).second == false) Fail("two parts are on bone '" + part.boneName + "'");
-				if (part.size.x < MinSide - 0.0001f || part.size.y < MinSide - 0.0001f || part.size.z < MinSide - 0.0001f)
-					Fail("part '" + part.boneName + "' has a side under 10 cm");
+				if (std::min({ part.size.x, part.size.y, part.size.z }) < MinPartSide - 0.0001f)
+					Fail("part '" + part.boneName + "' has a side under 1 cm");
 				if (part.parentBone == part.boneName) Fail("part '" + part.boneName + "' is its own parent");
 
 				kept.push_back(part);
@@ -822,7 +824,7 @@ namespace AnimStudio
 					data.merge_patch(in.at("set"));
 					parts[index].data = data.get<HitboxData>();
 					parts[index].data.boneName = bone;
-					parts[index].data.size = glm::max(parts[index].data.size, glm::vec3(MinSide));
+					parts[index].data.size = glm::max(parts[index].data.size, glm::vec3(MinPartSide));
 					if (in.at("set").contains("twistParameters")) parts[index].kind = kind;
 
 					// The other side hangs on the other side of the new parent.

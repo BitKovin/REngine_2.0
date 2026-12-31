@@ -8,8 +8,6 @@
 //   closer than meleeDistance    - sword
 //   farther than rangedDistance  - gun
 //   in between                   - what he has in his hand
-//
-// The NPC needs an NpcHybridAnimator (NpcGuardHybrid).
 class CombatHybrid : public CombatBase
 {
 public:
@@ -23,11 +21,13 @@ public:
 	bool FacesTarget() override { return active->FacesTarget(); }
 	float GetSlowSpeed() override { return active->GetSlowSpeed(); }
 
+	bool UsesSword() const override { return active->UsesSword(); }
 	bool AimsAtTarget() override { return active->AimsAtTarget(); }
+	bool IsBlocking() const override { return active->IsBlocking(); }
 	bool IsSwinging() override { return active->IsSwinging(); }
 	bool IsDucking() override { return active->IsDucking(); }
 
-	void OnAnimationEvent(const AnimationEvent& event) override { active->OnAnimationEvent(event); }
+	void OnAnimationEvent(const AnimNotify& event) override { active->OnAnimationEvent(event); }
 	void OnHurt() override { active->OnHurt(); }
 	bool BlocksHit(float damage, Entity* attacker) override { return active->BlocksHit(damage, attacker); }
 

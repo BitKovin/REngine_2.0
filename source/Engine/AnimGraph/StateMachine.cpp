@@ -71,6 +71,27 @@ void StateMachineNode::Bind(AnimLoader& load)
 	std::stable_sort(ways.begin(), ways.end(), [this](const Way& a, const Way& b) { return arrows[a.arrow].priority < arrows[b.arrow].priority; });
 }
 
+nlohmann::json StateMachineNode::Save() const
+{
+	nlohmann::json saved = AnimNode::Save();
+	saved["current"] = current >= 0 ? states[current].name : "";
+	saved["isIn"] = isIn;
+	return saved;
+}
+
+void StateMachineNode::Restore(const nlohmann::json& saved)
+{
+	const auto name = saved.find("current"), in = saved.find("isIn");
+	if (name == saved.end() || name->is_string() == false) return;
+	const auto state = std::find_if(states.begin(), states.end(), [&](const MachineState& each) { return each.name == name->get<std::string>(); });
+	if (state == states.end()) return;
+
+	AnimNode::Restore(saved);
+	current = static_cast<int>(state - states.begin());
+	left.resize(states.size(), 1e6f);
+	isIn = in != saved.end() && in->is_boolean() && in->get<bool>();   // else it says "blended in" a second time
+}
+
 const StateMachineNode::Way* StateMachineNode::FindWay(const AnimUpdate& u) const
 {
 	if (lastArrow >= 0 && arrows[lastArrow].interrupt == Interrupt::WhenDone && change.Share() < 1.0f) return nullptr;

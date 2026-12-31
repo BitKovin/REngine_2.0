@@ -56,13 +56,19 @@ QString Workspace::GameOf(const QString& path)
     return at < 0 ? QString() : QDir::fromNativeSeparators(path).left(at);
 }
 
+QStringList Workspace::Programs(const QString& game)
+{
+    const QString name = QFileInfo(game).fileName(), source = QDir::cleanPath(game + "/../..");
+    return { QString("%1/Release/%2.exe").arg(source, name), QDir::cleanPath(QString("%1/../Build/%2/windows/bin/%2.exe").arg(source, name)) };
+}
+
 QStringList Workspace::Games()
 {
     QStringList games;
     const QString root = TreeRoot();
     if (root.isEmpty()) return games;
     for (const QFileInfo& game : QDir(root + "/source/Games").entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot))
-        if (QFile::exists(QString("%1/Build/%2/windows/bin/%2.exe").arg(root, game.fileName()))) games.push_back(game.filePath());
+        if (!PreviewHost::Newest(Programs(game.filePath())).isEmpty()) games.push_back(game.filePath());
     return games;
 }
 
@@ -116,9 +122,8 @@ bool Workspace::Open(const QString& path, QString* error)
     m_changing = false;
     ForgetTest();
 
-    const QString exe = GameProgram();
     PreviewProcess* running = Preview();
-    m_host.Run(exe, folder);
+    m_host.Run(Programs(folder), folder);
     if (running && running == Preview()) Prepare(running);   // the same game: it only gets another model
     emit Changed();
     return true;
@@ -126,7 +131,7 @@ bool Workspace::Open(const QString& path, QString* error)
 
 QString Workspace::GameProgram() const
 {
-    return m_folder.isEmpty() ? QString() : QDir::cleanPath(QString("%1/../../../Build/%2/windows/bin/%2.exe").arg(m_folder, QFileInfo(m_folder).fileName()));
+    return m_folder.isEmpty() ? QString() : PreviewHost::Newest(Programs(m_folder));
 }
 
 bool Workspace::Save(QString* error)

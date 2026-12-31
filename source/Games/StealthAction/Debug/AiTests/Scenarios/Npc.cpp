@@ -5,7 +5,6 @@
 #ifndef DISTRIBUTION
 
 #include "../../../Entities/Npc/NpcBase.h"
-#include "../../../Entities/Npc/Animators/NpcHybridAnimator.h"
 #include "../../../Entities/Npc/Combat/CombatPlaces.h"
 #include "../../../Entities/Npc/Combat/NpcCombatCoordinator.h"
 #include "../../../Entities/Npc/Investigations/NpcAlert.h"
@@ -314,7 +313,7 @@ namespace AiTest
 					ctx.Abort("no open ground %.0f m beside where he looks", distance);
 				ctx.puppet.TeleportTo(spot);
 			};
-			const auto turn = [&] { return std::abs(npc.animator->gazeYaw); };
+			const auto turn = [&] { return std::abs(npc.anim.Get<float>("gazeYaw")); };
 
 			placeAt(6.0f);
 			ctx.puppet.Hold(Posture::Still);
@@ -774,7 +773,7 @@ namespace AiTest
 
 				damage += 100.0f - Player::Instance->Health; // the puppet heals him on every step
 
-				npc.mesh->WasRended = true; // as if he was in view: otherwise his animations stand still and a swing never ends
+				npc.mesh->WasRended = true; // as if he was in view: the pose is worked out too
 			}
 
 			void CountFor(Ctx& ctx, float seconds)
@@ -1567,6 +1566,31 @@ namespace AiTest
 			ctx.Check(ctx.WaitUntil([&] { return Of(ctx, loaded).doingJob; }, 25.0f), "and calms down");
 		}
 
+		// Loaded while he sits on a chair, he still sits on it.
+		void SavedSittingStays(Ctx& ctx)
+		{
+			const glm::vec3 floor = CleanRoom(ctx);
+			const float yaw = OpenYaw(ctx, floor);
+			ctx.world.SpawnEntity("task_chair", "chair", InFrontOf(ctx, floor, yaw, 4.0f), 0.0f, { { "duration", "0" } });
+			NpcBase& civilian = Spawn(ctx, "npc_civilian", "civilian", floor, yaw, "chair");
+			ctx.Check(ctx.WaitUntil([&] { return civilian.taskState.TaskStage == "loop"; }, 30.0f), "he sits down");
+			ctx.Wait(2.0f);
+
+			const auto hips = [&](NpcBase& npc)
+			{
+				npc.mesh->WasRended = true; // as if he was in view: the pose is worked out
+				ctx.Step();
+				return npc.mesh->GetBoneMatrixWorld("pelvis")[3].y - npc.mesh->Position.y;
+			};
+			const float before = hips(civilian);
+			const float time = civilian.anim.PlayingIn("Task").Time();
+
+			NpcBase& loaded = SaveAndLoad(ctx, civilian, "npc_civilian", "loaded", floor);
+			const float after = hips(loaded);
+			ctx.Check(loaded.anim.IsPlaying("sitting_idle") && std::abs(loaded.anim.PlayingIn("Task").Time() - time) < 0.1f, "his animation goes on where it was (%.2f s, %.2f s before)", loaded.anim.PlayingIn("Task").Time(), time);
+			ctx.Check(before < 0.8f && std::abs(after - before) < 0.03f, "he sits as before, at once (hips %.2f m up, %.2f m before)", after, before);
+		}
+
 		// He sits and hears somebody scream: he stands up before he runs. Later he sits down again.
 		void SittingCivilianPanics(Ctx& ctx)
 		{
@@ -1987,7 +2011,7 @@ namespace AiTest
 			ctx.Wait(1.5f);
 			StartFight(ctx, guard, floor, yaw);
 
-			const auto usesSword = [](const NpcBase& npc) { return static_cast<NpcHybridAnimator*>(npc.animator.get())->targetCombatMode == CombatMode::Melee; };
+			const auto usesSword = [](const NpcBase& npc) { return npc.weaponPose == WeaponPose::Sword || npc.weaponPose == WeaponPose::SwordHeld; };
 			ctx.Check(usesSword(guard) == false, "far away he has the gun");
 			PlaceInFrontOf(ctx, guard, 1.6f);
 			ctx.Check(ctx.WaitUntil([&] { return usesSword(guard); }, 3.0f), "close to him the sword");
@@ -2351,7 +2375,7 @@ namespace AiTest
 			{
 				blocker = nullptr;
 				for (NpcBase* guard : squad.guards)
-					if (static_cast<NpcMeleeAnimator*>(guard->animator.get())->blocking && guard->isStunned() == false && Of(ctx, *guard).distanceToPlayer < 4.0f) blocker = guard;
+					if (guard->anim.Get<bool>("blocking") && guard->isStunned() == false && Of(ctx, *guard).distanceToPlayer < 4.0f) blocker = guard;
 				return blocker != nullptr;
 			};
 			const auto hit = [&](NpcBase& guard) { guard.OnPointDamage(5.0f, guard.Position, glm::vec3(0, 0, 1), "spine_02", Player::Instance, &sword); };
@@ -2750,7 +2774,7 @@ namespace AiTest
 				{
 					const CombatMember* member = squad.Find(*guard);
 					if (member == nullptr) continue;
-					if (static_cast<NpcMeleeAnimator*>(guard->animator.get())->blocking) raised += StepSeconds;
+					if (guard->anim.Get<bool>("blocking")) raised += StepSeconds;
 					if (member->report.isSwinging)
 					{
 						++swinging;
@@ -3129,6 +3153,7 @@ namespace AiTest
 		Register({ "npc_explosion_is_heard", "npc", "GameData/maps/aitest.bsp", ExplosionIsHeard, 240.0f });
 		Register({ "npc_sitting_civilian_panics", "npc", "GameData/maps/aitest.bsp", SittingCivilianPanics, 240.0f });
 		Register({ "npc_saved_panic_goes_on", "npc", "GameData/maps/aitest.bsp", SavedPanicGoesOn, 240.0f });
+		Register({ "npc_saved_sitting_stays", "npc", "GameData/maps/aitest.bsp", SavedSittingStays, 240.0f });
 		Register({ "npc_patrol_is_walked", "npc", "GameData/maps/aitest.bsp", PatrolIsWalked, 240.0f });
 		Register({ "npc_sitting_guard_stands_up_first", "npc", "GameData/maps/aitest.bsp", SittingGuardStandsUpFirst, 240.0f });
 		Register({ "npc_trespasser_during_investigation", "npc", "GameData/maps/aitest.bsp", TrespasserDuringInvestigation, 240.0f });

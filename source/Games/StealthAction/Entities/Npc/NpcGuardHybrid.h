@@ -1,7 +1,6 @@
 #pragma once
 
 #include "NpcGuardMelee.h"
-#include "Animators/NpcHybridAnimator.h"
 
 // A guard with a gun and a sword. How he fights, and when he changes the weapon, is in CombatHybrid.
 //
@@ -10,8 +9,6 @@
 class NpcGuardHybrid : public NpcGuardMelee
 {
 public:
-
-	NpcGuardHybrid();
 
 	std::shared_ptr<CombatBase> CreateCombat() override;
 
@@ -29,9 +26,4 @@ protected:
 	void LoadAssets() override;
 
 	class CombatHybrid* GetHybridCombat() const;
-
-	NpcHybridAnimator* GetHybridAnimator() const
-	{
-		return static_cast<NpcHybridAnimator*>(animator.get());
-	}
 };

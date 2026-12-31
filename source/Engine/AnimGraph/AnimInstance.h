@@ -150,6 +150,12 @@ public:
 	void SavePose(const std::string& name, const AnimationPose& pose);  // that of a ragdoll
 	const Pose* SavedPose(const std::string& name) const;               // null = nothing was kept
 
+	// ---- a saved game: where everything is that the graph does, the montages in its slots and the poses that are kept. Not in
+	// it: a blend that is running, as the new pose shows at once, and the variables, which code sets anyway. Restore comes
+	// after Load; then set the variables and go on with Update.
+	nlohmann::json Save() const;
+	void Restore(const nlohmann::json& saved);      // what the graph no longer has is left out
+
 	// ---- for nodes
 	void RootMoves() { rootMoves = true; }            // in this Update: the pose has to be worked out for its root motion
 	const AnimValue& Value(int expression) const;     // of this frame
@@ -252,6 +258,7 @@ private:
 	void Show(SlotPlay& play);
 	int NextSection(const SlotPlay& play) const;
 	void Deliver();
+	void RestorePlay(int slot, const nlohmann::json& saved);
 };
 
 nlohmann::json ValueToJson(const ValueType& type, const AnimValue& value, const AnimGraphAsset* graph);

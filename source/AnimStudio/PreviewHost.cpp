@@ -12,10 +12,21 @@ PreviewHost::PreviewHost(QObject* parent) : QObject(parent)
     connect(&m_watch, &QTimer::timeout, this, &PreviewHost::Watch);
 }
 
-void PreviewHost::Run(const QString& exe, const QString& folder)
+QString PreviewHost::Newest(const QStringList& exes)
 {
-    if (exe == m_exe && folder == m_folder && (m_current || m_next)) return;
-    m_exe = exe;
+    QFileInfo newest;
+    for (const QString& exe : exes)
+    {
+        const QFileInfo file(exe);
+        if (file.exists() && (newest.filePath().isEmpty() || file.lastModified() > newest.lastModified())) newest = file;
+    }
+    return newest.filePath();
+}
+
+void PreviewHost::Run(const QStringList& exes, const QString& folder)
+{
+    if (exes == m_exes && folder == m_folder && (m_current || m_next)) return;
+    m_exes = exes;
     m_folder = folder;
     Restart();
     m_watch.start();
@@ -30,9 +41,9 @@ void PreviewHost::Restart()
 }
 
 // Beside the original, where its libraries are. A copy that another preview runs from is locked, and left to it.
-QString PreviewHost::Copy(std::shared_ptr<QLockFile>* lock, QString* error)
+QString PreviewHost::Copy(const QString& exe, std::shared_ptr<QLockFile>* lock, QString* error)
 {
-    const QFileInfo original(m_exe);
+    const QFileInfo original(exe);
     for (int i = 1; i <= 8; ++i)
     {
         const QString copy = QString("%1/%2.preview%3.exe").arg(original.path(), original.completeBaseName()).arg(i);
@@ -41,7 +52,7 @@ QString PreviewHost::Copy(std::shared_ptr<QLockFile>* lock, QString* error)
         (*lock)->setStaleLockTime(0);   // only a lock of a program that is gone is stale
         if (!(*lock)->tryLock(0)) continue;
         if (QFile::exists(copy) && !QFile::remove(copy)) continue;
-        if (QFile::copy(m_exe, copy)) return copy;
+        if (QFile::copy(exe, copy)) return copy;
         *error = QString("The game cannot be copied to %1").arg(copy);
         return QString();
     }
@@ -52,17 +63,17 @@ QString PreviewHost::Copy(std::shared_ptr<QLockFile>* lock, QString* error)
 void PreviewHost::Begin()
 {
     QString error;
-    const QFileInfo original(m_exe);
+    const QFileInfo original(Newest(m_exes));
     if (!original.exists())
     {
         m_copied = QDateTime();
-        emit Lost(QString("%1 is not built yet").arg(original.completeBaseName()));
+        emit Lost(QString("%1 is not built yet").arg(QFileInfo(m_exes.first()).completeBaseName()));
         return;
     }
 
     m_copied = original.lastModified();
     std::shared_ptr<QLockFile> lock;
-    const QString copy = Copy(&lock, &error);
+    const QString copy = Copy(original.filePath(), &lock, &error);
     auto* process = new PreviewProcess(this);
     if (!copy.isEmpty()) process->Own(copy, lock);
     if (copy.isEmpty() || !process->Start(copy, m_folder, &error))
@@ -110,12 +121,13 @@ void PreviewHost::Promote(PreviewProcess* process)
 
 void PreviewHost::Watch()
 {
-    const QFileInfo original(m_exe);
-    if (!original.exists() || original.lastModified() == m_copied) { m_seen = QDateTime(); return; }
+    // While a build replaces the newest one, the other place may have an older one: that is no reason to go back to it.
+    const QFileInfo original(Newest(m_exes));
+    if (!original.exists() || (m_copied.isValid() && original.lastModified() <= m_copied)) { m_seen = QDateTime(); return; }
 
     // Written to the end: it stays as it is and nobody has it open for writing.
     if (m_seen != original.lastModified()) { m_seen = original.lastModified(); return; }
-    QFile file(m_exe);
+    QFile file(original.filePath());
     if (original.size() < 1024 || !file.open(QIODevice::ReadOnly)) return;
     file.close();
     Begin();

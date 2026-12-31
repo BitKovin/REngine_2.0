@@ -7,8 +7,6 @@
 //
 // A swing goes on for as long as its animation: he turns with the target until just before the hit, then he can't correct it
 // any more, and after it he is open. The target can parry it, block it, or step out of its way.
-//
-// The NPC needs an NpcMeleeAnimator (NpcGuardMelee).
 class CombatMelee : public AttackCombatBase
 {
 public:
@@ -21,22 +19,21 @@ public:
 	bool FacesTarget() override;
 	float GetSlowSpeed() override { return order.maySwing ? 3.2f : 1.8f; } // the target must not get away from him
 
+	bool UsesSword() const override { return true; }
 	bool AimsAtTarget() override { return FacesTarget(); }
+	bool IsBlocking() const override { return isGuarding; }
 	bool IsSwinging() override { return isSwinging; }
 
 	bool BlocksHit(float damage, Entity* attacker) override;
 
 	std::string GetFightText() const override;
 
-protected:
-	bool UsesSword() const override { return true; }
-
 private:
 	// He has his turn
 	void AttackTarget();
 	bool CanReachTarget() const;
 
-	void StartSwing(const std::string& animation);
+	void StartSwing(const std::string& animation, const std::string& hitEvent);
 	void UpdateSwing(float deltaTime);
 	void LandSwing(); // LateUpdate: the sword is where the target may be
 

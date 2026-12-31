@@ -6,13 +6,13 @@
 #include <limits>
 
 #include "../MathHelper.hpp"
+#include "BodyBuilder.h"
 #include "MetaDocument.h"
 
 namespace AnimStudio
 {
 	namespace
 	{
-		constexpr float MinSide = 0.1f;        // a box of the physics has a 5 cm rounding
 		constexpr float GrabPixels = 10.0f;
 		constexpr float GizmoPixels = 84.0f;   // the length of the arrows, the radius of the rings
 
@@ -543,7 +543,7 @@ namespace AnimStudio
 			const float delta = AlongAxis(centre, world, eye, to) - AlongAxis(centre, world, eye, from);
 
 			// The opposite face stays where it is.
-			const float size = std::max(MinSide, data.size[axis] + delta);
+			const float size = std::max(MinPartSide, data.size[axis] + delta);
 			data.position += MathHelper::GetRotationQuaternion(data.rotation) * outward * ((size - data.size[axis]) * 0.5f);
 			data.size[axis] = size;
 		}

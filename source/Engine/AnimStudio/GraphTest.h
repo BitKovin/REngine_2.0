@@ -22,4 +22,7 @@ namespace AnimStudio
 
 	// Notifies and montages (NotifyTest.cpp).
 	void RunNotifyTest(const std::string& graphPath, const CheckFunction& check);
+
+	// A character that is saved and loaded (SaveTest.cpp).
+	void RunSaveTest(const std::string& graphPath, const CheckFunction& check);
 }

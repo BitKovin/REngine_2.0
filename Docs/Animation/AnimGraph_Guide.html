@@ -84,7 +84,7 @@ anim.Play(<span class="s">&quot;sword_combo&quot;</span>);                      
 <h1 class="part" id="p1">1. Make the graph</h1>
 <h2 id="studio">In Anim Studio</h2>
 <ol>
-<li>Start <code>Build/anim_studio_vs/Release/AnimStudio.exe</code> and open the model, here <code>GameData/models/npc/base.glb</code>. The preview is the game itself, so the game has to be built.</li>
+<li>Build the editor with <code>source/AnimStudio/build.bat</code>. Start <code>Build/anim_studio_vs/Release/AnimStudio.exe</code> and open the model, here <code>GameData/models/npc/base.glb</code>. The preview is the game itself, so the game has to be built.</li>
 <li>Go to <b>Graph</b> and press <b>New graph</b>. Save it as <code>GameData/animations/npc/graph/sentry.animgraph.json</code>. A graph can use every blend space in its own folder, and <code>walk_run</code> is already there.</li>
 <li>Press <b>+</b> beside <b>Variables</b> and add <code>moveForward</code> and <code>moveRight</code> (float) and <code>scared</code> (bool).</li>
 <li>Double-click an empty place for the list of nodes and add a <b>State Machine</b>. Double-click it to go inside.</li>

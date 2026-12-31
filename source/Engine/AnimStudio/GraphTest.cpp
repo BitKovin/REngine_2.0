@@ -649,7 +649,7 @@ namespace AnimStudio
 					{ "idle", {} }, { "scared", { { "scared", true } } }, { "crouch", { { "crouched", true } } },
 					{ "gun held", { { "weapon", "Held" } } }, { "gun ready", { { "weapon", "Ready" } } }, { "gun aimed", { { "weapon", "Aimed" } } },
 					{ "aimed crouching", { { "weapon", "Aimed" }, { "crouched", true } } },
-					{ "sword", { { "weapon", "Sword" } } }, { "sword blocks", { { "weapon", "Sword" }, { "blocking", true } } },
+					{ "sword held", { { "weapon", "SwordHeld" } } }, { "sword", { { "weapon", "Sword" } } }, { "sword blocks", { { "weapon", "Sword" }, { "blocking", true } } },
 				};
 
 				for (const Case& each : cases)
@@ -923,6 +923,7 @@ namespace AnimStudio
 		RunPoseTest(graphPath, check);
 		RunNotifyTest(graphPath, check);
 		RunRootMotionTest(graphPath, check);
+		RunSaveTest(graphPath, check);
 		RunChildTest(graphPath, check);
 	}
 }

@@ -149,6 +149,41 @@ void AnimNode::StartOver()
 	}
 }
 
+nlohmann::json AnimNode::Save() const
+{
+	nlohmann::json saved = nlohmann::json::object();
+	for (const AnimOwner* owner : AnimRegistry::Find(TypeName())->owners)
+	{
+		void* self = owner->cast(const_cast<AnimNode*>(this));
+		for (const AnimField& field : owner->fields)
+			if (field.save) saved[field.name] = field.save(field.address(self));
+	}
+	return saved;
+}
+
+void AnimNode::Restore(const nlohmann::json& saved)
+{
+	// The node may have been written anew since the game was saved.
+	const auto fits = [](const nlohmann::json& kept, const nlohmann::json& now)
+	{
+		if (now.is_number()) return kept.is_number();
+		if (now.is_array()) return kept.is_array() && std::all_of(kept.begin(), kept.end(), [](const nlohmann::json& each) { return each.is_number(); });
+		return kept.type() == now.type();
+	};
+
+	for (const AnimOwner* owner : AnimRegistry::Find(TypeName())->owners)
+	{
+		void* self = owner->cast(this);
+		for (const AnimField& field : owner->fields)
+		{
+			if (field.save == nullptr) continue;
+			void* own = field.address(self);
+			const auto kept = saved.find(field.name);
+			if (kept != saved.end() && fits(*kept, field.save(own))) field.restore(own, *kept);
+		}
+	}
+}
+
 void PoseLink::Update(const AnimUpdate& u)
 {
 	if (node == nullptr || u.weight <= 0.001f) return;

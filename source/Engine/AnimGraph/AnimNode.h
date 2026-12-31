@@ -37,7 +37,8 @@
 //   ANIM_POSE_IN   a pose that comes in
 //   ANIM_PIN       a value: a constant, an expression or a wire. The node just reads the field
 //   ANIM_SETTING   a value that is fixed while the game runs; also a struct of fields, or a list of such structs
-//   ANIM_STATE     what the character is doing. It starts over when the node is shown again after a while
+//   ANIM_STATE     what the character is doing. It starts over when the node is shown again after a while, and is saved with
+//                  the character (AnimInstance::Save)
 //   (a plain member is a working value: the editor does not know it)
 
 class AnimGraphAsset;
@@ -151,6 +152,8 @@ struct AnimField
 	void (*set)(void* field, const AnimValue& value) = nullptr;
 	AnimValue (*get)(const void* field) = nullptr;
 	void (*copy)(void* to, const void* from) = nullptr;       // state: into another character's node, or back to the start
+	nlohmann::json (*save)(const void* field) = nullptr;      // state: into a saved game
+	void (*restore)(void* field, const nlohmann::json& saved) = nullptr;
 	size_t (*count)(const void* field) = nullptr;             // of a list
 	void* (*at)(void* field, size_t index) = nullptr;
 	void (*resize)(void* field, size_t count) = nullptr;
@@ -268,6 +271,10 @@ struct AnimNode
 	virtual const AnimStates* States() const { return nullptr; }   // of a state machine
 
 	void StartOver();   // every ANIM_STATE field back to its default
+
+	// Every ANIM_STATE field by its name. A field that is not in what was saved, or is something else there, stays as it is.
+	virtual nlohmann::json Save() const;
+	virtual void Restore(const nlohmann::json& saved);
 };
 
 // Nodes that change a few bones derive from this and write only Solve().
@@ -281,6 +288,9 @@ template<class T> struct AnimListItem<std::vector<T>> { static constexpr bool Is
 
 template<class T, class = void> struct IsAnimStruct : std::false_type {};
 template<class T> struct IsAnimStruct<T, std::void_t<typename T::AnimSelf>> : std::is_same<typename T::AnimSelf, T> {};
+
+// What can be an ANIM_STATE: it goes into a saved game. A struct needs to_json and from_json.
+template<class T> concept AnimSaveable = requires(T value, nlohmann::json saved) { saved = value; saved.get_to(value); };
 
 template<class Self, class T> struct AnimFieldRegistrar
 {
@@ -319,6 +329,12 @@ template<class Self, class T> struct AnimFieldRegistrar
 
 		if (kind == FieldKind::State)
 			field.copy = [](void* to, const void* from) { *static_cast<T*>(to) = *static_cast<const T*>(from); };
+		if constexpr (AnimSaveable<T>)
+			if (kind == FieldKind::State)
+			{
+				field.save = [](const void* from) { nlohmann::json saved; saved = *static_cast<const T*>(from); return saved; };
+				field.restore = [](void* to, const nlohmann::json& saved) { saved.get_to(*static_cast<T*>(to)); };
+			}
 
 		AnimOwner& owner = AnimOwnerOf<Self>();
 		owner.name = Self::AnimName();
@@ -369,7 +385,9 @@ template<class Node> struct AnimNodeRegistrar
 
 #define ANIM_PIN(Type, Name, ...) ANIM_FIELD_(FieldKind::Pin, Type, Name, __VA_ARGS__)
 #define ANIM_SETTING(Type, Name, ...) ANIM_FIELD_(FieldKind::Setting, Type, Name, __VA_ARGS__)
-#define ANIM_STATE(Type, Name) ANIM_FIELD_(FieldKind::State, Type, Name, "")
+#define ANIM_STATE(Type, Name) \
+	static_assert(AnimSaveable<Type>, "a state is saved: its type needs to_json and from_json"); \
+	ANIM_FIELD_(FieldKind::State, Type, Name, "")
 #define ANIM_POSE_IN(Name, ...) ANIM_FIELD_(FieldKind::Pose, PoseLink, Name, __VA_ARGS__)
 #define ANIM_RULE(Name, ...) ANIM_FIELD_(FieldKind::Rule, RuleRef, Name, __VA_ARGS__)
 

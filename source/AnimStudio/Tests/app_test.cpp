@@ -301,6 +301,7 @@ namespace
 
         d.work.Select("upperarm_l");
         d.Settle();
+        const double weighed = d.Mass("upperarm_l");
         d.Type(d.Field("Weight"), "4");
         d.Settle();
         Check(d.Mass("upperarm_l") == 4 && d.Mass("upperarm_r") == 4 && d.work.File().IsChanged(), "type_weight",
@@ -309,15 +310,15 @@ namespace
         d.Settle();
         const bool back = d.work.File().Root() == before;
         const double shown = Number(d.Ask("change", { { "part", "upperarm_l" }, { "set", Json::object() } })["hitboxes"][4], "mass");
-        Check(back && !d.work.File().IsChanged() && shown == 15, "undo", QString("the file is as before: %1, the preview has %2 kg").arg(back ? "yes" : "no").arg(shown));
+        Check(back && !d.work.File().IsChanged() && qAbs(shown - weighed) < 0.01, "undo", QString("the file is as before: %1, the preview has %2 kg").arg(back ? "yes" : "no").arg(shown));
 
         NumberField* weight = d.Field("Weight");
-        d.Drag(weight, QPoint(40, 15), QPoint(-20, 15), Qt::LeftButton, 30);
+        d.Drag(weight, QPoint(40, 15), QPoint(100, 15), Qt::LeftButton, 30);
         d.Settle();
         const double scrubbed = d.Mass("upperarm_l");
         d.Key(QKeySequence::Undo);
         d.Settle();
-        Check(scrubbed == 9 && d.work.File().Root() == before, "drag_number", QString("15 kg dragged by 60 pixels: %1 kg, back with one undo: %2").arg(scrubbed).arg(d.work.File().Root() == before ? "yes" : "no"));
+        Check(qAbs(scrubbed - weighed - 6) < 0.01 && d.work.File().Root() == before, "drag_number", QString("%1 kg dragged by 60 pixels: %2 kg, back with one undo: %3").arg(weighed).arg(scrubbed).arg(d.work.File().Root() == before ? "yes" : "no"));
 
         // A handle in the picture.
         d.work.Select("calf_l");
@@ -536,7 +537,7 @@ namespace
         state = d.Ask("state");
         Check(swapped && Text(state, "clip") == "run" && Text(state, "selected") == "thigh_l" && d.Ask("camera")["position"] == here["position"], "after_a_build",
             QString("the new one took over: %1; clip %2, '%3' selected, same camera").arg(swapped ? "yes" : "no").arg(Text(state, "clip"), Text(state, "selected")));
-        QTest::qWait(6000);   // the time was set back: that is one more swap
+        QTest::qWait(3500);   // the time was set back: an older build does not take over
         d.Key(QKeySequence::Undo);
         d.Settle();
 #else
@@ -2809,7 +2810,7 @@ int main(int argc, char** argv)
         }
     }
     const QString game = source.left(source.indexOf("/GameData/"));
-    const QString exe = QDir::cleanPath(game + "/../../../Build/StealthAction/windows/bin/StealthAction.exe");
+    const QString exe = PreviewHost::Newest(Workspace::Programs(game));
 
     {
         MainWindow window;
@@ -2823,7 +2824,8 @@ int main(int argc, char** argv)
         window.OpenFromArguments({ QString(), model });
         Driver d{ window, window.Work(), window.findChild<ModelView*>(), shots };
         const bool shown = QTest::qWaitFor([&] { return d.work.IsShown(); }, 40000);
-        Check(shown && d.work.PartNames().size() == 12, "open", QString("%1 parts and %2 clips after %3 s %4").arg(d.work.PartNames().size()).arg(d.work.Clips().size()).arg(clock.elapsed() / 1000.0, 0, 'f', 1).arg(d.work.Trouble()));
+        const auto parts = Json::parse(original.toStdString(), nullptr, false).value("hitboxes", Json::array()).size();
+        Check(shown && d.work.PartNames().size() == qsizetype(parts), "open", QString("%1 parts and %2 clips after %3 s %4").arg(d.work.PartNames().size()).arg(d.work.Clips().size()).arg(clock.elapsed() / 1000.0, 0, 'f', 1).arg(d.work.Trouble()));
         if (shown)
         {
             QTest::qWait(600);

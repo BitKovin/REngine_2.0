@@ -156,6 +156,8 @@ def check_changes(p):
     check(hinge["calf_l"]["joint"] == hinge["calf_r"]["joint"] == kinds["calf_r"] == "hinge" and hinge["calf_l"]["twistParameters"] == hinge["calf_r"]["twistParameters"],
           "joint_kind", "calf_r %s %s" % (kinds["calf_r"], hinge["calf_r"]["twistParameters"]))
 
+    if "foot_l" in of(p("change", part="calf_l", set={})):
+        p("change", part="foot_l", do="remove", both=True)
     added = of(p("change", part="foot_l", do="add", both=True))
     removed = of(p("change", part="calf_l", do="remove", both=True))
     check(added["foot_r"]["parentBone"] == "calf_r" and removed["foot_r"]["parentBone"] == "thigh_r" and "calf_r" not in removed,
@@ -196,6 +198,25 @@ def check_basics(p):
     check(far < 0.005, "animation_follows", "farthest part %.2f cm from the clip in Animation mode" % (far * 100))
 
 
+def check_models(p, folder):
+    # Every character of the game opens, and a part may be as thin as a hand.
+    refused = {}
+    models = [name for name in sorted(os.listdir(os.path.join(folder, os.path.dirname(MODEL)))) if name.endswith(".glb") and os.path.exists(os.path.join(folder, os.path.dirname(MODEL), name + ".skmm"))]
+    for name in models:
+        answer = p.raw("anim load " + json.dumps({"model": os.path.dirname(MODEL) + "/" + name}))
+        if not answer["ok"]:
+            refused[name] = answer["error"]
+    p("load", model=MODEL)
+    check(models and not refused, "models_open", "%d models, refused: %s" % (len(models), refused))
+
+    calf = next(part for part in p("change", part="calf_l", set={})["hitboxes"] if part["boneName"] == "calf_l")
+    wanted = {"x": 0.03, "y": 0.2, "z": 0.2} if isinstance(calf["size"], dict) else [0.03, 0.2, 0.2]
+    thin = p("change", part="calf_l", set={"size": wanted})["hitboxes"]
+    size = {part["boneName"]: xyz(part["size"]) for part in thin}["calf_l"]
+    p("load", model=MODEL)
+    check(abs(size[0] - 0.03) < 0.0001, "thin_part", "a side of 3 cm stays one of %.1f cm" % (size[0] * 100))
+
+
 def check_wrong_input(p, scratch):
     broken = os.path.join(scratch, "broken.skmm").replace("\\", "/")
     with open(broken, "w") as f:
@@ -204,7 +225,7 @@ def check_wrong_input(p, scratch):
         "anim", "anim nonsense", "anim load {not json", "anim load [1,2]", "anim load", 'anim load {"model": 5}',
         'anim load {"model": "GameData/models/none.glb"}', 'anim load {"model": "GameData/render.json"}',
         'anim load {"model": "%s", "meta": "%s"}' % (MODEL, broken), 'anim apply {}', 'anim apply {"meta": 3}',
-        'anim apply {"meta": {"hitboxes": [{"boneName": "pelvis", "size": [0.01, 0.2, 0.2]}]}}',
+        'anim apply {"meta": {"hitboxes": [{"boneName": "pelvis", "size": [0.005, 0.2, 0.2]}]}}',
         'anim apply {"meta": {"hitboxes": [{"boneName": "pelvis"}, {"boneName": "pelvis"}]}}',
         'anim apply {"meta": {"hitboxes": "no"}}', 'anim place {"name": "moon"}', 'anim mode {"mode": "reactions"}',
         'anim mode {"mode": "fly"}', 'anim clip {"name": "no such clip"}', 'anim time {"time": "soon"}',
@@ -581,6 +602,7 @@ def main():
     try:
         if "--only-shots" not in sys.argv:
             check_basics(p)
+            check_models(p, folder)
             check_wrong_input(p, scratch)
             check_montage(p)
             check_pause(p)

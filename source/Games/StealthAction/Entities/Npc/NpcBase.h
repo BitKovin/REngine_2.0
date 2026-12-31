@@ -12,7 +12,8 @@
 #include <Entities/SoundPlayer.h>
 #include <Delay.hpp>
 
-#include "Animators/NpcAnimatorBase.h"
+#include <Animation.h>
+#include <AnimGraph/AnimInstance.h>
 
 #include <BodyReaction/ReactiveBody.h>
 
@@ -58,6 +59,10 @@ enum class NpcType
 	Guard,
 	VIP
 };
+
+// What an NPC does with his weapon. These are the entries of "weapon" in guard.animgraph.json, which has a pose for each.
+// Held and SwordHeld: he only has it in his hand and walks as he does without it.
+ANIM_ENUM(WeaponPose, Holstered, Held, Ready, Aimed, SwordHeld, Sword);
 
 // What an NPC does about a target that did something wrong. A higher value is worse.
 enum class TargetThreat
@@ -219,7 +224,8 @@ protected:
 
 	Delay stunDelay; // Stun
 
-	vec3 spineRotation = vec3();
+	vec3 spineRotation = vec3(); // to where he aims
+	vec3 headRotation = vec3(); // to where he looks
 
 	std::string modelPath = "GameData/models/npc/base.glb";
 
@@ -239,7 +245,7 @@ private:
 
 	// ── Body reaction ──
 	std::unique_ptr<ReactiveBody> reaction;
-	AnimationPose animatedPose; // what the animator wants, before his body has a say in it
+	AnimationPose animatedPose; // what the anim graph wants, before his body has a say in it
 	bool hasNewAnimatedPose = false;
 
 	vec3 walkVelocity = vec3(); // how he wants to walk
@@ -276,7 +282,8 @@ public:
 	bool DoingTask = true;
 	bool DoingTaskOld = true;
 
-	std::unique_ptr<NpcAnimatorBase> animator = 0;
+	AnimInstance anim; // plays guard.animgraph.json. UpdateAnimations tells it what he does, every frame
+	WeaponPose weaponPose = WeaponPose::Holstered;
 
 	NpcType npcType = NpcType::Guard;
 
@@ -319,8 +326,6 @@ public:
 	}
 
 	void DoInterpolatedAnimationUpdate();
-
-	void ProcessAnimationEvent(AnimationEvent& event);
 
 	void FromData(EntityData data);
 
@@ -499,20 +504,23 @@ public:
 	void UpdateTask();
 
 
-	// ── Action animation ──────────────────────────────────────────────────────
-	// Thin wrappers over NpcAnimatorBase so any NPC subclass (guard, civilian,
-	// melee, hybrid…) can trigger stun / special-move animations without casting
-	// the animator directly.  Implemented in NpcBase.cpp.
-	void  PlayActionAnimation(const std::string& name, bool loop = false,
-	                          float blendIn = 0.3f, float blendOut = 0.3f);
-	bool  IsPlayingActionAnimation() const;
-	float GetActionAnimationRemainingTime() const;
+	// ── Clips he plays in the slots of the graph ──
+	// An action (stun, kick, swing) covers everything else. It is over when it begins to blend out; how long the whole clip
+	// takes is anim.ClipLength.
+	void PlayActionAnimation(const std::string& name, float blendIn = 0.3f, float blendOut = 0.3f);
+	void StopActionAnimation();
+	bool IsPlayingActionAnimation() const;
+
+	// What he does at a task point. A clip that does not loop stays on its last frame until the task stops it.
+	void PlayTaskAnimation(const std::string& name, bool loop);
+	void StopTaskAnimation();
 
 	void UpdateTargetLocation(std::string target, vec3 location);
 
 protected:
 
 	virtual void UpdateAnimations(bool forceFullUpdate = false);
+	WeaponPose SelectWeaponPose() const;
 
 	void LoadAssets();
 

@@ -129,6 +129,13 @@ namespace AnimStudio
 			if (bone.skinIdx >= 0 && bone.skinIdx < MAX_SKINNED_BONES) boneOfSkin[bone.skinIdx] = i;
 		}
 
+		// A mesh of the model can have the name of a bone ("head") and is taken for it: the skin hangs on the later one, the bone.
+		for (int i = 0; i < static_cast<int>(bones.size()); ++i)
+		{
+			const int skin = skeleton.bones[i].skinIdx;
+			bones[i].skinned = skin >= 0 && (skin >= MAX_SKINNED_BONES || boneOfSkin[skin] == i);
+		}
+
 		for (const roj::SkinnedMesh& mesh : source->meshes)
 		{
 			for (const VertexData& vertex : mesh.vertices)
@@ -203,10 +210,17 @@ namespace AnimStudio
 
 	int AnimModel::FindBone(const std::string& name) const
 	{
-		for (size_t i = 0; i < bones.size(); ++i)
-			if (bones[i].name == name) return static_cast<int>(i);
+		int found = -1;
 
-		return -1;
+		// Of two with one name the one the skin hangs on.
+		for (size_t i = 0; i < bones.size(); ++i)
+		{
+			if (bones[i].name != name) continue;
+			if (bones[i].skinned) return static_cast<int>(i);
+			if (found < 0) found = static_cast<int>(i);
+		}
+
+		return found;
 	}
 
 	std::vector<std::string> AnimModel::ClipNames() const

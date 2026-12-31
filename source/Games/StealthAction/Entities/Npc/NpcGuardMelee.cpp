@@ -6,8 +6,6 @@ NpcGuardMelee::NpcGuardMelee()
 	npcType = NpcType::Guard;
 	modelPath = "GameData/models/npc/guard.glb";
 	hostileTags.insert("bandit");
-
-	animator = std::make_unique<NpcMeleeAnimator>(this);
 }
 
 std::shared_ptr<CombatBase> NpcGuardMelee::CreateCombat()

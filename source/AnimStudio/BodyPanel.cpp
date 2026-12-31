@@ -196,7 +196,7 @@ BodyPanel::BodyPanel(Workspace& workspace, QWidget* parent) : QWidget(parent), m
     m_parent = new PickButton(true);
     connect(m_parent, &QAbstractButton::clicked, this, &BodyPanel::PickParent);
     m_parentRow = PanelRow(advanced, "Hangs on", { m_parent });
-    three("Size", "size", 10, 1000, 0.1, 1, 100)->setToolTip("Centimetres");
+    three("Size", "size", 1, 1000, 0.1, 1, 100)->setToolTip("Centimetres");
     three("Position", "position", -1000, 1000, 0.1, 1, 100)->setToolTip("Centimetres from the bone");
     three("Rotation", "rotation", -360, 360, 0.5, 1, 1)->setToolTip("Degrees");
     m_axesRow = three("Joint axes", "constraintRotation", -360, 360, 0.5, 1, 1);

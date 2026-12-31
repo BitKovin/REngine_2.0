@@ -1,13 +1,13 @@
 # Anim Graph: node-based character animation
 
 The engine's equivalent of Unreal's Animation Blueprint, designed 2026-12-22. It is an engine module
-(`source/Engine/AnimGraph/`), a separate Qt editor, and later the animation of the StealthAction NPCs, its first real
+(`source/Engine/AnimGraph/`), a separate Qt editor, and the animation of the StealthAction NPCs, its first real
 user. The hand-written C++ animators stay and keep working beside it.
 
 **Status (2026-12-23):** built in the worktree `F:/Git/SdlWasmEngine-animgraph` and merged into main: the engine side of phase
 6 and the Clips and Body screens of the app (section 12.1), and of the graph what the guard of 7.7 needs, in the engine
-and as the Graph screen of the app (section 12.2). The guard runs from its graph file in the preview only; the game
-still animates him the old way. The node API was first tried out in a throwaway prototype (section 14).
+and as the Graph screen of the app (section 12.2). Since 2026-12-31 all NPCs of StealthAction are animated by the guard's
+graph (section 12.3). The node API was first tried out in a throwaway prototype (section 14).
 
 This document is the contract. When something here does not match the code, or cannot be done as written, stop and
 ask; do not guess a design decision.
@@ -891,13 +891,15 @@ logic with steps: counters, things that happen once, values that many places use
 
 ### 7.7 The reference: the guard of StealthAction
 
-Every screen and every phase is measured on this character, as `NpcAnimatorBase` and `NpcHybridAnimator` animate it
-today. The first drawings used an invented one, with variables and states the game does not have.
+Every screen and every phase is measured on this character, as `NpcAnimatorBase` and `NpcHybridAnimator` animated it
+until 2026-12-31. The first drawings used an invented one, with variables and states the game does not have.
 
 **Its variables**, all set by the game today: `speed`, `moveForward`, `moveRight`, `crouched`, `scared`, `weapon` (Holstered,
-Held, Ready, Aimed, Sword), `blocking`, `aimYaw`, `aimPitch`, `gazeYaw`, `gazePitch`. The graph needs none of its own.
+Held, Ready, Aimed, SwordHeld, Sword), `blocking`, `aimYaw`, `aimPitch`, `gazeYaw`, `gazePitch`. The graph needs none of its own.
 
-| Today, in C++ | In the graph |
+This is how it was in C++, and what became of it:
+
+| Until 2026-12-31, in C++ | In the graph |
 |---|---|
 | `PickLocomotionAnimation`, `UpdateMoveSector`: 17 clip names, four sectors with stickiness | state Stand with the blend space `walk_run`, state Crouch with `crouch_walk` |
 | sword idle and walk when the sword is out | Blend Space pin in Stand: `weapon == Sword ? sword_move : walk_run` |
@@ -909,7 +911,7 @@ Held, Ready, Aimed, Sword), `blocking`, `aimYaw`, `aimPitch`, `gazeYaw`, `gazePi
 | layer starts at `clavicle_r` or `spine_01` | mask pin: `weapon == Held ? right_arm : upper` |
 | `taskAnimation`, `actionAnimation` with their blending | slots Task and Action |
 | `ApplyGaze` on three bones, off during an action | Turn Chain with shares 0.2, 0.3, 0.5, Weight: `not Playing("Action")` |
-| getting up: a second animation mixed by hand in `NpcBase` | Pose Snapshot and a clip in the slot Action |
+| getting up: a second animation mixed by hand in `NpcBase` | not in the graph: `NpcBase` does it after the graph, together with the body reaction |
 | nothing | Foot IK with foot locking |
 
 That is three states, one function and seven nodes in the main line. The aim's shares per axis (0.75 and 0.3 in the
@@ -1026,7 +1028,8 @@ loaded during play.
 
 ## 9. Saving
 
-`anim.Save()` returns JSON, `anim.Load(...)` followed by `anim.Restore(json)` brings it back.
+`anim.Save()` returns JSON, `anim.Load(...)` followed by `anim.Restore(json)` brings it back. **Built**, for everything that is
+there today; `Engine/AnimStudio/SaveTest.cpp` has the checks. After `Restore` the owner sets its variables and goes on with `Update`.
 
 | Saved | Not saved |
 |---|---|
@@ -1035,10 +1038,12 @@ loaded during play.
 | playing montages: name, section, time, speed, paused, handle | listeners: the owner sets them at the start, as always |
 | the variables the graph writes itself | the variables that code sets: the NPC writes them every frame |
 | linked layers | |
-| saved poses (6.1), waiting triggers, phase and smoothed axes of blend spaces | |
+| saved poses (6.1), waiting triggers, phase and smoothed axes of blend spaces | how long ago an arrow was taken ("Not again for") |
 
 If the graph was changed since the save, unknown nodes and fields are skipped, and a state machine whose state no
-longer exists starts at its first state.
+longer exists starts at its first state. A montage that was running out counts as over.
+
+The type of an `ANIM_STATE` needs `to_json` and `from_json`; the compiler says so when it has none.
 
 ---
 
@@ -1239,6 +1244,7 @@ things in the character's hand.
 
 * **A build is never blocked.** Windows does not let a linker replace a program that is running. The preview therefore
   runs from a copy beside the original (`StealthAction.preview.exe`, so that it finds its DLLs).
+* **Which program:** the one built last, by Visual Studio (`source/Release/<Game>.exe`) or CMake (`Build/<Game>/windows/bin`).
 * **After a build** the app sees the new program, copies it and starts it in the background. When it is ready it takes
   the place of the old one, with the same file, character, camera, time and variable values.
 * **If the new program crashes at the start,** the old preview stays.
@@ -1454,9 +1460,29 @@ deleted. Another type takes away what the calls gave. A child can give other val
 those of the parent's.
 
 **Not there yet:** a montage in several slots at once, the event graph, float curves in the graph (Read and Modify Curve), Foot IK
-and foot locking, "Only when near", linked graphs and layers, clip sets, saving a running character, root motion,
+and foot locking, "Only when near", linked graphs and layers, clip sets,
 triggers, values with a memory (Smooth, Spring, True For), Read Bone, blend space points that are pose graphs, a mirrored clip without the
-node, masks painted on the body, watching a running game. The game does not use the graph.
+node, masks painted on the body, watching a running game.
+
+### 12.3 The NPCs of StealthAction: where it stands
+
+Since 2026-12-31 every `NpcBase` has an `AnimInstance anim` with `guard.animgraph.json`: guards with a gun, a sword or both,
+bandits and civilians. `NpcBase::UpdateAnimations` is the one place that sets the variables; `SelectWeaponPose` says what the
+hands do. All of them move with the clips of `base.glb`, whatever model they have, as before.
+
+* **Slots:** a shot is `pistol_fire` in Arms, tasks play in Task, stuns, kicks and swings in Action (`PlayTaskAnimation`,
+  `PlayActionAnimation`). A task clip that does not loop holds its last frame until the task stops it.
+* **How long a blow or a stun takes** is `ClipLength`, not `RemainingTime`: that one ends where the blend out begins.
+* **`SwordHeld`** came to the entries of `weapon`: the sword is in the hand, the legs walk as without it.
+* **Off screen** the graph is updated and only the pose is left out, so the events of clips come there too. Before, the
+  animator stood still while nobody saw the NPC.
+* **Saving:** `anim.Save()` replaces the state of the task clip. That an NPC is stunned, kicks or swings is not saved by the
+  game, so what plays in Action is stopped after loading.
+* **Getting up** from a ragdoll stays in `NpcBase` (`UpdateReturnFromRagdoll`), and the body reaction stays a layer after the graph.
+* **The stun fades out over 0.8 s** instead of 1.2: a fade of the graph takes at most half of its clip.
+* **Cost** of a walking guard that aims, from the self test: 16.5 us a frame (1.9 the update, 12.8 the pose, 1.8 handing it
+  over); the old animator took 29.1.
+* The old animators are only used by the comparison in the preview (`Debug/NpcAnimRival.cpp`).
 
 ---
 

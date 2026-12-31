@@ -26,7 +26,7 @@ public:
 	bool AimsAtTarget() override { return aimsAtTarget; }
 	bool IsDucking() override { return duckDelay.Wait(); }
 
-	void OnAnimationEvent(const AnimationEvent& event) override;
+	void OnAnimationEvent(const AnimNotify& event) override;
 	void OnHurt() override;
 
 	std::string GetFightText() const override;
@@ -35,7 +35,6 @@ public:
 	void Deserialize(nlohmann::json& data) override;
 
 protected:
-	bool UsesSword() const override { return false; }
 	bool IsBusy() override { return duckDelay.Wait() || reloadDelay.Wait(); }
 	void OnTargetFound() override;
 

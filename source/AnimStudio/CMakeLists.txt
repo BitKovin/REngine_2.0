@@ -42,8 +42,8 @@ qt_add_library(AnimStudioCore STATIC
 target_include_directories(AnimStudioCore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/../Engine)
 target_link_libraries(AnimStudioCore PUBLIC Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Svg)
 if(MSVC)
-    # With names for a crash: the .pdb stays beside the program.
-    target_compile_options(AnimStudioCore PUBLIC /utf-8 /Zi)
+    # With names for a crash: the .pdb stays beside the program. Eight files at a time: a whole build is minutes otherwise.
+    target_compile_options(AnimStudioCore PUBLIC /utf-8 /Zi /MP8)
     target_link_options(AnimStudioCore PUBLIC /DEBUG /OPT:REF /OPT:ICF)
 endif()
 

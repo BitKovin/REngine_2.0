@@ -1,6 +1,5 @@
 #include "CombatHybrid.h"
 #include "../NpcBase.h"
-#include "../Animators/NpcHybridAnimator.h"
 
 void CombatHybrid::Update(float deltaTime)
 {
@@ -29,8 +28,6 @@ void CombatHybrid::UseWeapon(AttackCombatBase& weapon)
 	active->Exit();
 	active = &weapon;
 	active->Enter();
-
-	static_cast<NpcHybridAnimator*>(owner->animator.get())->targetCombatMode = active == &melee ? CombatMode::Melee : CombatMode::Ranged;
 }
 
 void CombatHybrid::DisableRangedWeapon()

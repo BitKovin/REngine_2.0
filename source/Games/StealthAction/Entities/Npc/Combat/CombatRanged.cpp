@@ -90,7 +90,7 @@ void CombatRanged::Kick()
 {
 	owner->PlayActionAnimation("sword_kick");
 
-	const float duration = owner->GetActionAnimationRemainingTime();
+	const float duration = owner->anim.ClipLength("sword_kick");
 
 	kickTime.AddDelay(duration);
 	kickDelay.AddDelay(3.0f);
@@ -101,9 +101,9 @@ void CombatRanged::Kick()
 	facesTarget = true;
 }
 
-void CombatRanged::OnAnimationEvent(const AnimationEvent& event)
+void CombatRanged::OnAnimationEvent(const AnimNotify& event)
 {
-	if (event.eventName == "attack_kick")
+	if (event.name == "attack_kick")
 		kickLands = true;
 }
 
@@ -298,7 +298,7 @@ void CombatRanged::Shoot(const vec3& point)
 
 void CombatRanged::SpawnBullet(const vec3& point)
 {
-	owner->animator->weapon_pendingAttack = true;
+	owner->anim.PlayClip("pistol_fire", { .slot = "Arms" });
 
 	Bullet* bullet = (Bullet*)Entity::Spawn("bullet");
 	bullet->LoadAssets();

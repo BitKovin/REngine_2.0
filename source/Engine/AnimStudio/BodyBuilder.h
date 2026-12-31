@@ -8,10 +8,12 @@
 
 namespace AnimStudio
 {
+	constexpr float MinPartSide = 0.01f;   // metres; the physics rounds the edges of a thin box less, so hands and feet may be thin
+
 	struct BodyOptions
 	{
 		float totalMass = 75.0f;       // kilograms, a human
-		float minSize = 0.101f;        // a box shape of the physics has a 5 cm rounding, so no side may be under 10 cm
+		float minSize = 0.101f;        // no box it makes is thinner, a person can make it so
 		float outlierShare = 0.01f;    // share of the vertices a fitted box may leave out on each side of each axis
 	};
 

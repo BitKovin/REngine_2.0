@@ -1,6 +1,5 @@
 #include "CombatMelee.h"
 #include "../NpcBase.h"
-#include "../Animators/NpcMeleeAnimator.h"
 
 #include "../../Player/Player.hpp"
 #include "../../Enemy/Enemies/NpcHelper.h"
@@ -15,18 +14,6 @@ static float GetRandom(float min, float max)
 	return mix(min, max, RandomHelper::RandomFloat());
 }
 
-// The animation has an event where the sword hits.
-static float GetHitTime(const AnimationData& animation)
-{
-	for (const AnimationEvent& event : animation.animationEvents)
-	{
-		if (event.eventName.starts_with("attack_"))
-			return event.time;
-	}
-
-	return 0.6f;
-}
-
 CombatMelee::CombatMelee(NpcBase* owner) : AttackCombatBase(owner)
 {
 	attackRange = 6.0f;
@@ -35,7 +22,7 @@ CombatMelee::CombatMelee(NpcBase* owner) : AttackCombatBase(owner)
 void CombatMelee::Fight(float deltaTime)
 {
 	if (isSwinging == false && owner->IsPlayingActionAnimation())
-		owner->animator->StopActionAnimation(); // animations stand still when nobody sees him
+		owner->StopActionAnimation(); // something interrupted his swing
 
 	if (isSwinging)
 		UpdateSwing(deltaTime);
@@ -78,7 +65,12 @@ void CombatMelee::AttackTarget()
 	LowerSword();
 
 	if (CanReachTarget())
-		StartSwing(blockedSwings >= 3 ? "sword_kick" : "sword_attack_main");
+	{
+		if (blockedSwings >= 3)
+			StartSwing("sword_kick", "attack_kick");
+		else
+			StartSwing("sword_attack_main", "attack_sword_normal");
+	}
 	else if (GetTargetDistance() > swingRange)
 		owner->WalkTo(owner->currentTarget.lastSeenPosition, 1.0f);
 	else
@@ -90,16 +82,20 @@ bool CombatMelee::CanReachTarget() const
 	return GetTargetDistance() < swingRange + 0.3f && IsTargetInFront(25.0f) && owner->IsStaggering() == false;
 }
 
-void CombatMelee::StartSwing(const std::string& animation)
+// hitEvent: the event of the animation where it hits.
+void CombatMelee::StartSwing(const std::string& animation, const std::string& hitEvent)
 {
-	owner->PlayActionAnimation(animation, false, 0.1f, 0.25f);
+	owner->PlayActionAnimation(animation, 0.1f, 0.25f);
 
 	isSwinging = true;
 	isKick = animation == "sword_kick";
 
 	swingTime = 0.0f;
-	swingLength = owner->GetActionAnimationRemainingTime();
-	hitTime = GetHitTime(*owner->animator->actionAnimation->currentAnimationData);
+	swingLength = owner->anim.ClipLength(animation);
+	hitTime = owner->anim.PlayingIn("Action").TimeOf(hitEvent);
+
+	if (hitTime < 0.0f)
+		hitTime = 0.6f; // the animation has no such event
 }
 
 void CombatMelee::UpdateSwing(float deltaTime)
@@ -173,13 +169,11 @@ void CombatMelee::RaiseSword()
 {
 	isGuarding = true;
 	blockedHits = 0;
-	static_cast<NpcMeleeAnimator*>(owner->animator.get())->blocking = true;
 }
 
 void CombatMelee::LowerSword()
 {
 	isGuarding = false;
-	static_cast<NpcMeleeAnimator*>(owner->animator.get())->blocking = false;
 }
 
 // The third blow, or a heavy one, breaks his guard.

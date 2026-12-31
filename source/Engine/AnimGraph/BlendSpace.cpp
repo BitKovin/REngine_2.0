@@ -460,6 +460,26 @@ float BlendSpacePlayer::TimeOf(const BlendSpace& space, int point) const
 	return space.HasSteps(point) ? at.steps.TimeAt(phase, at.length) : share * at.length;
 }
 
+void to_json(nlohmann::json& saved, const BlendSpacePlayer& player)
+{
+	saved = { { "started", player.started }, { "x", player.place.x }, { "y", player.place.y }, { "phase", player.phase }, { "share", player.share } };
+}
+
+void from_json(const nlohmann::json& saved, BlendSpacePlayer& player)
+{
+	const auto number = [&saved](const char* name)
+	{
+		const auto found = saved.find(name);
+		return found != saved.end() && found->is_number() ? found->get<float>() : 0.0f;
+	};
+
+	player = BlendSpacePlayer();
+	player.started = saved.contains("started") && saved["started"] == true;
+	player.place = glm::vec2(number("x"), number("y"));
+	player.phase = number("phase");
+	player.share = number("share");
+}
+
 int BlendSpacePlayer::Heaviest() const
 {
 	return weights.empty() ? -1 : static_cast<int>(std::max_element(weights.begin(), weights.end()) - weights.begin());

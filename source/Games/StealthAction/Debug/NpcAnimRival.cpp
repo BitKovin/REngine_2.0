@@ -6,8 +6,7 @@
 #include <Time.hpp>
 
 #include "../Entities/Npc/Animators/NpcHybridAnimator.h"
-
-ANIM_ENUM(WeaponPose, Holstered, Held, Ready, Aimed, Sword);
+#include "../Entities/Npc/NpcBase.h"
 
 namespace
 {
@@ -20,7 +19,7 @@ namespace
 			animator.LoadAssetsIfNeeded();
 		}
 
-		// What NpcBase::UpdateAnimations and UpdateWeaponPosture hand over.
+		// What NpcBase::UpdateAnimations tells the graph, for the animator the NPCs had before.
 		AnimationPose Update(const AnimInstance& values, float deltaTime) override
 		{
 			const WeaponPose weapon = values.Get<WeaponPose>("weapon");
@@ -31,7 +30,7 @@ namespace
 			animator.crouched = values.Get<bool>("crouched");
 			animator.scared = values.Get<bool>("scared");
 
-			animator.targetCombatMode = weapon == WeaponPose::Sword ? CombatMode::Melee : CombatMode::Ranged;
+			animator.targetCombatMode = weapon == WeaponPose::Sword || weapon == WeaponPose::SwordHeld ? CombatMode::Melee : CombatMode::Ranged;
 			animator.blocking = values.Get<bool>("blocking");
 			animator.weapon_holds = weapon != WeaponPose::Holstered;
 			animator.weapon_ready = weapon == WeaponPose::Ready || weapon == WeaponPose::Aimed || weapon == WeaponPose::Sword;

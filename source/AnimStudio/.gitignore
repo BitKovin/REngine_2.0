@@ -4,3 +4,12 @@ build/
 moc_*.cpp
 qrc_*.cpp
 ui_*.h
+
+# build.bat builds into Build/anim_studio_vs, outside of this folder. These are for an editor that builds here.
+out/
+cmake-build-*/
+.vs/
+.vscode/
+.qtcreator/
+*.user.*
+CMakeUserPresets.json

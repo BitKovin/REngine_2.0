@@ -63,6 +63,10 @@ struct StateMachineNode : AnimNode, AnimStates
 	float TimeLeft() const override { return current >= 0 ? states[current].pose.TimeLeft() : -1.0f; }
 	void Describe(nlohmann::json& now) const override;
 
+	// The state goes by its name. One that the graph no longer has: the machine begins at its first state.
+	nlohmann::json Save() const override;
+	void Restore(const nlohmann::json& saved) override;
+
 	const AnimStates* States() const override { return this; }
 	float TimeInState(int state) const override { return state == current ? inState : 0.0f; }
 	float StateTimeLeft(int state) const override { return state >= 0 ? states[state].pose.TimeLeft() : -1.0f; }

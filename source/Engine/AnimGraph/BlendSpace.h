@@ -111,4 +111,9 @@ struct BlendSpacePlayer
 
 	int Heaviest() const;
 	float TimeOf(const BlendSpace& space, int point) const;
+
+	// Where it is on the field and in the steps. The rest is worked out again with the next update. (Friends, as functions of
+	// these names beside the struct get in the way of the macros of json.hpp.)
+	friend void to_json(nlohmann::json& saved, const BlendSpacePlayer& player);
+	friend void from_json(const nlohmann::json& saved, BlendSpacePlayer& player);
 };

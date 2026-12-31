@@ -1,11 +1,6 @@
 #include "NpcGuardHybrid.h"
 #include "Combat/CombatHybrid.h"
 
-NpcGuardHybrid::NpcGuardHybrid()
-{
-	animator = std::make_unique<NpcHybridAnimator>(this);
-}
-
 std::shared_ptr<CombatBase> NpcGuardHybrid::CreateCombat()
 {
 	return make_shared<CombatHybrid>(this);
@@ -50,7 +45,7 @@ void NpcGuardHybrid::UpdateWeaponMesh()
 	meleeWeaponMesh->Rotation = weaponMesh->Rotation;
 
 	const bool holdsWeapon = weaponMesh->Visible;
-	const bool usesGun = GetHybridAnimator()->targetCombatMode == CombatMode::Ranged;
+	const bool usesGun = combat->UsesSword() == false;
 
 	weaponMesh->Visible = holdsWeapon && usesGun;
 	meleeWeaponMesh->Visible = holdsWeapon && usesGun == false;

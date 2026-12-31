@@ -13,8 +13,9 @@ class PreviewHost : public QObject
 public:
     explicit PreviewHost(QObject* parent = nullptr);
 
-    void Run(const QString& exe, const QString& folder);    // of the game; what runs already for them stays
+    void Run(const QStringList& exes, const QString& folder);   // where the game is built: the newest runs. What runs already for them stays
     void Restart();
+    static QString Newest(const QStringList& exes);         // empty when none is built
     PreviewProcess* Current() const { return m_current; }   // null while none is ready
 
     // The one that was ready now shows what it should: it takes over.
@@ -28,9 +29,10 @@ signals:
 private:
     void Begin();
     void Watch();
-    QString Copy(std::shared_ptr<QLockFile>* lock, QString* error);
+    QString Copy(const QString& exe, std::shared_ptr<QLockFile>* lock, QString* error);
 
-    QString m_exe, m_folder;
+    QStringList m_exes;
+    QString m_folder;
     PreviewProcess* m_current = nullptr;
     PreviewProcess* m_next = nullptr;
     QDateTime m_copied;                                     // the build that runs

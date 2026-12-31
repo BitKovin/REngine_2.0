@@ -199,6 +199,159 @@ const Pose* AnimInstance::SavedPose(const std::string& name) const
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// Saving
+
+nlohmann::json AnimInstance::Save() const
+{
+	if (graph == nullptr) return nullptr;
+
+	nlohmann::json states = nlohmann::json::object(), plays = nlohmann::json::object(), poses = nlohmann::json::object();
+
+	for (const auto& node : nodes)
+	{
+		if (node->place.lastUpdate == 0) continue;
+		const nlohmann::json state = node->Save();
+		if (state.empty() == false) states[node->place.id] = { { "shows", WasUpdated(*node) }, { "state", state } };
+	}
+
+	for (size_t i = 0; i < slots.size(); ++i)
+	{
+		const SlotPlay& play = slots[i];
+		if (play.over || play.montage == nullptr) continue;
+
+		const AnimMontage& montage = *play.montage;
+		const PlaySettings& how = play.settings;
+		nlohmann::json& own = plays[graph->slots[i]];
+		own = { { "id", play.id }, { "name", montage.name }, { "isClip", montage.isClip }, { "time", play.time }, { "section", montage.sections[play.section].name },
+			{ "begins", play.begins }, { "paused", play.paused }, { "follows", play.follows }, { "clock", play.clock },
+			{ "speed", how.speed }, { "blendIn", how.blendIn }, { "blendOut", how.blendOut },
+			{ "loop", how.loop }, { "hold", how.hold }, { "mirrored", how.mirrored }, { "rootMotion", how.rootMotion } };
+		if (play.next >= 0) own["next"] = montage.sections[play.next].name;
+		if (play.next == -1) own["next"] = nullptr;     // the game said that it ends after this section
+	}
+
+	for (const auto& [name, pose] : saved)
+	{
+		nlohmann::json& bones = poses[name];
+		for (size_t i = 0; i < pose.local.size(); ++i)
+		{
+			const BoneTransform& bone = pose.local[i];
+			bones[pose.skeleton->names[i]] = { bone.position.x, bone.position.y, bone.position.z, bone.rotation.w, bone.rotation.x, bone.rotation.y, bone.rotation.z,
+				bone.scale.x, bone.scale.y, bone.scale.z };
+		}
+	}
+
+	return { { "nodes", states }, { "slots", plays }, { "poses", poses } };
+}
+
+namespace
+{
+	// A part of what was saved, of the type that belongs there; else `otherwise`.
+	template<class T> T SavedOr(const nlohmann::json& saved, const char* name, const T& otherwise)
+	{
+		const auto found = saved.find(name);
+		if (found == saved.end()) return otherwise;
+		if constexpr (std::is_same_v<T, bool>) return found->is_boolean() ? found->get<bool>() : otherwise;
+		else if constexpr (std::is_arithmetic_v<T>) return found->is_number() ? found->get<T>() : otherwise;
+		else if constexpr (std::is_same_v<T, std::string>) return found->is_string() ? found->get<std::string>() : otherwise;
+		else return found->is_object() ? *found : otherwise;
+	}
+}
+
+void AnimInstance::Restore(const nlohmann::json& from)
+{
+	if (graph == nullptr || from.is_object() == false) return;
+
+	// Everything anew: what it did until now is over.
+	for (SlotPlay& play : slots)
+		if (play.over == false) End(play, MontageEndReason::Stopped);
+	nodes.clear();
+	slots.clear();
+	saved.clear();
+	Use(graph);
+
+	// A node that was not shown begins anew when it is shown again, as it would have.
+	number = 2;
+	const nlohmann::json nothing = nlohmann::json::object();
+	const nlohmann::json states = SavedOr(from, "nodes", nothing), plays = SavedOr(from, "slots", nothing), poses = SavedOr(from, "poses", nothing);
+	for (const auto& node : nodes)
+	{
+		const nlohmann::json own = SavedOr(states, node->place.id.c_str(), nothing);
+		if (own.empty()) continue;
+		node->Restore(SavedOr(own, "state", nothing));
+		node->Fit(*graph);
+		node->place.lastUpdate = SavedOr(own, "shows", false) ? number : number - 1;
+	}
+
+	for (const auto& [slot, play] : plays.items())
+		if (const int at = slot.empty() ? -1 : FindSlot(slot); at >= 0 && play.is_object()) RestorePlay(at, play);
+	for (const auto& node : nodes)
+		if (auto* slot = dynamic_cast<SlotNode*>(node.get()); slot && slot->slot >= 0 && slots[slot->slot].over == false) slot->shown = slots[slot->slot].id;   // it does not blend in again
+
+	for (const auto& [name, bones] : poses.items())
+	{
+		Pose pose = graph->skeleton->RestPose();
+		for (const auto& [bone, parts] : bones.items())
+		{
+			const int at = graph->skeleton->FindBone(bone);
+			if (at < 0 || parts.is_array() == false || parts.size() != 10) continue;
+			float part[10];
+			for (int i = 0; i < 10; ++i) part[i] = parts[i].is_number() ? parts[i].get<float>() : 0.0f;
+			pose.local[at] = { { part[0], part[1], part[2] }, glm::normalize(glm::quat(part[3], part[4], part[5], part[6])), { part[7], part[8], part[9] } };
+		}
+		saved[name] = std::move(pose);
+	}
+
+	// Until the next Update there is nothing to show yet.
+	pose = graph->skeleton->RestPose();
+	poseNumber = number;
+	sincePose = 0.0f;
+	restarted = true;
+}
+
+void AnimInstance::RestorePlay(int slot, const nlohmann::json& from)
+{
+	const std::string name = SavedOr(from, "name", std::string());
+	const bool isClip = SavedOr(from, "isClip", false);
+	const int number = isClip ? graph->skeleton->FindClip(name) : graph->FindMontage(name);
+	const unsigned id = SavedOr(from, "id", 0u);
+	lastId = std::max(lastId, id);
+	if (number < 0 || id == 0) return;
+
+	SlotPlay play;
+	play.id = id;
+	play.montage = isClip ? AnimMontage::OfClip(*graph->skeleton, number) : graph->montages[number];
+	if (play.montage->length <= 0.0f) return;
+
+	play.over = false;
+	play.begins = SavedOr(from, "begins", false);
+	play.paused = SavedOr(from, "paused", false);
+	play.follows = SavedOr(from, "follows", false);
+	play.clock = SavedOr(from, "clock", 0.0f);
+	play.settings.slot = graph->slots[slot];
+	play.settings.speed = SavedOr(from, "speed", 1.0f);
+	play.settings.blendIn = SavedOr(from, "blendIn", 0.0f);
+	play.settings.blendOut = SavedOr(from, "blendOut", 0.0f);
+	play.settings.loop = SavedOr(from, "loop", false);
+	play.settings.hold = SavedOr(from, "hold", false);
+	play.settings.mirrored = SavedOr(from, "mirrored", false);
+	play.settings.rootMotion = SavedOr(from, "rootMotion", true);
+
+	// The montage may have been cut anew since then.
+	play.time = std::clamp(SavedOr(from, "time", 0.0f), 0.0f, play.montage->length);
+	const int same = play.montage->FindSection(SavedOr(from, "section", std::string()));
+	play.section = same >= 0 && play.time >= play.montage->sections[same].start && play.time <= play.montage->sections[same].end ? same : play.montage->SectionAt(play.time);
+	if (const auto next = from.find("next"); next != from.end())
+	{
+		const int named = next->is_string() ? play.montage->FindSection(next->get<std::string>()) : -1;
+		if (named >= 0 || next->is_null()) play.next = named;
+	}
+
+	Show(play);
+	slots[slot] = std::move(play);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // Values
 
 const AnimValue& AnimInstance::Value(int expression) const

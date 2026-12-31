@@ -131,8 +131,6 @@ NpcBase::NpcBase()
 	mesh->UpdatePoseOnlyWhenRendered = true;
 	mesh->softShadowSettings.enabled = true;
 
-	animator = std::make_unique<NpcAnimatorBase>(this);
-
 	Tags.push_back("npc");
 	Tags.push_back(fractionTag);
 
@@ -146,14 +144,6 @@ NpcBase::~NpcBase()
 
 void NpcBase::DoInterpolatedAnimationUpdate()
 {
-}
-
-void NpcBase::ProcessAnimationEvent(AnimationEvent& event)
-{
-
-	animator->UsePrecomputedFrames = false;
-	UpdateAnimations();
-
 }
 
 void NpcBase::FromData(EntityData data)
@@ -370,8 +360,8 @@ bool NpcBase::isStunned()
 
 void NpcBase::Stun()
 {
-	PlayActionAnimation("stun", false, 0.2f, 1.2f);
-	stunDelay.AddDelay(GetActionAnimationRemainingTime());
+	PlayActionAnimation("stun", 0.2f, 0.8f);
+	stunDelay.AddDelay(anim.ClipLength("stun"));
 }
 
 void NpcBase::StartStunnedRagdoll()
@@ -655,7 +645,7 @@ void NpcBase::UpdateBodyReaction()
 {
 	reaction->SetCrouched(controller->isCrouched);
 	reaction->SetWalk(walkVelocity);
-	reaction->SetGun(weaponMesh->Visible, animator->weapon_aims);
+	reaction->SetGun(weaponMesh->Visible, weaponPose != WeaponPose::Holstered && combat->AimsAtTarget());
 
 	AnimationPose bodyPose;
 
@@ -999,11 +989,6 @@ void NpcBase::AsyncUpdate()
 	UpdateHeadTurn();
 
 	{
-		ZoneScopedN("UpdateAnimations");
-		UpdateAnimations();
-	}
-
-	{
 		ZoneScopedN("Mesh Transform Update");
 
 		mesh->Position = Position - vec3(0, controller->height / 2.0f, 0);
@@ -1013,6 +998,11 @@ void NpcBase::AsyncUpdate()
 			MathHelper::FindLookAtRotation(vec3(), movingDirection).y,
 			0
 		);
+	}
+
+	{
+		ZoneScopedN("UpdateAnimations"); // after the mesh is in its place: the graph is told where he stands
+		UpdateAnimations();
 	}
 
 	{
@@ -1068,7 +1058,7 @@ void NpcBase::UpdateWeaponMesh()
 
 	weaponMesh->Visible = false;
 
-	if (animator->weapon_holds == false && animator->weapon_ready == false && animator->weapon_aims == false) return;
+	if (weaponPose == WeaponPose::Holstered) return;
 
 	if (taskState.AllowWeapon == false && DoingTask)
 	{
@@ -1651,8 +1641,8 @@ void NpcBase::UpdateHeadTurn()
 	const float turnSpeed = isAlarmed || looksAround ? 5.0f : 2.0f; // slower when he only keeps an eye on him
 	looksAround = false;
 
-	animator->gazePitch = mix(animator->gazePitch, glm::clamp(desiredRotation.x, -30.0f, 30.0f), Time::DeltaTimeF * turnSpeed);
-	animator->gazeYaw = mix(animator->gazeYaw, glm::clamp(desiredRotation.y, -70.0f, 70.0f), Time::DeltaTimeF * turnSpeed);
+	headRotation.x = mix(headRotation.x, glm::clamp(desiredRotation.x, -30.0f, 30.0f), Time::DeltaTimeF * turnSpeed);
+	headRotation.y = mix(headRotation.y, glm::clamp(desiredRotation.y, -70.0f, 70.0f), Time::DeltaTimeF * turnSpeed);
 }
 
 void NpcBase::GlanceAt(const vec3& position)
@@ -1753,76 +1743,69 @@ NpcSimulationState* NpcBase::GetSimulationStateRef()
 
 }
 
+WeaponPose NpcBase::SelectWeaponPose() const
+{
+	if (npcType != NpcType::Guard || currentTarget.threat == TargetThreat::None) return WeaponPose::Holstered;
+	if (mesh->InRagdoll || IsOnTheGround()) return WeaponPose::Holstered;
+
+	const bool isReady = IsDealingWithTarget() || IsHunting(currentTarget.id);
+
+	if (combat->UsesSword())
+		return isReady ? WeaponPose::Sword : WeaponPose::SwordHeld;
+
+	if (combat->AimsAtTarget()) return WeaponPose::Aimed;
+
+	return isReady ? WeaponPose::Ready : WeaponPose::Held;
+}
+
+// Tells the anim graph what he does. Which clips that makes, and how they blend, is in guard.animgraph.json (Anim Studio).
 void NpcBase::UpdateAnimations(bool forceFullUpdate)
 {
-
-	//if (dead) return;
-
-
-	if (npcType == NpcType::Guard)
-	{
-		animator->weapon_holds = currentTarget.threat != TargetThreat::None;
-		animator->weapon_ready = (IsDealingWithTarget() || IsHunting(currentTarget.id)) && currentTarget.threat != TargetThreat::None;
-		animator->weapon_aims = combat->AimsAtTarget();
-
-		if (mesh->InRagdoll || returningFromRagdoll || stunnedRagdoll)
-		{
-			animator->weapon_holds = false;
-			animator->weapon_ready = false;
-			animator->weapon_aims = false;
-		}
-
-		animator->spineRotation = spineRotation;
-
-	}
-	else
-	{
-		animator->scared = IsInCombat() || panic->IsActive();
-	}
+	weaponPose = SelectWeaponPose();
 
 	if (EngineMain::MainInstance->SimulatingGameTicks)
 		mesh->WasRended = false;
 
-	if (dead == false && reaction->IsActive() && reaction->State() != BodyReactionState::Fallen)
+	if (dead)
+	{
+		if (mesh->WasRended)
+			mesh->PasteAnimationPose(animatedPose); // the ragdoll only moves the bones that have a body
+		return;
+	}
+
+	const vec3 velocity = isCarriedByBody ? walkVelocity * reaction->WalkShare() : controller->GetVelocity(); // the legs only show his own walk
+
+	anim.Set("speed", length(velocity));
+
+	// sideways and backwards when he walks one way and faces another
+	anim.Set("moveForward", glm::dot(MathHelper::XZ(velocity), MathHelper::GetForwardVector(mesh->Rotation)));
+	anim.Set("moveRight", glm::dot(MathHelper::XZ(velocity), MathHelper::GetRightVector(mesh->Rotation)));
+
+	anim.Set("crouched", controller->isCrouched);
+	anim.Set("scared", npcType != NpcType::Guard && (IsInCombat() || panic->IsActive()));
+
+	anim.Set("weapon", weaponPose);
+	anim.Set("blocking", combat->IsBlocking());
+
+	anim.Set("aimPitch", spineRotation.x);
+	anim.Set("aimYaw", spineRotation.y);
+	anim.Set("gazePitch", headRotation.x);
+	anim.Set("gazeYaw", headRotation.y);
+
+	anim.Update(Time::DeltaTimeF, mesh->GetWorldMatrix()); // also when nobody sees him: what he plays goes on
+
+	for (const AnimNotify& notify : anim.Came())
+		combat->OnAnimationEvent(notify);
+
+	if (reaction->IsActive() && reaction->State() != BodyReactionState::Fallen)
 		forceFullUpdate = true; // his body follows the animation, seen or not
 
-	if (mesh->WasRended || forceFullUpdate)
-	{
-		animator->UpdatePose = mesh->WasRended && mesh->InRagdoll == false || forceFullUpdate;
+	if (mesh->WasRended == false && forceFullUpdate == false) return;
 
-		if (controller != nullptr)
-		{
-			const vec3 velocity = isCarriedByBody ? walkVelocity * reaction->WalkShare() : controller->GetVelocity(); // the legs only show his own walk
+	if (mesh->InRagdoll == false)
+		animatedPose = anim.GetPose().ToAnimationPose();
 
-			animator->movementSpeed = length(velocity);
-
-			// picks the sideways and backwards clips when it walks one way and faces another
-			animator->moveForward = glm::dot(MathHelper::XZ(velocity), MathHelper::GetForwardVector(mesh->Rotation));
-			animator->moveRight = glm::dot(MathHelper::XZ(velocity), MathHelper::GetRightVector(mesh->Rotation));
-
-			animator->crouched = controller->isCrouched;
-		}
-
-		animator->Update();
-
-		auto pose = animator->GetResultPose();
-
-		if (dead)
-		{
-			mesh->PasteAnimationPose(pose);
-		}
-		else
-		{
-			animatedPose = pose; // UpdateBodyReaction shows it
-			hasNewAnimatedPose = true;
-		}
-
-		for (const AnimationEvent& event : animator->PullAnimationEvents())
-			combat->OnAnimationEvent(event);
-	}
-	//if (forceFullUpdate == false)
-		//animator->UsePrecomputedFrames = true;
-
+	hasNewAnimatedPose = true; // UpdateBodyReaction shows it
 }
 
 void NpcBase::LoadAssets()
@@ -1867,7 +1850,8 @@ void NpcBase::LoadAssets()
 	getFromRagdollAnimation = new Animation(this);
 	getFromRagdollAnimation->LoadFromFile("GameData/animations/npc/standUp.glb");
 
-	animator->LoadAssetsIfNeeded();
+	// All NPCs move with the clips of base.glb, whatever model they have.
+	anim.Load("GameData/animations/npc/graph/guard.animgraph.json");
 
 	//mesh->ColorTexture = AssetRegistry::GetTextureFromFile("GameData/cat.png");
 
@@ -2280,11 +2264,8 @@ void NpcBase::Serialize(json& target)
 	SERIALIZE_FIELD(target, SimulationId);
 
 
-	AnimationState taskAnimationState;
-
-	taskAnimationState = animator->taskAnimation->GetAnimationState();
-
-	SERIALIZE_FIELD(target, taskAnimationState);
+	json animData = anim.Save();
+	SERIALIZE_FIELD(target, animData);
 
 	// Serialize knownTargets map
 	json ktJson = json::object();
@@ -2448,11 +2429,10 @@ void NpcBase::Deserialize(json& source)
 	animatedPose = mesh->GetAnimationPose();
 	hasNewAnimatedPose = false;
 
-	AnimationState taskAnimationState;
-	DESERIALIZE_FIELD(source, taskAnimationState);
-
-	if(animator->taskAnimation)
-		animator->taskAnimation->SetAnimationState(taskAnimationState);
+	json animData;
+	DESERIALIZE_FIELD(source, animData);
+	anim.Restore(animData);
+	anim.StopSlot("Action", 0.0f); // that he is stunned, kicks or swings is not saved
 
 	DESERIALIZE_FIELD(source, DoingTask);
 	DESERIALIZE_FIELD(source, DoingTaskOld);
@@ -2472,7 +2452,7 @@ void NpcBase::Deserialize(json& source)
 		DoingTask = true;
 		DoingTaskOld = true;
 		currentTarget = TargetInfo();
-		animator->taskAnimation->StopAnimation();
+		anim.StopSlot("Task", 0.0f);
 
 		UpdateObserver();
 	}
@@ -2991,21 +2971,30 @@ void NpcBase::StopInvestigation(InvestigationReason reason)
 		currentInvestigation = nullptr;
 }
 
-void NpcBase::PlayActionAnimation(const std::string& name, bool loop,
-	float blendIn, float blendOut)
+// His walk moves him, not what the root does in the clips.
+void NpcBase::PlayActionAnimation(const std::string& name, float blendIn, float blendOut)
 {
-	if (animator)
-		animator->PlayActionAnimation(name, loop, blendIn, blendOut);
+	anim.PlayClip(name, { .slot = "Action", .blendIn = blendIn, .blendOut = blendOut, .rootMotion = false });
+}
+
+void NpcBase::StopActionAnimation()
+{
+	anim.StopSlot("Action");
 }
 
 bool NpcBase::IsPlayingActionAnimation() const
 {
-	return animator && animator->IsPlayingActionAnimation();
+	return anim.IsSlotBusy("Action");
 }
 
-float NpcBase::GetActionAnimationRemainingTime() const
+void NpcBase::PlayTaskAnimation(const std::string& name, bool loop)
 {
-	return animator ? animator->GetActionAnimationRemainingTime() : 0.0f;
+	anim.PlayClip(name, { .slot = "Task", .loop = loop, .hold = loop == false, .rootMotion = false });
+}
+
+void NpcBase::StopTaskAnimation()
+{
+	anim.StopSlot("Task");
 }
 
 

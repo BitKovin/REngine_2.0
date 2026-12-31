@@ -104,6 +104,11 @@
 						{
 							"pose": "n_sword",
 							"time": 0.3,
+							"value": "SwordHeld"
+						},
+						{
+							"pose": "n_sword",
+							"time": 0.3,
 							"value": "Sword"
 						}
 					],
@@ -413,6 +418,7 @@
 				"Held",
 				"Ready",
 				"Aimed",
+				"SwordHeld",
 				"Sword"
 			],
 			"name": "weapon",

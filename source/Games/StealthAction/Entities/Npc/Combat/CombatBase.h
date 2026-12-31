@@ -4,7 +4,7 @@
 #include <Helpers/JsonMacros.hpp>
 
 class Entity;
-struct AnimationEvent;
+struct AnimNotify;
 
 // The NPC deals with his current target (NpcBase::IsDealingWithTarget). The subclasses decide how, NpcBase::SelectCombat
 // picks one: Arresting until the target is to be attacked, then the one from NpcBase::CreateCombat.
@@ -22,11 +22,13 @@ public:
 	virtual bool FacesTarget() { return false; } // he turns to where the target is and walks slowly. Otherwise he runs and looks where he goes
 	virtual float GetSlowSpeed() { return 2.0f; } // while he faces the target
 
+	virtual bool UsesSword() const { return false; }
 	virtual bool AimsAtTarget() { return false; } // holds his weapon up
+	virtual bool IsBlocking() const { return false; } // holds his sword up against a blow
 	virtual bool IsSwinging() { return false; }
 	virtual bool IsDucking() { return false; }
 
-	virtual void OnAnimationEvent(const AnimationEvent& event) {}
+	virtual void OnAnimationEvent(const AnimNotify& event) {} // of a clip he plays, also when nobody sees him
 	virtual void OnHurt() {}
 	virtual bool BlocksHit(float damage, Entity* attacker) { return false; } // somebody hits him with a sword
 

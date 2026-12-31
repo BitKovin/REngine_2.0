@@ -670,6 +670,7 @@
     <ClCompile Include="AnimStudio\GraphTest.cpp" />
     <ClCompile Include="AnimStudio\NotifyTest.cpp" />
     <ClCompile Include="AnimStudio\RootMotionTest.cpp" />
+    <ClCompile Include="AnimStudio\SaveTest.cpp" />
     <ClCompile Include="AnimStudio\ChildTest.cpp" />
     <ClCompile Include="AnimGraph\ChildGraph.cpp" />
     <ClCompile Include="AnimStudio\PoseTest.cpp" />

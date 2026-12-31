@@ -30,7 +30,6 @@ public:
 	void Deserialize(nlohmann::json& data) override;
 
 protected:
-	virtual bool UsesSword() const = 0;
 	virtual bool IsBusy() { return false; } // ducks or reloads
 	virtual void OnTargetFound() {} // he sees the target for the first time or after a while
 

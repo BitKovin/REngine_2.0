@@ -26,6 +26,7 @@ public:
     void SetShown(Screen screen);
 
     // --- the file
+    static QStringList Programs(const QString& game);                         // where Visual Studio and CMake build the game of this folder
     static QStringList Games();                                               // the folders of those that are built, in this source tree
     static QString GameOf(const QString& path);                               // the folder with GameData that a file is in; empty: none
     static QList<Model> FindModels();                                         // of all games in this source tree
@@ -35,7 +36,7 @@ public:
     MetaFile& File() { return m_file; }
     const MetaFile& File() const { return m_file; }
     QString ModelPath() const { return m_model; }
-    QString GameProgram() const;                                              // that runs the preview
+    QString GameProgram() const;                                              // that runs the preview: the build made last
     QString GameFolder() const { return m_folder; }
     QString Name() const;
     void Undo();
